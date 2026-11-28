@@ -38,7 +38,7 @@ Download [StableBar.dmg](https://github.com/stablebox/StableBar/releases/latest)
 Or install with [Homebrew](https://brew.sh):
 
 ```sh
-brew install --cask stablebox/tap/stablebar
+brew install --cask stablebar
 ```
 
 **macOS 14+ · Apple silicon · Free and open source.** Releases update themselves. See [Getting started](docs/getting-started.md) for permissions, beta updates and uninstalling.
