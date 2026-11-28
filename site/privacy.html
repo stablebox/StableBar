@@ -27,25 +27,36 @@ if (document.documentElement.dataset.mode === "dark") document.querySelector('me
   </header>
   <main id="main" class="legal">
     <h1>Privacy Policy</h1>
-    <p class="updated">Last updated on 29 October 2026.</p>
+    <p class="updated">Last updated on 29 November 2026.</p>
     <p>StableBar is a free, open-source app by Sebastien Graf and Steve Mendes Reis. It has no account and no analytics, and we don't collect personal data.</p>
 
     <h2>On your Mac</h2>
     <p>Your configuration, widgets and scripts stay in files on your Mac. What the bar shows, such as calendar events, CPU, memory, battery and network use, is read on your Mac and never sent anywhere by StableBar.</p>
-    <p>StableBar asks for two macOS permissions, and uses them only on your Mac:</p>
+    <p>StableBar uses macOS permissions only on your Mac, and asks for the optional ones only when you turn on or open the feature that needs them:</p>
     <ul>
-      <li><strong>Accessibility</strong> (<strong>Device Control and Data Access</strong> from macOS 27), to show the frontmost app's menus and to move windows clear of the bar.</li>
+      <li><strong>Accessibility</strong> (<strong>Device Control and Data Access</strong> from macOS 27), to show the frontmost app's menus, the Apple menu and Menu bar items, switch macOS Spaces, and keep windows and notifications clear of the bar.</li>
+      <li><strong>Automation</strong> (System Events), to turn macOS's menu-bar auto-hide on or off when StableBar replaces the menu bar, and to run actions configured in widgets.</li>
       <li><strong>Calendars</strong>, only for the meetings and agenda widgets.</li>
+      <li><strong>Screen Recording</strong> (optional), only when you choose to draw a menu bar item as it appears in the macOS menu bar.</li>
+      <li><strong>System Audio Recording</strong> (optional, macOS 14.2 or later), only when you adjust an individual app's volume or output in the Sound widget's mixer. StableBar keeps no recording of what it plays.</li>
+      <li><strong>Bluetooth</strong> (optional), only when you open Quick toggles to read or toggle Bluetooth.</li>
+      <li><strong>Camera</strong> (optional), only when you open Quick toggles' camera preview to check how you look before a call. StableBar records nothing.</li>
+      <li><strong>Location Services</strong> (optional), only for Wi-Fi widgets or Quick toggles to show the Wi-Fi network's name, because macOS shares it only with apps allowed to use Location Services. StableBar never reads your location.</li>
     </ul>
 
     <h2>What the app sends</h2>
     <p>On its own, StableBar connects only to GitHub:</p>
     <ul>
-      <li><strong>Updates.</strong> It checks GitHub for a new version shortly after launch and then every few minutes, and downloads an update when you choose to install it. Turn the checks off in <strong>Settings → General → Updates</strong>.</li>
+      <li><strong>Updates.</strong> It checks GitHub for a new version shortly after launch and then every four minutes, and downloads an update when you choose to install it. Turn the checks off in <strong>Settings → General → Updates</strong>.</li>
       <li><strong>The store.</strong> <strong>Packages</strong> loads the store's listing and the packages you install from GitHub. Package sources you add yourself load from the addresses you give.</li>
       <li><strong>Bug and crash reports.</strong> Reporting a bug or a crash opens a prefilled issue on GitHub in your browser. Nothing is sent until you submit it there, and you can edit or remove anything first.</li>
     </ul>
     <p>Like any website, GitHub receives your IP address with these requests. The <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a> covers how GitHub handles them.</p>
+    <p>Two sharing and sync features are off unless you turn them on:</p>
+    <ul>
+      <li><strong>iCloud sync.</strong> Turning on <strong>Sync with iCloud</strong> in Settings moves your configuration folder to <strong>iCloud Drive → StableBar</strong> under your Apple Account.</li>
+      <li><strong>Share My Bar links.</strong> Shared bar links carry your bar's look and non-secret widget layout in the URL's <code>#</code> fragment, which your browser never sends to <code>stablebar.app</code>. Turning on <strong>Shorten with is.gd</strong> sends that link to <code>is.gd</code> to shorten it.</li>
+    </ul>
     <p>Widgets and packages run commands on your Mac, and the ones you add can contact other services, such as a weather service. Before you install a package, StableBar lists the commands, hosts and permissions it uses. If you run <code>StableBar triage</code>, it hands your terminal to Claude Code or Codex, which follow their providers' policies.</p>
 
     <h2>The website</h2>

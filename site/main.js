@@ -4,7 +4,7 @@
 "use strict";
 const root = document.documentElement;
 const THEMES = [
-  ["built-in", "Built-in", "ws-fill"],
+  ["built-in", "Classic", "ws-fill"],
   ["catppuccin", "Catppuccin", "ws-fill"],
   ["gruvbox", "Gruvbox", "ws-fill"],
   ["leman", "Léman", "ws-fill"],
