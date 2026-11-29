@@ -9,6 +9,8 @@ final class PopupPanel: NSPanel {
     let navigation = PopupNavigation()
     /// Opens above its anchor, from a bar at the bottom of the display: it grows and resizes from its top.
     var opensUpward = false
+    /// The kind of screen it opened on, whose bar gave it its Space behavior.
+    var screenKind: ScreenKind?
     /// What resizes a pinnable popup from its edges.
     var resizeEdges: PopupResizeEdges?
     /// Leaves the keyboard with the app in front, even when clicked, as a native menu does. For another app's menus: the
@@ -209,4 +211,13 @@ func resizedPopupFrame(_ frame: NSRect, moving edges: Edge.Set, by offset: NSPoi
     if edges.contains(.bottom) { minY = min(max(minY + offset.y, bounds.minY), maxY - minSize.height) }
     if edges.contains(.top) { maxY = max(min(maxY + offset.y, bounds.maxY), minY + minSize.height) }
     return NSRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+}
+
+extension PopupPanel {
+    /// Whether the bar of the kind of screen it opened on now gives another Space behavior. A popup keeps its own
+    /// even on another screen, and macOS doesn't move it to or from a full-screen Space on screen once it's open.
+    func hasEarlierSpaceBehavior(in configuration: Configuration) -> Bool {
+        guard let screenKind else { return false }
+        return collectionBehavior != .bar(showOnFullScreen: configuration.bar(on: screenKind).showOnFullScreen)
+    }
 }

@@ -150,6 +150,14 @@ struct StableBarApp {
     }
 }
 
+extension NSWindow.CollectionBehavior {
+    /// The bar's, and that of the panels opening from it: on every Space, and on full-screen Spaces only with
+    /// `bar.showOnFullScreen`.
+    static func bar(showOnFullScreen: Bool) -> Self {
+        [.canJoinAllSpaces, .stationary, .ignoresCycle, showOnFullScreen ? .fullScreenAuxiliary : .fullScreenNone]
+    }
+}
+
 @MainActor
 class BarPanel: NSPanel, Observable {
     var barGeometry: BarGeometry?
@@ -464,6 +472,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updatePanels() {
         if !store.barEditing.isActive { editingControls.close() }
         guard let config = store.configuration else { return }
+        store.popup.close { $0.hasEarlierSpaceBehavior(in: config) }
         let hidden = hidesBar || config.bar.hidden
         let screens = NSScreen.screens
         var clearanceDisplays: [WindowClearanceDisplay] = []
@@ -477,8 +486,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             store.popup.close()
             store.widgetScripts.retainDisplays([])
         }
+        var replaced: [(old: BarPanel, new: BarPanel)] = []
         for (index, screen) in screens.enumerated() where !hidden {
             let id = ids[index]
+            let behavior = NSWindow.CollectionBehavior.bar(
+                showOnFullScreen: config.onScreen(ScreenKind(BarDisplay(screen: screen))).bar.showOnFullScreen)
+            // A window joins or leaves the full-screen Space on screen only when it's created, so a new behavior needs a new panel.
+            var retired: BarPanel?
+            // Whether the retired panel had the keyboard, and whether it was moving between widgets.
+            var keyboard: (had: Bool, focusesWidgets: Bool) = (false, false)
+            if let existing = panels[id], existing.collectionBehavior != behavior {
+                keyboard = (existing.isKeyWindow, existing.focusesWidgets)
+                existing.close()
+                panels.removeValue(forKey: id)
+                retired = existing
+            }
             let panel: BarPanel
             if let existing = panels[id] {
                 panel = existing
@@ -494,9 +516,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 panel.animationBehavior = .none
                 panel.autorecalculatesKeyViewLoop = true
                 panel.level = .floating
-                panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+                panel.collectionBehavior = behavior
                 panel.contentView = NSHostingView(rootView: BarView(store: store, display: BarDisplay(screen: screen), nativeDecorations: true))
                 panels[id] = panel
+                if let retired { replaced.append((retired, panel)) }
             }
             let host = panel.contentView as! NSHostingView<BarView>
             host.sizingOptions = []
@@ -519,6 +542,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 panel.setFrame(frame, display: true)
             }
             panel.orderFrontRegardless()
+            if keyboard.focusesWidgets {
+                panel.focusWidgets()
+            } else if keyboard.had, panel.isEditingBar {
+                panel.makeKeyAndOrderFront(nil)
+                panel.selectNextKeyView(nil)
+            }
             visibleFrames[id] = screen.visibleFrame
             if let clearance = clearanceDisplay(frame: screen.frame, visibleFrame: screen.visibleFrame,
                                                       display: BarDisplay(screen: screen), desktopTop: screens[0].frame.maxY) {
@@ -545,6 +574,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
         } else { editingKeyboard.stop() }
+        for (old, new) in replaced { themeTrial.barReplaced(old, by: new) }
         themeTrial.reposition()
     }
 

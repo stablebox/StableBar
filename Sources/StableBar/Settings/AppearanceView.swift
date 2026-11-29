@@ -370,6 +370,8 @@ struct AppearanceView: View {
                 bar.number("Offset from bottom", "offset", default: 0, in: 0...200,
                            hint: "Counts from the bottom edge of the display, under the Dock if it shows there.")
             }
+            bar.toggle("Show on full-screen apps", "showOnFullScreen", default: false,
+                       hint: "Keeps the bar on the Spaces of apps in full screen, over the app’s edge. Off, the bar stays on the desktop.")
         }
         lookGroup("Background", paths: [style.path]) {
             LightDarkHeader()

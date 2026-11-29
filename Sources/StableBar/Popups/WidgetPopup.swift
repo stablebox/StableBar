@@ -360,7 +360,8 @@ final class WidgetPopup {
         if ignoresMouseEvents { panel.ignoresMouseEvents = true }
         panel.animationBehavior = .none
         panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        panel.collectionBehavior = .bar(showOnFullScreen: bar.showOnFullScreen)
+        panel.screenKind = kind
         panel.appearance = windowAppearance ?? window.appearance
         panel.contentView = PopupRevealView(content: host, size: size)
         let shadow = makeShadowWindow(behind: panel, style: style, inset: shadowInset)
@@ -459,7 +460,8 @@ final class WidgetPopup {
         panel.autorecalculatesKeyViewLoop = true
         panel.isMovableByWindowBackground = popup.pinnable
         panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        panel.collectionBehavior = .bar(showOnFullScreen: bar.showOnFullScreen)
+        panel.screenKind = ScreenKind(BarDisplay(screen: screen))
         panel.appearance = store.configuration?.bar(on: ScreenKind(BarDisplay(screen: screen))).appearance
             .flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
         panel.contentView = PopupRevealView(content: host, size: panel.frame.size)
@@ -784,6 +786,12 @@ final class WidgetPopup {
         if let onClose = popup.onClose { popup.store?.widgetScripts.runAction(onClose.command, widget: onClose.widget, event: ScriptEvent(sender: "popup.closed")) }
         dismiss([popup.panel, popup.shadow].compactMap { $0 }, transition: popup.transition, source: popup.source,
                 upward: popup.panel.opensUpward, animation: popup.animation)
+    }
+
+    /// Closes the open popup and the pinned ones that `isStale` picks, such as those left with an earlier Space behavior.
+    func close(where isStale: (PopupPanel) -> Bool) {
+        if let panel, isStale(panel) { close() }
+        for (id, popup) in pinnedPopups where isStale(popup.panel) { closePinned(id) }
     }
 
     /// Closes the open popup and every pinned one.

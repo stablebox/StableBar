@@ -74,9 +74,15 @@ The first launch creates `~/.config/stablebar/config.json` from [Resources/confi
 
 Keep personal settings in `~/.config/stablebar/config.json` and personal scripts in `~/.config/stablebar/widgets/`, outside the repository. Point commands directly at those scripts. `Resources/config.json` is the shared starter configuration; rebuilding the app does not overwrite your personal file. Local scripts should load any supporting files from their own directory.
 
-StableBar sits at the top edge of each display, or, with `bar.belowMenuBar` (**Below the menu bar** in **Settings → Appearance → Bar**), right under each display's macOS menu bar; a display whose menu bar hides keeps the bar on its top edge. `bar.offset` moves the bar further down from there. It hides on native fullscreen Spaces, and when you [hide it](#hide-the-bar).
+StableBar sits at the top edge of each display, or, with `bar.belowMenuBar` (**Below the menu bar** in **Settings → Appearance → Bar**), right under each display's macOS menu bar; a display whose menu bar hides keeps the bar on its top edge. `bar.offset` moves the bar further down from there. It hides when you [hide it](#hide-the-bar), and on native full-screen Spaces unless you [keep it there](#full-screen-apps).
 
 With `"position": "bottom"` (**Edge → Bottom** in **Settings → Appearance → Bar**), the bar sits on the bottom edge of each display instead, and `bar.offset` moves it up from that edge. It counts from the display's edge, not from the Dock: with the Dock at the bottom and always shown, the Dock covers the bar, so hide the Dock, move it to a side, or raise the bar with `bar.offset`. At the bottom, popups and tooltips open upward, `belowBar` underlines sit on the bar's top side, the notch positions place widgets as on a display without a notch, and `belowMenuBar` has no effect. A screen setup or kind of screen can set its own `position` in its `bar`, like `offset`. AeroSpace gaps are managed separately. Of the macOS menu-bar settings, StableBar changes only auto-hide, in setup and in [Settings](#hide-the-native-menu-bar). Keep the center clear on a notched display. The default configuration uses only the left and right groups.
+
+## Full-screen apps
+
+The bar hides on the Space of an app in native full screen (its green button or ⌃⌘F). To keep it there, with its popups and tooltips, turn on **Show on full-screen apps** in **Settings → Appearance → Bar**, or set `bar.showOnFullScreen` to `true`. A [kind of screen](layout.md#screen-setups) can set it in its own `bar`.
+
+The bar then sits where it does on the desktop, over the edge of the full-screen app, which doesn't make room for it. On a display with a notch, an app in full screen starts below the notch: a bar on the top edge no taller than the notch fits in the band above it. macOS hides the menu bar on full-screen Spaces, but a bar set **Below the menu bar** keeps its place under it, so the top of the app shows above the bar. Window clearance leaves full-screen windows alone.
 
 ## Hide the bar
 

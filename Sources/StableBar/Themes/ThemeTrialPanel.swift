@@ -21,7 +21,7 @@ enum ThemeTrialPlacement {
 @MainActor
 final class ThemeTrialPanel {
     private let present: (PopupPanel) -> Void
-    private var panel: PopupPanel?
+    private(set) var panel: PopupPanel?
     private var trial: ThemeTrial?
     private weak var bar: BarPanel?
     private var screen: NSScreen?
@@ -36,17 +36,7 @@ final class ThemeTrialPanel {
         cancel()
         store.popup.close()
         let trial = ThemeTrial(store: store)
-        let panel = PopupPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.title = "Try Themes"
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.autorecalculatesKeyViewLoop = true
-        panel.animationBehavior = .none
-        panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        let panel = Self.makePanel(behavior: bar.collectionBehavior)
         panel.contentView = NSHostingView(rootView: ThemeTrialView(trial: trial, changed: { [weak self] in self?.synchronize() }))
         self.panel = panel
         self.trial = trial
@@ -61,6 +51,37 @@ final class ThemeTrialPanel {
             MainActor.assumeIsolated { self?.cancel() }
         }
         present(panel)
+    }
+
+    /// Moves the open trial to the panel replacing its bar, in a panel of its own with that bar's Space behavior.
+    /// It takes the keyboard only if the trial had it.
+    func barReplaced(_ old: BarPanel, by new: BarPanel) {
+        guard bar === old, let panel else { return }
+        let replacement = Self.makePanel(behavior: new.collectionBehavior)
+        let content = panel.contentView
+        let hadKeyboard = panel.isKeyWindow
+        panel.contentView = nil
+        panel.close()
+        replacement.contentView = content
+        self.panel = replacement
+        bar = new
+        reposition()
+        if hadKeyboard { present(replacement) } else { replacement.orderFrontRegardless() }
+    }
+
+    private static func makePanel(behavior: NSWindow.CollectionBehavior) -> PopupPanel {
+        let panel = PopupPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.title = "Try Themes"
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.autorecalculatesKeyViewLoop = true
+        panel.animationBehavior = .none
+        panel.level = .floating
+        panel.collectionBehavior = behavior
+        return panel
     }
 
     @discardableResult
