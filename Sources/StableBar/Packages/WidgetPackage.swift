@@ -458,7 +458,7 @@ struct WidgetPackageStore: Sendable {
     func records() throws -> [String: PackageInstallRecord] {
         guard FileManager.default.fileExists(atPath: directory.path) else { return [:] }
         var records: [String: PackageInstallRecord] = [:]
-        for package in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles) {
+        for package in try contents(of: directory) {
             let id = package.lastPathComponent
             records[id] = try record(id: id)
         }
@@ -500,13 +500,19 @@ struct WidgetPackageStore: Sendable {
         try encoder.encode(record).write(to: url, options: .atomic)
     }
 
+    /// A folder's packages or versions. Names starting with a dot, such as install records and staging folders, aren't.
+    /// The hidden flag doesn't count: a version folder synced through iCloud Drive can carry it and is still installed.
+    private func contents(of folder: URL) throws -> [URL] {
+        try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { !$0.lastPathComponent.hasPrefix(".") }
+    }
+
     /// The version folders installed for `id`.
     private func installedVersions(id: String) throws -> [String] {
         let folder = directory.appending(path: id)
         guard FileManager.default.fileExists(atPath: folder.path) else { return [] }
         try validatePackagePath(folder, inside: directory)
-        return try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
-            .map(\.lastPathComponent)
+        return try contents(of: folder).map(\.lastPathComponent)
     }
 
     /// After `version` of `id` is uninstalled: forgets that it came from a folder, and releases the ID once no version is left.
@@ -523,7 +529,7 @@ struct WidgetPackageStore: Sendable {
         let folder = directory.appending(path: id)
         guard FileManager.default.fileExists(atPath: folder.path) else { return }
         try validatePackagePath(folder, inside: directory)
-        let versions = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+        let versions = try contents(of: folder)
         if versions.isEmpty { try FileManager.default.removeItem(at: folder) }
     }
 
@@ -554,8 +560,8 @@ struct WidgetPackageStore: Sendable {
     func list() throws -> [WidgetPackageManifest] {
         guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
         var manifests: [WidgetPackageManifest] = []
-        for package in try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles) {
-            for version in try FileManager.default.contentsOfDirectory(at: package, includingPropertiesForKeys: nil, options: .skipsHiddenFiles) {
+        for package in try contents(of: directory) {
+            for version in try contents(of: package) {
                 try validatePackagePath(version, inside: directory)
                 manifests.append(try manifest(at: version))
             }
