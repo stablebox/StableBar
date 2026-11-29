@@ -15,6 +15,8 @@ struct MenuBarStripState: Equatable {
 
     private(set) var strips: Set<CGDirectDisplayID> = []
     private(set) var shownMenuBars: Set<CGDirectDisplayID> = []
+    /// Displays whose menu bar is sliding in or out, partly above the display's top edge.
+    private(set) var slidingMenuBars: Set<CGDirectDisplayID> = []
 
     init() {}
 
@@ -29,16 +31,14 @@ struct MenuBarStripState: Equatable {
             where bounds.minX <= display.minX + 1 && bounds.maxX >= display.maxX - 1 && bounds.minY <= display.minY + 1 {
                 // Other apps put windows at the menu bar's level too, such as screencaptureui covering the whole display.
                 let barSized = bounds.height < display.height / 4
-                if layer == menuBarLevel, barSized, bounds.maxY > display.minY + 1 { shownMenuBars.insert(id) }
+                if layer == menuBarLevel, barSized, bounds.maxY > display.minY + 1 {
+                    shownMenuBars.insert(id)
+                    if bounds.minY < display.minY - 1 { slidingMenuBars.insert(id) }
+                }
                 if layer >= statusLevel, window[kCGWindowOwnerName as String] as? String == "MenuBarAgent",
                    bounds.minY >= display.minY - 1, barSized { strips.insert(id) }
             }
         }
-    }
-
-    /// Whether the bar on `display` sits above the strip: there is one, and the menu bar is hidden.
-    func raisesBar(on display: CGDirectDisplayID) -> Bool {
-        strips.contains(display) && !shownMenuBars.contains(display)
     }
 
     func showsMenuBar(on display: CGDirectDisplayID) -> Bool {
@@ -66,9 +66,7 @@ final class MenuBarStrip: NSResponder {
     private var panels: [CGDirectDisplayID: BarPanel] = [:]
     /// Displays with a notch, where macOS 27 puts the strip.
     private var notched: Set<CGDirectDisplayID> = []
-    /// Displays with a strip, kept while their menu bar shows, since the strip may go meanwhile.
-    private var strips: Set<CGDirectDisplayID> = []
-    private var shownMenuBars: Set<CGDirectDisplayID> = []
+    private var levels = MenuBarStripLevels()
     private var timer: Timer?
     private var interval: TimeInterval?
 
@@ -98,12 +96,13 @@ final class MenuBarStrip: NSResponder {
     private func refresh() {
         let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
         let state = MenuBarStripState(windows: windows, displays: panels.keys.reduce(into: [:]) { $0[$1] = CGDisplayBounds($1) })
-        for (id, panel) in panels {
-            let level: NSWindow.Level = state.raisesBar(on: id) ? .aboveMenuBarStrip : .floating
-            if panel.level != level { panel.level = level }
+        for effect in levels.handle(.read(state, displays: Set(panels.keys), at: ProcessInfo.processInfo.systemUptime)) {
+            switch effect {
+            case .place(let id, let aboveStrip):
+                let level: NSWindow.Level = aboveStrip ? .aboveMenuBarStrip : .floating
+                if let panel = panels[id], panel.level != level { panel.level = level }
+            }
         }
-        strips = state.strips.union(strips.intersection(state.shownMenuBars))
-        shownMenuBars = state.shownMenuBars
         schedule()
     }
 
@@ -111,11 +110,12 @@ final class MenuBarStrip: NSResponder {
     private func schedule() {
         let pointer = CGEvent(source: nil)?.location ?? .zero
         let primaryTop = NSScreen.screens.first?.frame.maxY ?? 0
-        let hovering = strips.contains { id in
+        let hovering = levels.strips.contains { id in
             panels[id].map { CGRect(x: $0.frame.minX, y: primaryTop - $0.frame.maxY, width: $0.frame.width, height: $0.frame.height)
                 .contains(pointer) } ?? false
         }
-        let interval = MenuBarStripState.checkInterval(strips: strips, notched: notched, shownMenuBars: shownMenuBars, hovering: hovering)
+        let interval = MenuBarStripState.checkInterval(strips: levels.strips, notched: notched, shownMenuBars: levels.shownMenuBars,
+                                                       hovering: hovering)
         guard interval != self.interval else { return }
         stop()
         guard let interval else { return }
@@ -131,8 +131,8 @@ final class MenuBarStrip: NSResponder {
     /// Reads the window list only where macOS reveals the menu bar, since it costs about a millisecond.
     private func tick() {
         let pointer = CGEvent(source: nil)?.location ?? .zero
-        if interval == 2 || !shownMenuBars.isDisjoint(with: strips)
-            || strips.contains(where: { MenuBarStripState.nearsTop(pointer, of: CGDisplayBounds($0)) }) {
+        if interval == 2 || !levels.shownMenuBars.isDisjoint(with: levels.strips)
+            || levels.strips.contains(where: { MenuBarStripState.nearsTop(pointer, of: CGDisplayBounds($0)) }) {
             refresh()
         } else {
             schedule()
