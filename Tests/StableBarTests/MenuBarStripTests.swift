@@ -77,6 +77,8 @@ private func checkInterval(_ levels: MenuBarStripLevels) -> TimeInterval? {
     #expect(raisesBar([menuBar(at: 0), strip], &levels, at: 1))
     #expect(levels.places[1] == .aboveBand)
     #expect(checkInterval(levels) == 2)
+    #expect(!levels.reads(withPointerAtTopOf: nil))
+    #expect(levels.reads(withPointerAtTopOf: 1))
     // Pointing at the top edge shows the menu bar over the bar until it hides again.
     #expect(!raisesBar([menuBar(at: 0)], &levels, pointer: topEdge, at: 2))
     #expect(checkInterval(levels) == 1.0 / 30)
@@ -130,6 +132,8 @@ private func checkInterval(_ levels: MenuBarStripLevels) -> TimeInterval? {
     #expect(!raisesBar([menuBar(at: 0)], &levels, at: 1 + MenuBarStripLevels.shownTime * 2))
     #expect(!levels.readsClosely)
     #expect(checkInterval(levels) == 2)
+    // A pointer parked at the top edge of the bar, which already sits under the menu bar, needs no reading either.
+    #expect(!levels.reads(withPointerAtTopOf: 1))
     // Once it hides again, the bar goes back above the strip, settling as soon as the strip returns.
     #expect(!raisesBar([menuBar(at: 0), strip], &levels, at: 100))
     #expect(levels.readsClosely)

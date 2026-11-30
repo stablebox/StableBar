@@ -140,12 +140,11 @@ final class MenuBarStrip: NSResponder {
         RunLoop.main.add(timer, forMode: .common)
     }
 
-    /// Reads the window list only at the top edge, where the bar steps aside for the menu bar, since it costs about a
-    /// millisecond, and at least every two seconds while the pointer rests on a bar.
+    /// Reads the window list when the bar's place may change, and at least every two seconds while the pointer rests on a bar.
     private func tick() {
         let pointer = CGEvent(source: nil)?.location ?? .zero
-        if interval == 2 || levels.readsClosely || ProcessInfo.processInfo.systemUptime - lastRead >= 2
-            || levels.strips.contains(where: { MenuBarStripState.nearsTop(pointer, of: CGDisplayBounds($0)) }) {
+        let atTop = levels.strips.first { MenuBarStripState.nearsTop(pointer, of: CGDisplayBounds($0)) }
+        if interval == 2 || ProcessInfo.processInfo.systemUptime - lastRead >= 2 || levels.reads(withPointerAtTopOf: atTop) {
             refresh()
         } else {
             schedule()

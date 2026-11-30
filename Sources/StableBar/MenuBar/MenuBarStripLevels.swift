@@ -57,6 +57,12 @@ struct MenuBarStripLevels: StateMachine {
     /// Whether to read the window list on every check rather than only with the pointer at the top edge.
     private(set) var readsClosely = false
 
+    /// Whether a check should read the window list, which costs about a millisecond, with the pointer at the top edge
+    /// of `display`: there the bar steps aside for the menu bar.
+    func reads(withPointerAtTopOf display: CGDirectDisplayID?) -> Bool {
+        readsClosely || display.map { strips.contains($0) && places[$0]?.raisesBar == true } ?? false
+    }
+
     mutating func handle(_ event: Event) -> [Effect] {
         switch event {
         case .read(let state, let displays, let now):
