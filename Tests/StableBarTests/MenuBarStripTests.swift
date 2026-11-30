@@ -20,17 +20,29 @@ private func menuBar(at y: CGFloat) -> [String: Any] {
     window("Window Server", layer: 24, CGRect(x: -1800, y: y, width: 1800, height: 39))
 }
 
+// The pointer at the laptop's top edge, lower on the band of a full-screen Space, and in the middle of the laptop.
+private let topEdge = CGPoint(x: -900, y: 0)
+private let onBand = CGPoint(x: -900, y: 20)
+private let away = CGPoint(x: -900, y: 600)
+
 /// Whether the bar on the laptop goes above the strip once `levels` reads `windows` at `time`.
-private func raisesBar(_ windows: [[String: Any]], _ levels: inout MenuBarStripLevels, at time: TimeInterval = 0) -> Bool {
-    let effects = levels.handle(.read(MenuBarStripState(windows: windows, displays: displays), displays: [1, 2], at: time))
+private func raisesBar(_ windows: [[String: Any]], _ levels: inout MenuBarStripLevels, pointer: CGPoint = away,
+                       at time: TimeInterval = 0) -> Bool {
+    let state = MenuBarStripState(windows: windows, displays: displays, pointer: pointer)
+    let effects = levels.handle(.read(state, displays: [1, 2], at: time))
     #expect(effects.contains(.place(2, aboveStrip: false)))
     return effects.contains(.place(1, aboveStrip: true))
+}
+
+private func checkInterval(_ levels: MenuBarStripLevels) -> TimeInterval? {
+    MenuBarStripState.checkInterval(strips: levels.strips, notched: [1], readsClosely: levels.readsClosely, hovering: false)
 }
 
 @Test func menuBarStripRaisesTheBarOnlyOnTheDisplayItCovers() {
     var levels = MenuBarStripLevels()
     let windows = [strip, bar, window("StableBar", layer: 3, CGRect(x: 0, y: 0, width: 2560, height: 38))]
-    let effects = levels.handle(.read(MenuBarStripState(windows: windows, displays: displays), displays: [1, 2], at: 0))
+    let state = MenuBarStripState(windows: windows, displays: displays)
+    let effects = levels.handle(.read(state, displays: [1, 2], at: 0))
     #expect(effects == [.place(1, aboveStrip: true), .place(2, aboveStrip: false)])
 }
 
@@ -51,19 +63,103 @@ private func raisesBar(_ windows: [[String: Any]], _ levels: inout MenuBarStripL
     #expect(!MenuBarStripState(windows: [menuBar(at: -39), strip], displays: displays).showsMenuBar(on: 1))
 }
 
+@Test func menuBarStripLowersTheBarUnderAMenuBarShownOnTheDesktop() {
+    // A menu bar shown from the keyboard comes over the bar wherever the pointer is.
+    var levels = MenuBarStripLevels()
+    #expect(raisesBar([menuBar(at: -39), strip], &levels, at: 0))
+    #expect(!raisesBar([menuBar(at: 0)], &levels, at: 1))
+}
+
 @Test func menuBarStripRaisesTheBarAboveTheBandOfAFullScreenSpace() {
     // On a full-screen Space of a display with a notch, the hidden menu bar's window stays at the top as a black band.
     var levels = MenuBarStripLevels()
     #expect(raisesBar([menuBar(at: -39), strip], &levels, at: 0))
     #expect(raisesBar([menuBar(at: 0), strip], &levels, at: 1))
-    #expect(levels.shownMenuBars.isEmpty)
-    #expect(MenuBarStripState.checkInterval(strips: levels.strips, notched: [1], shownMenuBars: levels.shownMenuBars, hovering: false) == 2)
-    // Pointing at the top shows the menu bar in the band, and pointing away hides it again.
-    #expect(!raisesBar([menuBar(at: 0)], &levels, at: 2))
+    #expect(levels.places[1] == .aboveBand)
+    #expect(checkInterval(levels) == 2)
+    // Pointing at the top edge shows the menu bar over the bar until it hides again.
+    #expect(!raisesBar([menuBar(at: 0)], &levels, pointer: topEdge, at: 2))
+    #expect(checkInterval(levels) == 1.0 / 30)
+    #expect(!raisesBar([menuBar(at: 0)], &levels, pointer: onBand, at: 2.5))
     #expect(!raisesBar([menuBar(at: 0), strip], &levels, at: 3))
-    #expect(MenuBarStripState.checkInterval(strips: levels.strips, notched: [1], shownMenuBars: levels.shownMenuBars, hovering: false) == 1.0 / 30)
+    #expect(checkInterval(levels) == 1.0 / 30)
     #expect(!raisesBar([menuBar(at: 0), strip], &levels, at: 3 + MenuBarStripLevels.settleTime / 2))
     #expect(raisesBar([menuBar(at: 0), strip], &levels, at: 3 + MenuBarStripLevels.settleTime * 2))
+}
+
+@Test func menuBarStripKeepsTheBarAboveTheMenuBarOfAFullScreenSpaceUntilThePointerReachesTheTop() {
+    // macOS shows the menu bar of a full-screen Space while the pointer rests anywhere on the band, so also on the bar.
+    var levels = MenuBarStripLevels()
+    #expect(raisesBar([menuBar(at: -39), strip], &levels, at: 0))
+    #expect(raisesBar([menuBar(at: 0), strip], &levels, at: 1))
+    #expect(raisesBar([menuBar(at: 0)], &levels, pointer: onBand, at: 2))
+    #expect(levels.places[1] == .aboveShownMenuBar)
+    #expect(checkInterval(levels) == 1.0 / 30)
+    // Moving off the band keeps the bar above the menu bar until it hides.
+    #expect(raisesBar([menuBar(at: 0)], &levels, pointer: away, at: 2.1))
+    #expect(raisesBar([menuBar(at: 0), strip], &levels, at: 3))
+    #expect(checkInterval(levels) == 2)
+    #expect(raisesBar([menuBar(at: 0)], &levels, pointer: onBand, at: 4))
+    #expect(!raisesBar([menuBar(at: 0)], &levels, pointer: topEdge, at: 4.5))
+    #expect(!raisesBar([menuBar(at: 0)], &levels, pointer: onBand, at: 5))
+}
+
+@Test func menuBarStripKeepsTheBarAboveAFullScreenMenuBarShownWhileTheBandSettles() {
+    // Right after a full-screen Space slides in, a pointer resting on the band can show the menu bar within 0.1 s.
+    var levels = MenuBarStripLevels()
+    #expect(!raisesBar([menuBar(at: 0), strip], &levels, pointer: onBand, at: 0))
+    #expect(raisesBar([menuBar(at: 0)], &levels, pointer: onBand, at: MenuBarStripLevels.settleTime / 2))
+}
+
+@Test func menuBarStripLowersTheBarUnderAFullScreenMenuBarShownWithThePointerOffTheBand() {
+    // Away from the band, macOS shows the menu bar only when asked to, such as from the keyboard.
+    var levels = MenuBarStripLevels()
+    #expect(raisesBar([menuBar(at: -39), strip], &levels, at: 0))
+    #expect(raisesBar([menuBar(at: 0), strip], &levels, at: 1))
+    #expect(!raisesBar([menuBar(at: 0)], &levels, pointer: away, at: 2))
+}
+
+@Test func menuBarStripStopsReadingCloselyOnceAMenuBarStaysShown() {
+    // With automatic hiding turned off, the strip goes and the menu bar shows for good.
+    var levels = MenuBarStripLevels()
+    #expect(raisesBar([menuBar(at: -39), strip], &levels, at: 0))
+    #expect(!raisesBar([menuBar(at: 0)], &levels, at: 1))
+    #expect(levels.readsClosely)
+    #expect(!raisesBar([menuBar(at: 0)], &levels, at: 1 + MenuBarStripLevels.shownTime / 2))
+    #expect(levels.readsClosely)
+    #expect(!raisesBar([menuBar(at: 0)], &levels, at: 1 + MenuBarStripLevels.shownTime * 2))
+    #expect(!levels.readsClosely)
+    #expect(checkInterval(levels) == 2)
+    // Once it hides again, the bar goes back above the strip, settling as soon as the strip returns.
+    #expect(!raisesBar([menuBar(at: 0), strip], &levels, at: 100))
+    #expect(levels.readsClosely)
+    #expect(!raisesBar([menuBar(at: -30), strip], &levels, at: 100.05))
+    #expect(raisesBar([menuBar(at: -39), strip], &levels, at: 100.2))
+}
+
+@Test func menuBarStripReadsCloselyWhileTheStripIsAwayBetweenSpaces() {
+    // While a full-screen Space slides in, no window spans the display's top, and the strip comes back last.
+    var levels = MenuBarStripLevels()
+    #expect(raisesBar([menuBar(at: -39), strip], &levels, at: 0))
+    #expect(!raisesBar([], &levels, at: 1))
+    #expect(checkInterval(levels) == 1.0 / 30)
+    #expect(!raisesBar([menuBar(at: 0)], &levels, at: 1.4))
+    #expect(checkInterval(levels) == 1.0 / 30)
+    #expect(!raisesBar([menuBar(at: 0), strip], &levels, at: 1.6))
+    #expect(raisesBar([menuBar(at: 0), strip], &levels, at: 1.6 + MenuBarStripLevels.settleTime * 2))
+    #expect(checkInterval(levels) == 2)
+}
+
+@Test func menuBarStripStopsReadingCloselyWhenTheStripStaysAway() {
+    // The strip stays away while the lock screen shows, or once the menu bar no longer hides.
+    var levels = MenuBarStripLevels()
+    #expect(raisesBar([menuBar(at: -39), strip], &levels, at: 0))
+    #expect(!raisesBar([], &levels, at: 1))
+    #expect(!raisesBar([], &levels, at: 1 + MenuBarStripLevels.returnTime / 2))
+    #expect(levels.readsClosely)
+    #expect(!raisesBar([], &levels, at: 1 + MenuBarStripLevels.returnTime * 2))
+    #expect(!levels.readsClosely)
+    #expect(checkInterval(levels) == 2)
 }
 
 @Test func menuBarStripRaisesTheBarAboveTheBandOnceItLastsWhenStartingOnAFullScreenSpace() {
@@ -90,12 +186,15 @@ private func raisesBar(_ windows: [[String: Any]], _ levels: inout MenuBarStripL
 
 @Test func menuBarStripKeepsCheckingABarOnANotchedDisplayBeforeTheStripShows() {
     // Right after a wake, an unlock or a display change, a check can run before MenuBarAgent puts its strip back.
-    #expect(MenuBarStripState.checkInterval(strips: [], notched: [1], shownMenuBars: [], hovering: false) == 2)
-    #expect(MenuBarStripState.checkInterval(strips: [], notched: [], shownMenuBars: [], hovering: false) == nil)
-    #expect(MenuBarStripState.checkInterval(strips: [1], notched: [1], shownMenuBars: [], hovering: false) == 2)
-    #expect(MenuBarStripState.checkInterval(strips: [1], notched: [1], shownMenuBars: [], hovering: true) == 1.0 / 30)
-    #expect(MenuBarStripState.checkInterval(strips: [1], notched: [1], shownMenuBars: [1], hovering: false) == 1.0 / 30)
-    #expect(MenuBarStripState.checkInterval(strips: [], notched: [1], shownMenuBars: [1], hovering: false) == 2)
+    #expect(MenuBarStripState.checkInterval(strips: [], notched: [1], readsClosely: false, hovering: false) == 2)
+    #expect(MenuBarStripState.checkInterval(strips: [], notched: [], readsClosely: false, hovering: false) == nil)
+    #expect(MenuBarStripState.checkInterval(strips: [1], notched: [1], readsClosely: false, hovering: false) == 2)
+    #expect(MenuBarStripState.checkInterval(strips: [1], notched: [1], readsClosely: false, hovering: true) == 1.0 / 30)
+    #expect(MenuBarStripState.checkInterval(strips: [1], notched: [1], readsClosely: true, hovering: false) == 1.0 / 30)
+    // A menu bar that shows on a display without a strip, such as with automatic hiding off, needs no close reading.
+    var levels = MenuBarStripLevels()
+    #expect(!raisesBar([menuBar(at: 0)], &levels))
+    #expect(!levels.readsClosely)
 }
 
 @Test func menuBarStripWatchesThePointerOnlyWhereMacOSRevealsTheMenuBar() {
@@ -103,4 +202,19 @@ private func raisesBar(_ windows: [[String: Any]], _ levels: inout MenuBarStripL
     #expect(MenuBarStripState.nearsTop(CGPoint(x: -900, y: 5), of: laptop))
     #expect(!MenuBarStripState.nearsTop(CGPoint(x: -900, y: 6), of: laptop))
     #expect(!MenuBarStripState.nearsTop(CGPoint(x: 100, y: 0), of: laptop))
+    // On a display above the laptop.
+    #expect(!MenuBarStripState.nearsTop(CGPoint(x: -900, y: -500), of: laptop))
+    #expect(!MenuBarStripState.nearsTop(CGPoint(x: -900, y: -1), of: laptop))
+}
+
+@Test func menuBarStripStateFindsThePointerOnTheMenuBarOfItsOwnDisplay() {
+    let above = CGRect(x: -1800, y: -1080, width: 1920, height: 1080)
+    let stacked: [CGDirectDisplayID: CGRect] = [1: laptop, 3: above]
+    let windows = [menuBar(at: 0), strip]
+    #expect(MenuBarStripState(windows: windows, displays: stacked, pointer: CGPoint(x: -900, y: -1080)).pointerAtTop == 3)
+    #expect(MenuBarStripState(windows: windows, displays: stacked, pointer: CGPoint(x: -900, y: -500)).pointerAtTop == nil)
+    #expect(MenuBarStripState(windows: windows, displays: stacked, pointer: topEdge).pointerAtTop == 1)
+    #expect(MenuBarStripState(windows: windows, displays: stacked, pointer: topEdge).pointerOnMenuBar == nil)
+    #expect(MenuBarStripState(windows: windows, displays: stacked, pointer: onBand).pointerOnMenuBar == 1)
+    #expect(MenuBarStripState(windows: windows, displays: stacked, pointer: CGPoint(x: -900, y: 50)).pointerOnMenuBar == nil)
 }

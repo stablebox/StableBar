@@ -17,10 +17,14 @@ struct MenuBarStripState: Equatable {
     private(set) var shownMenuBars: Set<CGDirectDisplayID> = []
     /// Displays whose menu bar is sliding in or out, partly above the display's top edge.
     private(set) var slidingMenuBars: Set<CGDirectDisplayID> = []
+    /// The display whose top edge the pointer is at, where macOS reveals the desktop's menu bar.
+    private(set) var pointerAtTop: CGDirectDisplayID?
+    /// The display whose menu bar, resting at the top, the pointer is on below the top edge.
+    private(set) var pointerOnMenuBar: CGDirectDisplayID?
 
     init() {}
 
-    init(windows: [[String: Any]], displays: [CGDirectDisplayID: CGRect]) {
+    init(windows: [[String: Any]], displays: [CGDirectDisplayID: CGRect], pointer: CGPoint? = nil) {
         let statusLevel = Int(CGWindowLevelForKey(.statusWindow))
         let menuBarLevel = Int(CGWindowLevelForKey(.mainMenuWindow))
         for window in windows {
@@ -33,12 +37,17 @@ struct MenuBarStripState: Equatable {
                 let barSized = bounds.height < display.height / 4
                 if layer == menuBarLevel, barSized, bounds.maxY > display.minY + 1 {
                     shownMenuBars.insert(id)
-                    if bounds.minY < display.minY - 1 { slidingMenuBars.insert(id) }
+                    if bounds.minY < display.minY - 1 {
+                        slidingMenuBars.insert(id)
+                    } else if let pointer, bounds.contains(pointer), !Self.nearsTop(pointer, of: display) {
+                        pointerOnMenuBar = id
+                    }
                 }
                 if layer >= statusLevel, window[kCGWindowOwnerName as String] as? String == "MenuBarAgent",
                    bounds.minY >= display.minY - 1, barSized { strips.insert(id) }
             }
         }
+        pointerAtTop = pointer.flatMap { pointer in displays.first { Self.nearsTop(pointer, of: $1) }?.key }
     }
 
     func showsMenuBar(on display: CGDirectDisplayID) -> Bool {
@@ -46,15 +55,15 @@ struct MenuBarStripState: Equatable {
     }
 
     static func nearsTop(_ pointer: CGPoint, of display: CGRect) -> Bool {
-        display.minX <= pointer.x && pointer.x < display.maxX && pointer.y <= display.minY + revealBand
+        display.minX <= pointer.x && pointer.x < display.maxX && display.minY <= pointer.y && pointer.y <= display.minY + revealBand
     }
 
-    /// Checks often while the pointer is on a bar above a strip or a menu bar shows over one, and every
+    /// Checks often while the pointer is on a bar above a strip or the bar's place may soon change, and every
     /// two seconds while a bar sits on a display with a strip or a notch. The strip goes while the lock
     /// screen shows and comes back after it, when the bar lies below it and gets no mouse events.
     static func checkInterval(strips: Set<CGDirectDisplayID>, notched: Set<CGDirectDisplayID>,
-                              shownMenuBars: Set<CGDirectDisplayID>, hovering: Bool) -> TimeInterval? {
-        if hovering || !shownMenuBars.isDisjoint(with: strips) { return 1.0 / 30 }
+                              readsClosely: Bool, hovering: Bool) -> TimeInterval? {
+        if hovering || readsClosely { return 1.0 / 30 }
         return strips.isEmpty && notched.isEmpty ? nil : 2
     }
 }
@@ -69,6 +78,7 @@ final class MenuBarStrip: NSResponder {
     private var levels = MenuBarStripLevels()
     private var timer: Timer?
     private var interval: TimeInterval?
+    private var lastRead: TimeInterval = 0
 
     func update(panels: [CGDirectDisplayID: BarPanel]) {
         for (id, panel) in panels where self.panels[id] !== panel {
@@ -95,8 +105,10 @@ final class MenuBarStrip: NSResponder {
 
     private func refresh() {
         let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
-        let state = MenuBarStripState(windows: windows, displays: panels.keys.reduce(into: [:]) { $0[$1] = CGDisplayBounds($1) })
-        for effect in levels.handle(.read(state, displays: Set(panels.keys), at: ProcessInfo.processInfo.systemUptime)) {
+        let state = MenuBarStripState(windows: windows, displays: panels.keys.reduce(into: [:]) { $0[$1] = CGDisplayBounds($1) },
+                                      pointer: CGEvent(source: nil)?.location)
+        lastRead = ProcessInfo.processInfo.systemUptime
+        for effect in levels.handle(.read(state, displays: Set(panels.keys), at: lastRead)) {
             switch effect {
             case .place(let id, let aboveStrip):
                 let level: NSWindow.Level = aboveStrip ? .aboveMenuBarStrip : .floating
@@ -114,7 +126,7 @@ final class MenuBarStrip: NSResponder {
             panels[id].map { CGRect(x: $0.frame.minX, y: primaryTop - $0.frame.maxY, width: $0.frame.width, height: $0.frame.height)
                 .contains(pointer) } ?? false
         }
-        let interval = MenuBarStripState.checkInterval(strips: levels.strips, notched: notched, shownMenuBars: levels.shownMenuBars,
+        let interval = MenuBarStripState.checkInterval(strips: levels.strips, notched: notched, readsClosely: levels.readsClosely,
                                                        hovering: hovering)
         guard interval != self.interval else { return }
         stop()
@@ -128,10 +140,11 @@ final class MenuBarStrip: NSResponder {
         RunLoop.main.add(timer, forMode: .common)
     }
 
-    /// Reads the window list only where macOS reveals the menu bar, since it costs about a millisecond.
+    /// Reads the window list only at the top edge, where the bar steps aside for the menu bar, since it costs about a
+    /// millisecond, and at least every two seconds while the pointer rests on a bar.
     private func tick() {
         let pointer = CGEvent(source: nil)?.location ?? .zero
-        if interval == 2 || !levels.shownMenuBars.isDisjoint(with: levels.strips)
+        if interval == 2 || levels.readsClosely || ProcessInfo.processInfo.systemUptime - lastRead >= 2
             || levels.strips.contains(where: { MenuBarStripState.nearsTop(pointer, of: CGDisplayBounds($0)) }) {
             refresh()
         } else {
