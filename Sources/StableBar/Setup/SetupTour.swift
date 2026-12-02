@@ -1017,7 +1017,7 @@ struct SetupTourView: View {
                 .padding(.bottom, 16)
             VStack(spacing: 10) {
                 if session.preferences.widgetSets.contains(.meetings) && session.preferences.deferMeetings {
-                    Label("Meetings stays off. Turn it on in Settings → Bar when you're ready to allow Calendar access.", systemImage: "calendar")
+                    Label("Meetings stays off. Turn it on in Settings → Widgets when you're ready to allow Calendar access.", systemImage: "calendar")
                         .font(.system(size: 12.5)).foregroundStyle(glass.ink.opacity(0.62))
                         .fixedSize(horizontal: false, vertical: true)
                 }

@@ -65,7 +65,7 @@ struct BarInspector: View {
                              : "Group of \(groupMembers(group).map { names[$0.id] ?? $0.id }.formatted(.list(type: .and)))")
                     }
                 } else {
-                    header(Image(systemName: "menubar.rectangle").font(.system(size: 18)), title: "Bar") { Text("The strip itself") }
+                    header(Image(systemName: "display.2").font(.system(size: 18)), title: "Screens") { Text("Shared or per-screen bar") }
                 }
             }
             .padding(.horizontal, 20)
