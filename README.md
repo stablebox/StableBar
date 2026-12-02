@@ -126,14 +126,19 @@ Change content, appearance and behavior in Settings, with undo and redo. Or edit
 
 ## Contributing
 
+<!-- contributors:start -->
 <p>
   <a href="https://github.com/M4n0x"><img src="https://github.com/M4n0x.png?size=96" width="48" height="48" alt="M4n0x"></a>
   <a href="https://github.com/Seb-GRAF"><img src="https://github.com/Seb-GRAF.png?size=96" width="48" height="48" alt="Seb-GRAF"></a>
   <a href="https://github.com/Jonathanm10"><img src="https://github.com/Jonathanm10.png?size=96" width="48" height="48" alt="Jonathanm10"></a>
   <a href="https://github.com/albucci"><img src="https://github.com/albucci.png?size=96" width="48" height="48" alt="albucci"></a>
+  <a href="https://github.com/MaHofseth"><img src="https://github.com/MaHofseth.png?size=96" width="48" height="48" alt="MaHofseth"></a>
+  <a href="https://github.com/cassiozen"><img src="https://github.com/cassiozen.png?size=96" width="48" height="48" alt="cassiozen"></a>
   <a href="https://github.com/amar9elbeg"><img src="https://github.com/amar9elbeg.png?size=96" width="48" height="48" alt="amar9elbeg"></a>
   <a href="https://github.com/sailedev"><img src="https://github.com/sailedev.png?size=96" width="48" height="48" alt="sailedev"></a>
+  <a href="https://github.com/khatami10"><img src="https://github.com/khatami10.png?size=96" width="48" height="48" alt="khatami10"></a>
 </p>
+<!-- contributors:end -->
 
 Built by [Sebastien Graf](https://github.com/Seb-GRAF) and [Steve Mendes Reis](https://github.com/M4n0x), with help from [everyone who has contributed](https://github.com/stablebox/StableBar/graphs/contributors).
 
