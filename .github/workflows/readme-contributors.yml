@@ -49,6 +49,9 @@ jobs:
             --json number,headRefOid,isCrossRepository,body --jq '.[] | select((.isCrossRepository | not)
               and (.body // "" | contains("<!-- readme-contributors-workflow -->"))) | "\(.number) \(.headRefOid)"' \
             > "$RUNNER_TEMP/prs"
+          # The pull-request job tells these closures from a maintainer's by the marker.
+          note=$'<!-- readme-contributors-workflow-closed -->\n'
+          note+="The README already shows GitHub's contributors list, so this pull request is no longer needed."
           while read -r -u 3 number head; do
             # Commits someone else wrote or committed, as in the pull-request job.
             others=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$head" --jq '[.commits[]
@@ -65,7 +68,7 @@ jobs:
               continue
             fi
             gh pr close "$number" --repo "$GITHUB_REPOSITORY" \
-              --comment "The README already shows GitHub's contributors list, so this pull request is no longer needed."
+              --comment "$note"
           done 3< "$RUNNER_TEMP/prs"
 
   pull-request:
@@ -151,10 +154,13 @@ jobs:
               "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "HEAD:refs/heads/$BRANCH"
           fi
           # A maintainer who closed the pull request for this very commit said no to it; a new list
-          # makes a new commit and asks again.
+          # makes a new commit and asks again. The check job's own closures carry a marker.
           if [[ -n "$kept" ]] && [[ "$(REMOTE="$remote" gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" \
-            --state closed --json headRefOid,body --jq 'map(select(.headRefOid == env.REMOTE
-              and (.body // "" | contains("<!-- readme-contributors-workflow -->")))) | length')" != 0 ]]; then
+            --base "$BASE" --state closed --json headRefOid,isCrossRepository,body,comments \
+            --jq 'map(select((.isCrossRepository | not) and .headRefOid == env.REMOTE
+              and (.body // "" | contains("<!-- readme-contributors-workflow -->"))
+              and (any(.comments[]; .body | contains("<!-- readme-contributors-workflow-closed -->")) | not)))
+              | length')" != 0 ]]; then
             echo "The pull request for this list was closed; not opening it again."
           elif (( ours == 0 )); then
             gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file - <<'EOF'
