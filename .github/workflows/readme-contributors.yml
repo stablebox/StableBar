@@ -58,6 +58,12 @@ jobs:
               echo "::warning::#$number has commits this workflow didn't make; leaving it open."
               continue
             fi
+            # Narrows the window for a push made since the check; gh pr close can't require a head.
+            current=$(gh pr view "$number" --repo "$GITHUB_REPOSITORY" --json headRefOid --jq .headRefOid)
+            if [[ "$current" != "$head" ]]; then
+              echo "::warning::#$number changed during the check; leaving it open."
+              continue
+            fi
             gh pr close "$number" --repo "$GITHUB_REPOSITORY" \
               --comment "The README already shows GitHub's contributors list, so this pull request is no longer needed."
           done 3< "$RUNNER_TEMP/prs"
