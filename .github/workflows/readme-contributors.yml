@@ -104,14 +104,23 @@ jobs:
             exit 1
           fi
           remote=""
+          files=""
           if git fetch --depth 1 origin "refs/heads/$BRANCH" 2>/dev/null; then
             remote=$(git rev-parse FETCH_HEAD)
+            # The files the branch changes from the base, then how many of its commits someone else made.
+            compare=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$remote" --jq '([.files[].filename] | join(" ")),
+              ([.commits[] | select(.commit.author.email != "41898282+github-actions[bot]@users.noreply.github.com")]
+                | length)')
+            files=$(sed -n 1p <<< "$compare")
+            others=$(sed -n 2p <<< "$compare")
+            if [[ "$others" != 0 ]]; then
+              echo "::error::$BRANCH has commits this workflow didn't make; leaving it alone."
+              exit 1
+            fi
           fi
           # A branch whose whole change from the base is this README keeps its commit and its checks.
           # Anything else is rebuilt, and the lease keeps a push made meanwhile.
-          if [[ -n "$remote" ]] && git diff --quiet FETCH_HEAD -- README.md \
-            && [[ "$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$remote" \
-              --jq '[.files[].filename] | join(" ")')" == README.md ]]; then
+          if [[ -n "$remote" && "$files" == README.md ]] && git diff --quiet FETCH_HEAD -- README.md; then
             echo "$BRANCH already has this list."
           else
             git add README.md
