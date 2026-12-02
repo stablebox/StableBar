@@ -71,7 +71,9 @@ jobs:
   pull-request:
     name: Open the pull request
     needs: check
-    if: needs.check.outputs.changed == 'true' && vars.RELEASE_APP_CLIENT_ID != ''
+    if: >-
+      needs.check.outputs.changed == 'true' && vars.RELEASE_APP_CLIENT_ID != ''
+      && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     # The release app's key lives in this environment. A pull request opened with GITHUB_TOKEN
     # starts no workflows, so its required checks would never run.
     environment: release
@@ -137,8 +139,10 @@ jobs:
           fi
           # A branch whose whole change from the base is this README keeps its commit and its checks.
           # Anything else is rebuilt, and the lease keeps a push made meanwhile.
+          kept=""
           if [[ -n "$remote" && "$files" == README.md ]] && git diff --quiet FETCH_HEAD -- README.md; then
             echo "$BRANCH already has this list."
+            kept=1
           else
             git add README.md
             git -c user.name='github-actions[bot]' \
@@ -146,7 +150,13 @@ jobs:
             git push --force-with-lease="refs/heads/$BRANCH:$remote" \
               "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "HEAD:refs/heads/$BRANCH"
           fi
-          if (( ours == 0 )); then
+          # A maintainer who closed the pull request for this very commit said no to it; a new list
+          # makes a new commit and asks again.
+          if [[ -n "$kept" ]] && [[ "$(REMOTE="$remote" gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" \
+            --state closed --json headRefOid,body --jq 'map(select(.headRefOid == env.REMOTE
+              and (.body // "" | contains("<!-- readme-contributors-workflow -->")))) | length')" != 0 ]]; then
+            echo "The pull request for this list was closed; not opening it again."
+          elif (( ours == 0 )); then
             gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file - <<'EOF'
           <!-- readme-contributors-workflow -->
           ## Problem
