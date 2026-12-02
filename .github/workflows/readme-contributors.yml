@@ -45,12 +45,22 @@ jobs:
           BRANCH: readme-contributors
         run: |
           # Only pull requests this workflow opened carry the marker; --head also matches forks.
-          for number in $(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base "$BASE" --state open \
-            --json number,isCrossRepository,body --jq '.[] | select((.isCrossRepository | not)
-              and (.body // "" | contains("<!-- readme-contributors-workflow -->"))) | .number'); do
+          gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base "$BASE" --state open \
+            --json number,headRefOid,isCrossRepository,body --jq '.[] | select((.isCrossRepository | not)
+              and (.body // "" | contains("<!-- readme-contributors-workflow -->"))) | "\(.number) \(.headRefOid)"' \
+            > "$RUNNER_TEMP/prs"
+          while read -r -u 3 number head; do
+            # Commits someone else wrote or committed, as in the pull-request job.
+            others=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$head" --jq '[.commits[]
+              | select([.commit.author.email, .commit.committer.email]
+                | any(. != "41898282+github-actions[bot]@users.noreply.github.com"))] | length')
+            if [[ "$others" != 0 ]]; then
+              echo "::warning::#$number has commits this workflow didn't make; leaving it open."
+              continue
+            fi
             gh pr close "$number" --repo "$GITHUB_REPOSITORY" \
               --comment "The README already shows GitHub's contributors list, so this pull request is no longer needed."
-          done
+          done 3< "$RUNNER_TEMP/prs"
 
   pull-request:
     name: Open the pull request
