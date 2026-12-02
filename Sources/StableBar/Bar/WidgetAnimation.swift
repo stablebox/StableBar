@@ -180,6 +180,7 @@ struct WorkspaceConfiguration: Decodable, Sendable {
     var layoutGlyphs: [String: String]?
     var hideApps: [String]?
     var hideWorkspaces: [String]?
+    var order: [String]?
     var showEmpty: Bool?
     var showApps: Bool?
     var windows: Bool?
@@ -197,6 +198,7 @@ struct WorkspaceConfiguration: Decodable, Sendable {
         case indicator, indicatorStyle, style, focusedStyle, visibleStyle, emptyStyle, appStyle, focusedAppStyle, visibleAppStyle
         case focusedWindowStyle
         case appGlyphs, layoutGlyphs, hideApps, hideWorkspaces, showEmpty, showApps, windows, titleLength, magnification, badges
+        case order
     }
 
     init(from decoder: Decoder) throws {
@@ -207,6 +209,7 @@ struct WorkspaceConfiguration: Decodable, Sendable {
         layoutGlyphs = try values.decodeIfPresent([String: String].self, forKey: .layoutGlyphs)
         hideApps = try values.decodeIfPresent([String].self, forKey: .hideApps)
         hideWorkspaces = try values.decodeIfPresent([String].self, forKey: .hideWorkspaces)
+        order = try values.decodeIfPresent([String].self, forKey: .order)
         showEmpty = try values.decodeIfPresent(Bool.self, forKey: .showEmpty)
         showApps = try values.decodeIfPresent(Bool.self, forKey: .showApps)
         windows = try values.decodeIfPresent(Bool.self, forKey: .windows)

@@ -278,8 +278,8 @@ final class WorkspaceStore {
         self.workspaceNotificationCenter = workspaceNotificationCenter
     }
 
-    func workspaces(on monitor: Int, showEmpty: Bool, hideApps: [String] = [], hideWorkspaces: [String] = []) -> [Workspace] {
-        WorkspaceFilter(monitor: monitor, showEmpty: showEmpty, hideApps: hideApps, hideWorkspaces: hideWorkspaces).apply(to: workspaces)
+    func workspaces(on monitor: Int, showEmpty: Bool, hideApps: [String] = [], hideWorkspaces: [String] = [], order: [String] = []) -> [Workspace] {
+        WorkspaceFilter(monitor: monitor, showEmpty: showEmpty, hideApps: hideApps, hideWorkspaces: hideWorkspaces, order: order).apply(to: workspaces)
     }
 
     /// Retain the same subscription while either workspaces or presentation needs it.

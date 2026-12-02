@@ -694,6 +694,17 @@ private func calls(_ log: URL) -> [Substring] {
     #expect(workspaceStore.workspaces(on: 1, showEmpty: true, hideApps: hidden).map(\.name) == ["1", "2", "S", "T"])
 }
 
+@Test @MainActor func workspaceOrderPutsNamedWorkspacesFirst() {
+    let workspaceStore = WorkspaceStore()
+    workspaceStore.workspaces = ["Z", "X", "C", "V", "B", "N", "M"].map {
+        Workspace(name: $0, isFocused: false, isVisible: false, monitor: 1)
+    }
+    let keyboard = ["Z", "X", "C", "V", "B", "N", "M"]
+    #expect(workspaceStore.workspaces(on: 1, showEmpty: true, order: keyboard).map(\.name) == keyboard)
+    #expect(workspaceStore.workspaces(on: 1, showEmpty: true, order: ["M", "C", "Q"]).map(\.name)
+        == ["M", "C", "Z", "X", "V", "B", "N"])
+}
+
 @Test @MainActor func workspaceRowGrowsWhenAnEmptyWorkspaceAppears() throws {
     let workspaceStore = WorkspaceStore()
     workspaceStore.workspaces = [

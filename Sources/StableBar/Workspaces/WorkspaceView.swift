@@ -24,7 +24,8 @@ struct WorkspaceView: View {
         let workspaces = workspaceStore.workspaces(on: monitor,
             showEmpty: configuration?.showEmpty == true
                 || (workspaceStore.source.supportsWindowMoves && workspaceStore.windowDrag.active != nil),
-            hideApps: configuration?.hideApps ?? [], hideWorkspaces: configuration?.hideWorkspaces ?? [])
+            hideApps: configuration?.hideApps ?? [], hideWorkspaces: configuration?.hideWorkspaces ?? [],
+            order: configuration?.order ?? [])
         let indicator = configuration?.indicator ?? .background
         HStack(spacing: appearance.spacing) {
             ForEach(workspaces) { workspace in

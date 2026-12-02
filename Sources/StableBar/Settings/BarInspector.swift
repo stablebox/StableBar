@@ -519,6 +519,12 @@ struct BarInspector: View {
                                        for: widget.id)
                         }
                     }
+                    SettingRow(title: "Workspace order", hint: "Names in the order to show, separated by commas. Others follow in the source's order.") {
+                        NameListField(title: "Workspace order", prompt: "Z, X, C, V, B, N, M", names: widget.workspace?.order ?? []) {
+                            editor.set(["workspace": .object(["order": $0.isEmpty ? .null : .array($0.map(ConfigurationValue.string))])],
+                                       for: widget.id)
+                        }
+                    }
                     if widget.workspace?.windows == true {
                         let length = Binding(get: { Double(widget.workspace?.titleLength ?? 0) }, set: {
                             editor.set(["workspace": .object(["titleLength": .number($0)])], for: widget.id)

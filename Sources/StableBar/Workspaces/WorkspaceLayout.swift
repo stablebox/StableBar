@@ -6,15 +6,23 @@ struct WorkspaceFilter: Hashable {
     let showEmpty: Bool
     var hideApps: [String] = []
     var hideWorkspaces: [String] = []
+    var order: [String] = []
 
     func apply(to workspaces: [Workspace]) -> [Workspace] {
-        workspaces.compactMap { workspace in
+        let shown: [Workspace] = workspaces.compactMap { workspace -> Workspace? in
             guard shows(workspace) else { return nil }
             var workspace = workspace
             workspace.apps.removeAll(where: hides)
             workspace.windows.removeAll { hides($0.app) }
             return workspace
         }
+        guard !order.isEmpty else { return shown }
+        var seen = Set<String>()
+        let listed = order.compactMap { name -> Workspace? in
+            guard seen.insert(name).inserted else { return nil }
+            return shown.first { $0.name == name }
+        }
+        return listed + shown.filter { !seen.contains($0.name) }
     }
 
     /// Whether no workspace is shown, without filtering their apps and windows.
