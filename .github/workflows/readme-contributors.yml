@@ -155,12 +155,17 @@ jobs:
           fi
           # A maintainer who closed the pull request for this very commit said no to it; a new list
           # makes a new commit and asks again. The check job's own closures carry a marker.
-          if [[ -n "$kept" ]] && [[ "$(REMOTE="$remote" gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" \
-            --base "$BASE" --state closed --json headRefOid,isCrossRepository,body,comments \
-            --jq 'map(select((.isCrossRepository | not) and .headRefOid == env.REMOTE
-              and (.body // "" | contains("<!-- readme-contributors-workflow -->"))
-              and (any(.comments[]; .body | contains("<!-- readme-contributors-workflow-closed -->")) | not)))
-              | length')" != 0 ]]; then
+          vetoed=0
+          if [[ -n "$kept" ]]; then
+            # An assignment, so a failed lookup stops the job instead of reading as a veto.
+            vetoed=$(REMOTE="$remote" gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" \
+              --base "$BASE" --state closed --json headRefOid,isCrossRepository,body,comments \
+              --jq 'map(select((.isCrossRepository | not) and .headRefOid == env.REMOTE
+                and (.body // "" | contains("<!-- readme-contributors-workflow -->"))
+                and (any(.comments[]; .body | contains("<!-- readme-contributors-workflow-closed -->")) | not)))
+                | length')
+          fi
+          if [[ "$vetoed" != 0 ]]; then
             echo "The pull request for this list was closed; not opening it again."
           elif (( ours == 0 )); then
             gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file - <<'EOF'
