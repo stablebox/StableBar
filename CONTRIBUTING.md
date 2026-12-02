@@ -104,6 +104,8 @@ Reviews are requested automatically from the people listed in [CODEOWNERS](.gith
 
 Open community pull requests are followed up on daily by [Community PR follow-up](.github/workflows/community-pr-followup.yml). A pull request waiting on its author (failing checks, merge conflicts, requested changes or unresolved threads) gets `waiting-for-author` and a check-in after 7 days, and closes automatically 7 days later without an update (drafts get 14 days before a check-in and 14 days after). A ready pull request waiting on maintainers (review, `visual-ok` or first-time CI approval) never closes automatically; after 4 days it gets `needs-review` and reminds maintainers. Add `keep-open` to pause follow-ups on a pull request.
 
+The contributors' avatars in the [README](README.md#contributing) come from GitHub's contributors list. Every Monday, [README contributors](.github/workflows/readme-contributors.yml) compares them and, when the list changed, opens a pull request from the `readme-contributors` branch. To count a second account under someone's first, or leave out an automation account, edit `ALIASES` or `EXCLUDED` in [readme-contributors.mjs](.github/scripts/readme-contributors.mjs) rather than the README.
+
 [DECISIONS.md](DECISIONS.md) lists the lasting decisions about releases, reviews and code. A pull request that sets a new rule or policy adds an entry there.
 
 ## Commits and releases
