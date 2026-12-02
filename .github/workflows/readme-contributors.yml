@@ -107,10 +107,11 @@ jobs:
           files=""
           if git fetch --depth 1 origin "refs/heads/$BRANCH" 2>/dev/null; then
             remote=$(git rev-parse FETCH_HEAD)
-            # The files the branch changes from the base, then how many of its commits someone else made.
+            # The files the branch changes from the base, then how many of its commits someone else
+            # wrote or committed: an amended commit keeps its author but not its committer.
             compare=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$remote" --jq '([.files[].filename] | join(" ")),
-              ([.commits[] | select(.commit.author.email != "41898282+github-actions[bot]@users.noreply.github.com")]
-                | length)')
+              ([.commits[] | select([.commit.author.email, .commit.committer.email]
+                | any(. != "41898282+github-actions[bot]@users.noreply.github.com"))] | length)')
             files=$(sed -n 1p <<< "$compare")
             others=$(sed -n 2p <<< "$compare")
             if [[ "$others" != 0 ]]; then
