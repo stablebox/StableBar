@@ -49,9 +49,7 @@ jobs:
             --json number,headRefOid,isCrossRepository,body --jq '.[] | select((.isCrossRepository | not)
               and (.body // "" | contains("<!-- readme-contributors-workflow -->"))) | "\(.number) \(.headRefOid)"' \
             > "$RUNNER_TEMP/prs"
-          # The pull-request job tells these closures from a maintainer's by the marker.
-          note=$'<!-- readme-contributors-workflow-closed -->\n'
-          note+="The README already shows GitHub's contributors list, so this pull request is no longer needed."
+          note="The README already shows GitHub's contributors list, so this pull request is no longer needed."
           while read -r -u 3 number head; do
             # Commits someone else wrote or committed, as in the pull-request job.
             others=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$head" --jq '[.commits[]
@@ -154,16 +152,29 @@ jobs:
               "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "HEAD:refs/heads/$BRANCH"
           fi
           # A maintainer who closed the pull request for this very commit said no to it; a new list
-          # makes a new commit and asks again. The check job's own closures carry a marker.
+          # makes a new commit and asks again. The check job closes with GITHUB_TOKEN, whose closures
+          # GitHub records as the github-actions bot's, so only the latest closure's actor counts.
           vetoed=0
           if [[ -n "$kept" ]]; then
-            # An assignment, so a failed lookup stops the job instead of reading as a veto.
-            vetoed=$(REMOTE="$remote" gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" \
-              --base "$BASE" --state closed --json headRefOid,isCrossRepository,body,comments \
-              --jq 'map(select((.isCrossRepository | not) and .headRefOid == env.REMOTE
-                and (.body // "" | contains("<!-- readme-contributors-workflow -->"))
-                and (any(.comments[]; .body | contains("<!-- readme-contributors-workflow-closed -->")) | not)))
-                | length')
+            # Assignments, so a failed lookup stops the job instead of reading as a veto or its absence.
+            closed=$(REMOTE="$remote" gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base "$BASE" \
+              --state closed --json number,headRefOid,isCrossRepository,body \
+              --jq '.[] | select((.isCrossRepository | not) and .headRefOid == env.REMOTE
+                and (.body // "" | contains("<!-- readme-contributors-workflow -->"))) | .number')
+            for number in $closed; do
+              # shellcheck disable=SC2016 # GraphQL variables, not shell ones.
+              closer=$(gh api graphql -F owner="${GITHUB_REPOSITORY%/*}" -F name="${GITHUB_REPOSITORY#*/}" \
+                -F number="$number" -f query='query($owner: String!, $name: String!, $number: Int!) {
+                  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+                    timelineItems(itemTypes: CLOSED_EVENT, last: 1) {
+                      nodes { ... on ClosedEvent { actor { __typename login } } } } } } }' \
+                --jq '.data.repository.pullRequest.timelineItems.nodes[0].actor
+                  | if .__typename == "Bot" and (.login == "github-actions" or .login == "github-actions[bot]")
+                    then "workflow" else "someone" end')
+              if [[ "$closer" != workflow ]]; then
+                vetoed=1
+              fi
+            done
           fi
           if [[ "$vetoed" != 0 ]]; then
             echo "The pull request for this list was closed; not opening it again."
