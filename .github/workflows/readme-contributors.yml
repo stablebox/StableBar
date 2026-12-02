@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      pull-requests: write
     outputs:
       changed: ${{ steps.compare.outputs.result }}
     steps:
@@ -36,6 +37,18 @@ jobs:
           script: |
             const { updateReadme } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/readme-contributors.mjs`);
             return String(await updateReadme({ github, context, core }));
+      - name: Close a pull request the README no longer needs
+        if: steps.compare.outputs.result == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: readme-contributors
+        run: |
+          # --head matches a fork's branch of the same name too.
+          for number in $(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open \
+            --json number,isCrossRepository --jq '.[] | select(.isCrossRepository | not) | .number'); do
+            gh pr close "$number" --repo "$GITHUB_REPOSITORY" \
+              --comment "The README already shows GitHub's contributors list, so this pull request is no longer needed."
+          done
 
   pull-request:
     name: Open the pull request
@@ -74,16 +87,29 @@ jobs:
           BRANCH: readme-contributors
           TITLE: "docs: update the contributors' avatars in the README"
         run: |
-          # An open pull request that already shows this list keeps its commit and its checks.
-          if git fetch --depth 1 origin "$BRANCH" 2>/dev/null && git diff --quiet FETCH_HEAD -- README.md; then
+          if git diff --quiet -- README.md; then
+            echo "$BASE caught up since the comparison."
+            exit 0
+          fi
+          remote=""
+          if git fetch --depth 2 origin "refs/heads/$BRANCH" 2>/dev/null; then
+            remote=$(git rev-parse FETCH_HEAD)
+          fi
+          # A branch whose last commit changes only the README to this list keeps its commit and its
+          # checks. Anything else is rebuilt, and the lease keeps a push made meanwhile.
+          if [[ -n "$remote" ]] && git diff --quiet FETCH_HEAD -- README.md \
+            && [[ "$(git diff --name-only FETCH_HEAD~1 FETCH_HEAD)" == README.md ]]; then
             echo "$BRANCH already has this list."
           else
             git add README.md
             git -c user.name='github-actions[bot]' \
               -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "$TITLE"
-            git push --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "HEAD:refs/heads/$BRANCH"
+            git push --force-with-lease="refs/heads/$BRANCH:$remote" \
+              "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "HEAD:refs/heads/$BRANCH"
           fi
-          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base "$BASE" --state open --json number --jq 'length')
+          # --head matches a fork's branch of the same name too.
+          open=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base "$BASE" --state open \
+            --json isCrossRepository --jq 'map(select(.isCrossRepository | not)) | length')
           if [[ "$open" == 0 ]]; then
             gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file - <<'EOF'
           ## Problem
