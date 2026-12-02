@@ -122,6 +122,34 @@ jobs:
             echo "::error::A pull request this workflow didn't open uses the $BRANCH branch; leaving it alone."
             exit 1
           fi
+          # A maintainer who closed a pull request proposing these avatars said no to them, even if the
+          # branch was rebuilt since; a different list asks again. The check job closes with
+          # GITHUB_TOKEN, which GitHub records as the github-actions bot, so the latest closer decides.
+          avatars() { sed -n '/<!-- contributors:start -->/,/<!-- contributors:end -->/p'; }
+          proposed=$(avatars < README.md)
+          # Assignments, so a failed lookup stops the job instead of reading as a veto or its absence.
+          closed=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base "$BASE" --state closed \
+            --limit 100 --json number,headRefOid,isCrossRepository,mergedAt,body \
+            --jq '.[] | select((.isCrossRepository | not) and .mergedAt == null
+              and (.body // "" | contains("<!-- readme-contributors-workflow -->"))) | "\(.number) \(.headRefOid)"')
+          while read -r -u 3 number head; do
+            [[ -n "$number" ]] || continue
+            readme=$(gh api "repos/$GITHUB_REPOSITORY/contents/README.md?ref=$head" -H "Accept: application/vnd.github.raw")
+            [[ "$(avatars <<< "$readme")" == "$proposed" ]] || continue
+            # shellcheck disable=SC2016 # GraphQL variables, not shell ones.
+            closer=$(gh api graphql -F owner="${GITHUB_REPOSITORY%/*}" -F name="${GITHUB_REPOSITORY#*/}" \
+              -F number="$number" -f query='query($owner: String!, $name: String!, $number: Int!) {
+                repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+                  timelineItems(itemTypes: CLOSED_EVENT, last: 1) {
+                    nodes { ... on ClosedEvent { actor { __typename login } } } } } } }' \
+              --jq '.data.repository.pullRequest.timelineItems.nodes[0].actor
+                | if .__typename == "Bot" and (.login == "github-actions" or .login == "github-actions[bot]")
+                  then "workflow" else "someone" end')
+            if [[ "$closer" != workflow ]]; then
+              echo "#$number, which proposed this list, was closed by a maintainer; not proposing it again."
+              exit 0
+            fi
+          done 3<<< "$closed"
           remote=""
           files=""
           if git fetch --depth 1 origin "refs/heads/$BRANCH" 2>/dev/null; then
@@ -140,10 +168,8 @@ jobs:
           fi
           # A branch whose whole change from the base is this README keeps its commit and its checks.
           # Anything else is rebuilt, and the lease keeps a push made meanwhile.
-          kept=""
           if [[ -n "$remote" && "$files" == README.md ]] && git diff --quiet FETCH_HEAD -- README.md; then
             echo "$BRANCH already has this list."
-            kept=1
           else
             git add README.md
             git -c user.name='github-actions[bot]' \
@@ -151,34 +177,7 @@ jobs:
             git push --force-with-lease="refs/heads/$BRANCH:$remote" \
               "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "HEAD:refs/heads/$BRANCH"
           fi
-          # A maintainer who closed the pull request for this very commit said no to it; a new list
-          # makes a new commit and asks again. The check job closes with GITHUB_TOKEN, whose closures
-          # GitHub records as the github-actions bot's, so only the latest closure's actor counts.
-          vetoed=0
-          if [[ -n "$kept" ]]; then
-            # Assignments, so a failed lookup stops the job instead of reading as a veto or its absence.
-            closed=$(REMOTE="$remote" gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base "$BASE" \
-              --state closed --json number,headRefOid,isCrossRepository,body \
-              --jq '.[] | select((.isCrossRepository | not) and .headRefOid == env.REMOTE
-                and (.body // "" | contains("<!-- readme-contributors-workflow -->"))) | .number')
-            for number in $closed; do
-              # shellcheck disable=SC2016 # GraphQL variables, not shell ones.
-              closer=$(gh api graphql -F owner="${GITHUB_REPOSITORY%/*}" -F name="${GITHUB_REPOSITORY#*/}" \
-                -F number="$number" -f query='query($owner: String!, $name: String!, $number: Int!) {
-                  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-                    timelineItems(itemTypes: CLOSED_EVENT, last: 1) {
-                      nodes { ... on ClosedEvent { actor { __typename login } } } } } } }' \
-                --jq '.data.repository.pullRequest.timelineItems.nodes[0].actor
-                  | if .__typename == "Bot" and (.login == "github-actions" or .login == "github-actions[bot]")
-                    then "workflow" else "someone" end')
-              if [[ "$closer" != workflow ]]; then
-                vetoed=1
-              fi
-            done
-          fi
-          if [[ "$vetoed" != 0 ]]; then
-            echo "The pull request for this list was closed; not opening it again."
-          elif (( ours == 0 )); then
+          if (( ours == 0 )); then
             gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file - <<'EOF'
           <!-- readme-contributors-workflow -->
           ## Problem
