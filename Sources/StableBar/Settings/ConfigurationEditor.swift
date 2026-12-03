@@ -110,6 +110,17 @@ final class ConfigurationEditor {
         catch { self.error = errorMessage(error) }
     }
 
+    /// Names `group`, or removes its name when `name` is blank. The name isn't part of the look, so it's saved for every
+    /// theme rather than as an edit of the selected one.
+    func renameGroup(_ group: String, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty {
+            change([ConfigurationEdit(action: .groups, properties: [group: .object(["name": .string(name)])])])
+        } else if store.configuration?.groups[group]?.name != nil {
+            change([ConfigurationEdit(action: .unset, properties: ["groups": .object([group: .object(["name": .null])])])])
+        }
+    }
+
     func showPackage(_ id: String) {
         finishEditing()
         searchTarget = nil

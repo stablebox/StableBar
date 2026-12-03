@@ -575,3 +575,65 @@ private let row = #"""
     let edits = ThemeEdits(main: main, themeID: "clear")
     #expect(edits.everyTheme.map(\.path) == [["groups", "status", "style", "cornerRadius"]])
 }
+
+@MainActor @Test func renamingAGroupSavesItsNameInOneUndoStepAndClearingRemovesIt() throws {
+    let bar = try GroupingFixture(row)
+    defer { bar.close() }
+    let editor = ConfigurationEditor(store: bar.store)
+    editor.group("a", .groupWith("b"))
+    editor.renameGroup("group", to: "  Status ")
+    #expect(editor.error == nil)
+    #expect(bar.store.configuration?.groups["group"]?.name == "Status")
+    let saved = try bar.fixture.document()["groups"]?.decoded([String: [String: ConfigurationValue]].self)
+    #expect(saved?["group"]?["name"] == .string("Status"))
+    editor.undo()
+    #expect(bar.store.configuration?.groups["group"] != nil)
+    #expect(bar.store.configuration?.groups["group"]?.name == nil)
+    editor.renameGroup("group", to: "Status")
+    editor.renameGroup("group", to: "   ")
+    #expect(bar.store.configuration?.groups["group"]?.name == nil)
+    editor.renameGroup("group", to: "")
+    #expect(editor.error == nil)
+    editor.renameGroup("group", to: "Status")
+    editor.ungroup("group")
+    #expect(try bar.fixture.document()["groups"] == nil)
+}
+
+@MainActor @Test func renamingAThemesGroupKeepsTheNameOutOfTheThemesEdits() throws {
+    let bar = try GroupingFixture(#"{"widgets":[{"id":"clock","type":"clock","position":"right"}]}"#)
+    defer { bar.close() }
+    _ = try bar.fixture.theme(##"{"groups":{"time":{"style":{"background":"#000000"},"members":[{"type":"clock"}]}}}"##)
+    try bar.fixture.write(#"{"theme":{"id":"test-theme","version":"1"},"widgets":[{"id":"clock","type":"clock","position":"right"}]}"#,
+                          to: bar.fixture.url)
+    bar.store.configurationStore.reloadConfiguration()
+    let editor = ConfigurationEditor(store: bar.store)
+    editor.renameGroup("time", to: "Time")
+    #expect(editor.error == nil)
+    #expect(bar.store.configuration?.groups["time"]?.name == "Time")
+    #expect(bar.store.configuration?.groups["time"]?.style.background != nil)
+    let document = try bar.fixture.document()
+    #expect(document["groups"] == .object(["time": .object(["name": .string("Time")])]))
+    #expect(document["profiles"] == nil)
+    #expect(ThemeEdits(main: document, themeID: "test-theme").everyTheme.isEmpty)
+}
+
+@MainActor @Test func renamingAGroupWhileEditingAProfileKeepsTheNameInThatProfile() throws {
+    let bar = try GroupingFixture(#"""
+    {"profiles":[{"name":"work","when":{"app":"com.example.never"},"configuration":{}}],"widgets":[
+      {"id":"a","type":"text","text":"A","position":"right"},
+      {"id":"b","type":"text","text":"B","position":"right"}
+    ]}
+    """#)
+    defer { bar.close() }
+    let editor = ConfigurationEditor(store: bar.store)
+    editor.editBar(for: "work")
+    editor.group("a", .groupWith("b"))
+    editor.renameGroup("group", to: "Work")
+    #expect(editor.error == nil)
+    let document = try bar.fixture.document()
+    #expect(document["groups"] == nil)
+    let configuration = try document["profiles"]?.decoded([[String: ConfigurationValue]].self).first?["configuration"]?
+        .decoded([String: ConfigurationValue].self)
+    let groups = try configuration?["groups"]?.decoded([String: [String: ConfigurationValue]].self)
+    #expect(groups?["group"]?["name"] == .string("Work"))
+}
