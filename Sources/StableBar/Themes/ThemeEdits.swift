@@ -119,11 +119,14 @@ struct ThemeEdits {
                                 widgets: nil, theme: theme).filter {
             !($0.path.first == "groups" && $0.path.last == "members" && $0.value == .array([]) && $0.themeValue == nil)
         }
-        let definitions = (try? main["widgets"]?.decoded([[String: ConfigurationValue]].self)) ?? []
+        // Where an edit of a widget finds its definition: the main file's widgets, then each profile's, the first one winning.
+        let profileConfigurations = ((try? main["profiles"]?.decoded([[String: ConfigurationValue]].self)) ?? [])
+            .compactMap { try? $0["configuration"]?.decoded([String: ConfigurationValue].self) }
+        let definitions = ([main] + profileConfigurations).flatMap { (try? $0["widgets"]?.decoded([[String: ConfigurationValue]].self)) ?? [] }
         let overrides = (try? main["widgetOverrides"]?.decoded([String: [String: ConfigurationValue]].self)) ?? [:]
         var own: [String: [String: ConfigurationValue]] = [:]
         for definition in definitions {
-            if case let .string(id)? = definition["id"] { own[id] = definition }
+            if case let .string(id)? = definition["id"], own[id] == nil { own[id] = definition }
         }
         for (id, override) in overrides { own[id, default: [:]].merge(override) { $1.overriding($0) } }
         let layouts = own.compactMapValues { $0["layout"].map(layoutRemovingColors) }.filter { $0.value.colors > 0 }
