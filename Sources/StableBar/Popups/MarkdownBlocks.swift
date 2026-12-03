@@ -10,9 +10,14 @@ enum MarkdownBlock: Equatable {
     case code(String)
     case table(header: [String], rows: [[String]])
 
-    /// The blocks of `markdown`. A code fence that isn't closed yet, as while an answer arrives, runs to the end, and a
-    /// table shows as text until its second line marks it as one.
-    static func blocks(_ markdown: String) -> [MarkdownBlock] {
+    /// How many blockquotes deep a quote draws. Each level draws the view again inside the last, so text quoted
+    /// thousands of times would exhaust the stack.
+    static let maxQuoteDepth = 8
+
+    /// The blocks of `markdown`, which sits `quoteDepth` blockquotes deep. A code fence that isn't closed yet, as while an
+    /// answer arrives, runs to the end, and a table shows as text until its second line marks it as one. At
+    /// `maxQuoteDepth`, quoted lines stay text, markers included.
+    static func blocks(_ markdown: String, quoteDepth: Int = 0) -> [MarkdownBlock] {
         var blocks: [MarkdownBlock] = []
         // The lines of a paragraph, or of a table when they start with a pipe.
         var paragraph: [Substring] = []
@@ -35,7 +40,7 @@ enum MarkdownBlock: Equatable {
             quote = []
         }
         for (index, line) in markdown.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
-            if code == nil, let quoted = line.wholeMatch(of: /[ ]{0,3}>[ \t]?(.*)/) {
+            if code == nil, quoteDepth < maxQuoteDepth, let quoted = line.wholeMatch(of: /[ ]{0,3}>[ \t]?(.*)/) {
                 endParagraph()
                 quote.append(quoted.1)
                 continue
@@ -118,17 +123,19 @@ enum MarkdownBlock: Equatable {
 /// Markdown drawn block by block: paragraphs, headings, blockquotes, lists, code and tables.
 struct MarkdownBlocks: View {
     let markdown: String
+    /// How many blockquotes this text sits in.
+    var quoteDepth = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(MarkdownBlock.blocks(markdown).enumerated()), id: \.offset) { _, block in
+            ForEach(Array(MarkdownBlock.blocks(markdown, quoteDepth: quoteDepth).enumerated()), id: \.offset) { _, block in
                 switch block {
                 case let .paragraph(text):
                     Self.inline(text)
                 case let .heading(text):
                     Self.inline(text).fontWeight(.semibold)
                 case let .blockquote(text):
-                    MarkdownBlocks(markdown: text)
+                    MarkdownBlocks(markdown: text, quoteDepth: quoteDepth + 1)
                         .padding(.leading, 10)
                         .overlay(alignment: .leading) {
                             Rectangle().fill(.foreground.opacity(0.3)).frame(width: 2)

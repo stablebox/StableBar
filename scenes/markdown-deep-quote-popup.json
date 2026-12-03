@@ -1,0 +1,38 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      {
+        "id": "notes",
+        "type": "script",
+        "command": "true",
+        "position": "right",
+        "icon": "text.quote",
+        "popup": {
+          "style": {
+            "width": 320
+          },
+          "layout": {
+            "type": "field",
+            "field": "answer",
+            "wrap": true,
+            "markdown": true
+          }
+        }
+      }
+    ]
+  },
+  "outputs": {
+    "notes": {
+      "text": "",
+      "icon": "text.quote",
+      "fields": {
+        "answer": "A reply quoted ten times:\n\n> > > > > > > > > > **Deepest** reply"
+      }
+    }
+  },
+  "appearances": ["dark"],
+  "draw": "popup",
+  "widget": "notes",
+  "height": 200
+}

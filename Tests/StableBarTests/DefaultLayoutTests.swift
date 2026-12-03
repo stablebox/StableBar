@@ -378,6 +378,26 @@ func listEntriesDrawInOrderWithTheirSpacing(direction: (property: String, type: 
     #expect(MarkdownBlock.blocks("> ~~~\n> code\nOutside") == [.blockquote("~~~\ncode"), .paragraph("Outside")])
 }
 
+@Test func markdownBlockquotesStopNestingAtTheLimit() {
+    let levels = 10_000
+    var blocks = MarkdownBlock.blocks(String(repeating: "> ", count: levels) + "deep\nlazy")
+    var depth = 0
+    while blocks.count == 1, case let .blockquote(text) = blocks[0] {
+        depth += 1
+        blocks = MarkdownBlock.blocks(text, quoteDepth: depth)
+    }
+    #expect(depth == MarkdownBlock.maxQuoteDepth)
+    #expect(blocks == [.paragraph(String(repeating: "> ", count: levels - depth) + "deep\nlazy")],
+            "Past the limit, the rest of the quote is text")
+    #expect(MarkdownBlock.blocks("> a\n\nb", quoteDepth: MarkdownBlock.maxQuoteDepth) == [.paragraph("> a"), .paragraph("b")])
+}
+
+@Test @MainActor func deeplyNestedBlockquotesDraw() throws {
+    let markdown = String(repeating: "> ", count: 5_000) + "deep"
+    let drawing = try draw(MarkdownBlocks(markdown: markdown).frame(width: 300, alignment: .leading))
+    #expect(drawing.width == 600)
+}
+
 /// A drawing is one frame, so this checks the still shapes: playing in the measuring copy and under
 /// Reduce Motion, and settled when the source is off.
 @Test @MainActor func equalizersDrawStillWhileMeasuredAndSettleWhenTheirSourceIsOff() throws {
