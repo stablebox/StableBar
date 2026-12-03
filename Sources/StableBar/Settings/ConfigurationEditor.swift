@@ -29,6 +29,8 @@ final class ConfigurationEditor {
     var barItem = BarItem.widget
     /// The group Settings shows while `barItem` is `group`.
     var selectedGroup: String?
+    /// Set by Rename…: the group's Name field takes focus once it shows, and clears it.
+    var renameGroupRequested = false
     var appearanceTab = AppearanceTab.themes
     var widgetTab = WidgetTab.content
     var barScreen = ScreenKind.laptop
@@ -108,6 +110,11 @@ final class ConfigurationEditor {
     func ungroup(_ group: String) {
         do { change(try WidgetGrouping(store: store).dissolving(group)) }
         catch { self.error = errorMessage(error) }
+    }
+
+    func startRenaming(_ group: String) {
+        showGroup(group)
+        renameGroupRequested = barItem == .group && selectedGroup == group
     }
 
     /// Names `group`, or removes its name when `name` is blank. The name isn't part of the look, so it's saved for every

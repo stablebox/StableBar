@@ -221,7 +221,7 @@ struct WidgetsView: View {
                           grouping: WidgetGrouping) -> some View {
         let selected = selectedGroup == group
         let first = members[0]
-        let title = friendly(group)
+        let title = WidgetGroupConfiguration.title(of: group, in: groups)
         let subtitle = members.count == 1 ? "Group · 1 widget" : "Group · \(members.count) widgets"
         let collapsed = collapsedGroups.contains(group)
         return ListRow(selected: selected) { _ in
@@ -264,6 +264,8 @@ struct WidgetsView: View {
                 }
             }
             Divider()
+            Button("Rename…") { editor.startRenaming(group) }
+                .disabled(grouping.groups[group] == nil)
             Button("Ungroup") { editor.ungroup(group) }
                 .disabled(grouping.ungroupBlocker(group) != nil)
         }
@@ -310,7 +312,7 @@ struct WidgetsView: View {
             }
             Divider()
             if let group = widget.group {
-                Button("Edit Group “\(friendly(group))”") { editor.showGroup(group) }
+                Button("Edit Group “\(WidgetGroupConfiguration.title(of: group, in: groups))”") { editor.showGroup(group) }
                     .disabled(grouping.groups[group] == nil)
                 Button("Leave Group") { editor.leaveGroup(widget.id) }
                     .disabled(!grouping.canLeave(widget.id))
@@ -318,7 +320,7 @@ struct WidgetsView: View {
             } else {
                 let choices = grouping.choices(for: widget.id, among: listed, groups: groups)
                 ForEach(choices, id: \.self) { choice in
-                    Button(choice.title(names: names)) { editor.group(widget.id, choice) }
+                    Button(choice.title(names: names, groups: groups)) { editor.group(widget.id, choice) }
                 }
                 if !choices.isEmpty { Divider() }
             }

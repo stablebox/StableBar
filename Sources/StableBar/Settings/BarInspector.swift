@@ -60,7 +60,8 @@ struct BarInspector: View {
                 if let widget {
                     widgetHeader(widget)
                 } else if let group {
-                    header(Image(systemName: WidgetGrouping.symbol).font(.system(size: 18)), title: friendly(group)) {
+                    header(Image(systemName: WidgetGrouping.symbol).font(.system(size: 18)),
+                           title: WidgetGroupConfiguration.title(of: group, in: store.configuration?.onScreen(screen).groups ?? [:])) {
                         Text(groupMembers(group).isEmpty ? "Group"
                              : "Group of \(groupMembers(group).map { names[$0.id] ?? $0.id }.formatted(.list(type: .and)))")
                     }
@@ -248,6 +249,12 @@ struct BarInspector: View {
                                 set: { editor.changeLook(ConfigurationEdit(action: .groups, properties: [group: .object(["style": .object($0)])])) },
                                 unset: { unset(["groups": .object([group: .object(["style": .object($0)])])]) })
         let grouping = WidgetGrouping(store: store)
+        SettingsGroup("Group") {
+            SettingRow(title: "Name", hint: "Shown in Settings only, under every theme.") {
+                GroupNameField(placeholder: friendly(group), name: store.configuration?.groups[group]?.name ?? "",
+                               focusRequested: $editor.renameGroupRequested) { editor.renameGroup(group, to: $0) }
+            }
+        }
         GroupsLookSection(editor: editor, style: style, flared: store.configuration?.groups[group]?.style.flare != nil,
                           spacing: store.configuration?.onScreen(screen).bar.spacing ?? 0, title: "Style")
         SettingsGroup("Widgets") {

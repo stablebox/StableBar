@@ -637,3 +637,29 @@ private let row = #"""
     let groups = try configuration?["groups"]?.decoded([String: [String: ConfigurationValue]].self)
     #expect(groups?["group"]?["name"] == .string("Work"))
 }
+
+@MainActor @Test func groupCommandsUseTheGroupsName() throws {
+    let bar = try GroupingFixture(#"""
+    {"groups":{"group-2":{"name":"Status"}},"widgets":[
+      {"id":"a","type":"text","text":"A","position":"right","group":"group-2"},
+      {"id":"b","type":"text","text":"B","position":"right"}
+    ]}
+    """#)
+    defer { bar.close() }
+    let groups = bar.store.configuration!.groups
+    #expect(WidgetGrouping.Choice.join("group-2").title(names: [:], groups: groups) == "Add to Group “Status”")
+    #expect(WidgetGrouping.Choice.groupWith("a").title(names: ["a": "Alpha"], groups: groups) == "Group With “Alpha”")
+}
+
+@MainActor @Test func renameShowsTheGroupAndAsksForItsName() throws {
+    let bar = try GroupingFixture(row)
+    defer { bar.close() }
+    let editor = ConfigurationEditor(store: bar.store)
+    editor.group("a", .groupWith("b"))
+    editor.showWidget("c")
+    #expect(!editor.renameGroupRequested)
+    editor.startRenaming("group")
+    #expect(editor.barItem == .group)
+    #expect(editor.selectedGroup == "group")
+    #expect(editor.renameGroupRequested)
+}

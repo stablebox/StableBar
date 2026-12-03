@@ -15,9 +15,9 @@ struct WidgetGrouping {
         case join(String)
         case groupWith(String)
 
-        func title(names: [String: String]) -> String {
+        func title(names: [String: String], groups: [String: WidgetGroupConfiguration]) -> String {
             switch self {
-            case let .join(group): "Add to Group “\(friendly(group))”"
+            case let .join(group): "Add to Group “\(WidgetGroupConfiguration.title(of: group, in: groups))”"
             case let .groupWith(id): "Group With “\(names[id] ?? id)”"
             }
         }

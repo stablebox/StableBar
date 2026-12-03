@@ -455,17 +455,18 @@ struct BarEditTile: View {
 
     @ViewBuilder private func groupCommands(on screen: BarDisplay) -> some View {
         let grouping = WidgetGrouping(store: store)
+        let groups = store.configuration?.onScreen(kind).groups ?? [:]
         if let group = entry.widget.group {
             Divider()
-            Button("Edit Group “\(friendly(group))”…") { editing.editGroup(group) }
+            Button("Edit Group “\(WidgetGroupConfiguration.title(of: group, in: groups))”…") { editing.editGroup(group) }
                 .disabled(grouping.groups[group] == nil)
             Button("Leave Group") { editing.leaveGroup(entry.id, on: display) }
                 .disabled(!grouping.canLeave(entry.id))
         } else {
-            let choices = grouping.choices(for: entry.id, among: editing.widgets(on: screen), groups: store.configuration?.onScreen(kind).groups ?? [:])
+            let choices = grouping.choices(for: entry.id, among: editing.widgets(on: screen), groups: groups)
             if !choices.isEmpty { Divider() }
             ForEach(choices, id: \.self) { choice in
-                Button(choice.title(names: editing.names)) { editing.group(entry.id, choice, on: display) }
+                Button(choice.title(names: editing.names, groups: groups)) { editing.group(entry.id, choice, on: display) }
             }
         }
         Divider()
