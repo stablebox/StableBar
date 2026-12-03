@@ -703,3 +703,17 @@ private let row = #"""
     #expect(editor.undoSteps.isEmpty)
     #expect(try bar.fixture.document()["groups"] == nil)
 }
+
+@MainActor @Test func renamingAGroupNoWidgetIsInChangesNothing() throws {
+    let bar = try GroupingFixture(#"""
+    {"includes":["included.json"],"groups":{"status":{}},"widgetOverrides":{"imported":{"group":"status"}},"widgets":[]}
+    """#, includes: #"{"widgets":[{"id":"imported","type":"text","text":"B","position":"right","group":"status"}]}"#)
+    defer { bar.close() }
+    let editor = ConfigurationEditor(store: bar.store)
+    editor.ungroup("status")
+    #expect(bar.store.configuration?.groups["status"] != nil)
+    let steps = editor.undoSteps.count
+    editor.renameGroup("status", to: "Status")
+    #expect(editor.undoSteps.count == steps)
+    #expect(try bar.fixture.document()["groups"] == .object(["status": .object([:])]))
+}

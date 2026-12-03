@@ -121,7 +121,8 @@ final class ConfigurationEditor {
     /// theme rather than as an edit of the selected one.
     func renameGroup(_ group: String, to name: String) {
         // The field saves when it loses focus, which can come after Ungroup or Undo took the group away.
-        guard let current = store.configuration?.groups[group] else { return }
+        guard let current = store.configuration?.groups[group],
+              store.configuration?.widgets.contains(where: { $0.group == group }) == true else { return }
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty {
             change([ConfigurationEdit(action: .groups, properties: [group: .object(["name": .string(name)])])])
