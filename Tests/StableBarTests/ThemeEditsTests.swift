@@ -179,6 +179,42 @@ struct ThemeEditsTests {
         #expect(store.customizationHistory.undoSteps.count == 1)
     }
 
+    @Test func colorsInAWidgetsOwnLayoutAreItsOwnStyleAndResetStyleRemovesOnlyThem() async throws {
+        let (fixture, store, editor) = try await editor(#"""
+        {"theme":{"id":"test-theme","version":"1"},"widgets":[{"id":"date","type":"clock","position":"right","style":{"fontSize":13},
+          "layout":{"type":"row","style":{"spacing":2,"background":{"light":"#ffffff","dark":"#000000"}},"children":[
+            {"type":"field","field":"date","style":{"foreground":"@token.track","fontWeight":"bold"}},
+            {"type":"field","field":"time","style":{"states":{"hover":{"foreground":"#ff0000"}}}}]}}]}
+        """#)
+        defer { fixture.close(); store.stop() }
+        let date = try #require(store.configuration?.widgets.first)
+        #expect(editor.ownStyle(of: date) == (everyTheme: 4, onTheme: 0))
+
+        editor.resetStyle(of: date)
+
+        let widget = try #require(try fixture.document()["widgets"]?.decoded([[String: ConfigurationValue]].self).first)
+        #expect(widget["style"] == nil)
+        #expect(widget["layout"] == .object(["type": .string("row"), "style": .object(["spacing": .number(2)]), "children": .array([
+            .object(["type": .string("field"), "field": .string("date"), "style": .object(["fontWeight": .string("bold")])]),
+            .object(["type": .string("field"), "field": .string("time")])
+        ])]))
+        #expect(store.customizationHistory.undoSteps.count == 1)
+    }
+
+    @Test func aLayoutSettingsOffersKeepsItsColorsAndIsNoOwnStyle() async throws {
+        let layout = String(decoding: try JSONEncoder().encode(WidgetLayoutChoice.countdownAndJoin.layout), as: UTF8.self)
+        let (fixture, store, editor) = try await editor(#"""
+        {"theme":{"id":"test-theme","version":"1"},"widgets":[{"id":"meeting","type":"clock","position":"right","layout":\#(layout)}]}
+        """#)
+        defer { fixture.close(); store.stop() }
+        let meeting = try #require(store.configuration?.widgets.first)
+        #expect(editor.ownStyle(of: meeting) == (everyTheme: 0, onTheme: 0))
+
+        editor.resetStyle(of: meeting)
+        #expect(try fixture.document()["widgets"]?.decoded([[String: ConfigurationValue]].self).first?["layout"]
+                == WidgetLayoutChoice.countdownAndJoin.layout)
+    }
+
     @Test func aWidgetJoiningTheThemesGroupIsAnEditButNotAStyleAndEveryThemeGetsTheGroup() async throws {
         let (fixture, store, editor) = try await editor(#"""
         {"theme":{"id":"test-theme","version":"1"},"widgets":[{"id":"clock","type":"clock","position":"right"}],

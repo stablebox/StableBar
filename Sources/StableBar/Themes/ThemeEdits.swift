@@ -9,6 +9,36 @@ let widgetLookKeys: Set<String> = ["style", "background", "popupBackground", "to
 let widgetStyleKeys = ["foreground", "background", "accent", "accentText", "shadowColor", "appIcons", "fontName", "fontWeight", "fontSize",
                        "paddingHorizontal", "paddingVertical", "paddingLeading", "paddingTrailing", "paddingTop", "paddingBottom",
                        "cornerRadius", "borderWidth", "borderColor", "spacing"]
+/// The colors of a style. In a widget's own layout they replace the theme's under every theme, unlike its sizes and fonts,
+/// which are part of how the layout is built.
+let styleColorKeys: Set<String> = ["foreground", "background", "hoverForeground", "hoverBackground", "accent", "accentText",
+                                   "borderColor", "shadowColor"]
+
+/// `layout` without the colors its blocks' styles and their states set, and how many it had. A layout Settings offers
+/// by name keeps its colors, which are part of that choice.
+func layoutRemovingColors(_ layout: ConfigurationValue) -> (layout: ConfigurationValue, colors: Int) {
+    let offered = (WidgetLayoutChoice.clock + WidgetLayoutChoice.calendar).map(\.layout)
+    guard !offered.contains(layout) else { return (layout, 0) }
+    var colors = 0
+    func withoutColors(_ value: ConfigurationValue) -> ConfigurationValue? {
+        guard case var .object(properties) = value else { return value }
+        for key in styleColorKeys where properties.removeValue(forKey: key) != nil { colors += 1 }
+        if case let .object(states)? = properties["states"] {
+            let kept = states.compactMapValues(withoutColors)
+            properties["states"] = kept.isEmpty ? nil : .object(kept)
+        }
+        return properties.isEmpty ? nil : .object(properties)
+    }
+    func block(_ value: ConfigurationValue) -> ConfigurationValue {
+        guard case var .object(node) = value else { return value }
+        if let style = node["style"] { node["style"] = withoutColors(style) }
+        if let row = node["row"] { node["row"] = block(row) }
+        if case let .array(children)? = node["children"] { node["children"] = .array(children.map(block)) }
+        return .object(node)
+    }
+    let result = block(layout)
+    return (result, colors)
+}
 
 extension ProfileConditions {
     /// The theme a profile holds edits for: its only condition is the theme.
@@ -63,8 +93,11 @@ struct ThemeEdits {
     let profile: String?
     let changes: [ThemeEdit]
     let everyTheme: [ThemeEdit]
-    /// How many style values each widget keeps under every theme, in its definition or the main file's overrides.
+    /// How many style values each widget keeps under every theme, in its definition or the main file's overrides,
+    /// counting the colors its own layout sets.
     let widgetStyles: [String: Int]
+    /// The own layout of each widget whose layout sets colors, without them.
+    let layoutsWithoutColors: [String: ConfigurationValue]
     private let configuration: [String: ConfigurationValue]
     private let profileNames: [String]
 
@@ -93,9 +126,11 @@ struct ThemeEdits {
             if case let .string(id)? = definition["id"] { own[id] = definition }
         }
         for (id, override) in overrides { own[id, default: [:]].merge(override) { $1 } }
+        let layouts = own.compactMapValues { $0["layout"].map(layoutRemovingColors) }.filter { $0.value.colors > 0 }
+        layoutsWithoutColors = layouts.mapValues(\.layout)
         widgetStyles = own.mapValues { widget in
             widget.filter { widgetLookKeys.contains($0.key) }.reduce(0) { $0 + lookLeaves($1.value, path: [$1.key]).count }
-        }
+        }.merging(layouts.mapValues(\.colors)) { $0 + $1 }
     }
 
     /// The main file's profile whose only condition is `themeID`.
@@ -386,9 +421,14 @@ extension ConfigurationEditor {
         let style = ConfigurationValue.object(Dictionary(uniqueKeysWithValues: widgetStyleKeys.map { ($0, ConfigurationValue.null) })
             .merging(HoverBackgroundRow.reset) { $1 })
         let edits = themeEdits()
+        // Setting a layout merges it into the old one, so the old one goes first.
+        let layout = edits.layoutsWithoutColors[widget.id].map { layout in
+            [ConfigurationEdit(action: .unset, id: widget.id, properties: ["layout": .null]),
+             ConfigurationEdit(action: .set, id: widget.id, properties: ["layout": layout])]
+        } ?? []
         change([ConfigurationEdit(action: .unset, id: widget.id, properties: [
             "style": style, "background": .null, "popupBackground": .null, "tooltipBackground": .null
-        ])] + [edits.removal(of: edits.widgetChanges(widget.id))].compactMap { $0 })
+        ])] + layout + [edits.removal(of: edits.widgetChanges(widget.id))].compactMap { $0 })
     }
 }
 
