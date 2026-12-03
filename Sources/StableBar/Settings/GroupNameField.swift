@@ -16,7 +16,10 @@ struct GroupNameField: View {
             .focused($focused)
             .onSubmit(commit)
             .onAppear { text = name }
-            .onChange(of: name) { if !focused { text = name } }
+            // A draft the user hasn't touched follows a rename made elsewhere, so leaving the field can't undo it.
+            .onChange(of: name) { oldName, newName in
+                if !focused || text == oldName { text = newName }
+            }
             .onChange(of: focused) { if !focused { commit() } }
             .onChange(of: focusRequested, initial: true) {
                 guard focusRequested else { return }
