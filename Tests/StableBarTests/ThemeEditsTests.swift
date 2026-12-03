@@ -201,6 +201,25 @@ struct ThemeEditsTests {
         #expect(store.customizationHistory.undoSteps.count == 1)
     }
 
+    @Test func resetStyleTakesTheColorsOutOfALayoutThatAnOverrideChanges() async throws {
+        let (fixture, store, editor) = try await editor(#"""
+        {"theme":{"id":"test-theme","version":"1"},
+         "widgets":[{"id":"date","type":"clock","position":"right","layout":{"type":"field","field":"text","style":{"fontWeight":"bold"}}}],
+         "widgetOverrides":{"date":{"layout":{"style":{"foreground":"#ff0000"}}}}}
+        """#)
+        defer { fixture.close(); store.stop() }
+        let date = try #require(store.configuration?.widgets.first)
+        #expect(editor.ownStyle(of: date) == (everyTheme: 1, onTheme: 0))
+
+        editor.resetStyle(of: date)
+
+        let document = try fixture.document()
+        #expect(document["widgetOverrides"] == nil)
+        #expect(try document["widgets"]?.decoded([[String: ConfigurationValue]].self).first?["layout"]
+                == .object(["type": .string("field"), "field": .string("text"), "style": .object(["fontWeight": .string("bold")])]))
+        #expect(store.customizationHistory.undoSteps.count == 1)
+    }
+
     @Test func aLayoutSettingsOffersKeepsItsColorsAndIsNoOwnStyle() async throws {
         let layout = String(decoding: try JSONEncoder().encode(WidgetLayoutChoice.countdownAndJoin.layout), as: UTF8.self)
         let (fixture, store, editor) = try await editor(#"""

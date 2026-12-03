@@ -125,7 +125,7 @@ struct ThemeEdits {
         for definition in definitions {
             if case let .string(id)? = definition["id"] { own[id] = definition }
         }
-        for (id, override) in overrides { own[id, default: [:]].merge(override) { $1 } }
+        for (id, override) in overrides { own[id, default: [:]].merge(override) { $1.overriding($0) } }
         let layouts = own.compactMapValues { $0["layout"].map(layoutRemovingColors) }.filter { $0.value.colors > 0 }
         layoutsWithoutColors = layouts.mapValues(\.layout)
         widgetStyles = own.mapValues { widget in
@@ -421,9 +421,11 @@ extension ConfigurationEditor {
         let style = ConfigurationValue.object(Dictionary(uniqueKeysWithValues: widgetStyleKeys.map { ($0, ConfigurationValue.null) })
             .merging(HoverBackgroundRow.reset) { $1 })
         let edits = themeEdits()
-        // Setting a layout merges it into the old one, so the old one goes first.
+        // Setting a layout merges it into the old one, so the old one goes first, from the widget's definition and from
+        // an override of it, whose colors would otherwise still win.
         let layout = edits.layoutsWithoutColors[widget.id].map { layout in
             [ConfigurationEdit(action: .unset, id: widget.id, properties: ["layout": .null]),
+             ConfigurationEdit(action: .unset, properties: ["widgetOverrides": .object([widget.id: .object(["layout": .null])])]),
              ConfigurationEdit(action: .set, id: widget.id, properties: ["layout": layout])]
         } ?? []
         change([ConfigurationEdit(action: .unset, id: widget.id, properties: [
