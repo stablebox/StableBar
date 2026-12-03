@@ -245,6 +245,8 @@ private func lookValues(in document: [String: ConfigurationValue], tokens: (Stri
                 case "defaults": add(path, leaf, section: "Widgets", title: styleTitle(Array(path.dropFirst())))
                 case "popupDefaults": add(path, leaf, section: "Popups", title: styleTitle(Array(path.dropFirst())))
                 case "groupDefaults": add(path, leaf, section: "Groups", title: "Every group: \(detailTitle(spacing(Array(path.dropFirst()))))")
+                // A group's name belongs to the bar under every theme, not to its look.
+                case "groups" where path == ["groups", name, "name"]: continue
                 case "groups":
                     add(path, leaf, section: "Groups", title: "\(friendly(name)) group: \(detailTitle(spacing(path.dropFirst(2).filter { $0 != "style" })))")
                 case "roles": add(path, leaf, section: "Roles", title: "\(friendly(name)): \(detailTitle(Array(path.dropFirst(2))))")

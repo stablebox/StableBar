@@ -1,19 +1,28 @@
 import Foundation
 
 struct WidgetGroupConfiguration: Decodable, Sendable {
+    /// The group's name in Settings; the bar doesn't draw it.
+    let name: String?
     var style: WidgetStyle
     let members: [WidgetGroupMember]
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case style, members }
+    enum CodingKeys: String, CodingKey, CaseIterable { case name, style, members }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        name = try values.decodeIfPresent(String.self, forKey: .name)
         style = try values.decodeIfPresent(WidgetStyle.self, forKey: .style) ?? WidgetStyle()
         members = try values.decodeIfPresent([WidgetGroupMember].self, forKey: .members) ?? []
     }
 
     var takesOthers: Bool { members.contains(where: \.others) }
+
+    /// What Settings calls `group`: its name, or its ID made readable when it has none.
+    static func title(of group: String, in groups: [String: WidgetGroupConfiguration]) -> String {
+        let name = groups[group]?.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? friendly(group) : name
+    }
 
     /// `widgets`, each enabled one without a `group` in the group whose `members` match it best, unless that group's
     /// widgets sit in another position and it doesn't take others. Widgets with their own `group` settle a group's

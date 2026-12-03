@@ -551,3 +551,27 @@ private let row = #"""
     #expect(grouping.ungroupBlocker("status") != nil)
     #expect(grouping.ungroupBlocker("other") == nil)
 }
+
+@MainActor @Test func aGroupsNameIsItsTitleAndItsIDIsTheFallback() throws {
+    let bar = try GroupingFixture(#"""
+    {"groups":{"group-2":{"name":"Status"},"group-3":{"name":"  "},"group-4":{}},"widgets":[
+      {"id":"a","type":"text","text":"A","position":"right","group":"group-2"},
+      {"id":"b","type":"text","text":"B","position":"right","group":"group-3"},
+      {"id":"c","type":"text","text":"C","position":"right","group":"group-4"}
+    ]}
+    """#)
+    defer { bar.close() }
+    let groups = bar.store.configuration!.groups
+    #expect(groups["group-2"]?.name == "Status")
+    #expect(WidgetGroupConfiguration.title(of: "group-2", in: groups) == "Status")
+    #expect(WidgetGroupConfiguration.title(of: "group-3", in: groups) == "Group 3")
+    #expect(WidgetGroupConfiguration.title(of: "group-4", in: groups) == "Group 4")
+    #expect(WidgetGroupConfiguration.title(of: "missing", in: groups) == "Missing")
+}
+
+@Test func aGroupsNameIsNotALookValue() {
+    let main: [String: ConfigurationValue] = ["groups": .object(["status": .object([
+        "name": .string("Status"), "style": .object(["cornerRadius": .number(8)])])])]
+    let edits = ThemeEdits(main: main, themeID: "clear")
+    #expect(edits.everyTheme.map(\.path) == [["groups", "status", "style", "cornerRadius"]])
+}
