@@ -85,6 +85,11 @@ export function isBotUser(user) {
   return login === "" || /\[bot\]$/i.test(login);
 }
 
+/** A bot account that is still there: a deleted account's comments have no author and prove nothing. */
+function isReviewBot(user) {
+  return Boolean(user?.login) && isBotUser(user);
+}
+
 /** Community contributors are non-bot accounts outside OWNER, MEMBER and COLLABORATOR. */
 export function isCommunityAuthor(author, authorAssociation) {
   if (isBotUser(author)) return false;
@@ -261,7 +266,11 @@ export function evaluatePullRequest(pr, { now, policy = POLICY, fallbackReviewer
     }
   }
 
-  // Pick each unresolved thread's newest reply by createdAt rather than array order.
+  // An unresolved thread waits on the author when the newest comment that counts came from the team
+  // or a review bot, and on maintainers when it came from the author, picked by createdAt rather
+  // than array order. The author's and the team's comments count, and a bot's only when it opened
+  // the thread: anyone can get a bot to reply. Nobody outside the team can put a pull request on
+  // its author and get it closed.
   let unresolvedAuthorThreads = 0;
   let unresolvedMaintainerThreads = 0;
   let lastAuthorThreadAt = null;
@@ -269,17 +278,21 @@ export function evaluatePullRequest(pr, { now, policy = POLICY, fallbackReviewer
 
   for (const thread of pr.reviewThreads ?? []) {
     const threadComments = thread.comments ?? [];
+    const opener = threadComments.reduce((first, c) => (first === null
+      || (parseTime(c.createdAt) ?? Infinity) < (parseTime(first.createdAt) ?? Infinity) ? c : first), null);
     let latestComment = null;
     let latestCommentAt = null;
     for (const c of threadComments) {
       const at = parseTime(c.createdAt);
+      const fromAuthor = isAuthor(c.author);
+      if (!isBotUser(c.author)) lastHumanThreadAt = maxTime(lastHumanThreadAt, at);
+      if (fromAuthor) lastAuthorThreadAt = maxTime(lastAuthorThreadAt, at);
+      const counts = fromAuthor || isTeamMember(c.author, c.authorAssociation) || (c === opener && isReviewBot(c.author));
+      if (!counts) continue;
       if (latestComment === null || (at ?? -Infinity) >= (latestCommentAt ?? -Infinity)) {
         latestComment = c;
         latestCommentAt = at;
       }
-      if (isBotUser(c.author)) continue;
-      lastHumanThreadAt = maxTime(lastHumanThreadAt, at);
-      if (isAuthor(c.author)) lastAuthorThreadAt = maxTime(lastAuthorThreadAt, at);
     }
     if (thread.isResolved || !latestComment) continue;
     if (isAuthor(latestComment.author)) {

@@ -420,6 +420,47 @@ test("review threads, CHANGES_REQUESTED, and DISMISSED reviews classify ownershi
   assert.deepEqual(waitingMaintainer.labelsToRemove, [LABELS.waitingForAuthor.name]);
 });
 
+test("review threads from outsiders don't put a PR on its author, while the team's and review bots' still do", () => {
+  const thread = (...comments) => ({ isResolved: false, comments });
+  const outsider = { author: { __typename: "User", login: "mallory" }, authorAssociation: "CONTRIBUTOR", createdAt: daysAgo(9) };
+  const bot = { author: { __typename: "Bot", login: "coderabbitai" }, authorAssociation: "NONE", createdAt: daysAgo(9) };
+  const maintainer = { author: { __typename: "User", login: "Seb-GRAF" }, authorAssociation: "OWNER", createdAt: daysAgo(9) };
+  const outsiderPlusOne = { ...outsider, createdAt: daysAgo(8) };
+
+  const fromOutsider = evaluatePullRequest(makePR({ reviewThreads: [thread(outsider)] }), { now: BASE_TIME });
+  assert.equal(fromOutsider.court, "maintainer");
+  assert.equal(fromOutsider.action, "remind-maintainers");
+
+  // Review bots are installed by the team, and their threads have to be answered before merging.
+  const fromBot = evaluatePullRequest(makePR({ reviewThreads: [thread(bot)] }), { now: BASE_TIME });
+  assert.equal(fromBot.action, "nudge-author");
+  assert.deepEqual(fromBot.blockers, [{ kind: "unresolved-threads", count: 1 }]);
+
+  // Anyone can get a bot to reply, so a bot's reply after the author's doesn't count.
+  const botReply = { ...bot, createdAt: daysAgo(7) };
+  const answeredThenBot = evaluatePullRequest(makePR({
+    reviewThreads: [thread(bot, { author: { __typename: "User", login: "alice" }, authorAssociation: "FIRST_TIME_CONTRIBUTOR", createdAt: daysAgo(8) }, botReply)],
+  }), { now: BASE_TIME });
+  assert.equal(answeredThenBot.court, "maintainer");
+
+  // A deleted account's comment has no author and doesn't pass for a bot.
+  const fromDeleted = evaluatePullRequest(makePR({ reviewThreads: [thread({ ...outsider, author: null })] }), { now: BASE_TIME });
+  assert.equal(fromDeleted.court, "maintainer");
+
+  // An outsider's reply after the author's doesn't hand the thread back to the author either.
+  const authorReply = { author: { __typename: "User", login: "alice" }, authorAssociation: "FIRST_TIME_CONTRIBUTOR", createdAt: daysAgo(8) };
+  const answeredThenOutsider = evaluatePullRequest(makePR({
+    reviewThreads: [thread(maintainer, authorReply, { ...outsider, createdAt: daysAgo(7) })],
+  }), { now: BASE_TIME });
+  assert.equal(answeredThenOutsider.court, "maintainer");
+  assert.deepEqual(answeredThenOutsider.maintainerReasons, ["thread-reply"]);
+
+  // An outsider's reply after a maintainer's request doesn't take the thread off the author.
+  const maintainerThenOutsider = evaluatePullRequest(makePR({ reviewThreads: [thread(maintainer, outsiderPlusOne)] }), { now: BASE_TIME });
+  assert.equal(maintainerThenOutsider.action, "nudge-author");
+  assert.deepEqual(maintainerThenOutsider.blockers, [{ kind: "unresolved-threads", count: 1 }]);
+});
+
 test("PRs waiting on maintainers remind once after 4 days (including workflow approval and visual-ok) and never close", () => {
   const day3 = evaluatePullRequest(makePR({
     createdAt: daysAgo(3),

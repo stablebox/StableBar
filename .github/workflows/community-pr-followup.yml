@@ -1,7 +1,7 @@
 name: Community PR follow-up
 
 # Follows up on open community pull requests so they don't sit idle without action:
-# - Waiting on contributor (failing checks, conflicts, requested changes, unresolved threads):
+# - Waiting on contributor (failing checks, conflicts, requested changes, unresolved team or bot threads):
 #   labels waiting-for-author and nudges after 7 days, then closes 7 days later if still silent.
 # - Draft PRs get a longer window: nudge after 14 days, close 14 days later.
 # - Waiting on maintainers (ready for review, visual-ok, or first-time CI approval):
