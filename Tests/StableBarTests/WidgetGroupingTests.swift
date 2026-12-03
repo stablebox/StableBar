@@ -663,3 +663,43 @@ private let row = #"""
     #expect(editor.selectedGroup == "group")
     #expect(editor.renameGroupRequested)
 }
+
+@MainActor @Test func clearingANameAnIncludedFileSetsHidesItInTheMainFile() throws {
+    let bar = try GroupingFixture(#"""
+    {"includes":["included.json"],"widgets":[{"id":"a","type":"text","text":"A","position":"right","group":"status"}]}
+    """#, includes: #"{"groups":{"status":{"name":"Status"}}}"#)
+    defer { bar.close() }
+    let editor = ConfigurationEditor(store: bar.store)
+    #expect(bar.store.configuration?.groups["status"]?.name == "Status")
+    editor.renameGroup("status", to: "")
+    #expect(editor.error == nil)
+    #expect(bar.store.configuration?.groups["status"]?.name == nil)
+    #expect(try bar.fixture.document()["groups"] == .object(["status": .object(["name": .null])]))
+}
+
+@MainActor @Test func clearingTheBarsNameWhileEditingAProfileHidesItInThatProfile() throws {
+    let bar = try GroupingFixture(#"""
+    {"profiles":[{"name":"work","when":{"app":"com.example.never"},"configuration":{}}],
+     "groups":{"status":{"name":"Status"}},
+     "widgets":[{"id":"a","type":"text","text":"A","position":"right","group":"status"}]}
+    """#)
+    defer { bar.close() }
+    let editor = ConfigurationEditor(store: bar.store)
+    editor.editBar(for: "work")
+    editor.renameGroup("status", to: " ")
+    #expect(editor.error == nil)
+    #expect(bar.store.configuration?.groups["status"]?.name == nil)
+    let document = try bar.fixture.document()
+    #expect(document["groups"] == .object(["status": .object(["name": .string("Status")])]))
+    let configuration = try document["profiles"]?.decoded([[String: ConfigurationValue]].self).first?["configuration"]
+    #expect(configuration == .object(["groups": .object(["status": .object(["name": .null])])]))
+}
+
+@MainActor @Test func renamingAGroupThatIsGoneChangesNothing() throws {
+    let bar = try GroupingFixture(row)
+    defer { bar.close() }
+    let editor = ConfigurationEditor(store: bar.store)
+    editor.renameGroup("group", to: "Status")
+    #expect(editor.undoSteps.isEmpty)
+    #expect(try bar.fixture.document()["groups"] == nil)
+}
