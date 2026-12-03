@@ -220,24 +220,25 @@ struct ThemeEditsTests {
         #expect(store.customizationHistory.undoSteps.count == 1)
     }
 
-    @Test func resetStyleKeepsTheLayoutOfAWidgetAProfileDefines() async throws {
+    @Test func resetStyleLeavesTheLayoutOfAWidgetProfilesDefine() async throws {
+        let layout = #"{"type":"field","field":"text","style":{"fontWeight":"bold"}}"#
         let (fixture, store, editor) = try await editor(#"""
         {"theme":{"id":"test-theme","version":"1"},"widgets":[],
-         "profiles":[{"name":"Extra","configuration":{"widgets":[
-           {"id":"date","type":"clock","position":"right","layout":{"type":"field","field":"text","style":{"fontWeight":"bold"}}}]}}],
-         "widgetOverrides":{"date":{"layout":{"style":{"foreground":"#ff0000"}}}}}
+         "profiles":[{"name":"Light","when":{"appearance":"light"},"configuration":{"widgets":[
+                        {"id":"date","type":"clock","position":"right","layout":\#(layout)}]}},
+                     {"name":"Dark","when":{"appearance":"dark"},"configuration":{"widgets":[
+                        {"id":"date","type":"clock","position":"left","layout":\#(layout)}]}}],
+         "widgetOverrides":{"date":{"layout":{"style":{"foreground":"#ff0000","spacing":2}}}}}
         """#)
         defer { fixture.close(); store.stop() }
+        let before = try fixture.document()
         let date = try #require(store.configuration?.widgets.first)
-        #expect(editor.ownStyle(of: date) == (everyTheme: 1, onTheme: 0))
+        #expect(editor.ownStyle(of: date) == (everyTheme: 0, onTheme: 0))
 
         editor.resetStyle(of: date)
 
-        let document = try fixture.document()
-        #expect(document["widgetOverrides"] == nil)
-        let profile = try #require(try profiles(fixture).first?["configuration"]?.decoded([String: ConfigurationValue].self))
-        #expect(try profile["widgets"]?.decoded([[String: ConfigurationValue]].self).first?["layout"]
-                == .object(["type": .string("field"), "field": .string("text"), "style": .object(["fontWeight": .string("bold")])]))
+        #expect(try fixture.document()["widgetOverrides"] == before["widgetOverrides"])
+        #expect(try fixture.document()["profiles"] == before["profiles"])
     }
 
     @Test func aLayoutSettingsOffersKeepsItsColorsAndIsNoOwnStyle() async throws {

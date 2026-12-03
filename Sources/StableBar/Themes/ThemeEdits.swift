@@ -119,17 +119,20 @@ struct ThemeEdits {
                                 widgets: nil, theme: theme).filter {
             !($0.path.first == "groups" && $0.path.last == "members" && $0.value == .array([]) && $0.themeValue == nil)
         }
-        // Where an edit of a widget finds its definition: the main file's widgets, then each profile's, the first one winning.
-        let profileConfigurations = ((try? main["profiles"]?.decoded([[String: ConfigurationValue]].self)) ?? [])
-            .compactMap { try? $0["configuration"]?.decoded([String: ConfigurationValue].self) }
-        let definitions = ([main] + profileConfigurations).flatMap { (try? $0["widgets"]?.decoded([[String: ConfigurationValue]].self)) ?? [] }
+        let definitions = (try? main["widgets"]?.decoded([[String: ConfigurationValue]].self)) ?? []
         let overrides = (try? main["widgetOverrides"]?.decoded([String: [String: ConfigurationValue]].self)) ?? [:]
         var own: [String: [String: ConfigurationValue]] = [:]
         for definition in definitions {
-            if case let .string(id)? = definition["id"], own[id] == nil { own[id] = definition }
+            if case let .string(id)? = definition["id"] { own[id] = definition }
         }
         for (id, override) in overrides { own[id, default: [:]].merge(override) { $1.overriding($0) } }
-        let layouts = own.compactMapValues { $0["layout"].map(layoutRemovingColors) }.filter { $0.value.colors > 0 }
+        // Several profiles can define a widget, and an edit of it changes the first one, active or not, so a widget
+        // that a profile defines keeps its layout as it is.
+        let profiles = (try? main["profiles"]?.decoded([ConfigurationProfileWidgets].self)) ?? []
+        let profileWidgets = Set(profiles.flatMap { $0.configuration?.widgets ?? [] }.compactMap(\.id))
+        let mainWidgets = Set(definitions.compactMap { try? $0["id"]?.decoded(String.self) })
+        let layouts = own.filter { mainWidgets.contains($0.key) || !profileWidgets.contains($0.key) }
+            .compactMapValues { $0["layout"].map(layoutRemovingColors) }.filter { $0.value.colors > 0 }
         layoutsWithoutColors = layouts.mapValues(\.layout)
         widgetStyles = own.mapValues { widget in
             widget.filter { widgetLookKeys.contains($0.key) }.reduce(0) { $0 + lookLeaves($1.value, path: [$1.key]).count }
@@ -447,4 +450,11 @@ extension BarStore {
         guard remaining?["configuration"] == .object([:]) else { return edits }
         return edits + [ConfigurationEdit(action: .unset, properties: ["profiles": .object([profile: .null])])]
     }
+}
+
+/// The IDs of the widgets a profile defines.
+private struct ConfigurationProfileWidgets: Decodable {
+    struct Configuration: Decodable { let widgets: [Widget]? }
+    struct Widget: Decodable { let id: String? }
+    let configuration: Configuration?
 }
