@@ -92,7 +92,7 @@
               {
                 "type": "list",
                 "source": "turns",
-                "maxHeight": 380,
+                "maxHeight": 440,
                 "style": {
                   "spacing": 14
                 },
@@ -288,7 +288,7 @@
         "turns": [
           {
             "question": "How much does 3D printing filament cost in Switzerland?",
-            "answer": "Filament usually costs about **CHF 20–30 per 1 kg spool**.\n\n| Material | Price (1 kg) |\n|---|---|\n| PLA | CHF 20–25 |\n| PETG | CHF 20–30 |\n| ABS / ASA | CHF 25–35 |\n\n- **PLA** is the easiest to print.\n- **PETG** is tougher and handles heat better.",
+            "answer": "Filament usually costs about **CHF 20–30 per 1 kg spool**.\n\n| Material | Price (1 kg) |\n|---|---|\n| PLA | CHF 20–25 |\n| PETG | CHF 20–30 |\n| ABS / ASA | CHF 25–35 |\n\n- **PLA** is the easiest to print.\n- **PETG** handles heat better.\n\n> **For outdoor parts**\n> - ASA stands up to sunlight.",
             "copy": "true",
             "retry": ""
           },
@@ -321,5 +321,5 @@
   "appearances": ["dark"],
   "draw": "popup",
   "widget": "ask",
-  "height": 520
+  "height": 580
 }

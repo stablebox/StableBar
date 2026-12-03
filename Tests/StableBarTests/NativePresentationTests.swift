@@ -354,11 +354,13 @@ private final class OverflowMenuReadFixture: @unchecked Sendable {
 
 private final class BundledApplication: NSRunningApplication, @unchecked Sendable {
     let url: URL
+    let identifier: String?
     override var bundleURL: URL? { url }
-    override var bundleIdentifier: String? { nil }
+    override var bundleIdentifier: String? { identifier }
 
-    init(url: URL) {
+    init(url: URL, bundleIdentifier: String? = nil) {
         self.url = url
+        identifier = bundleIdentifier
         super.init()
     }
 }
@@ -392,6 +394,9 @@ private func makeApp(_ path: String, in directory: URL, info: [String: String] =
     func symbol(_ name: String) -> Data? { NSImage(systemSymbolName: name, accessibilityDescription: nil)?.tiffRepresentation }
     #expect(menuBarIcon(identifier: "com.apple.menuextra.wifi", app: agent).tiffRepresentation == symbol("wifi"))
     #expect(menuBarIcon(identifier: "com.apple.menuextra.bluetooth", app: agent).accessibilityDescription == "Bluetooth")
+    #expect(menuBarIcon(identifier: "com.apple.screencaptureui", app: agent).tiffRepresentation == symbol("stop.circle.fill"))
+    let recorder = BundledApplication(url: try makeApp("Recorder.app", in: directory), bundleIdentifier: "com.apple.screencaptureui")
+    #expect(menuBarIcon(identifier: nil, app: recorder).tiffRepresentation == symbol("stop.circle.fill"))
     #expect(menuBarIcon(identifier: nil, app: agent).tiffRepresentation == symbol("menubar.rectangle"))
     let icon = menuBarIcon(identifier: nil, app: BundledApplication(url: try makeApp("Tool.app", in: directory, info: ["CFBundleIconFile": "AppIcon"])))
     #expect(!icon.isTemplate)

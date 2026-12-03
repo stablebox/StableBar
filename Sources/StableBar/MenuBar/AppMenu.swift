@@ -674,7 +674,7 @@ let menuBarSymbols = [
     "com.apple.menuextra.universalaccess": "accessibility", "com.apple.menuextra.volume": "speaker.wave.2.fill",
     "com.apple.menuextra.vpn": "network.badge.shield.half.filled", "com.apple.menuextra.wifi": "wifi",
     "com.apple.menuextra.wwan": "antenna.radiowaves.left.and.right", "com.apple.Spotlight": "magnifyingglass",
-    "com.apple.campo": "magnifyingglass", "com.apple.TextInputMenuAgent": "keyboard",
+    "com.apple.campo": "magnifyingglass", "com.apple.TextInputMenuAgent": "keyboard", "com.apple.screencaptureui": "stop.circle.fill",
 ]
 
 /// The actions whose default icon macOS 27 still shows in menus; it hides the others. `NSMenuItem` gives each its icon.

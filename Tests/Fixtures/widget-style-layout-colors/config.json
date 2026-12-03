@@ -1,0 +1,33 @@
+{
+  "theme": {
+    "id": "leman"
+  },
+  "widgets": [
+    {
+      "id": "apple",
+      "type": "appleMenu",
+      "position": "left"
+    },
+    {
+      "id": "date",
+      "type": "clock",
+      "position": "right",
+      "format": "EEE d MMM",
+      "role": "secondary",
+      "layout": {
+        "type": "field",
+        "field": "text",
+        "style": {
+          "foreground": "@token.track"
+        }
+      }
+    },
+    {
+      "id": "clock",
+      "type": "clock",
+      "position": "right",
+      "format": "HH:mm",
+      "role": "time"
+    }
+  ]
+}

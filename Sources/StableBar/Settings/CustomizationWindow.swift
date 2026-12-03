@@ -91,7 +91,7 @@ final class CustomizationWindow: NSObject, NSWindowDelegate {
 }
 
 enum CustomizationSection: String, CaseIterable, Identifiable {
-    case general = "General", widgets = "Bar", appearance = "Appearance", packages = "Store", profiles = "Profiles", diagnostics = "Status", help = "Help"
+    case general = "General", widgets = "Widgets", appearance = "Appearance", packages = "Store", profiles = "Profiles", diagnostics = "Status", help = "Help"
 
     var id: Self { self }
 

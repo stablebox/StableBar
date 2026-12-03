@@ -50,13 +50,13 @@ Scripts that control other apps ask for their own Automation access when they ru
 
 ## Where did my other apps' menu bar icons go?
 
-The **Menu bar items** widget, a grid symbol, lists them. Rest the pointer on it, or click it, to see every item in the macOS menu bar as a row of icons, then click one to open its menu. It needs Accessibility access. If your bar doesn't have it, add **Menu bar items** with **Add widget** in **Settings → Bar**.
+The **Menu bar items** widget, a grid symbol, lists them. Rest the pointer on it, or click it, to see every item in the macOS menu bar as a row of icons, then click one to open its menu. It needs Accessibility access. If your bar doesn't have it, add **Menu bar items** with **Add widget** in **Settings → Widgets**.
 
-To keep an item you use often on the bar itself, right-click its icon in the row and choose **Show on Bar**; **Hide** takes an item out of the row. In **Settings → Bar**, the widget's **Content** tab arranges them all, and **As in the menu bar** there makes an item on the bar show what it shows in the menu bar, such as your next meeting, instead of its app's icon. See [Menu bar items](widgets.md#menu-bar-items).
+To keep an item you use often on the bar itself, right-click its icon in the row and choose **Show on Bar**; **Hide** takes an item out of the row. In **Settings → Widgets**, the widget's **Content** tab arranges them all, and **As in the menu bar** there makes an item on the bar show what it shows in the menu bar, such as your next meeting, instead of its app's icon. See [Menu bar items](widgets.md#menu-bar-items).
 
 ## How do I show my workspaces on the bar?
 
-Add **Workspaces** with **Add widget** in **Settings → Bar**. When you add it, it keeps the source your configuration names while that one is installed; otherwise it takes the first of AeroSpace, yabai, OmniWM, Rift and KiwiDesk that is installed and running, or your macOS Spaces when none is. The bar keeps that source and doesn't switch on its own, even when the window manager quits; to pick another, use **Settings → General → Workspaces**.
+Add **Workspaces** with **Add widget** in **Settings → Widgets**. When you add it, it keeps the source your configuration names while that one is installed; otherwise it takes the first of AeroSpace, yabai, OmniWM, Rift and KiwiDesk that is installed and running, or your macOS Spaces when none is. The bar keeps that source and doesn't switch on its own, even when the window manager quits; to pick another, use **Settings → General → Workspaces**.
 
 Some sources need one step on their side:
 
@@ -77,9 +77,9 @@ To try themes on the bar itself, choose **Try Themes…** from the bar's right-c
 
 ## Can my laptop and my external monitor show different widgets?
 
-Yes. StableBar draws a bar on every display, and you choose where each widget shows: select it in **Settings → Bar** and use **Shows on**, beside its name, to pick **All screens**, the laptop, landscape monitors, vertical monitors or **Hidden everywhere**. With more than one kind of screen connected, moving a widget moves it only on the kind of screen selected in **Settings → Bar**.
+Yes. StableBar draws a bar on every display, and you choose where each widget shows: select it in **Settings → Widgets** and use **Shows on**, beside its name, to pick **All screens**, the laptop, landscape monitors, vertical monitors or **Hidden everywhere**. With more than one kind of screen connected, moving a widget moves it only on the kind of screen selected in **Settings → Widgets**.
 
-For a whole different bar when you dock, give that screen setup its own bar: in **Settings → Bar**, open the menu beside the screen thumbnails and choose **Give it its own bar**. StableBar then switches bars when you connect or disconnect a screen.
+For a whole different bar when you dock, give that screen setup its own bar: in **Settings → Widgets**, open the menu beside the screen thumbnails and choose **Give it its own bar**. StableBar then switches bars when you connect or disconnect a screen.
 
 **Settings → Appearance** can also give each kind of screen its own bar height: choose the screen in **Editing**. See [Screen setups](layout.md#screen-setups).
 
@@ -107,7 +107,7 @@ Add a `script` widget to `widgets` in your configuration file. StableBar runs it
 
 Keep your scripts in `~/.config/stablebar/widgets/` and make them executable. A script can print plain text, or one JSON object such as `{"text":"Ready","icon":"checkmark.circle"}` to add an SF Symbol, a color or a tooltip.
 
-**Add widget** in **Settings → Bar** also offers **Script**; change its command with **More → Edit as JSON…**. See [Create a widget](create-a-widget.md).
+**Add widget** in **Settings → Widgets** also offers **Script**; change its command with **More → Edit as JSON…**. See [Create a widget](create-a-widget.md).
 
 ## What can a package from the Store do on my Mac?
 

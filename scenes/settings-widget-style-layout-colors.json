@@ -1,0 +1,9 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": "../Tests/Fixtures/widget-style-layout-colors/config.json",
+  "draw": "settings",
+  "widget": "date",
+  "tab": "style",
+  "appearances": ["dark"],
+  "height": 1250
+}

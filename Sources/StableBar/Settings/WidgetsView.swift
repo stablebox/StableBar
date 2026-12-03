@@ -109,7 +109,7 @@ struct WidgetsView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         ListRow(selected: editor.barItem == .bar) { _ in
-                            WidgetRowLabel(symbol: "menubar.rectangle", name: "Bar", subtitle: "Its screens and setups", selected: editor.barItem == .bar)
+                            WidgetRowLabel(symbol: "display.2", name: "Screens", subtitle: "Shared or per-screen bar", selected: editor.barItem == .bar)
                         }
                         .onTapGesture { select(.bar) }
                         .accessibilityAddTraits(.isButton)
