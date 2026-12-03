@@ -32,6 +32,9 @@ const FAILING_CHECK_CONCLUSIONS = new Set(["FAILURE", "TIMED_OUT", "STARTUP_FAIL
 const FAILING_STATUS_STATES = new Set(["FAILURE", "ERROR"]);
 const MARKER_PREFIX = "<!-- stablebar-community-pr-followup ";
 const MARKER_PATTERN = /<!-- stablebar-community-pr-followup (\{[^\r\n]*\}) -->\s*$/;
+// The workflow comments as GitHub Actions (its GraphQL and REST logins). Only its markers count:
+// anyone can get another bot, such as CodeRabbit, to repeat text.
+const FOLLOWUP_BOT_LOGINS = new Set(["github-actions", "github-actions[bot]"]);
 
 const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
@@ -124,7 +127,7 @@ export function defaultCodeowners(codeownersText) {
 /** Parses our own follow-up marker from a bot comment, preferring GitHub's publication timestamp. */
 export function readFollowupMarker(comment) {
   const actor = comment?.author ?? comment?.user;
-  if (!actor || !isBotUser(actor)) return null;
+  if (!actor || !isBotUser(actor) || !FOLLOWUP_BOT_LOGINS.has(actor.login)) return null;
   const match = String(comment.body ?? "").match(MARKER_PATTERN);
   if (!match) return null;
   try {
