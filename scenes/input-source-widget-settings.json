@@ -1,0 +1,43 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "providers": {
+      "inputSource": {
+        "type": "inputSource",
+        "label": "icon"
+      }
+    },
+    "widgets": [
+      {
+        "id": "keyboard",
+        "type": "inputSource",
+        "position": "right"
+      },
+      {
+        "id": "clock",
+        "type": "clock",
+        "position": "right"
+      }
+    ]
+  },
+  "outputs": {
+    "inputSource": {
+      "text": "Hiragana",
+      "icon": "keyboard",
+      "fields": {
+        "name": "Hiragana",
+        "id": "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese",
+        "language": "ja",
+        "mode": "com.apple.inputmethod.Japanese",
+        "image": "/System/Library/Input Methods/JapaneseIM-RomajiTyping.app/Contents/PlugIns/JapaneseIM-RomajiTyping.appex/Contents/Resources/Hiragana.tiff",
+        "label": "icon"
+      }
+    }
+  },
+  "appearances": [
+    "dark"
+  ],
+  "draw": "settings",
+  "widget": "keyboard",
+  "tab": "content"
+}

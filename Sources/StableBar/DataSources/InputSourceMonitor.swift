@@ -1,3 +1,4 @@
+import AppKit
 import Carbon
 import Foundation
 
@@ -6,17 +7,40 @@ import Foundation
 final class InputSourceMonitor: ChangeMonitor, @unchecked Sendable {
     // `start` and `stop` run on the main actor, and the observers are called on the main queue.
     private var observers: [NSObjectProtocol] = []
+    private let label: InputSourceLabel
+
+    init(label: InputSourceLabel = .language) {
+        self.label = label
+    }
 
     deinit { stop() }
 
-    /// `text` is the source's first language in capitals, such as `FR`, or its name when it has none.
     func read() throws -> ScriptOutput {
         let current = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
         let name = Self.name(of: current)
         let language = (Self.property(current, kTISPropertyInputSourceLanguages) as [String]?)?.first ?? ""
-        let text = language.isEmpty ? name : String(language.prefix { $0 != "-" }).uppercased()
-        return ScriptOutput(text: text, icon: "keyboard", fields: ["name": name, "id": Self.id(of: current), "language": language],
+        let image = Self.iconPath(declared: Self.property(current, kTISPropertyIconImageURL))
+        return ScriptOutput(text: Self.text(language: language, name: name, image: image, label: label), icon: "keyboard",
+                            fields: ["name": name, "id": Self.id(of: current), "language": language,
+                                     "mode": Self.property(current, kTISPropertyInputModeID) ?? "", "image": image, "label": label.rawValue],
                             lists: ["sources": Self.sources().map { ["id": Self.id(of: $0), "name": Self.name(of: $0)] }])
+    }
+
+    /// The source's first language in capitals, such as `FR`, or its name when it has none. When its icon shows
+    /// instead, its name, which VoiceOver and the More widgets menu read in place of the icon.
+    static func text(language: String, name: String, image: String, label: InputSourceLabel) -> String {
+        if label == .icon, !image.isEmpty { return name }
+        return language.isEmpty ? name : String(language.prefix { $0 != "-" }).uppercased()
+    }
+
+    /// The image file that loads for an icon declared at `declared`, or empty without one. Keyboard layouts declare
+    /// none. As Apple's header warns, an input method can declare the wrong extension: Korean ships its `.png` as `.tiff`.
+    static func iconPath(declared: URL?) -> String {
+        guard let declared else { return "" }
+        let base = declared.deletingPathExtension()
+        let others = ["tiff", "tif", "png", "pdf", "jpg", "jpeg"].filter { $0 != declared.pathExtension.lowercased() }
+        return ([declared] + others.map { base.appendingPathExtension($0) })
+            .first { NSImage(contentsOf: $0)?.isValid == true }?.path ?? ""
     }
 
     func start(changed: @escaping @Sendable () -> Void) throws {

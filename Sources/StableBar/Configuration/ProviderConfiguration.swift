@@ -17,6 +17,7 @@ struct ProviderConfiguration: Decodable, Equatable, Sendable {
     let processes: Int
     let sortBy: ProcessSort
     let units: NetworkUnits
+    let label: InputSourceLabel
     let cpuWarning: Double
     let memoryWarning: Double
     let diskWarning: Double
@@ -33,7 +34,7 @@ struct ProviderConfiguration: Decodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case type, command, interval, timeout, environment, whenVisible, events, calendars, lookahead, todayOnly, soon, now, processes
-        case sortBy, units, cpuWarning, memoryWarning, diskWarning, diskCritical, providers, url, headers, token, output
+        case sortBy, units, label, cpuWarning, memoryWarning, diskWarning, diskCritical, providers, url, headers, token, output
     }
 
     init(type: String) {
@@ -57,6 +58,7 @@ struct ProviderConfiguration: Decodable, Equatable, Sendable {
         processes = 0
         sortBy = .memory
         units = .bytes
+        label = .language
         cpuWarning = 0.9
         memoryWarning = 0.9
         diskWarning = 0.85
@@ -89,6 +91,7 @@ struct ProviderConfiguration: Decodable, Equatable, Sendable {
         processes = try values.decodeIfPresent(Int.self, forKey: .processes) ?? 0
         sortBy = try values.decodeIfPresent(ProcessSort.self, forKey: .sortBy) ?? .memory
         units = try values.decodeIfPresent(NetworkUnits.self, forKey: .units) ?? .bytes
+        label = try values.decodeIfPresent(InputSourceLabel.self, forKey: .label) ?? .language
         cpuWarning = try values.decodeIfPresent(Double.self, forKey: .cpuWarning) ?? 0.9
         memoryWarning = try values.decodeIfPresent(Double.self, forKey: .memoryWarning) ?? 0.9
         diskWarning = try values.decodeIfPresent(Double.self, forKey: .diskWarning) ?? 0.85
@@ -204,6 +207,12 @@ enum NetworkUnits: String, Decodable, Sendable {
         while value >= base && index < units.count - 1 { value /= base; index += 1 }
         return String(format: value < 10 && index > 0 ? "%.1f %@" : "%.0f %@", value, units[index])
     }
+}
+
+/// How an input source widget shows the selected source: its language, such as `FR`, or the icon the
+/// Input menu shows for it, such as Hiragana's あ, with its language when macOS has no icon file for it.
+enum InputSourceLabel: String, Decodable, Sendable {
+    case language, icon
 }
 
 struct ScriptDiagnostics: Codable, Sendable {

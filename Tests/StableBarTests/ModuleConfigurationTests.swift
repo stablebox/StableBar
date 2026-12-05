@@ -640,7 +640,7 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
     // Each optional setting has a value of its type, which sets it, and one of another type, which the decoder rejects.
     let samples: [ProviderConfiguration.CodingKeys: (valid: String, invalid: String)] = [
         .calendars: (#"["Work"]"#, #""Work""#), .lookahead: ("12", #""12""#), .todayOnly: ("true", #""true""#), .soon: ("10", #""10""#), .now: ("2", #""2""#),
-        .processes: ("5", #""5""#), .sortBy: (#""cpu""#, #""unknown""#), .units: (#""bits""#, #""unknown""#),
+        .processes: ("5", #""5""#), .sortBy: (#""cpu""#, #""unknown""#), .units: (#""bits""#, #""unknown""#), .label: (#""icon""#, #""unknown""#),
         .cpuWarning: ("0.8", #""high""#), .memoryWarning: ("0.8", #""high""#),
         .diskWarning: ("0.5", #""high""#), .diskCritical: ("0.5", #""high""#),
         .headers: (#"{"Accept":"application/json"}"#, #""Accept""#), .token: (#""abc""#, "1")

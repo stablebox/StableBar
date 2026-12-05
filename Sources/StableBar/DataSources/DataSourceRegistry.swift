@@ -242,9 +242,9 @@ extension DataSourceType {
         PushSource(monitor: AudioMonitor())
     }
 
-    static let inputSource = DataSourceType(name: "inputSource", isNative: true, symbol: "keyboard", settings: [], continuous: true,
-                                            events: [.inputSourceChange]) { _, _ in
-        PushSource(monitor: InputSourceMonitor())
+    static let inputSource = DataSourceType(name: "inputSource", isNative: true, symbol: "keyboard", settings: [], optionalSettings: [.label],
+                                            continuous: true, events: [.inputSourceChange]) { provider, _ in
+        PushSource(monitor: InputSourceMonitor(label: provider.label))
     }
 
     static let microphone = DataSourceType(name: "microphone", isNative: true, symbol: "mic", settings: [], continuous: true,
