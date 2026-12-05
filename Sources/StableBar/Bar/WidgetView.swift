@@ -115,8 +115,8 @@ struct WidgetView: View {
                 .onHover { if $0, appleClick == .menu { store.appMenu.refresh() } }
             pressable(button, click: click, popupOpen: appleClick == .menu ? isOpen : nil)
         } else if widget.content == .controlCenter {
-            let click = { if store.barEditing.allowsWidgetActions { store.appMenu.openControlCenter() } }
-            pressable(Button(action: click) { tile }.buttonStyle(MouseDownButtonStyle()), click: click)
+            let click = { if store.barEditing.allowsWidgetActions { store.appMenu.toggleControlCenter() } }
+            pressable(Button(action: click) { tile }.buttonStyle(.plain), click: click)
         } else if widget.content == .stableBar, !hasOwnClick {
             let click = { if store.barEditing.allowsWidgetActions { store.onWindowRequest?(.customize) } }
             pressable(Button(action: click) { tile }.buttonStyle(.plain), click: click)
