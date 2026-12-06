@@ -75,9 +75,9 @@ enum AeroSpaceDocking {
         /// Laid out in a tile, as AeroSpace can put a window StableBar floated back.
         var isTiled: Bool { layout.hasSuffix("_tiles") || layout.hasSuffix("_accordion") }
 
-        /// The window titled `title`, as Accessibility names the one it moves. Without a match, the app's only window, or
-        /// the first when Accessibility named none; nil when another of several windows may be the one, such as two
-        /// with that title, so the caller asks again once the titles agree.
+        /// The window titled `title`, as Accessibility names the one it moves, or the app's only window. Nil when another
+        /// of several windows may be the one, such as two with that title or none named, so the caller asks again once
+        /// the titles agree.
         static func pick(in list: String, title: String?) -> Window? {
             let windows = list.split(separator: "\n").compactMap { line -> Window? in
                 let fields = line.split(separator: "\t", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
@@ -85,9 +85,8 @@ enum AeroSpaceDocking {
                 return Window(id: id, workspace: fields[1], layout: fields[2], title: fields.count > 3 ? fields[3] : "")
             }
             let matches = windows.filter { $0.title == title }
-            if matches.count == 1 || matches.count > 1 && title?.isEmpty != false { return matches.first }
-            if !matches.isEmpty { return nil }
-            return windows.count == 1 || title?.isEmpty != false ? windows.first : nil
+            if matches.count == 1 { return matches.first }
+            return matches.isEmpty && windows.count == 1 ? windows.first : nil
         }
     }
 

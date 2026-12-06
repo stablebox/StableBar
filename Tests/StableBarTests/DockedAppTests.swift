@@ -256,13 +256,16 @@ private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)
     let list = "14325\t8\th_tiles\tNotes – 27 notes\n14326\t3\tfloating\tNote Preview"
     #expect(AeroSpaceDocking.Window.pick(in: list, title: "Note Preview") == .init(id: 14326, workspace: "3", layout: "floating", title: "Note Preview"))
     #expect(AeroSpaceDocking.Window.pick(in: list, title: "Gone") == nil, "Another of several windows may be the one.")
-    #expect(AeroSpaceDocking.Window.pick(in: list, title: nil)?.id == 14325)
+    #expect(AeroSpaceDocking.Window.pick(in: list, title: nil) == nil, "Without a title, either window may be the one.")
     #expect(AeroSpaceDocking.Window.pick(in: "14325\t8\th_tiles\tNotes", title: "Notes – 27 notes")?.id == 14325,
             "An app's only window is the one, whatever its title.")
     #expect(AeroSpaceDocking.Window.pick(in: "", title: nil) == nil)
     #expect(AeroSpaceDocking.Window.pick(in: "1\t8\tfloating\tNotes\n2\t8\th_tiles\tNotes", title: "Notes") == nil,
             "Either window of two with the same title may be the one.")
-    #expect(AeroSpaceDocking.Window.pick(in: "1\t8\tfloating\t\n2\t8\th_tiles\t", title: "")?.id == 1)
+    #expect(AeroSpaceDocking.Window.pick(in: "1\t8\tfloating\t\n2\t8\th_tiles\t", title: "") == nil,
+            "Either of two untitled windows may be the one.")
+    #expect(AeroSpaceDocking.Window.pick(in: "1\t8\tfloating\tNotes\n2\t8\th_tiles\t", title: "")?.id == 2)
+    #expect(AeroSpaceDocking.Window.pick(in: "1\t8\tfloating\t", title: nil)?.id == 1)
     #expect(AeroSpaceDocking.Window(id: 1, workspace: "8", layout: "h_tiles", title: "").isTiled)
     #expect(AeroSpaceDocking.Window(id: 1, workspace: "8", layout: "v_accordion", title: "").isTiled)
     #expect(!AeroSpaceDocking.Window(id: 1, workspace: "8", layout: "floating", title: "").isTiled)
