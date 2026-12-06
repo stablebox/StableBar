@@ -65,12 +65,16 @@ enum DiagnosticsSelection: Hashable {
 /// Status's rows in Help's sidebar: the overview, crashes, unexpected quits and each widget, those needing attention first.
 struct DiagnosticsSidebarRows: View {
     @Bindable var editor: ConfigurationEditor
-    /// Taken once, so a widget doesn't jump in the list while it's being fixed.
+    /// Taken each time Status is shown, so a widget doesn't jump in the list while it's being fixed.
     @State private var needingAttention: Set<String>
 
     init(editor: ConfigurationEditor) {
         self.editor = editor
-        _needingAttention = State(initialValue: Set((editor.store.configuration?.widgets ?? []).filter { editor.store.widgetScripts.widgetStatus(for: $0).needsAttention }.map(\.id)))
+        _needingAttention = State(initialValue: Self.needingAttention(editor.store))
+    }
+
+    private static func needingAttention(_ store: BarStore) -> Set<String> {
+        Set((store.configuration?.widgets ?? []).filter { store.widgetScripts.widgetStatus(for: $0).needsAttention }.map(\.id))
     }
 
     private var store: BarStore { editor.store }
@@ -80,6 +84,10 @@ struct DiagnosticsSidebarRows: View {
         let names = WidgetDisplayName.names(for: widgets, packageNames: store.widgetPackageNames, providers: store.configuration?.providers ?? [:])
         let crashes = store.crashReports
         Label("All widgets", systemImage: "list.bullet").foregroundStyle(.primary).tag(HelpSelection.status(.overview))
+            // These rows stay in Help's sidebar on Questions and Send feedback too.
+            .onChange(of: editor.diagnosticSelection == nil) { _, outside in
+                if !outside { needingAttention = Self.needingAttention(store) }
+            }
         Label {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Crashes").foregroundStyle(.primary)
