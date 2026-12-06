@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 @testable import StableBar
 import Testing
@@ -105,6 +106,19 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
     #expect(machine.handle(.forceTuck) == [.tuck(notes, immediate: true)], "The app sliding back, not the one configured since.")
     #expect(machine.handle(.tuckFinished).isEmpty)
     #expect(machine.handle(.forceTuck).isEmpty)
+}
+
+@Test func anAppReplacingAnotherCoversItOnlyWithAWindowOverTheDockedSpot() {
+    func window(_ pid: pid_t, _ frame: CGRect, layer: Int = 0) -> [String: Any] {
+        [kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: layer, kCGWindowBounds as String: frame.dictionaryRepresentation]
+    }
+    let spot = CGRect(x: 100, y: 40, width: 900, height: 600)
+    let elsewhere = window(7, CGRect(x: 2000, y: 40, width: 800, height: 600))
+    #expect(!DockedApps.showsWindow(of: 7, over: spot, in: [elsewhere]), "A window on another display covers nothing here.")
+    #expect(DockedApps.showsWindow(of: 7, over: nil, in: [elsewhere]))
+    #expect(DockedApps.showsWindow(of: 7, over: spot, in: [elsewhere, window(7, spot.offsetBy(dx: 0, dy: -22))]),
+            "The window starting its slide already covers the spot.")
+    #expect(!DockedApps.showsWindow(of: 7, over: spot, in: [window(8, spot), window(7, spot, layer: 3)]))
 }
 
 @Test func theAppTucksWhenItsDisplayGoes() {

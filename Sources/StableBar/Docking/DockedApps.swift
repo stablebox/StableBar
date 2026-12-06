@@ -444,18 +444,29 @@ final class DockedApps {
     /// One frame at the main display's refresh rate, at least 60 a second.
     private static var frameDuration: Double { 1 / Double(max(NSScreen.main?.maximumFramesPerSecond ?? 60, 60)) }
 
-    /// Whether the app shows a window within about a second. An app coming forward can stay busy for a few hundred
-    /// milliseconds before it shows its windows, well after macOS reports it active and unhidden.
-    nonisolated private static func showsWindow(pid: pid_t) async -> Bool {
+    /// Whether the app shows a window within about a second, over `area` when given, in Accessibility's coordinates.
+    /// An app coming forward can stay busy for a few hundred milliseconds before it shows its windows, well after macOS
+    /// reports it active and unhidden.
+    nonisolated private static func showsWindow(pid: pid_t, over area: CGRect? = nil) async -> Bool {
         for _ in 0..<100 where !Task.isCancelled {
             let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] ?? []
-            if windows.contains(where: { $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0 }) {
-                return true
-            }
+            if showsWindow(of: pid, over: area, in: windows) { return true }
             try? await Task.sleep(for: .milliseconds(10))
         }
         return false
+    }
+
+    /// Whether `windows`, as `CGWindowListCopyWindowInfo` lists them, hold an ordinary window of the app `pid` over
+    /// `area`, or anywhere without one.
+    nonisolated static func showsWindow(of pid: pid_t, over area: CGRect?, in windows: [[String: Any]]) -> Bool {
+        windows.contains { window in
+            guard window[kCGWindowOwnerPID as String] as? pid_t == pid, window[kCGWindowLayer as String] as? Int == 0 else { return false }
+            guard let area else { return true }
+            guard let bounds = window[kCGWindowBounds as String] as? [String: Any],
+                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return false }
+            return frame.intersects(area)
+        }
     }
 
     /// Asks AeroSpace to let go of the window a few times in quick succession, since it notices the app unhide a
@@ -581,13 +592,14 @@ final class DockedApps {
         }
     }
 
-    /// Hides `id` as soon as the docked app `pid`, coming out at `placement`, shows its window, so one window replaces
-    /// the other without the desktop showing between them. A click on `id` meanwhile cancels it. An app that shows no
-    /// window has nothing to cover `id`, which then slides back as it would for any other app.
+    /// Hides `id` as soon as the docked app `pid`, coming out at `placement`, shows its window there, so one window
+    /// replaces the other without the desktop showing between them. A click on `id` meanwhile cancels it. An app that
+    /// shows no window there has nothing to cover `id`, which then slides back as it would for any other app.
     private func swapOut(_ id: String, for pid: pid_t, at placement: DockedAppPlacement) {
         tucks[id]?.cancel()
+        let area = DockedAppLayout.accessibilityFrame(placement.frame, mainHeight: NSScreen.screens.first?.frame.height ?? 0)
         tucks[id] = Task { [weak self] in
-            let covered = await Self.showsWindow(pid: pid)
+            let covered = await Self.showsWindow(pid: pid, over: area)
             guard !Task.isCancelled, let self else { return }
             self.tucks[id] = nil
             guard self.machines[id]?.givesWay(to: placement) == true else { return }
