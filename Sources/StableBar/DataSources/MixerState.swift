@@ -137,6 +137,11 @@ struct MixerState: StateMachine, Equatable {
 
     func setting(_ id: String) -> Setting { settings[id] ?? Setting() }
 
+    /// The output the app plays on: the one chosen for it while it's connected, otherwise the default output.
+    func output(of id: String) -> String? {
+        setting(id).output.flatMap { uid in outputs.contains { $0.uid == uid } ? uid : nil } ?? defaultOutput
+    }
+
     /// Whether the app keeps its last seconds now.
     func rewinds(_ id: String) -> Bool { settings[id]?.rewind == true || rewindApps.contains(id) }
 
@@ -236,7 +241,7 @@ struct MixerState: StateMachine, Equatable {
             let duck = ducked[app.id]
             guard settings[app.id] != nil || duck != nil || rewindApps.contains(app.id) else { continue }
             let setting = setting(app.id)
-            let output = setting.output.flatMap { uid in outputs.contains { $0.uid == uid } ? uid : nil } ?? defaultOutput
+            let output = output(of: app.id) ?? defaultOutput
             let tap = Tap(processes: app.processes, output: output, gain: setting.gain, playing: app.playing, duck: duck ?? 1,
                           normalize: setting.normalize, rewind: rewinds(app.id), rewindSeconds: rewindSeconds)
             if let failed = failed[app.id], failed.processes == tap.processes, failed.output == tap.output { continue }
@@ -268,6 +273,12 @@ enum MixerSliderScale {
     static func position(volume: Double, boost: Double) -> Double {
         boost > 1 ? unity + (min(boost, AudioDSP.maximumBoost) - 1) / (AudioDSP.maximumBoost - 1) * (1 - unity)
                   : min(max(volume, 0), 1) * unity
+    }
+
+    /// The volume a position plays at, in percent, as the slider shows it.
+    static func percent(at position: Double) -> Int {
+        let choice = setting(at: position)
+        return Int((choice.volume * choice.boost * 100).rounded())
     }
 
     static func setting(at position: Double) -> (volume: Double, boost: Double) {

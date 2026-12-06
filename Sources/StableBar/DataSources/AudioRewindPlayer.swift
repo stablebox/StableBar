@@ -36,8 +36,13 @@ final class AudioRewindPlayer {
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: format)
         try engine.start()
-        player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { _ in
-            Task { @MainActor in finished() }
+        let played = ObjectIdentifier(player)
+        player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            Task { @MainActor in
+                // A running engine keeps the output awake, playing silence. A later replay has its own engine.
+                if let self, self.player.map(ObjectIdentifier.init) == played { self.stop() }
+                finished()
+            }
         }
         player.play()
         self.engine = engine

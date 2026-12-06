@@ -101,12 +101,13 @@ struct SoundDetails: View {
     /// A filled slider like Control Center's, drawn as the theme's slider role draws popup sliders. `set` takes its
     /// value; the block's own action stays unused.
     private func level(_ value: Double, title: String, symbol: String, height: Double = 28, detent: SliderDetent? = nil,
-                       set: @escaping (Double) -> Void) -> some View {
+                       spokenValue: ((Double) -> String)? = nil, set: @escaping (Double) -> Void) -> some View {
         let block = PopupBlock(content: .filledSlider(title: title, source: "level", minimum: 0, maximum: 1, step: 0.01, endStop: nil,
                                                       icon: symbol, action: .set(.volume)),
                                role: .slider, style: WidgetStyle(iconSize: height * 0.43, height: height))
         return PopupBlockView(block: block, inheritedStyle: style, fields: [:],
-                              context: BlockContext(values: ["level": value], roles: context.roles, continuousSliders: true, sliderDetent: detent, open: { _ in },
+                              context: BlockContext(values: ["level": value], roles: context.roles, continuousSliders: true, sliderDetent: detent,
+                                                    sliderSpokenValue: spokenValue, open: { _ in },
                                                     runAction: { _, values in values["VALUE"].flatMap(Double.init).map(set) }))
     }
 
@@ -242,7 +243,10 @@ struct SoundDetails: View {
                     }
                     .pickerStyle(.inline).labelsHidden()
                     Toggle("Level Loudness", isOn: Binding(get: { setting.normalize }, set: { mixer.setNormalize($0, of: app.id) }))
-                    Toggle("Keep Last 30 Seconds for Replay", isOn: Binding(get: { setting.rewind }, set: { mixer.setRewind($0, of: app.id) }))
+                    // On and fixed while the configuration keeps the app's sound, which the menu can't turn off.
+                    Toggle("Keep Last \(Int(state.rewindSeconds.rounded())) Seconds for Replay",
+                           isOn: Binding(get: { state.rewinds(app.id) }, set: { mixer.setRewind($0, of: app.id) }))
+                        .disabled(state.rewindApps.contains(app.id))
                 } label: {
                     RoundFace(symbol: "hifispeaker.fill", active: setting.output != nil || setting.normalize,
                               size: 22, appearance: appearance)
@@ -265,7 +269,7 @@ struct SoundDetails: View {
         let height = 20.0
         return level(position, title: "\(app.name) volume",
                      symbol: muted ? "speaker.slash.fill" : setting.boost > 1.01 ? "bolt.fill" : "speaker.wave.2.fill", height: height,
-                     detent: SliderDetent(value: MixerSliderScale.unity)) {
+                     detent: SliderDetent(value: MixerSliderScale.unity), spokenValue: Self.spokenVolume) {
             let choice = MixerSliderScale.setting(at: $0)
             if choice.volume != setting.volume { mixer.setVolume(choice.volume, of: app.id) }
             if choice.boost != setting.boost { mixer.setBoost(choice.boost, of: app.id) }
@@ -289,6 +293,8 @@ struct SoundDetails: View {
             .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.15), value: atUnityKey(position, muted: muted))
         }
     }
+
+    private static func spokenVolume(_ position: Double) -> String { "\(MixerSliderScale.percent(at: position))%" }
 
     private func atUnityKey(_ position: Double, muted: Bool) -> Bool {
         !muted && abs(position - MixerSliderScale.unity) < 0.001

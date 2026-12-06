@@ -40,9 +40,9 @@ final class AppAudioTap: @unchecked Sendable {
     private lazy var rateListener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.checkRate() }
 
     /// `fade` is how long a change of the duck takes; `rewind` gives the app's buffer for the device's sample rate when
-    /// the plan keeps its sound.
+    /// the plan keeps its sound. A tap that `replaces` another starts where that one's duck was.
     @available(macOS 14.2, *)
-    init(_ plan: MixerState.Tap, fade: Double = 0.4, rewind: ((Double) -> AudioRewindBuffer)? = nil,
+    init(_ plan: MixerState.Tap, fade: Double = 0.4, rewind: ((Double) -> AudioRewindBuffer)? = nil, replaces: Bool = false,
          rateChanged: @escaping @Sendable (AppAudioTap) -> Void = { _ in }, failed: @escaping @Sendable (AppAudioTap) -> Void) throws {
         self.failed = failed
         self.rateChanged = rateChanged
@@ -65,7 +65,9 @@ final class AppAudioTap: @unchecked Sendable {
             var rate = Self.rateAddress
             AudioObjectAddPropertyListenerBlock(aggregate, &rate, Self.listenerQueue, rateListener)
             parameters.duckStep = AudioDSP.smoothing(seconds: fade / 4, sampleRate: Float(sampleRate))
-            let processor = Processor(dsp: AudioDSP(sampleRate: sampleRate, gain: plan.gain), parameters: parameters,
+            var dsp = AudioDSP(sampleRate: sampleRate, gain: plan.gain)
+            if replaces { dsp.duck = Float(plan.duck) }
+            let processor = Processor(dsp: dsp, parameters: parameters,
                                       rewind: plan.rewind ? rewind?(sampleRate) : nil)
             try check(AudioDeviceCreateIOProcIDWithBlock(&proc, aggregate, nil, Self.player(processor)), "play the app’s sound")
             follow(plan.processes.map { AudioObjectID($0) })

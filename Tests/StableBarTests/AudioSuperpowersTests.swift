@@ -479,6 +479,36 @@ private func allowedMixer(settings: [String: MixerState.Setting] = [:]) -> Mixer
     #expect(saved["audio"] == .object(["ducking": .object(["level": .number(0.4)])]))
 }
 
+@Test func aReplayInASceneNeedsABufferThatKeepsSomething() {
+    for rewind in ["", #","rewind":0"#] {
+        let json = #"{"apps":[{"id":"a","name":"A"\#(rewind)}],"outputs":[],"replay":{"app":"a","seconds":15,"elapsed":2}}"#
+        #expect(throws: DecodingError.self, "\(rewind)") { try JSONDecoder().decode(SceneFile.Mixer.self, from: Data(json.utf8)) }
+    }
+}
+
+@Test func labsShowsTheDuckingValuesTheMixerApplies() {
+    let applied = SoundSettings.applied(["level": .number(4), "fade": .number(-1), "hold": .number(90), "enabled": .bool(true)])
+    #expect(applied == ["level": .number(1), "fade": .number(0), "hold": .number(60), "enabled": .bool(true)])
+    #expect(SoundSettings.applied(["level": .number(0.3)]) == ["level": .number(0.3)])
+}
+
+@Test func theVolumeSliderSpeaksThePercentItShows() {
+    #expect(MixerSliderScale.percent(at: 0) == 0)
+    #expect(MixerSliderScale.percent(at: MixerSliderScale.unity / 2) == 50)
+    #expect(MixerSliderScale.percent(at: MixerSliderScale.unity) == 100)
+    #expect(MixerSliderScale.percent(at: 1) == 300)
+}
+
+@Test func anAppPlaysOnItsChosenOutputWhileConnectedOtherwiseTheDefault() {
+    var state = MixerState(settings: ["a": MixerState.Setting(output: "headphones")])
+    _ = state.handle(.outputsChanged([.init(uid: "speakers", name: "Speakers"), .init(uid: "headphones", name: "Headphones")],
+                                     defaultOutput: "speakers"))
+    #expect(state.output(of: "a") == "headphones")
+    #expect(state.output(of: "b") == "speakers")
+    _ = state.handle(.outputsChanged([.init(uid: "speakers", name: "Speakers")], defaultOutput: "speakers"))
+    #expect(state.output(of: "a") == "speakers")
+}
+
 @Test func aSceneMixerAppCanLevelItsLoudness() throws {
     let app = try JSONDecoder().decode(SceneFile.Mixer.App.self, from: Data(#"{"id":"a","name":"A","normalize":true}"#.utf8))
     let mixer = SceneFile.Mixer(apps: [app], outputs: [.init(uid: "speakers", name: "Speakers")], replay: nil)

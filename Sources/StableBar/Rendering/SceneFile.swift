@@ -474,7 +474,7 @@ extension SceneFile.Mixer: Decodable {
         if Set(apps.map(\.id)).count != apps.count {
             throw DecodingError.dataCorruptedError(forKey: .apps, in: values, debugDescription: "The mixer names each app once.")
         }
-        if let replay, apps.first(where: { $0.id == replay.app })?.rewind == nil {
+        if let replay, (apps.first(where: { $0.id == replay.app })?.rewind ?? 0) <= 0 {
             throw DecodingError.dataCorruptedError(forKey: .replay, in: values, debugDescription: "A replay plays an app that keeps its sound.")
         }
     }

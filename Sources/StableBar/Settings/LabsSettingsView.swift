@@ -68,7 +68,7 @@ struct SoundSettings: View {
     var body: some View {
         let audio = (try? store.effectiveDocument["audio"]?.decoded([String: ConfigurationValue].self)) ?? [:]
         let ducking = StyleFields(store: store, path: "audio.ducking",
-                                  values: (try? audio["ducking"]?.decoded([String: ConfigurationValue].self)) ?? [:],
+                                  values: Self.applied((try? audio["ducking"]?.decoded([String: ConfigurationValue].self)) ?? [:]),
                                   set: { values in
                                       editor.change(ConfigurationEdit(action: .audio, properties: ["ducking": .object(values)]))
                                       // A configuration file never asks for the permission, so turning ducking on here does.
@@ -83,5 +83,15 @@ struct SoundSettings: View {
         ducking.toggle("Duck for the microphone", "microphone", default: true)
         ducking.number("Wait before coming back", "hold", default: 1.5, in: 0...60, step: 0.5, unit: "s",
                        hint: "So a pause in a conversation doesn’t bring the music back.")
+    }
+
+    /// The ducking values as the mixer applies them, within the ranges `DuckingRule` keeps them to.
+    static func applied(_ values: [String: ConfigurationValue]) -> [String: ConfigurationValue] {
+        var values = values
+        for (key, range) in [("level", 0.0...1), ("fade", 0...10), ("hold", 0...60)] {
+            guard case let .number(value)? = values[key] else { continue }
+            values[key] = .number(min(max(value, range.lowerBound), range.upperBound))
+        }
+        return values
     }
 }

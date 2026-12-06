@@ -106,6 +106,7 @@ struct FilledSlider: View {
     let appearance: WidgetAppearance
     var continuous = false
     var detent: SliderDetent?
+    var spokenValue: ((Double) -> String)?
     let onChange: (Double) -> Void
     @State private var dragged: FilledSliderTrack.Stop?
     @State private var editing = false
@@ -230,7 +231,7 @@ struct FilledSlider: View {
     private func spoken(_ stop: FilledSliderTrack.Stop) -> String {
         switch stop {
         case .end: endStop?.label ?? ""
-        case let .value(value): steps.stepped(value).formatted()
+        case let .value(value): spokenValue?(steps.stepped(value)) ?? steps.stepped(value).formatted()
         }
     }
 

@@ -2793,7 +2793,7 @@
       "properties": {
         "enabled": {
           "$ref": "#/definitions/boolean",
-          "description": "Duck automatically. Off by default; Autopilot and the contextual HUD can still duck on demand."
+          "description": "Duck automatically. Off by default."
         },
         "level": {
           "anyOf": [{"type": "number", "minimum": 0, "maximum": 1}, {"$ref": "#/definitions/reference"}, {"type": "null"}],

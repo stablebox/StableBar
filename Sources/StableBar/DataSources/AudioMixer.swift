@@ -269,7 +269,7 @@ final class AudioMixer {
                 }
                 do {
                     try replayPlayer.play(buffer.recent(seconds: seconds), sampleRate: buffer.sampleRate,
-                                          output: state.taps[app]?.output) { [weak self] in
+                                          output: state.taps[app]?.output ?? state.output(of: app)) { [weak self] in
                         guard let self else { return }
                         performReplay(replay.handle(.finished(number)))
                     }
@@ -290,6 +290,12 @@ final class AudioMixer {
     /// Clears the buffers of apps that no longer keep their sound.
     private func forgetUnusedRewindBuffers() {
         for app in rewindBuffers.apps where !state.rewinds(app) { clearRewindBuffer(of: app) }
+        // A tap still queued to start makes its buffer later, and the tap stopping after it leaves the buffer behind.
+        let buffers = rewindBuffers
+        let kept = Set(state.settings.filter(\.value.rewind).keys).union(state.rewindApps)
+        onTaps { _ in
+            for app in buffers.apps where !kept.contains(app) { buffers.clear(app) }
+        }
     }
 
     private func checkPermission() {
@@ -366,7 +372,7 @@ final class AudioMixer {
             let replaced = taps.byApp.removeValue(forKey: id)
             defer { replaced?.stop() }
             let rewind = { buffers.buffer(for: id, sampleRate: $0, seconds: seconds) }
-            taps.byApp[id] = try AppAudioTap(plan, fade: fade, rewind: rewind, rateChanged: { changed in
+            taps.byApp[id] = try AppAudioTap(plan, fade: fade, rewind: rewind, replaces: replaced != nil, rateChanged: { changed in
                 // The new tap opens at the output's new rate, with a rewind buffer for it.
                 Task { @MainActor in
                     guard let self, let plan = self.state.taps[id] else { return }
