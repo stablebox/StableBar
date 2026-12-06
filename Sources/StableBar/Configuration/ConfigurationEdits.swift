@@ -1,7 +1,9 @@
 import Foundation
 
 struct ConfigurationEdit: Codable, Equatable, Sendable {
-    enum Action: String, Codable { case set, add, remove, reorder, screens, bar, defaults, popupDefaults, groupDefaults, roles, workspaceDefaults, tokens, providers, modeAliases, groups, workspaceSource, unset, profile, profiles, package, packageSource, theme }
+    enum Action: String, Codable { case set, add, remove, reorder, screens, bar, defaults, popupDefaults, groupDefaults, roles, workspaceDefaults, tokens, providers, modeAliases, groups, workspaceSource, unset, profile, profiles, package, packageSource, theme
+        case audio
+    }
     let action: Action
     var id: String?
     var properties: [String: ConfigurationValue]?
@@ -82,7 +84,8 @@ struct ConfigurationEdit: Codable, Equatable, Sendable {
                 root["widgetOrder"] = .array(ids!.map(ConfigurationValue.string))
             }
             widgetIDs = order
-        case .screens, .bar, .defaults, .popupDefaults, .groupDefaults, .roles, .workspaceDefaults, .tokens, .providers, .modeAliases, .groups:
+        case .screens, .bar, .defaults, .popupDefaults, .groupDefaults, .roles, .workspaceDefaults, .tokens, .providers, .modeAliases, .groups,
+             .audio:
             let key = action.rawValue
             root[key] = .object(try requiredProperties()).overriding(root[key] ?? .object([:]))
         case .unset:

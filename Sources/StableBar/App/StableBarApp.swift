@@ -333,6 +333,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return }
             updatePanels()
             systemContext?.watch(store.profiles.filter(\.enabled))
+            AudioMixer.shared.configure(store.configuration?.audio ?? AudioConfiguration())
         }
         store.onWindowRequest = { [weak self] request in
             switch request {

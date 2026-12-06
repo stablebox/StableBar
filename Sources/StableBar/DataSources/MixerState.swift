@@ -1,7 +1,8 @@
-/// The Sound details' mixer: the apps that play sound, the volume, mute and output chosen for each, and which of them
-/// StableBar plays back itself through a process tap. An app plays through a tap while its choice differs from the
-/// default and System Audio Recording is allowed; the first change asks for it. Its owner, `AudioMixer`, reads
-/// CoreAudio, saves the choices and runs the taps.
+/// The Sound details' mixer: the apps that play sound, the volume, boost, leveling, mute, output and rewind chosen for
+/// each, and which of them StableBar plays back itself through a process tap. An app plays through a tap while its
+/// choice differs from the default, while ducking lowers it or while it keeps its last seconds for a replay, and System
+/// Audio Recording is allowed; the first change asks for it. Its owner, `AudioMixer`, reads CoreAudio, saves the
+/// choices and runs the taps.
 struct MixerState: StateMachine, Equatable {
     /// A process that talks to CoreAudio.
     struct Client: Equatable, Sendable {
@@ -33,8 +34,18 @@ struct MixerState: StateMachine, Equatable {
         var muted = false
         /// The output device's UID, or nil for the default output.
         var output: String?
+        /// Gain over the volume, from 1 to `AudioDSP.maximumBoost`; the limiter keeps a boosted app from clipping.
+        var boost = 1.0
+        /// Whether the leveler lifts the app's quiet passages and tames its loud ones.
+        var normalize = false
+        /// Whether the app keeps its last seconds in memory for a replay.
+        var rewind = false
 
-        var isDefault: Bool { volume == 1 && !muted && output == nil }
+        var isDefault: Bool { volume == 1 && !muted && output == nil && boost == 1 && !normalize && !rewind }
+
+        /// The gain its tap plays at. Loudness follows the square of the volume, closer to how ears hear a slider than
+        /// the volume itself; the boost multiplies it.
+        var gain: Double { muted ? 0 : volume * volume * boost }
     }
 
     enum Permission: Equatable, Sendable {
@@ -48,6 +59,13 @@ struct MixerState: StateMachine, Equatable {
         let output: String
         let gain: Double
         let playing: Bool
+        /// The share of its gain ducking leaves it, 1 when it isn't ducked.
+        var duck = 1.0
+        var normalize = false
+        /// Whether it writes the app's sound to the app's rewind buffer.
+        var rewind = false
+        /// How many seconds its rewind buffer keeps, so lowering or raising the setting resizes a running tap's ring.
+        var rewindSeconds = AudioRewindBuffer.maximumSeconds
     }
 
     enum Event: Equatable {
@@ -61,6 +79,18 @@ struct MixerState: StateMachine, Equatable {
         case setMuted(String, Bool)
         /// An output device's UID, or nil for the default output.
         case setOutput(String, String?)
+        case setBoost(String, Double)
+        case setNormalize(String, Bool)
+        case setRewind(String, Bool)
+        /// The share of their gain ducking leaves apps, by ID. An app listed at 1 keeps its tap while it fades back up.
+        case setDucking([String: Double])
+        /// The apps that keep their last seconds besides those whose setting asks for it, such as from the
+        /// configuration or during a call.
+        case setRewindApps(Set<String>)
+        /// How many seconds a rewind buffer keeps.
+        case setRewindSeconds(Double)
+        /// The person asked for System Audio Recording, such as from Settings, without changing an app.
+        case requestPermission
         /// The app's tap couldn't start or play as `Tap` planned: it plays as macOS does until its processes or its
         /// output change. A failure of a plan since changed to other processes or another output changes nothing: the work
         /// queued for the change reports its own. The tap stops after the work already queued for it, which may have
@@ -79,6 +109,8 @@ struct MixerState: StateMachine, Equatable {
         case setProcesses(String, [UInt32])
         case setGain(String, Double)
         case setPlaying(String, Bool)
+        case setDuck(String, Double)
+        case setNormalize(String, Bool)
     }
 
     private(set) var apps: [App] = []
@@ -88,6 +120,11 @@ struct MixerState: StateMachine, Equatable {
     private(set) var settings: [String: Setting]
     private(set) var permission = Permission.unknown
     private(set) var taps: [String: Tap] = [:]
+    /// The share of their gain ducking leaves apps now, by ID.
+    private(set) var ducked: [String: Double] = [:]
+    /// The apps that keep their last seconds without their setting asking for it.
+    private(set) var rewindApps: Set<String> = []
+    private(set) var rewindSeconds = AudioRewindBuffer.maximumSeconds
     /// The taps that couldn't start, which aren't tried again as they were.
     private var failed: [String: Tap] = [:]
 
@@ -99,6 +136,9 @@ struct MixerState: StateMachine, Equatable {
     var shown: [App] { apps.filter { $0.regular || $0.playing || settings[$0.id] != nil } }
 
     func setting(_ id: String) -> Setting { settings[id] ?? Setting() }
+
+    /// Whether the app keeps its last seconds now.
+    func rewinds(_ id: String) -> Bool { settings[id]?.rewind == true || rewindApps.contains(id) }
 
     /// Whether the app's chosen output is gone, so it plays on the default output for now.
     func fallsBack(_ id: String) -> Bool {
@@ -118,6 +158,16 @@ struct MixerState: StateMachine, Equatable {
         case let .setVolume(id, volume): effects = change(id) { $0.volume = min(max(volume, 0), 1) }
         case let .setMuted(id, muted): effects = change(id) { $0.muted = muted }
         case let .setOutput(id, output): effects = change(id) { $0.output = output }
+        case let .setBoost(id, boost): effects = change(id) { $0.boost = min(max(boost, 1), AudioDSP.maximumBoost) }
+        case let .setNormalize(id, normalize): effects = change(id) { $0.normalize = normalize }
+        case let .setRewind(id, rewind): effects = change(id) { $0.rewind = rewind }
+        case let .setDucking(ducked): self.ducked = ducked.mapValues { min(max($0, 0), 1) }
+        case let .setRewindApps(apps): rewindApps = apps
+        case let .setRewindSeconds(seconds): rewindSeconds = min(max(seconds, 1), AudioRewindBuffer.maximumSeconds)
+        case .requestPermission:
+            guard permission == .unknown else { break }
+            permission = .asking
+            effects = [.askPermission]
         case let .tapFailed(id, tap):
             guard let current = taps[id], current.processes == tap.processes, current.output == tap.output else { break }
             failed[id] = taps.removeValue(forKey: id)
@@ -161,9 +211,13 @@ struct MixerState: StateMachine, Equatable {
             taps[id] = nil
         }
         for (id, tap) in wanted.sorted(by: { $0.key < $1.key }) {
-            if let running = taps[id], running.output == tap.output {
+            // A tap gets its rewind buffer as it starts, so turning rewind on/off or changing its duration starts another.
+            if let running = taps[id], running.output == tap.output, running.rewind == tap.rewind,
+               !tap.rewind || running.rewindSeconds == tap.rewindSeconds {
                 if running.processes != tap.processes { effects.append(.setProcesses(id, tap.processes)) }
                 if running.gain != tap.gain { effects.append(.setGain(id, tap.gain)) }
+                if running.duck != tap.duck { effects.append(.setDuck(id, tap.duck)) }
+                if running.normalize != tap.normalize { effects.append(.setNormalize(id, tap.normalize)) }
                 if running.playing != tap.playing { effects.append(.setPlaying(id, tap.playing)) }
             } else {
                 effects.append(.startTap(id, tap))
@@ -175,18 +229,32 @@ struct MixerState: StateMachine, Equatable {
         return effects
     }
 
-    /// Loudness follows the square of the volume, closer to how ears hear a slider than the volume itself.
     private func wantedTaps() -> [String: Tap] {
         guard permission == .allowed, let defaultOutput else { return [:] }
         var wanted: [String: Tap] = [:]
         for app in apps {
-            guard let setting = settings[app.id] else { continue }
+            let duck = ducked[app.id]
+            guard settings[app.id] != nil || duck != nil || rewindApps.contains(app.id) else { continue }
+            let setting = setting(app.id)
             let output = setting.output.flatMap { uid in outputs.contains { $0.uid == uid } ? uid : nil } ?? defaultOutput
-            let tap = Tap(processes: app.processes, output: output, gain: setting.muted ? 0 : setting.volume * setting.volume,
-                          playing: app.playing)
+            let tap = Tap(processes: app.processes, output: output, gain: setting.gain, playing: app.playing, duck: duck ?? 1,
+                          normalize: setting.normalize, rewind: rewinds(app.id), rewindSeconds: rewindSeconds)
             if let failed = failed[app.id], failed.processes == tap.processes, failed.output == tap.output { continue }
             wanted[app.id] = tap
         }
         return wanted
+    }
+}
+
+extension MixerState.Setting {
+    /// Settings saved before boost, leveling and rewind came have none of them.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        volume = try values.decodeIfPresent(Double.self, forKey: .volume) ?? 1
+        muted = try values.decodeIfPresent(Bool.self, forKey: .muted) ?? false
+        output = try values.decodeIfPresent(String.self, forKey: .output)
+        boost = try values.decodeIfPresent(Double.self, forKey: .boost) ?? 1
+        normalize = try values.decodeIfPresent(Bool.self, forKey: .normalize) ?? false
+        rewind = try values.decodeIfPresent(Bool.self, forKey: .rewind) ?? false
     }
 }

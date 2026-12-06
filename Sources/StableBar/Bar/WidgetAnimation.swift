@@ -170,6 +170,24 @@ extension WidgetAnimation {
     }
 }
 
+extension Animation {
+    /// Ease-in-out cubic (`cubic-bezier(0.65, 0, 0.35, 1)`), for smooth acceleration and crisp deceleration.
+    static func easeInOutCubic(duration: Double = 0.24) -> Animation {
+        .timingCurve(0.65, 0, 0.35, 1, duration: duration)
+    }
+}
+
+extension CAMediaTimingFunction {
+    /// Ease-in-out cubic (`cubic-bezier(0.65, 0, 0.35, 1)`), matching `Animation.easeInOutCubic`.
+    static var easeInOutCubic: CAMediaTimingFunction { CAMediaTimingFunction(controlPoints: 0.65, 0, 0.35, 1) }
+}
+
+/// Evaluates ease-in-out cubic (`t` in `0...1`) for non-SwiftUI animations such as Accessibility window glides.
+func easeInOutCubic(_ progress: Double) -> Double {
+    let t = min(max(progress, 0), 1)
+    return t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
+}
+
 struct WorkspaceConfiguration: Decodable, Sendable {
     enum Indicator: String, Decodable, Sendable {
         case background, underline, cells, none

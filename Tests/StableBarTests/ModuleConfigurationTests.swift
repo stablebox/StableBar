@@ -483,7 +483,9 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
         "ruleCondition": RuleCondition.CodingKeys.allCases, "workspaceDefaults": WorkspaceDefaults.CodingKeys.allCases,
         "glass": GlassSettings.CodingKeys.allCases, "screen": ScreenConfiguration.CodingKeys.allCases,
         "packageSource": PackageSource.CodingKeys.allCases, "menuBarItem": MenuBarItemReference.CodingKeys.allCases,
-        "sliderEndStop": SliderEndStop.CodingKeys.allCases, "httpOutput": HTTPOutput.CodingKeys.allCases
+        "sliderEndStop": SliderEndStop.CodingKeys.allCases, "httpOutput": HTTPOutput.CodingKeys.allCases,
+        "audio": AudioConfiguration.CodingKeys.allCases, "ducking": DuckingRule.CodingKeys.allCases,
+        "rewind": RewindSettings.CodingKeys.allCases
     ]
     for (name, keys) in decoders {
         #expect(try schemaProperties(definitions[name]) == Set(keys.map(\.stringValue) + (name == "widget" ? ["template"] : [])), "\(name)")

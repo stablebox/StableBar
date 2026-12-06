@@ -2,7 +2,8 @@ import CoreAudio
 import Foundation
 
 /// One app's sound played back by StableBar: a process tap mutes the app's processes at the source, and a private
-/// aggregate device reads the tap and plays it on an output device at the app's gain.
+/// aggregate device reads the tap and plays it on an output device through `AudioDSP`, at the app's gain, ducked and
+/// leveled as the mixer says, and writes it to the app's rewind buffer when it keeps one.
 ///
 /// The device waits for the app's sound: with `tapautostart`, CoreAudio starts it as the app starts playing, without
 /// waiting for StableBar. It keeps running after the app stops, which keeps the output and the Mac awake, so it waits
@@ -17,7 +18,9 @@ final class AppAudioTap: @unchecked Sendable {
     private let tapID = UUID()
     private var aggregate = AudioObjectID(kAudioObjectUnknown)
     private var proc: AudioDeviceIOProcID?
-    private let gains = Gains()
+    private let parameters: AudioDSPParameters
+    /// The aggregate device's sample rate, which the fades' lengths depend on.
+    private(set) var sampleRate = 48_000.0
     private var processes: [AudioObjectID] = []
     /// How many times the processes started or stopped playing, so the device waits only once they stayed quiet.
     private var changes = 0
@@ -32,11 +35,15 @@ final class AppAudioTap: @unchecked Sendable {
     /// Hears that a start the tap made on its own failed, which leaves the app muted with nothing playing.
     private let failed: @Sendable (AppAudioTap) -> Void
 
+    /// `fade` is how long a change of the duck takes; `rewind` gives the app's buffer for the device's sample rate when
+    /// the plan keeps its sound.
     @available(macOS 14.2, *)
-    init(_ plan: MixerState.Tap, failed: @escaping @Sendable (AppAudioTap) -> Void) throws {
+    init(_ plan: MixerState.Tap, fade: Double = 0.4, rewind: ((Double) -> AudioRewindBuffer)? = nil,
+         failed: @escaping @Sendable (AppAudioTap) -> Void) throws {
         self.failed = failed
+        // A ducked tap starts at full volume and fades down, as the app played before it.
+        parameters = AudioDSPParameters(gain: plan.gain, duck: plan.duck, normalize: plan.normalize)
         do {
-            gains.pointer.initialize(repeating: Float(plan.gain), count: 2)
             try check(AudioHardwareCreateProcessTap(description(of: plan.processes), &tap), "tap the app’s sound")
             let device: [String: Any] = [
                 kAudioAggregateDeviceNameKey: "StableBar mixer",
@@ -49,7 +56,11 @@ final class AppAudioTap: @unchecked Sendable {
                 kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: tapID.uuidString, kAudioSubTapDriftCompensationKey: true]],
             ]
             try check(AudioHardwareCreateAggregateDevice(device as CFDictionary, &aggregate), "open the app’s output")
-            try check(AudioDeviceCreateIOProcIDWithBlock(&proc, aggregate, nil, Self.player(gains)), "play the app’s sound")
+            sampleRate = nominalSampleRate()
+            parameters.duckStep = AudioDSP.smoothing(seconds: fade / 4, sampleRate: Float(sampleRate))
+            let processor = Processor(dsp: AudioDSP(sampleRate: sampleRate, gain: plan.gain), parameters: parameters,
+                                      rewind: plan.rewind ? rewind?(sampleRate) : nil)
+            try check(AudioDeviceCreateIOProcIDWithBlock(&proc, aggregate, nil, Self.player(processor)), "play the app’s sound")
             follow(plan.processes.map { AudioObjectID($0) })
             try check(lock.withLock { restart() }, "play the app’s sound")
         } catch {
@@ -63,7 +74,17 @@ final class AppAudioTap: @unchecked Sendable {
     }
 
     func setGain(_ gain: Double) {
-        gains.pointer[0] = Float(gain)
+        parameters.gain = Float(gain)
+    }
+
+    /// Fades to `duck`, the share of its gain ducking leaves the app, over `fade` seconds.
+    func setDuck(_ duck: Double, fade: Double) {
+        parameters.duckStep = AudioDSP.smoothing(seconds: fade / 4, sampleRate: Float(sampleRate))
+        parameters.duck = Float(duck)
+    }
+
+    func setNormalize(_ normalize: Bool) {
+        parameters.normalize = normalize
     }
 
     /// Whether the device's last start failed, which leaves the app muted with nothing playing.
@@ -175,6 +196,14 @@ final class AppAudioTap: @unchecked Sendable {
         return AudioObjectGetPropertyData(process, &address, 0, nil, &size, &playing) == noErr && playing != 0
     }
 
+    private func nominalSampleRate() -> Double {
+        var rate: Float64 = 0
+        var size = UInt32(MemoryLayout<Float64>.size)
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyNominalSampleRate, mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        return AudioObjectGetPropertyData(aggregate, &address, 0, nil, &size, &rate) == noErr && rate > 0 ? rate : 48_000
+    }
+
     private var isRunning: Bool {
         var running: UInt32 = 0
         var size = UInt32(MemoryLayout<UInt32>.size)
@@ -213,20 +242,30 @@ final class AppAudioTap: @unchecked Sendable {
         guard status == noErr else { throw CommandFailure(message: "Could not \(action) (\(status)).") }
     }
 
-    /// The gain to play at, then the gain the last cycle ended at, which the next one ramps from so a change doesn't
-    /// click. Written on the main actor and read on CoreAudio's I/O thread, a Float at a time.
-    private final class Gains: @unchecked Sendable {
-        let pointer = UnsafeMutablePointer<Float>.allocate(capacity: 2)
+    /// What the I/O thread processes with: the DSP's state, which only it touches, the parameters the main actor sets,
+    /// and the app's rewind buffer.
+    private final class Processor: @unchecked Sendable {
+        let dsp: UnsafeMutablePointer<AudioDSP>
+        let parameters: AudioDSPParameters
+        let rewind: AudioRewindBuffer?
+
+        init(dsp: AudioDSP, parameters: AudioDSPParameters, rewind: AudioRewindBuffer?) {
+            self.dsp = .allocate(capacity: 1)
+            self.dsp.initialize(to: dsp)
+            self.parameters = parameters
+            self.rewind = rewind
+        }
 
         deinit {
-            pointer.deallocate()
+            dsp.deinitialize(count: 1)
+            dsp.deallocate()
         }
     }
 
-    /// Copies the tap's sound, the input's last buffer, into the output's first two channels at the gain, and
-    /// silences the rest. It runs on CoreAudio's I/O thread, so it neither allocates nor locks, and it isn't isolated
-    /// to the main actor, which would stop it there.
-    private nonisolated static func player(_ gains: Gains) -> AudioDeviceIOBlock {
+    /// Copies the tap's sound, the input's last buffer, to the rewind buffer as it is, and into the output's first two
+    /// channels through the DSP, and silences the rest. It runs on CoreAudio's I/O thread, so it neither allocates nor
+    /// locks, and it isn't isolated to the main actor, which would stop it there.
+    private nonisolated static func player(_ processor: Processor) -> AudioDeviceIOBlock {
         { _, input, _, output, _ in
             let outputs = UnsafeMutableAudioBufferListPointer(output)
             var channels = 0
@@ -235,32 +274,34 @@ final class AppAudioTap: @unchecked Sendable {
                 channels += Int(buffer.mNumberChannels)
             }
             let inputs = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
-            guard channels > 0, let source = inputs.last, source.mNumberChannels > 0,
+            guard let source = inputs.last, source.mNumberChannels > 0,
                   let samples = source.mData?.assumingMemoryBound(to: Float.self) else { return }
             let width = Int(source.mNumberChannels)
             let frames = Int(source.mDataByteSize) / MemoryLayout<Float>.size / width
-            let target = gains.pointer[0]
-            var gain = gains.pointer[1]
-            let step = frames > 0 ? (target - gain) / Float(frames) : 0
-            for frame in 0..<frames {
-                gain += step
-                let left = samples[frame * width] * gain
-                let right = width > 1 ? samples[frame * width + 1] * gain : left
-                var channel = 0
-                for buffer in outputs where channel < 2 {
-                    let count = Int(buffer.mNumberChannels)
-                    guard count > 0, let data = buffer.mData?.assumingMemoryBound(to: Float.self),
-                          frame < Int(buffer.mDataByteSize) / MemoryLayout<Float>.size / count else {
-                        channel += count
-                        continue
-                    }
-                    for index in 0..<min(count, 2 - channel) {
-                        data[frame * count + index] = channels == 1 ? (left + right) / 2 : channel + index == 0 ? left : right
-                    }
-                    channel += count
-                }
-            }
-            gains.pointer[1] = target
+            processor.rewind?.append(samples, frames: frames, channels: width)
+            guard channels > 0 else { return }
+            let parameters = processor.parameters
+            processor.dsp.pointee.duckStep = parameters.duckStep
+            processor.dsp.pointee.process(frames: frames, target: parameters.gain, duckTarget: parameters.duck, normalize: parameters.normalize,
+                                          read: { frame in
+                                              let left = samples[frame * width]
+                                              return (left, width > 1 ? samples[frame * width + 1] : left)
+                                          }, write: { frame, left, right in
+                                              var channel = 0
+                                              for buffer in outputs where channel < 2 {
+                                                  let count = Int(buffer.mNumberChannels)
+                                                  guard count > 0, let data = buffer.mData?.assumingMemoryBound(to: Float.self),
+                                                        frame < Int(buffer.mDataByteSize) / MemoryLayout<Float>.size / count else {
+                                                      channel += count
+                                                      continue
+                                                  }
+                                                  for index in 0..<min(count, 2 - channel) {
+                                                      data[frame * count + index] = channels == 1 ? (left + right) / 2
+                                                          : channel + index == 0 ? left : right
+                                                  }
+                                                  channel += count
+                                              }
+                                          })
         }
     }
 }

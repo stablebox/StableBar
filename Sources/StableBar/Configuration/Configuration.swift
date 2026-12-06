@@ -937,6 +937,7 @@ struct Configuration: Decodable, Sendable {
 
     var providers: [String: ProviderConfiguration]
     let groups: [String: WidgetGroupConfiguration]
+    let audio: AudioConfiguration
     /// Events that enabled widgets, and the providers they show, subscribe to.
     let subscribedEvents: Set<String>
     /// The providers to run: those enabled widgets show, with the inputs of a merge among them, and,
@@ -947,7 +948,10 @@ struct Configuration: Decodable, Sendable {
     /// first read asks for Location access, and Bluetooth's runs `system_profiler`.
     let panelOnlyProviders: Set<String>
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case workspaceSource, modeAliases, bar, defaults, popupDefaults, groupDefaults, roles, workspaceDefaults, widgets, screens, popups, templates, widgetOverrides, environment, providers, groups }
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case workspaceSource, modeAliases, bar, defaults, popupDefaults, groupDefaults, roles, workspaceDefaults, widgets, screens, popups, templates
+        case widgetOverrides, environment, providers, groups, audio
+    }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self, allowing: ["$schema", "tokens", "packages", "packageSources", "theme"])
@@ -1009,6 +1013,7 @@ struct Configuration: Decodable, Sendable {
         screenLayouts = screens.compactMapValues(\.layout)
         screensWithOwnLook = ScreenKind.allCases.filter { screens[$0.rawValue]?.hasLook == true }
         environment = try values.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
+        audio = try values.decodeIfPresent(AudioConfiguration.self, forKey: .audio) ?? AudioConfiguration()
         popups = try values.decodeIfPresent([String: PopupConfiguration].self, forKey: .popups) ?? [:]
         var providers = try values.decodeIfPresent([String: ProviderConfiguration].self, forKey: .providers) ?? [:]
         for (name, provider) in providers.sorted(by: { $0.key < $1.key }) {

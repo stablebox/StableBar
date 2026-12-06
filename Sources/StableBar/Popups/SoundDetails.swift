@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The Sound widget's details, in cards like Control Center's: the output and the input with their volume, mute and
-/// devices, what plays in the Store's Now playing package, and the mixer, which sets each app's volume, mute and
-/// output. Every color comes from the theme.
+/// devices, what plays in the Store's Now playing package, and the mixer, which sets each app's volume, mute, output,
+/// boost and leveling, and replays the last seconds of the apps that keep them. Every color comes from the theme.
 struct SoundDetails: View {
     let style: WidgetStyle
     let fields: [String: String]
@@ -163,7 +163,21 @@ struct SoundDetails: View {
     private var apps: some View {
         let state = mixer.state
         return VStack(alignment: .leading, spacing: 12) {
-            title("Apps")
+            HStack(spacing: 6) {
+                title("Apps")
+                Spacer(minLength: 4)
+                if mixer.isDucking {
+                    HStack(spacing: 4) {
+                        Image(systemName: "waveform.badge.minus").font(.system(size: 10, weight: .semibold))
+                        Text("Ducking").font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .foregroundStyle(appearance.accent)
+                    .padding(.horizontal, 7).padding(.vertical, 2.5)
+                    .background(Capsule().fill(appearance.accent.opacity(0.16)))
+                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                }
+            }
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOutCubic(duration: 0.24), value: mixer.isDucking)
             if state.shown.isEmpty { Text("No app is playing sound").font(.system(size: 12)).opacity(0.6) }
             ForEach(state.shown) { app in
                 appRow(app, state: state)
@@ -184,13 +198,23 @@ struct SoundDetails: View {
     private func appRow(_ app: MixerState.App, state: MixerState) -> some View {
         let setting = state.setting(app.id)
         let output = state.outputs.first { $0.uid == setting.output }
+        let isDucked = (state.ducked[app.id] ?? 1) < 0.99
         return VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Image(nsImage: appIcon(app.id)).resizable().frame(width: 18, height: 18)
                     .styledAppIcon(appearance.appIcons, color: appearance.foreground)
                 Text(app.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
                 if app.playing {
                     Equalizer(playing: true, height: 9).foregroundStyle(appearance.accent).fixedSize()
+                }
+                if setting.boost > 1.01 {
+                    appBadge("\(Int((setting.boost * 100).rounded()))%", symbol: "bolt.fill")
+                }
+                if setting.normalize {
+                    appBadge("Level", symbol: "waveform")
+                }
+                if isDucked {
+                    appBadge("Ducked", symbol: "waveform.badge.minus")
                 }
                 Spacer(minLength: 4)
                 if state.fallsBack(app.id) {
@@ -199,6 +223,7 @@ struct SoundDetails: View {
                     Text(output.name).font(.system(size: 11)).opacity(0.6).lineLimit(1)
                 }
             }
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOutCubic(duration: 0.22), value: [setting.boost > 1.01, setting.normalize, isDucked])
             HStack(spacing: 8) {
                 level(setting.muted ? 0 : setting.volume, title: "\(app.name) volume",
                       symbol: setting.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", height: 20) { mixer.setVolume($0, of: app.id) }
@@ -214,13 +239,76 @@ struct SoundDetails: View {
                         }
                     }
                     .pickerStyle(.inline).labelsHidden()
+                    Section("Boost") {
+                        Picker("Boost", selection: Binding(get: { setting.boost }, set: { mixer.setBoost($0, of: app.id) })) {
+                            ForEach(Self.boosts, id: \.self) { boost in
+                                Text(boost == 1 ? "No Boost" : "\(Int(boost * 100))%").tag(boost)
+                            }
+                        }
+                        .pickerStyle(.inline).labelsHidden()
+                    }
+                    Toggle("Level Loudness", isOn: Binding(get: { setting.normalize }, set: { mixer.setNormalize($0, of: app.id) }))
+                    Toggle("Keep Last 30 Seconds", isOn: Binding(get: { setting.rewind }, set: { mixer.setRewind($0, of: app.id) }))
                 } label: {
-                    RoundFace(symbol: "hifispeaker.fill", active: setting.output != nil, size: 22, appearance: appearance)
+                    RoundFace(symbol: "hifispeaker.fill", active: setting.output != nil || setting.boost != 1 || setting.normalize || setting.rewind,
+                              size: 22, appearance: appearance)
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                .help("Output for \(app.name)").accessibilityLabel("Output for \(app.name)")
+                .help("Audio options for \(app.name)").accessibilityLabel("Audio options for \(app.name)")
             }
             .disabled(state.permission == .denied)
+            if state.rewinds(app.id) {
+                rewind(app)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOutCubic(duration: 0.24), value: state.rewinds(app.id))
+    }
+
+    private func appBadge(_ text: String, symbol: String) -> some View {
+        HStack(spacing: 3) {
+            Image(systemName: symbol).font(.system(size: 8.5, weight: .semibold))
+            Text(text).font(.system(size: 9.5, weight: .semibold)).monospacedDigit()
+        }
+        .foregroundStyle(appearance.accent)
+        .padding(.horizontal, 5.5).padding(.vertical, 1.5)
+        .background(Capsule().fill(appearance.accent.opacity(0.15)))
+        .fixedSize()
+        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+    }
+
+    /// The boosts the menu offers, up to `AudioDSP.maximumBoost`.
+    private static let boosts = [1, 1.5, 2, AudioDSP.maximumBoost]
+
+    /// Plays the app's last seconds again from memory, and shows how far a replay has played.
+    private func rewind(_ app: MixerState.App) -> some View {
+        TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+            HStack(spacing: 8) {
+                Image(systemName: "gobackward").font(.system(size: 11, weight: .semibold)).foregroundStyle(appearance.accent.opacity(0.85))
+                if case let .playing(playing, seconds, _) = mixer.replay.mode, playing == app.id {
+                    let elapsed = min(mixer.replayElapsed ?? 0, seconds)
+                    ProgressView(value: elapsed, total: max(seconds, 0.1))
+                        .progressViewStyle(.linear).tint(appearance.accent)
+                        .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOutCubic(duration: 0.18), value: elapsed)
+                    Text("\(Int(elapsed.rounded()))s / \(Int(seconds.rounded()))s")
+                        .font(.system(size: 10, weight: .medium)).monospacedDigit().opacity(0.75)
+                    RoundButton(symbol: "stop.fill", active: true, label: "Stop the replay", size: 22, appearance: appearance) {
+                        mixer.stopReplay()
+                    }
+                } else {
+                    let buffered = mixer.rewindSeconds(of: app.id)
+                    Text(buffered < 1 ? "Buffering last 30 s…" : "\(Int(buffered.rounded())) s ready")
+                        .font(.system(size: 11)).monospacedDigit().opacity(0.65).frame(maxWidth: .infinity, alignment: .leading)
+                        .contentTransition(.numericText())
+                    ForEach([15.0, 30], id: \.self) { seconds in
+                        SoundLink(title: "\(Int(seconds)) s", appearance: appearance) { mixer.replayRecentAudio(of: app.id, seconds: seconds) }
+                            .disabled(buffered < 1)
+                            .help("Play the last \(Int(seconds)) seconds of \(app.name) again")
+                    }
+                }
+            }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: min(cardRadius, 8), style: .continuous).fill(appearance.foreground.opacity(0.05)))
         }
     }
 
@@ -260,6 +348,7 @@ struct RoundFace: View {
     var iconRotation: Double = 0
     let appearance: WidgetAppearance
     @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: min(appearance.cornerRadius, size / 2))
@@ -270,6 +359,9 @@ struct RoundFace: View {
             .frame(width: size, height: size)
             .background(shape.fill(active ? appearance.accent : appearance.foreground.opacity(hovered ? 0.18 : 0.1)))
             .overlay { if active, hovered { shape.fill(appearance.accentText.opacity(0.15)) } }
+            .scaleEffect(hovered && !reduceMotion ? 1.05 : 1)
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18), value: hovered)
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2), value: active)
             .contentShape(Rectangle())
             .onHover { hovered = $0 }
     }

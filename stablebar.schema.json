@@ -302,6 +302,9 @@
         "$ref": "#/definitions/group"
       }
     },
+    "audio": {
+      "$ref": "#/definitions/audio"
+    },
     "tokens": {
       "type": "object",
       "description": "Values referenced as \"@token.name\"."
@@ -2767,6 +2770,69 @@
         "modeAliases": {
           "$ref": "#/properties/modeAliases",
           "description": "AeroSpace mode names for this kind of screen, merged over the shared ones."
+        }
+      }
+    },
+    "audio": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "When the Sound details' mixer ducks some apps under others, and which apps keep their last seconds in memory for a replay. Both need System Audio Recording.",
+      "properties": {
+        "ducking": {
+          "$ref": "#/definitions/ducking"
+        },
+        "rewind": {
+          "$ref": "#/definitions/rewind"
+        }
+      }
+    },
+    "ducking": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Lowers apps such as music players while the microphone is in use or a call app plays, then fades them back.",
+      "properties": {
+        "enabled": {
+          "$ref": "#/definitions/boolean",
+          "description": "Duck automatically. Off by default; Autopilot and the contextual HUD can still duck on demand."
+        },
+        "level": {
+          "$ref": "#/definitions/number",
+          "description": "The volume ducked apps play at, from 0 to 1. Defaults to 0.15."
+        },
+        "fade": {
+          "$ref": "#/definitions/number",
+          "description": "Seconds the fade down and back up takes. Defaults to 0.4."
+        },
+        "hold": {
+          "$ref": "#/definitions/number",
+          "description": "Seconds to wait after the reason ends before fading back up. Defaults to 1.5."
+        },
+        "microphone": {
+          "$ref": "#/definitions/boolean",
+          "description": "Duck while an app uses the microphone. Defaults to true."
+        },
+        "priorityApps": {
+          "$ref": "#/definitions/strings",
+          "description": "Bundle IDs of apps whose sound ducks the others while they play. Defaults to common call apps."
+        },
+        "apps": {
+          "$ref": "#/definitions/strings",
+          "description": "Bundle IDs of the apps ducking lowers. Defaults to common music apps."
+        }
+      }
+    },
+    "rewind": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Apps that keep their last seconds of sound in memory, never on disk, so the Sound details can play them again.",
+      "properties": {
+        "apps": {
+          "$ref": "#/definitions/strings",
+          "description": "Bundle IDs of apps that keep their sound. The Sound details can turn it on for others."
+        },
+        "seconds": {
+          "$ref": "#/definitions/number",
+          "description": "Seconds each app keeps, from 1 to 30. Defaults to 30."
         }
       }
     },

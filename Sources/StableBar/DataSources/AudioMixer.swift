@@ -3,7 +3,9 @@ import CoreAudio
 
 /// Runs the Sound details' mixer for all of StableBar: it follows the processes that talk to CoreAudio and the output
 /// devices, asks for System Audio Recording, saves each app's choice and plays apps back through their taps as
-/// `MixerState` decides. There is one, since taps belong to StableBar's process.
+/// `MixerState` decides. It also ducks apps as `AudioDucking` decides and replays the last seconds an app's rewind
+/// buffer holds, for the Sound details, the contextual HUD and Autopilot. There is one, since taps belong to
+/// StableBar's process.
 @MainActor @Observable
 final class AudioMixer {
     static var shared = AudioMixer()
@@ -25,6 +27,19 @@ final class AudioMixer {
     @ObservationIgnored private var reader: MixerReader?
     /// Whether it follows CoreAudio, which a scene's sample mixer doesn't.
     @ObservationIgnored private var follows = true
+    private(set) var ducking = AudioDucking()
+    private(set) var replay = AudioRewindReplay()
+    private(set) var microphoneInUse = false
+    @ObservationIgnored private var configuration = AudioConfiguration()
+    /// The apps a caller keeps rewind on for, over the configuration's.
+    @ObservationIgnored private var temporaryRewind: Set<String> = []
+    @ObservationIgnored private let rewindBuffers = AudioRewindBuffers()
+    @ObservationIgnored private let replayPlayer = AudioRewindPlayer()
+    /// The share of their gain ducked apps play at now: the rule's level while ducked, 1 while they fade back, and nil
+    /// once they're back.
+    @ObservationIgnored private var duckTarget: Double?
+    @ObservationIgnored private var duckingTimer: Task<Void, Never>?
+    @ObservationIgnored private var microphone: AudioMonitor?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -50,16 +65,220 @@ final class AudioMixer {
                 guard let self else { return }
                 self.perform(self.state.handle(.processesChanged(found.clients, apps: found.apps)))
                 self.perform(self.state.handle(.outputsChanged(found.outputs, defaultOutput: found.defaultOutput)))
+                self.updateTriggers()
             }
         }
     }
 
-    func setVolume(_ volume: Double, of app: String) { perform(state.handle(.setVolume(app, volume))) }
-    func setMuted(_ muted: Bool, of app: String) { perform(state.handle(.setMuted(app, muted))) }
-    func setOutput(_ output: String?, of app: String) { perform(state.handle(.setOutput(app, output))) }
+    func setVolume(_ volume: Double, of app: String) {
+        guard !follows || Self.isAvailable else { return }
+        perform(state.handle(.setVolume(app, volume)))
+    }
+    func setMuted(_ muted: Bool, of app: String) {
+        guard !follows || Self.isAvailable else { return }
+        perform(state.handle(.setMuted(app, muted)))
+    }
+    func setOutput(_ output: String?, of app: String) {
+        guard !follows || Self.isAvailable else { return }
+        perform(state.handle(.setOutput(app, output)))
+    }
+    /// Plays the app above its volume, up to 300%, through the limiter.
+    func setBoost(_ boost: Double, of app: String) {
+        guard !follows || Self.isAvailable else { return }
+        perform(state.handle(.setBoost(app, boost)))
+    }
+    func setNormalize(_ normalize: Bool, of app: String) {
+        guard !follows || Self.isAvailable else { return }
+        perform(state.handle(.setNormalize(app, normalize)))
+    }
+
+    /// Keeps the app's last seconds in memory from now on, or stops and forgets them, as the app's own choice.
+    func setRewind(_ rewind: Bool, of app: String) {
+        guard !follows || Self.isAvailable else { return }
+        perform(state.handle(.setRewind(app, rewind)))
+        forgetUnusedRewindBuffers()
+    }
+
+    /// Asks for System Audio Recording, which ducking and rewind need, without changing an app.
+    func requestPermission() {
+        guard follows, Self.isAvailable else { return }
+        start()
+        perform(state.handle(.requestPermission))
+    }
+
+    /// Takes the configuration's `audio`, and follows CoreAudio when ducking or rewind need it.
+    func configure(_ audio: AudioConfiguration) {
+        guard audio != configuration else { return }
+        configuration = audio
+        perform(state.handle(.setRewindSeconds(audio.rewind.seconds)))
+        updateRewindApps()
+        watchMicrophone(audio.ducking.enabled && audio.ducking.microphone)
+        if audio.ducking.enabled || !audio.rewind.apps.isEmpty { start() }
+        performDucking(ducking.handle(.configure(audio.ducking)))
+        updateTriggers()
+    }
+
+    // MARK: Ducking
+
+    /// Whether ducked apps play below their volume now, or fade back up.
+    var isDucking: Bool { ducking.isActive }
+
+    /// Forces ducking on, keeps it off, or leaves it to the rule with nil, for Autopilot and the contextual HUD.
+    func setDuckingOverride(_ override: AudioDucking.Override?) {
+        if override == .duck { start() }
+        performDucking(ducking.handle(.setOverride(override)))
+    }
+
+    private func watchMicrophone(_ watches: Bool) {
+        guard follows, watches != (microphone != nil) else { return }
+        microphone?.stop()
+        microphone = nil
+        microphoneInUse = false
+        guard watches else { return }
+        let monitor = AudioMonitor(input: true)
+        do {
+            try monitor.start { [weak self] in
+                MainActor.assumeIsolated { self?.readMicrophone() }
+            }
+            microphone = monitor
+            readMicrophone()
+        } catch {
+            monitor.stop()
+        }
+    }
+
+    private func readMicrophone() {
+        let inUse = (try? microphone?.read())?.fields?["inUse"] == "true"
+        guard inUse != microphoneInUse else { return }
+        microphoneInUse = inUse
+        updateTriggers()
+    }
+
+    private func updateTriggers() {
+        let playing = Set(state.apps.filter(\.playing).map(\.id))
+        let triggers = AudioDucking.triggers(rule: configuration.ducking, microphoneInUse: microphoneInUse, playing: playing)
+        guard triggers != ducking.triggers else { return }
+        performDucking(ducking.handle(.triggersChanged(triggers)))
+        // The apps that duck the others stay at their volume.
+        if duckTarget != nil { applyDucking() }
+    }
+
+    private func performDucking(_ effects: [AudioDucking.Effect]) {
+        for effect in effects {
+            switch effect {
+            case let .duck(level, _):
+                duckTarget = level
+                applyDucking()
+            case .release:
+                duckTarget = 1
+                applyDucking()
+            case let .startHoldTimer(seconds, number): startDuckingTimer(seconds) { .holdEnded(number) }
+            case let .startFadeTimer(seconds, number): startDuckingTimer(seconds) { .fadeEnded(number) }
+            case .finish:
+                duckTarget = nil
+                applyDucking()
+            }
+        }
+    }
+
+    /// The ducked apps at `duckTarget`, leaving out those that duck the others.
+    private func applyDucking() {
+        let triggering = Set(ducking.triggers.compactMap { trigger -> String? in
+            guard case let .app(id) = trigger else { return nil }
+            return id
+        })
+        let apps = configuration.ducking.apps.filter { !triggering.contains($0) }
+        perform(state.handle(.setDucking(duckTarget.map { level in Dictionary(apps.map { ($0, level) }) { first, _ in first } } ?? [:])))
+    }
+
+    private func startDuckingTimer(_ seconds: Double, _ event: @escaping @MainActor () -> AudioDucking.Event) {
+        duckingTimer?.cancel()
+        duckingTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self else { return }
+            performDucking(ducking.handle(event()))
+        }
+    }
+
+    // MARK: Rewind
+
+    /// Keeps the app's last seconds in memory while `enabled`, besides its own choice and the configuration's, such as
+    /// for Autopilot during a call. Turning it off forgets them unless another reason keeps them.
+    func setRewindEnabled(_ enabled: Bool, for app: String) {
+        if enabled {
+            temporaryRewind.insert(app)
+            start()
+        } else {
+            temporaryRewind.remove(app)
+        }
+        updateRewindApps()
+    }
+
+    /// Seconds of the app's sound its rewind buffer holds.
+    func rewindSeconds(of app: String) -> Double {
+        rewindBuffers.existing(app)?.bufferedSeconds ?? 0
+    }
+
+    /// The app whose buffer holds the most seconds, for a replay that names none.
+    var longestRewindApp: String? {
+        rewindBuffers.apps.max { rewindSeconds(of: $0) < rewindSeconds(of: $1) }
+    }
+
+    /// Plays the app's last `seconds` again on the default output, from memory, or the app's with the most when `app` is
+    /// nil.
+    func replayRecentAudio(of app: String? = nil, seconds: Double) {
+        guard let app = app ?? longestRewindApp else { return }
+        performReplay(replay.handle(.replay(app: app, seconds: seconds, available: rewindSeconds(of: app))))
+    }
+
+    func stopReplay() {
+        performReplay(replay.handle(.stop))
+    }
+
+    /// Seconds the replay has played, or nil when none plays.
+    var replayElapsed: Double? { replay.mode == .idle ? nil : replayPlayer.elapsed }
+
+    /// Overwrites and forgets the app's buffer, or every app's. Apps that are still recording keep their registered
+    /// buffer cleared in place so running taps remain reachable for future replays.
+    func clearRewindBuffer(of app: String? = nil) {
+        performReplay(replay.handle(.cleared(app: app)))
+        let buffers = rewindBuffers
+        let active: Set<String> = Set(buffers.apps.filter { state.rewinds($0) })
+        // After the work already queued, so a tap that still writes the buffer has stopped if rewind was turned off.
+        onTaps { _ in buffers.clear(app, keeping: active) }
+    }
+
+    private func performReplay(_ effects: [AudioRewindReplay.Effect]) {
+        for effect in effects {
+            switch effect {
+            case let .play(app, seconds, number):
+                guard let buffer = rewindBuffers.existing(app) else { continue }
+                do {
+                    try replayPlayer.play(buffer.recent(seconds: seconds), sampleRate: buffer.sampleRate) { [weak self] in
+                        guard let self else { return }
+                        performReplay(replay.handle(.finished(number)))
+                    }
+                } catch {
+                    performReplay(replay.handle(.finished(number)))
+                }
+            case .stopPlayback: replayPlayer.stop()
+            }
+        }
+    }
+
+    private func updateRewindApps() {
+        perform(state.handle(.setRewindApps(Set(configuration.rewind.apps).union(temporaryRewind))))
+        forgetUnusedRewindBuffers()
+    }
+
+    /// Clears the buffers of apps that no longer keep their sound.
+    private func forgetUnusedRewindBuffers() {
+        for app in rewindBuffers.apps where !state.rewinds(app) { clearRewindBuffer(of: app) }
+    }
 
     private func checkPermission() {
-        let answer = PrivateAPI.accessPreflight!(Self.service as CFString, nil)
+        guard let preflight = PrivateAPI.accessPreflight else { return }
+        let answer = preflight(Self.service as CFString, nil)
         perform(state.handle(.permissionChecked(answer == 0 ? .allowed : answer == 1 ? .denied : .unknown)))
     }
 
@@ -67,10 +286,14 @@ final class AudioMixer {
         for effect in effects {
             switch effect {
             case .askPermission:
+                guard let request = PrivateAPI.accessRequest else {
+                    perform(state.handle(.permissionAnswered(allowed: false)))
+                    continue
+                }
                 // TCC's request holds its thread until the person answers the prompt.
                 Task {
                     try? await BlockingWork.run { [self] in
-                        PrivateAPI.accessRequest!(Self.service as CFString, nil) { allowed in
+                        request(Self.service as CFString, nil) { allowed in
                             Task { @MainActor in self.perform(self.state.handle(.permissionAnswered(allowed: allowed))) }
                         }
                     }
@@ -83,11 +306,15 @@ final class AudioMixer {
                 }
             case let .stopTap(id): onTaps { $0.byApp.removeValue(forKey: id)?.stop() }
             case let .startTap(id, tap):
+                let fade = configuration.ducking.fade
+                let seconds = configuration.rewind.seconds
+                let buffers = rewindBuffers
                 onTaps(failing: (id, tap)) { [weak self] taps in
                     guard #available(macOS 14.2, *) else { return }
                     let replaced = taps.byApp.removeValue(forKey: id)
                     defer { replaced?.stop() }
-                    taps.byApp[id] = try AppAudioTap(tap) { failed in
+                    let rewind = { buffers.buffer(for: id, sampleRate: $0, seconds: seconds) }
+                    taps.byApp[id] = try AppAudioTap(tap, fade: fade, rewind: rewind) { failed in
                         Task { @MainActor in self?.tapFailed(failed, of: id) }
                     }
                 }
@@ -99,6 +326,10 @@ final class AudioMixer {
                     try tap.setProcesses(processes)
                 }
             case let .setGain(id, gain): onTaps { $0.byApp[id]?.setGain(gain) }
+            case let .setDuck(id, duck):
+                let fade = configuration.ducking.fade
+                onTaps { $0.byApp[id]?.setDuck(duck, fade: fade) }
+            case let .setNormalize(id, normalize): onTaps { $0.byApp[id]?.setNormalize(normalize) }
             case let .setPlaying(id, playing):
                 onTaps(failing: state.taps[id].map { (id, $0) }) { try $0.byApp[id]?.setPlaying(playing) }
             }
@@ -195,13 +426,14 @@ private final class MixerReader: @unchecked Sendable {
         return Found(clients: clients, apps: apps, outputs: outputs, defaultOutput: defaultOutput)
     }
 
-    /// On the reader's queue: moves the playing listeners to the current processes. Some macOS versions change whether a
-    /// process plays without telling its listeners, but tell those of whether it runs at all.
+    /// On the reader's queue: adds listeners to newly arrived processes and leaves existing listeners intact on
+    /// surviving ones (exited process IDs are already gone in CoreAudio, so removing on them only logs errors).
     private func watch(_ objects: [AudioObjectID]) {
         guard let listener, let queue = reader?.queue else { return }
+        let existing = Set(processes)
+        let added = objects.filter { !existing.contains($0) }
         for var address in [kAudioProcessPropertyIsRunningOutput, kAudioProcessPropertyIsRunning].map(Self.address) {
-            for process in processes { AudioObjectRemovePropertyListenerBlock(process, &address, queue, listener) }
-            for process in objects { AudioObjectAddPropertyListenerBlock(process, &address, queue, listener) }
+            for process in added { AudioObjectAddPropertyListenerBlock(process, &address, queue, listener) }
         }
         processes = objects
     }

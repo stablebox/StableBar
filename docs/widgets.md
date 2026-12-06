@@ -60,6 +60,32 @@ Data settings belong to the widget’s provider. Widgets sharing that provider s
 
 A System monitor widget with details creates a default system provider sampling every 2 seconds and listing 5 apps, unless that provider is already configured. Other provider defaults are unchanged. For an older widget, turn on Details and set the app count in Content to show its app list.
 
+## Sound boost, leveling, ducking and rewind
+
+The Sound details' **Apps** card plays each app through StableBar, so it can do more than macOS's own volume. The output button's menu of an app holds:
+
+- **Boost:** plays the app at 150%, 200% or 300% of its volume. A soft limiter bends the loudest peaks instead of clipping them, so a boosted app doesn't distort.
+- **Level Loudness:** evens out the app's loudness: quiet passages come up, by at most four times, and sudden loud ones come down. Silence isn't lifted.
+- **Keep Last 30 Seconds:** keeps the app's last 30 seconds of sound in memory, never on disk. While it's on, the app's row shows **Replay** with **15 s** and **30 s**, which play those seconds again on the default output, with a progress bar and a stop button. Turning it off, or quitting StableBar, overwrites and forgets them.
+
+**Ducking** lowers apps such as music players while something more important plays: while an app uses the microphone, or while a call app plays, the ducked apps fade to 15% of their volume, and after a short hold once the reason ends they fade back. The **Apps** card says **Ducking** meanwhile. It's off until the configuration's `audio` turns it on:
+
+```json
+{
+  "audio": {
+    "ducking": { "enabled": true, "level": 0.15, "fade": 0.4, "hold": 1.5, "microphone": true,
+                 "priorityApps": ["us.zoom.xos", "com.microsoft.teams2"], "apps": ["com.apple.Music", "com.spotify.client"] },
+    "rewind": { "apps": ["us.zoom.xos"], "seconds": 30 }
+  }
+}
+```
+
+- `ducking.level` is the volume ducked apps play at, from 0 to 1; `fade` the seconds each fade takes; `hold` the seconds ducking waits after its reason ends.
+- `ducking.microphone` ducks while any app uses the microphone. `ducking.priorityApps` lists the apps whose sound ducks the others, by default common call apps, and `ducking.apps` the apps it lowers, by default common music apps. A priority app is never ducked itself.
+- `rewind.apps` keeps the last `rewind.seconds`, at most 30, of those apps' sound, besides the apps whose menu turns it on.
+
+Boost, leveling, ducking and rewind play the app through a tap, so they need **System Audio Recording** and macOS 14.2 or later, as the volume does. The mixer asks for it the first time an app changes; ducking and rewind from the configuration wait until it's allowed. The configuration's `audio` can go in a profile, like the rest of the configuration.
+
 ## Quick toggles
 
 A click on the Quick toggles widget opens a panel in the theme's colors, in cards like the Sound details':
