@@ -137,3 +137,43 @@ private func docked(_ apps: String) throws -> Configuration {
     let readBack = try docked(#","apps":"# + String(decoding: written, as: UTF8.self)).widgets[0].dockedApps
     #expect(readBack == added)
 }
+
+@Test func aDockedIconPulledPastTheBarTearsLooseAndUndocksItsAppWhenLetGo() {
+    var machine = DockedAppDragStateMachine()
+    #expect(machine.handle(.began("dock/com.apple.Notes")).isEmpty)
+    #expect(machine.handle(.moved(distance: 12, overStation: false)).isEmpty)
+    #expect(machine.mode == .pulling("dock/com.apple.Notes"))
+    #expect(machine.handle(.moved(distance: DockedAppDragStateMachine.tearDistance, overStation: false)) == [.tore("dock/com.apple.Notes")])
+    #expect(machine.handle(.moved(distance: 80, overStation: false)).isEmpty)
+    #expect(machine.handle(.ended) == [.undock("dock/com.apple.Notes")])
+    #expect(machine.mode == .idle)
+}
+
+@Test func aDockedIconHeldOverAStationOrLetGoBeforeTearingSpringsBack() {
+    var machine = DockedAppDragStateMachine()
+    _ = machine.handle(.began("dock/com.apple.Notes"))
+    // Dragged far along the station, it stays docked.
+    #expect(machine.handle(.moved(distance: 90, overStation: true)).isEmpty)
+    #expect(machine.handle(.ended) == [.settle("dock/com.apple.Notes")])
+
+    _ = machine.handle(.began("dock/com.apple.Notes"))
+    _ = machine.handle(.moved(distance: 60, overStation: false))
+    #expect(machine.handle(.moved(distance: 20, overStation: true)) == [.reattached("dock/com.apple.Notes")])
+    #expect(machine.handle(.ended) == [.settle("dock/com.apple.Notes")])
+
+    _ = machine.handle(.began("dock/com.apple.Notes"))
+    _ = machine.handle(.moved(distance: 60, overStation: false))
+    #expect(machine.handle(.cancelled) == [.settle("dock/com.apple.Notes")])
+    #expect(machine.handle(.ended).isEmpty)
+    #expect(machine.handle(.moved(distance: 60, overStation: false)).isEmpty)
+}
+
+@Test func aHeldIconGivesTowardThePointerUpToItsMaximum() {
+    #expect(DockedAppDragStateMachine.stretch(.zero) == .zero)
+    let near = DockedAppDragStateMachine.stretch(CGSize(width: 0, height: 6))
+    let far = DockedAppDragStateMachine.stretch(CGSize(width: 0, height: 500))
+    #expect(near.width == 0 && near.height > 0 && near.height < far.height)
+    #expect(abs(far.height - 6) < 1e-9)
+    let sideways = DockedAppDragStateMachine.stretch(CGSize(width: -300, height: 0))
+    #expect(abs(sideways.width + 6) < 1e-9 && sideways.height == 0)
+}

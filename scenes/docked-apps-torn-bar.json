@@ -1,0 +1,51 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      {
+        "id": "apple",
+        "type": "appleMenu",
+        "position": "left"
+      },
+      {
+        "id": "docked",
+        "type": "dockedApp",
+        "position": "center",
+        "apps": [
+          {
+            "app": "com.apple.Notes"
+          },
+          {
+            "app": "com.apple.Terminal"
+          },
+          {
+            "app": "com.apple.iCal"
+          }
+        ]
+      },
+      {
+        "id": "clock",
+        "type": "clock",
+        "position": "right",
+        "format": "EEE d MMM  HH:mm"
+      }
+    ]
+  },
+  "dock": {
+    "open": [
+      "com.apple.Notes",
+      "com.apple.Terminal"
+    ],
+    "pulled": {
+      "entry": "docked/com.apple.Terminal",
+      "x": 6,
+      "y": 48,
+      "torn": true
+    }
+  },
+  "appearances": [
+    "dark"
+  ],
+  "draw": "bar",
+  "width": 520
+}

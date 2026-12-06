@@ -32,7 +32,7 @@
       "additionalProperties": { "type": "array", "items": { "type": "number" } }
     },
     "dock": {
-      "description": "The docked apps that are open and whose window is out, by bundle ID, and a window dragged toward them.",
+      "description": "The docked apps that are open and whose window is out, by bundle ID, a window dragged toward them, and an icon dragged out.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -40,7 +40,19 @@
         "revealed": {"type": "array", "items": {"type": "string"}, "description": "Docked apps whose window is out."},
         "dragging": {"type": "boolean", "description": "Another app's window is being dragged toward the docked apps."},
         "hovered": {"type": "string", "description": "The dockedApp widget under the dragged window's pointer, by widget ID."},
-        "justDocked": {"type": "string", "description": "The entry ID, widget/app, of an app just docked, which its icon greets."}
+        "justDocked": {"type": "string", "description": "The entry ID, widget/app, of an app just docked, which its icon greets."},
+        "pulled": {
+          "description": "A docked app's icon dragged out of its station: x and y points from where the drag began, and whether it has torn loose.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["entry"],
+          "properties": {
+            "entry": {"type": "string", "description": "The entry ID, widget/app, of the app whose icon is dragged."},
+            "x": {"type": "number"},
+            "y": {"type": "number"},
+            "torn": {"type": "boolean"}
+          }
+        }
       }
     },
     "mixer": {

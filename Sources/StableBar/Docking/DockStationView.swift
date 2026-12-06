@@ -108,7 +108,9 @@ struct DockStationView: View {
     }
 }
 
-/// A docked app's icon in a station, which slides its window out or tucks it away.
+/// A docked app's icon in a station, which slides its window out or tucks it away. Dragged out, it stretches toward
+/// the pointer, held in place, until it tears loose and leaves its place empty; let go there, its app leaves the
+/// station.
 private struct DockStationTile: View {
     let station: WidgetConfiguration
     let settings: DockedAppSettings
@@ -119,6 +121,8 @@ private struct DockStationTile: View {
     let hover: (Bool, String, NSView) -> Void
     @State private var anchor = NSView()
     @State private var hovered = false
+    /// Resets however the drag ends, unlike `onEnded`, which a cancelled drag skips.
+    @GestureState private var dragging = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var docked: DockedApps { .shared }
@@ -129,6 +133,9 @@ private struct DockStationTile: View {
         let open = out || docked.isOpen(settings)
         let name = DockedApps.name(settings)
         let justDocked = DockStation.shared.justDocked == entry
+        let drag = DockStation.shared.iconDrag.flatMap { $0.entry == entry && $0.display == display ? $0 : nil }
+        let gone = drag?.torn == true || DockStation.shared.leaving == entry
+        let pull = drag.map { DockedAppDragStateMachine.pull(distance: hypot($0.translation.width, $0.translation.height)) } ?? 0
         Button {
             if store.barEditing.allowsWidgetActions { docked.toggle(entry, anchor: anchor) }
         } label: {
@@ -140,27 +147,50 @@ private struct DockStationTile: View {
                 .opacity(open ? 1 : 0.46)
                 .frame(width: metrics.tile, height: metrics.tile)
         }
-        .buttonStyle(DockStationTileStyle(out: out, hovered: hovered, appearance: appearance, metrics: metrics, reduceMotion: reduceMotion))
+        .buttonStyle(DockStationTileStyle(out: out, hovered: hovered && drag == nil, appearance: appearance, metrics: metrics,
+                                          reduceMotion: reduceMotion))
         .overlay {
             RoundedRectangle(cornerRadius: metrics.tileRadius, style: .continuous)
                 .pixelBorder(appearance.accent.opacity(justDocked ? 0.6 : 0), width: 1.5)
                 .animation(.easeOut(duration: justDocked ? 0.05 : 0.42), value: justDocked)
                 .allowsHitTesting(false)
         }
+        .modifier(DockStationTilePull(translation: reduceMotion ? nil : drag?.translation, pull: pull))
+        .opacity(gone ? 0 : 1)
+        .background {
+            // The place the icon is pulled from, which empties once it tears loose.
+            RoundedRectangle(cornerRadius: metrics.tileRadius, style: .continuous)
+                .pixelBorder(appearance.foreground.opacity(gone ? 0.42 : 0.3), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                .frame(width: metrics.tile - 2, height: metrics.tile - 2)
+                .opacity(gone ? 1 : drag == nil ? 0 : 0.25 + 0.75 * pull)
+        }
+        .animation(reduceMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.14), value: gone)
         .frame(height: metrics.height)
         .overlay(alignment: .bottom) {
             // The dot of an open app grows into the latch the window hangs from.
             Capsule()
                 .fill(out ? appearance.accent : appearance.foreground.opacity(0.42))
                 .frame(width: out ? 10 : 3, height: out ? 2 : 1.5)
-                .opacity(open ? 1 : 0)
+                .opacity(open && drag == nil && !gone ? 1 : 0)
                 .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86), value: out)
                 .allowsHitTesting(false)
         }
         .background { RegisteredView(view: anchor, identifier: entry) { DockedApps.shared.register(anchor: $0, for: entry) } }
+        .contentShape(Rectangle())
+        .highPriorityGesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
+            .updating($dragging) { _, active, _ in active = true }
+            .onChanged { value in
+                if DockStation.shared.iconDrag == nil { hover(false, name, anchor) }
+                DockStation.shared.dragIcon(settings, in: station.id, display: display, translation: value.translation, from: anchor)
+            }
+            .onEnded { _ in DockStation.shared.endIconDrag() },
+            including: store.barEditing.allowsWidgetActions ? .all : .subviews)
+        // A drag that ended without `onEnded` was cancelled: put the icon back rather than undock its app.
+        .onChange(of: dragging) { _, active in if !active { DockStation.shared.cancelIconDrag(entry) } }
+        .onDisappear { DockStation.shared.cancelIconDrag(entry) }
         .onHover { inside in
             hovered = inside
-            hover(inside, name, anchor)
+            if !inside || DockStation.shared.iconDrag == nil { hover(inside, name, anchor) }
         }
         .contextMenu {
             if store.barEditing.allowsWidgetActions {
@@ -172,6 +202,33 @@ private struct DockStationTile: View {
         .accessibilityLabel(name)
         .accessibilityValue(out ? "Out" : open ? "Tucked away" : "Not open")
         .accessibilityHint(out ? "Tucks the window away" : "Slides the window out")
+        .accessibilityAction(named: "Undock \(name)") {
+            if store.barEditing.allowsWidgetActions { DockStation.shared.undock(settings.app, from: station.id) }
+        }
+    }
+}
+
+/// An icon held in its station while the pointer pulls it `translation` away: lifted, it gives toward the pointer and
+/// stretches along the pull, more as `pull` nears 1, where it tears loose.
+private struct DockStationTilePull: ViewModifier {
+    let translation: CGSize?
+    let pull: Double
+
+    func body(content: Content) -> some View {
+        let translation = translation ?? .zero
+        let distance = hypot(translation.width, translation.height)
+        let across = distance > 0 ? abs(translation.width) / distance : 0
+        let along = distance > 0 ? abs(translation.height) / distance : 0
+        let lift = self.translation == nil ? 1 : 1.05
+        let stretch = DockedAppDragStateMachine.stretch(translation)
+        // Anchored on the side away from the pointer, so the icon reaches toward it.
+        let anchor = distance > 0
+            ? UnitPoint(x: 0.5 - 0.5 * translation.width / distance, y: 0.5 - 0.5 * translation.height / distance)
+            : .center
+        content
+            .scaleEffect(x: lift * (1 + 0.1 * pull * across - 0.05 * pull * along),
+                         y: lift * (1 + 0.1 * pull * along - 0.05 * pull * across), anchor: anchor)
+            .offset(stretch)
     }
 }
 
