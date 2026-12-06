@@ -192,6 +192,26 @@ private let sample = [
     #expect(HotKeyShortcut.text(keyCode: 0, modifiers: HotKeyShortcut.shift) == nil)
 }
 
+// MARK: Placement
+
+@Test func thePaletteOpensWhereItWasLeftOnAnyScreen() {
+    let size = CGSize(width: 640, height: 392)
+    let laptop = CGRect(x: 0, y: 0, width: 1512, height: 944)
+    // Without a place of its own, it's centered, near the top.
+    let centered = PalettePlacement.frame(size: size, visible: laptop, saved: nil)
+    #expect(centered.midX == laptop.midX && centered.maxY == (laptop.maxY - laptop.height * 0.18).rounded())
+    // Moved to the left, it opens there again, and at the same place on a bigger screen.
+    let moved = CGRect(x: 100, y: 300, width: size.width, height: size.height)
+    let saved = PalettePlacement.saved(moved, visible: laptop)
+    #expect(PalettePlacement.frame(size: size, visible: laptop, saved: saved) == moved)
+    let studio = CGRect(x: 1512, y: -400, width: 3008, height: 1667)
+    let there = PalettePlacement.frame(size: size, visible: studio, saved: saved)
+    #expect(abs((there.midX - studio.minX) / studio.width - (moved.midX - laptop.minX) / laptop.width) < 0.001)
+    // Dragged half off the screen, it opens whole on it.
+    let off = PalettePlacement.frame(size: size, visible: laptop, saved: PalettePlacement.saved(moved.offsetBy(dx: -500, dy: 900), visible: laptop))
+    #expect(laptop.contains(off))
+}
+
 // MARK: Double press
 
 @Test func aDoublePressNamesAModifierAndOptionallyItsSide() throws {

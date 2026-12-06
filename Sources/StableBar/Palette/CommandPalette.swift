@@ -127,12 +127,11 @@ final class CommandPalette {
         let panel = panel ?? CommandPalettePanel(rootView: CommandPaletteView(palette: self))
         self.panel = panel
         panel.onResignKey = { CommandPalette.shared.close() }
+        panel.onMoved = { CommandPalette.shared.moved(to: $0) }
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
         if let visible = screen?.visibleFrame {
-            let size = CommandPalettePanel.size
-            let targetFrame = NSRect(x: (visible.midX - size.width / 2).rounded(), y: (visible.maxY - visible.height * 0.18 - size.height).rounded(),
-                                     width: size.width, height: size.height)
+            let targetFrame = PalettePlacement.frame(size: CommandPalettePanel.size, visible: visible, saved: savedPosition)
             panelMotion.show(panel, frame: targetFrame, travel: 10, duration: 0.19, makeKey: true)
         } else {
             panel.makeKeyAndOrderFront(nil)
@@ -140,6 +139,30 @@ final class CommandPalette {
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             MainActor.assumeIsolated { CommandPalette.shared.handleKey(event) } ? nil : event
         }
+    }
+
+    private var savedPosition: CGPoint? {
+        guard let saved = defaults.array(forKey: PalettePlacement.key) as? [Double], saved.count == 2 else { return nil }
+        return CGPoint(x: saved[0], y: saved[1])
+    }
+
+    /// Keeps where the panel was dragged, on the screen it's mostly on, or forgets it and puts the panel back.
+    private func moved(to frame: NSRect?) {
+        guard let panel else { return }
+        guard let frame else {
+            defaults.removeObject(forKey: PalettePlacement.key)
+            guard let visible = panel.screen?.visibleFrame else { return }
+            let home = PalettePlacement.frame(size: CommandPalettePanel.size, visible: visible, saved: nil)
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.2
+                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                panel.animator().setFrame(home, display: true)
+            }
+            return
+        }
+        guard let visible = panel.screen?.visibleFrame else { return }
+        let saved = PalettePlacement.saved(frame, visible: visible)
+        defaults.set([Double(saved.x), Double(saved.y)], forKey: PalettePlacement.key)
     }
 
     private func hide() {
@@ -195,11 +218,64 @@ final class CommandPalette {
     }
 }
 
+/// Where the palette opens: where it was last left, kept as the place of its top center on the screen, so it opens at the
+/// same place on a screen of another size; otherwise centered, near the top.
+enum PalettePlacement {
+    static let key = "commandPalettePosition"
+
+    static func frame(size: CGSize, visible: CGRect, saved: CGPoint?) -> CGRect {
+        let midX = saved.map { visible.minX + $0.x * visible.width } ?? visible.midX
+        let top = saved.map { visible.maxY - $0.y * visible.height } ?? visible.maxY - visible.height * 0.18
+        let x = min(max(midX - size.width / 2, visible.minX), visible.maxX - size.width)
+        let y = min(max(top - size.height, visible.minY), visible.maxY - size.height)
+        return CGRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height)
+    }
+
+    /// `frame`'s top center as fractions of `visible`, its screen's visible area.
+    static func saved(_ frame: CGRect, visible: CGRect) -> CGPoint {
+        CGPoint(x: (frame.midX - visible.minX) / visible.width, y: (visible.maxY - frame.maxY) / visible.height)
+    }
+}
+
 /// The palette's window: it takes the keyboard without bringing StableBar to the front, so the app in front keeps its
-/// menus and gets the keyboard back when it closes.
+/// menus and gets the keyboard back when it closes. Its footer, and its search row outside the field, move it; a double
+/// click there puts it back in its first place.
 final class CommandPalettePanel: NSPanel {
     static let size = CGSize(width: 640, height: 392)
+    /// The heights of the search row and of the footer, which move the panel.
+    static let header: CGFloat = 52, footer: CGFloat = 30
     var onResignKey: (() -> Void)?
+    /// Called with the panel's frame once a drag moved it, or nil when a double click put it back.
+    var onMoved: ((NSRect?) -> Void)?
+    private var drag: (mouse: NSPoint, origin: NSPoint)?
+
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown where movesPanel(at: event.locationInWindow):
+            if event.clickCount == 2 {
+                onMoved?(nil)
+            } else {
+                drag = (NSEvent.mouseLocation, frame.origin)
+            }
+        case .leftMouseDragged where drag != nil:
+            let mouse = NSEvent.mouseLocation
+            setFrameOrigin(NSPoint(x: drag!.origin.x + mouse.x - drag!.mouse.x, y: drag!.origin.y + mouse.y - drag!.mouse.y))
+        case .leftMouseUp where drag != nil:
+            if frame.origin != drag!.origin { onMoved?(frame) }
+            drag = nil
+        default:
+            super.sendEvent(event)
+        }
+    }
+
+    /// The footer, and the search row except its field and the buttons at its end.
+    private func movesPanel(at point: NSPoint) -> Bool {
+        let height = frame.height
+        if point.y <= Self.footer { return true }
+        guard point.y >= height - Self.header, point.x < frame.width - 64 else { return false }
+        let hit = contentView?.hitTest(contentView?.convert(point, from: nil) ?? point)
+        return !(hit is NSText || hit is NSTextField || hit?.superview is NSTextField)
+    }
 
     init(rootView: some View) {
         super.init(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
