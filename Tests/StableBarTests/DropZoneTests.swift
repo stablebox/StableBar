@@ -337,3 +337,10 @@ private let report = URL(filePath: "/tmp/report.pdf")
         #expect(throws: CommandFailure.self, "\(arguments)") { try LaunchCommand(arguments: arguments) }
     }
 }
+
+@MainActor @Test func aBurstOfDropZoneEditsSavesOnceAsOneUndoStep() async throws {
+    let steps = try await undoSteps(afterBurstOf: [0.5, 0.6, 0.7].map {
+        ConfigurationEdit(action: .dropZone, properties: ["image": .object(["quality": .number($0)])])
+    })
+    #expect(steps.during == 0 && steps.after == 1)
+}
