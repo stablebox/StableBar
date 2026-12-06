@@ -21,6 +21,8 @@ final class DockedApps {
     private(set) var machines: [String: DockedAppStateMachine] = [:]
     /// The docked apps that are open, by their `app`, so the widget dims those that aren't.
     private(set) var openApps: Set<String> = []
+    /// The docked apps' bundle IDs, which the workspace widgets leave out, since a docked app lives in its station.
+    private(set) var bundleIDs: [String] = []
     /// The apps' names, by entry ID.
     @ObservationIgnored private var names: [String: String] = [:]
     @ObservationIgnored weak var store: BarStore?
@@ -57,6 +59,7 @@ final class DockedApps {
             machines[id] = machine
         }
         openApps = open.union(revealed)
+        bundleIDs = Self.bundleIDs(Self.docked(widgets).values.map(\.settings))
     }
 
     /// The ID of an app in a `dockedApp` widget, as the command line and the palette name it.
@@ -94,6 +97,17 @@ final class DockedApps {
         }
         watch(!machines.isEmpty)
         refreshOpenApps()
+        let ids = Self.bundleIDs(Array(docked.values))
+        if ids != bundleIDs { bundleIDs = ids }
+    }
+
+    private static func bundleIDs(_ apps: [DockedAppSettings]) -> [String] {
+        Set(apps.compactMap(bundleID)).sorted()
+    }
+
+    /// The app's bundle ID, read from the app when it's docked by path.
+    nonisolated static func bundleID(_ settings: DockedAppSettings) -> String? {
+        settings.isPath ? applicationURL(settings).flatMap { Bundle(url: $0)?.bundleIdentifier } : settings.app
     }
 
     func isOpen(_ settings: DockedAppSettings) -> Bool { openApps.contains(settings.app) }

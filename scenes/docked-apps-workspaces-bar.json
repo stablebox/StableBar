@@ -1,0 +1,28 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "workspaceSource": "aerospace",
+    "widgets": [
+      { "id": "spaces", "type": "workspaces", "position": "left", "workspace": { "badges": "dot", "windows": true } },
+      { "id": "docked", "type": "dockedApp", "position": "center",
+        "apps": [ { "app": "com.apple.Notes" }, { "app": "com.apple.MobileSMS" }, { "app": "com.apple.Terminal" } ] },
+      { "id": "clock", "type": "clock", "position": "right", "format": "HH:mm" }
+    ]
+  },
+  "workspaces": [
+    { "workspace": "1", "workspace-is-focused": false, "workspace-is-visible": false, "monitor-appkit-nsscreen-screens-id": 1 },
+    { "workspace": "2", "workspace-is-focused": true, "workspace-is-visible": true, "monitor-appkit-nsscreen-screens-id": 1 }
+  ],
+  "windows": [
+    { "window-id": 1, "window-title": "Inbox", "workspace": "1", "app-name": "Mail", "app-bundle-id": "com.apple.mail" },
+    { "window-id": 2, "window-title": "Notes", "workspace": "1", "app-name": "Notes", "app-bundle-id": "com.apple.Notes" },
+    { "window-id": 3, "window-title": "Messages", "workspace": "2", "app-name": "Messages", "app-bundle-id": "com.apple.MobileSMS" },
+    { "window-id": 4, "window-title": "Safari", "workspace": "2", "app-name": "Safari", "app-bundle-id": "com.apple.Safari" },
+    { "window-id": 5, "window-title": "Terminal", "workspace": "2", "app-name": "Terminal", "app-bundle-id": "com.apple.Terminal" }
+  ],
+  "dock": { "open": ["com.apple.Notes", "com.apple.MobileSMS", "com.apple.Terminal"] },
+  "dockBadges": { "com.apple.mail": "3", "com.apple.MobileSMS": "12" },
+  "appearances": ["dark"],
+  "draw": "bar",
+  "width": 640
+}

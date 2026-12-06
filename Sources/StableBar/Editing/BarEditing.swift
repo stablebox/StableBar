@@ -134,7 +134,7 @@ final class BarEditing {
         if presentation?.hidden == true { reasons.append(.output) }
         if widget.content == .workspaces && widget.layout == nil && store.workspaceStore.error == nil
             && layout.isEmpty(WorkspaceFilter(monitor: display.id, showEmpty: widget.workspace?.showEmpty == true,
-                                              hideApps: widget.workspace?.hideApps ?? [],
+                                              hideApps: (widget.workspace?.hideApps ?? []) + DockedApps.shared.bundleIDs,
                                               hideWorkspaces: widget.workspace?.hideWorkspaces ?? [])) {
             reasons.append(.workspaces)
         }
