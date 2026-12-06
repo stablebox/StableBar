@@ -441,6 +441,7 @@ struct BarInspector: View {
             SettingsGroup("Package settings") {
                 WidgetPackageSettings(store: store, packageID: packageID) { editor.showPackage(packageID) }.groupRow()
             }
+            if let apps = widget.dockedApps { dockedAppsGroup(widget, apps: apps) }
             iconGroup(widget)
         } else {
             switch widget.content {
@@ -600,10 +601,16 @@ struct BarInspector: View {
             next.swapAt(index, index + offset)
             return next
         }
-        func changing(_ index: Int, _ change: (inout DockedAppSettings) -> Void) -> [DockedAppSettings] {
-            var next = apps
+        // The apps as they are when a change lands: a draft saved as its row goes, or a reload while the app picker is
+        // open, would otherwise write back the list drawn before.
+        func current() -> [DockedAppSettings] {
+            store.configuration?.onScreen(screen).widgets.first { $0.id == widget.id }?.dockedApps ?? apps
+        }
+        func change(_ app: String, _ change: (inout DockedAppSettings) -> Void) {
+            var next = current()
+            guard let index = next.firstIndex(where: { $0.app == app }) else { return }
             change(&next[index])
-            return next
+            set(next)
         }
         return SettingsGroup("Docked apps", detail: "Drag a window onto the widget on your bar to dock its app.") {
             ForEach(Array(apps.enumerated()), id: \.element.app) { index, settings in
@@ -633,7 +640,7 @@ struct BarInspector: View {
                 if showsOptions {
                     SettingRow(title: "Placement") {
                         Picker("Placement", selection: Binding(get: { settings.placement }, set: { placement in
-                            set(changing(index) { $0.placement = placement })
+                            change(settings.app) { $0.placement = placement }
                         })) {
                             Text("Under its icon").tag(DockedAppSettings.Placement.pill)
                             Text("Centered under the bar").tag(DockedAppSettings.Placement.center)
@@ -642,7 +649,7 @@ struct BarInspector: View {
                     }
                     ForEach([("Width", \DockedAppSettings.width), ("Height", \DockedAppSettings.height)], id: \.0) { title, path in
                         let value = Binding(get: { settings[keyPath: path] ?? 0 }, set: { size in
-                            set(changing(index) { $0[keyPath: path] = size < 200 ? nil : size.rounded() })
+                            change(settings.app) { $0[keyPath: path] = size < 200 ? nil : size.rounded() }
                         })
                         NumberDraft(value: value) { value in
                             SettingRow(title: title, hint: "0 fits the window to the screen") {
@@ -652,13 +659,13 @@ struct BarInspector: View {
                     }
                     SettingRow(title: "Tuck when another app comes forward") {
                         Toggle("Tuck when another app comes forward", isOn: Binding(get: { settings.autoTuck }, set: { on in
-                            set(changing(index) { $0.autoTuck = on })
+                            change(settings.app) { $0.autoTuck = on }
                         }))
                         .toggleStyle(.switch).labelsHidden().controlSize(.small)
                     }
                     SettingRow(title: "Tuck on Escape", hint: "Leave it off for apps that use Escape, such as Terminal") {
                         Toggle("Tuck on Escape", isOn: Binding(get: { settings.tuckOnEscape }, set: { on in
-                            set(changing(index) { $0.tuckOnEscape = on })
+                            change(settings.app) { $0.tuckOnEscape = on }
                         }))
                         .toggleStyle(.switch).labelsHidden().controlSize(.small)
                     }
@@ -671,7 +678,7 @@ struct BarInspector: View {
                     panel.directoryURL = URL(filePath: "/Applications")
                     panel.prompt = "Dock"
                     guard panel.runModal() == .OK, let url = panel.url,
-                          let next = DockStationEdits.adding(Bundle(url: url)?.bundleIdentifier ?? url.path, to: apps) else { return }
+                          let next = DockStationEdits.adding(Bundle(url: url)?.bundleIdentifier ?? url.path, to: current()) else { return }
                     set(next)
                 }
             }
