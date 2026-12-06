@@ -547,8 +547,6 @@ struct ConfigurationLoader: Sendable {
     var previewProfile: String?
     /// What profiles were matched against: the Mac's state, with the bar's fixed appearance and its theme.
     private(set) var profileContext = ConfigurationContext()
-    private(set) var matchesApps = false
-    private(set) var matchesDisplays = false
     private(set) var templates: [String: [String: ConfigurationValue]] = [:]
     private(set) var screenDocuments: [String: [String: ConfigurationValue]] = [:]
     private var packageBoundaries: [String: URL] = [:]
@@ -567,6 +565,21 @@ struct ConfigurationLoader: Sendable {
         let listed = skippedProperties.prefix(5).joined(separator: ", ")
             + (skippedProperties.count > 5 ? " and \(skippedProperties.count - 5) more" : "")
         return "This configuration was written for StableBar \(newerVersion), so \(appVersion) skips \(listed). Update StableBar to use them."
+    }
+
+    /// Whether `old` and `new` can match different profiles. The app in front and the connected screens tell them apart
+    /// only when an enabled profile names an app or a screen that one has and the other hasn't, and a pinned profile
+    /// matches whatever is in front; any other change can.
+    func profilesMayChange(from old: ConfigurationContext, to new: ConfigurationContext) -> Bool {
+        var alike = new
+        (alike.app, alike.displays) = (old.app, old.displays)
+        guard alike == old else { return true }
+        guard pinnedProfile == nil else { return false }
+        return profiles.contains { profile in
+            guard profile.enabled, let when = profile.when else { return false }
+            return when.appList.map { $0.contains(old.app) != $0.contains(new.app) } == true
+                || when.display.map { old.displays.contains($0) != new.displays.contains($0) } == true
+        }
     }
 
     mutating func load(_ url: URL, data: Data? = nil,
@@ -709,8 +722,6 @@ struct ConfigurationLoader: Sendable {
         profileFiles = Dictionary(profiles.map { profile in
             (profile.name, Set(layer.contributions["profiles.\(profile.name).name"]?.map(\.origin.file) ?? []))
         }) { $0.union($1) }
-        matchesApps = profiles.contains { $0.enabled && $0.when?.appList != nil }
-        matchesDisplays = profiles.contains { $0.enabled && $0.when?.display != nil }
         let selected = try previewProfile ?? layer.values["profile"].flatMap { try $0.decoded(String?.self) }
         pinnedProfile = selected
         var names = Set<String>()

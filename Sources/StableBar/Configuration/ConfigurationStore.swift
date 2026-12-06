@@ -26,6 +26,8 @@ final class ConfigurationStore {
     // A trial changes the displayed composition, never the saved or command-line edits.
     private var normalComposition: (configuration: Configuration, loader: ConfigurationLoader)?
     private var triedTheme: (choice: ThemeChoice, edits: [ConfigurationEdit])?
+    /// Reading the configuration takes a moment on the main thread, too long for every app that comes forward.
+    @ObservationIgnored private var compositions = ProfileCompositions()
     let configurationWatcher = ConfigurationWatcher()
     private(set) var reloadTask: Task<Void, Never>?
 
@@ -95,11 +97,7 @@ final class ConfigurationStore {
     func refreshContext(_ next: ConfigurationContext? = nil) {
         guard let store else { return }
         let next = next ?? SystemContext.current(checking: store.profiles.filter(\.enabled))
-        var nextWithSameAppAndDisplays = next
-        nextWithSameAppAndDisplays.app = context.app
-        nextWithSameAppAndDisplays.displays = context.displays
-        let reload = nextWithSameAppAndDisplays != context || (next.app != context.app && configurationLoader.matchesApps)
-            || (next.displays != context.displays && configurationLoader.matchesDisplays)
+        let reload = configurationLoader.profilesMayChange(from: context, to: next)
         context = next
         if reload { readConfiguration(leavingEditMode: false, profilesChange: true) }
     }
@@ -129,11 +127,19 @@ final class ConfigurationStore {
         guard let store else { return }
         if leavingEditMode { store.barEditing.end() }
         defer { configurationWatcher.watch(configurationLoader.dependencies) }
+        // Only another context can show what was read before; anything else reads the files again.
+        if !profilesChange { compositions.forget() }
         customizationPreview = nil
         store.customizationHistory.checkForExternalChanges()
+        if profilesChange, customizationEdits.isEmpty, sessionEdits.isEmpty, let composed = compositions.composition(for: context) {
+            configurationLoader = composed.loader
+            apply(composed.configuration, profilesChange: true)
+            return
+        }
         do {
             let base = try configurationLoader.load(configurationURL, context: context)
             let next: Configuration
+            var plain = false
             if !customizationEdits.isEmpty {
                 let edits = try store.customizationHistory.pendingEdits()
                 let data = try customizationData(edits, editing: Data(contentsOf: configurationURL))
@@ -141,12 +147,15 @@ final class ConfigurationStore {
                 customizationEdits = edits
                 configurationLoader = loader
                 next = preview
-            } else if sessionEdits.isEmpty { next = base }
-            else {
+            } else if sessionEdits.isEmpty {
+                next = base
+                plain = true
+            } else {
                 let root = try editedDocument([])
                 next = try configurationLoader.load(configurationURL, data: configurationData(root), context: context)
             }
             apply(next, profilesChange: profilesChange)
+            if plain { compositions.remember(next, loader: configurationLoader, for: context) }
         } catch {
             store.configurationError = errorMessage(error)
         }
@@ -251,6 +260,7 @@ final class ConfigurationStore {
     func prepareScreenSetup(_ setup: ScreenSetup) {
         screenSetup = setup
         configurationURL = barURL(for: setup)
+        compositions.forget()
     }
 
     private func barURL(for setup: ScreenSetup) -> URL {
@@ -473,6 +483,7 @@ final class ConfigurationStore {
 
     private func apply(_ next: Configuration, profilesChange: Bool = false) {
         guard let store else { return }
+        if !profilesChange { compositions.forget() }
         normalComposition = (next, configurationLoader)
         if let triedTheme {
             do {

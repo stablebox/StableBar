@@ -69,8 +69,8 @@ private func writePackageFile(_ text: String, to url: URL) throws {
     var loader = ConfigurationLoader()
     #expect(try loader.load(root, data: Data(json.utf8)).bar.height == 40)
     #expect(loader.profiles.map(\.name) == ["dark", "portable", "work", "external"])
-    #expect(!loader.matchesApps)
-    #expect(!loader.matchesDisplays)
+    // `work` names an app but is turned off.
+    #expect(!loader.profilesMayChange(from: ConfigurationContext(), to: ConfigurationContext(displays: ["LG HDR 4K"], app: "com.test.Editor")))
     let battery = try loader.load(root, data: Data(json.utf8), context: ConfigurationContext(onBattery: true))
     #expect(loader.activeProfiles == ["dark"])
     #expect(battery.bar.height == 34)
@@ -105,8 +105,8 @@ private func writePackageFile(_ text: String, to url: URL) throws {
                                                                                     wifi: "Home", camera: true, microphone: true,
                                                                                     app: "com.test.Editor"))
     #expect(loader.activeProfiles == ["home", "call", "one app", "apps"])
-    #expect(loader.matchesApps)
-    #expect(loader.matchesDisplays)
+    #expect(loader.profilesMayChange(from: ConfigurationContext(app: "com.test.Editor"), to: ConfigurationContext(app: "com.test.Notes")))
+    #expect(loader.profilesMayChange(from: ConfigurationContext(displays: ["LG HDR 4K"]), to: ConfigurationContext()))
     _ = try loader.load(url, data: Data(json.utf8), context: ConfigurationContext(displays: ["LG HDR 4K"], wifi: "Office",
                                                                                     camera: true, app: "com.test.Mail"))
     #expect(loader.activeProfiles == ["apps"])

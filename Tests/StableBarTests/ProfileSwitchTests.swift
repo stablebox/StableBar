@@ -1,0 +1,121 @@
+import Foundation
+import Testing
+@testable import StableBar
+
+private let profiles = #"""
+{"widgets":[],"profiles":[
+  {"name":"home","when":{"display":"LG HDR 4K"},"configuration":{"bar":{"height":30}}},
+  {"name":"editor","when":{"app":"com.test.Editor"},"configuration":{"bar":{"margin":3}}},
+  {"name":"mail","when":{"apps":["com.test.Mail","com.test.Calendar"]},"configuration":{"bar":{"inset":4}}},
+  {"name":"music","enabled":false,"when":{"app":"com.test.Music"},"configuration":{"bar":{"spacing":12}}}]}
+"""#
+
+private func loaded(_ json: String = profiles) throws -> ConfigurationLoader {
+    var loader = ConfigurationLoader()
+    _ = try loader.load(FileManager.default.temporaryDirectory.appending(path: "profiles.json"), data: Data(json.utf8))
+    return loader
+}
+
+private func app(_ id: String, displays: [String] = []) -> ConfigurationContext {
+    ConfigurationContext(displays: displays, app: id)
+}
+
+@Test func onlyAnAppOrScreenThatAProfileNamesChangesWhichProfilesMatch() throws {
+    let loader = try loaded()
+    #expect(!loader.profilesMayChange(from: app("com.test.Notes"), to: app("com.test.Finder")))
+    #expect(loader.profilesMayChange(from: app("com.test.Notes"), to: app("com.test.Editor")))
+    #expect(loader.profilesMayChange(from: app("com.test.Editor"), to: app("com.test.Notes")))
+    #expect(!loader.profilesMayChange(from: app("com.test.Mail"), to: app("com.test.Calendar")))
+    #expect(loader.profilesMayChange(from: app("com.test.Mail"), to: app("com.test.Editor")))
+    // A turned-off profile matches no app.
+    #expect(!loader.profilesMayChange(from: app("com.test.Notes"), to: app("com.test.Music")))
+    #expect(!loader.profilesMayChange(from: app("", displays: ["Built-in Retina Display"]),
+                                      to: app("", displays: ["Built-in Retina Display", "DELL U2722D"])))
+    #expect(loader.profilesMayChange(from: app("", displays: ["Built-in Retina Display"]),
+                                     to: app("", displays: ["Built-in Retina Display", "LG HDR 4K"])))
+    // Anything else can change them, whether or not a profile checks it.
+    #expect(loader.profilesMayChange(from: app("com.test.Notes"), to: ConfigurationContext(onBattery: true, app: "com.test.Notes")))
+}
+
+@Test func aPinnedProfileLeavesTheAppInFrontOutOfIt() throws {
+    let pinned = try loaded(profiles.replacingOccurrences(of: #"{"widgets":[],"#, with: #"{"widgets":[],"profile":"mail","#))
+    #expect(!pinned.profilesMayChange(from: app("com.test.Notes"), to: app("com.test.Editor")))
+    #expect(!pinned.profilesMayChange(from: app("", displays: []), to: app("", displays: ["LG HDR 4K"])))
+}
+
+/// Switching between apps that no profile names leaves the bar as it was, without reading the configuration again.
+@Test @MainActor func switchingBetweenAppsNoProfileNamesKeepsTheBarAsItIs() throws {
+    let fixture = try ThemeGalleryFixture(#"""
+    {"bar":{"height":30},"widgets":[],"profiles":[{"name":"Code","when":{"app":"com.example.code"},"configuration":{}}]}
+    """#)
+    defer { fixture.close() }
+    let store = BarStore(configurationURL: fixture.url, themesDirectory: fixture.themes)
+    defer { store.stop() }
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.mail"))
+    store.configurationStore.reloadConfiguration()
+    #expect(store.configuration?.bar.height == 30)
+    // The file changes without its watcher's reload, which waits for the main actor, so only a switch reads it.
+    try fixture.write(#"""
+    {"bar":{"height":40},"widgets":[],"profiles":[{"name":"Code","when":{"app":"com.example.code"},"configuration":{}}]}
+    """#, to: fixture.url)
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.notes"))
+    #expect(store.configuration?.bar.height == 30)
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.code"))
+    #expect(store.activeProfiles == ["Code"])
+    #expect(store.configuration?.bar.height == 40)
+}
+
+private func composed() throws -> (Configuration, ConfigurationLoader) {
+    var loader = ConfigurationLoader()
+    let configuration = try loader.load(FileManager.default.temporaryDirectory.appending(path: "profiles.json"), data: Data(profiles.utf8))
+    return (configuration, loader)
+}
+
+@Test func theBarKeepsWhatItReadForTheProfilesThatMatched() throws {
+    var compositions = ProfileCompositions()
+    let (configuration, loader) = try composed()
+    compositions.remember(configuration, loader: loader, for: app("com.test.Mail"))
+    #expect(compositions.composition(for: app("com.test.Calendar"))?.configuration.bar.height == configuration.bar.height)
+    #expect(compositions.composition(for: app("com.test.Editor")) == nil)
+    #expect(compositions.composition(for: ConfigurationContext(onBattery: true, app: "com.test.Mail")) == nil)
+    compositions.forget()
+    #expect(compositions.composition(for: app("com.test.Mail")) == nil)
+}
+
+@Test func theBarKeepsOnlyTheLatestCompositions() throws {
+    var compositions = ProfileCompositions()
+    let (configuration, loader) = try composed()
+    for count in 0...ProfileCompositions.limit {
+        compositions.remember(configuration, loader: loader, for: ConfigurationContext(displayCount: count))
+    }
+    #expect(compositions.composition(for: ConfigurationContext(displayCount: 0)) == nil)
+    #expect(compositions.composition(for: ConfigurationContext(displayCount: 1)) != nil)
+    #expect(compositions.composition(for: ConfigurationContext(displayCount: ProfileCompositions.limit)) != nil)
+}
+
+/// Coming back to an app whose profiles were read before shows them without reading the files again, until the files
+/// change.
+@Test @MainActor func switchingBackToAnAppReusesWhatWasReadForItsProfiles() throws {
+    let config = { (height: Int) in
+        #"{"bar":{"height":\#(height)},"widgets":[],"profiles":[{"name":"Code","when":{"app":"com.example.code"},"configuration":{"bar":{"margin":3}}}]}"#
+    }
+    let fixture = try ThemeGalleryFixture(config(30))
+    defer { fixture.close() }
+    let store = BarStore(configurationURL: fixture.url, themesDirectory: fixture.themes)
+    defer { store.stop() }
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.mail"))
+    store.configurationStore.reloadConfiguration()
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.code"))
+    #expect(store.activeProfiles == ["Code"])
+    // The file changes without its watcher's reload, which waits for the main actor.
+    try fixture.write(config(40), to: fixture.url)
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.notes"))
+    #expect(store.activeProfiles.isEmpty)
+    #expect(store.configuration?.bar.height == 30)
+    // The watcher's reload drops what was read before.
+    store.configurationStore.reloadConfiguration()
+    #expect(store.configuration?.bar.height == 40)
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.code"))
+    #expect(store.activeProfiles == ["Code"])
+    #expect(store.configuration?.bar.height == 40)
+}
