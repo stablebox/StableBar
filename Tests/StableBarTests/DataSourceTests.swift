@@ -1264,7 +1264,7 @@ private final class ReaderProbe {
     #expect(registry.permissions(for: try configuration(#"""
     {"widgets":[{"id":"power","type":"battery","position":"right","enabled":false},{"id":"cpu","type":"system","position":"right"}]}
     """#)).isEmpty)
-    for type in ["appMenu", "appleMenu", "controlCenter", "menuBarItems"] {
+    for type in ["appMenu", "appleMenu", "controlCenter", "menuBarItems", "dockedApp"] {
         #expect(registry.permissions(for: try configuration(#"""
         {"widgets":[{"id":"menus","type":"\#(type)","position":"left"},{"id":"power","type":"battery","position":"right"}]}
         """#)) == [calendars, .accessibility])

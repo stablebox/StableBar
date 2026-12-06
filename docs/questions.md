@@ -42,7 +42,7 @@ The menus follow the app that owns the macOS menu bar, so while Settings or anot
 
 Setup asks for each of them on **Allow what your bar needs**, with its own **Allow…**, and **Settings → General → Access** lists the ones your bar needs:
 
-- **Accessibility** (**Device Control and Data Access** from macOS 27), for the app menus, the Apple menu, Menu bar items, Workspaces and keeping windows clear of the bar.
+- **Accessibility** (**Device Control and Data Access** from macOS 27), for the app menus, the Apple menu, Menu bar items, Workspaces, Docked apps and keeping windows clear of the bar.
 - **Automation**, to control System Events, which hides or shows the macOS menu bar.
 - **Calendars**, for Meetings and other calendar widgets.
 
