@@ -129,6 +129,9 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
     _ = slidingBack.handle(.tuck)
     #expect(slidingBack.handle(.shownElsewhere).isEmpty)
     #expect(slidingBack.mode == .tucked)
+    // A station naming the app by its path and another by its bundle ID dock the same app.
+    #expect(DockedApps.identity(DockedAppSettings(app: "/System/Applications/Notes.app")) == DockedApps.identity(notes))
+    #expect(DockedApps.identity(DockedAppSettings(app: "/Applications/Missing.app")) == "/Applications/Missing.app")
 }
 
 @Test func theAppTucksWhenItsDisplayGoes() {
