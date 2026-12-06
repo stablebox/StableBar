@@ -231,7 +231,9 @@ final class DockedApps {
                 // One process has one window to show, so another station with the same app lets go of it.
                 let app = Self.identity(settings)
                 var sizesKept: [Task<Void, Never>] = []
+                var takesOver = false
                 for (other, machine) in machines where other != id && machine.mode != .tucked && Self.identity(machine.settings) == app {
+                    takesOver = true
                     // The other station's resize is read before this reveal sizes the window for its own.
                     if let pending = sizeSaves[other] { sizesKept.append(saveSize(of: pending.window, for: other, after: .zero)) }
                     reveals.removeValue(forKey: other)?.cancel()
@@ -240,7 +242,7 @@ final class DockedApps {
                 }
                 for (other, machine) in machines where other != id && machine.isOvertaken(by: placement) { send(.tuck, to: other) }
                 let swaps = machines.contains { $0.key != id && $0.value.givesWay(to: placement) }
-                reveals[id] = Task { [weak self] in
+                reveals[id] = Task { [weak self, takesOver] in
                     for kept in sizesKept { await kept.value }
                     let result = await Self.reveal(settings, at: placement, screen: screen, atBottom: atBottom,
                                                    slides: !reduceMotion && !swaps, mainHeight: mainHeight, frame: frame)
@@ -261,6 +263,9 @@ final class DockedApps {
                         self?.lastNotice = nil
                     }
                     self?.send(.revealFinished(succeeded: result.succeeded), to: id)
+                    // The station that showed the app let go of it, so the app hides rather than stay out with no
+                    // station to tuck it.
+                    if !result.succeeded, takesOver, self?.showsApp(settings) != true { Self.running(settings)?.hide() }
                 }
             case let .tuck(targetSettings, immediate):
                 // A resize still settling is kept now, or a reveal soon after would put back the size saved before it.
