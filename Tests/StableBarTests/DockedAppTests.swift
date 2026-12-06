@@ -119,6 +119,9 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
     #expect(DockedApps.showsWindow(of: 7, over: spot, in: [elsewhere, window(7, spot.offsetBy(dx: 0, dy: -22))]),
             "The window starting its slide already covers the spot.")
     #expect(!DockedApps.showsWindow(of: 7, over: spot, in: [window(8, spot), window(7, spot, layer: 3)]))
+    var invisible = window(7, spot)
+    invisible[kCGWindowAlpha as String] = 0.0
+    #expect(!DockedApps.showsWindow(of: 7, over: spot, in: [invisible]), "A transparent window covers nothing.")
 }
 
 @Test func theSameAppComingOutFromAnotherStationTakesItsWindow() {

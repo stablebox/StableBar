@@ -490,11 +490,12 @@ final class DockedApps {
         return false
     }
 
-    /// Whether `windows`, as `CGWindowListCopyWindowInfo` lists them, hold an ordinary window of the app `pid` over
-    /// `area`, or anywhere without one.
+    /// Whether `windows`, as `CGWindowListCopyWindowInfo` lists them, hold a visible ordinary window of the app `pid`
+    /// over `area`, or anywhere without one.
     nonisolated static func showsWindow(of pid: pid_t, over area: CGRect?, in windows: [[String: Any]]) -> Bool {
         windows.contains { window in
-            guard window[kCGWindowOwnerPID as String] as? pid_t == pid, window[kCGWindowLayer as String] as? Int == 0 else { return false }
+            guard window[kCGWindowOwnerPID as String] as? pid_t == pid, window[kCGWindowLayer as String] as? Int == 0,
+                  (window[kCGWindowAlpha as String] as? Double ?? 1) > 0 else { return false }
             guard let area else { return true }
             guard let bounds = window[kCGWindowBounds as String] as? [String: Any],
                   let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return false }
