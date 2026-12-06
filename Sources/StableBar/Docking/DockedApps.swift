@@ -378,11 +378,7 @@ final class DockedApps {
         var shown: pid_t?
     }
 
-    /// Launches the app if it isn't running, moves its front window to where the slide starts, brings the app forward
-    /// and glides the window to `placement`, or puts it there at once unless it `slides`. If Accessibility cannot place
-    /// the window, the app is hidden so it never leaks onto screen, and if canceled mid-flight, its owner hides it. It
-    /// runs off the main thread: an app coming forward makes StableBar reload its configuration when profiles follow
-    /// the front app, which would hold the window where the slide starts.
+    /// Kept off the main actor, so a profile reload that the app coming forward starts doesn't stop the glide.
     nonisolated private static func reveal(_ settings: DockedAppSettings, at placement: DockedAppPlacement, screen: Int?,
                                            atBottom: Bool, slides: Bool, mainHeight: CGFloat, frame: Double) async -> RevealResult {
         let trusted = AXIsProcessTrusted()
@@ -451,7 +447,8 @@ final class DockedApps {
             if attempt == 5 { await reopen(settings) }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        app.hide()
+        if Task.isCancelled { return RevealResult(succeeded: false, shown: pid) }
+        await unlessCanceled { _ = app.hide() }
         return RevealResult(succeeded: false, failureReason: "Couldn’t position window",
                             failureDetail: "Open a standard window in the app first")
     }
