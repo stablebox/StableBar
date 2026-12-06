@@ -79,7 +79,7 @@ final class DockedApps {
     }
 
     /// Takes the configuration's docked apps: new ones start tucked, changed ones keep their state, and removed ones
-    /// tuck away.
+    /// hide at once, since a screen share's `tuckAll` can no longer reach them.
     func configure(_ widgets: [WidgetConfiguration]) {
         var docked: [String: DockedAppSettings] = [:]
         for (id, entry) in Self.docked(widgets) {
@@ -87,7 +87,7 @@ final class DockedApps {
             names[id] = entry.name
         }
         for id in machines.keys where docked[id] == nil {
-            tuck(id)
+            send(.forceTuck, to: id)
             machines[id] = nil
             names[id] = nil
         }
