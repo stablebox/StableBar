@@ -61,7 +61,8 @@ enum SceneRenderer {
                 break
             }
         }
-        AudioMixer.shared = AudioMixer(sample: scene.mixer?.state ?? MixerState())
+        AudioMixer.shared = AudioMixer(sample: scene.mixer?.state ?? MixerState(), rewind: scene.mixer?.rewind ?? [:],
+                                       replay: scene.mixer?.replay.map { ($0.app, $0.seconds, $0.elapsed) })
         QuickToggles.shared = quickToggles(scene.quickToggles)
         // The Sound details read their providers by name, and a provider no widget shows, such as the microphone behind
         // them, takes its sample by name.

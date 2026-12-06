@@ -1,13 +1,15 @@
 import AVFoundation
+import CoreAudio
 
-/// Plays a copy of a rewind buffer's frames on the default output, from memory: nothing is written to disk.
+/// Plays a copy of a rewind buffer's frames from memory, on the output the app plays on: nothing is written to disk.
 @MainActor
 final class AudioRewindPlayer {
     private var engine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
 
-    /// Plays interleaved stereo `frames` at `sampleRate` and calls `finished` on the main actor once they've played.
-    func play(_ frames: [Float], sampleRate: Double, finished: @escaping @MainActor () -> Void) throws {
+    /// Plays interleaved stereo `frames` at `sampleRate` on the output device of UID `output`, or the default output, and
+    /// calls `finished` on the main actor once they've played.
+    func play(_ frames: [Float], sampleRate: Double, output: String? = nil, finished: @escaping @MainActor () -> Void) throws {
         stop()
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2),
               let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(frames.count / 2)),
@@ -21,6 +23,11 @@ final class AudioRewindPlayer {
             channels[1][frame] = frames[frame * 2 + 1]
         }
         let engine = AVAudioEngine()
+        // The device must be set before the engine connects its nodes, which fixes the output's format.
+        if let output, var device = Self.device(uid: output), let unit = engine.outputNode.audioUnit {
+            AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device,
+                                 UInt32(MemoryLayout<AudioDeviceID>.size))
+        }
         let player = AVAudioPlayerNode()
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: format)
@@ -37,6 +44,18 @@ final class AudioRewindPlayer {
     var elapsed: Double? {
         guard let player, let time = player.lastRenderTime, let played = player.playerTime(forNodeTime: time) else { return nil }
         return Double(played.sampleTime) / played.sampleRate
+    }
+
+    private static func device(uid: String) -> AudioDeviceID? {
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyTranslateUIDToDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        var uid = uid as CFString
+        var device = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let status = withUnsafePointer(to: &uid) {
+            AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, UInt32(MemoryLayout<CFString>.size), $0, &size, &device)
+        }
+        return status == noErr && device != kAudioObjectUnknown ? device : nil
     }
 
     func stop() {

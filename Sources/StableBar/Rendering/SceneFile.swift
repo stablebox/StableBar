@@ -164,6 +164,8 @@ struct SceneFile: Decodable {
             var output: String?
             var boost: Double?
             var playing: Bool?
+            /// The seconds its rewind buffer holds, which turns rewind on for it.
+            var rewind: Double?
         }
 
         struct Output: Equatable {
@@ -171,13 +173,24 @@ struct SceneFile: Decodable {
             var name: String
         }
 
+        /// A replay of an app's last `seconds`, `elapsed` seconds in.
+        struct Replay: Equatable {
+            var app: String
+            var seconds: Double
+            var elapsed: Double
+        }
+
         var apps: [App]
         var outputs: [Output]
+        var replay: Replay?
+
+        var rewind: [String: Double] { Dictionary(uniqueKeysWithValues: apps.compactMap { app in app.rewind.map { (app.id, $0) } }) }
 
         /// The mixer's state with these apps running and System Audio Recording allowed.
         var state: MixerState {
             var state = MixerState(settings: Dictionary(uniqueKeysWithValues: apps.compactMap { app in
-                let setting = MixerState.Setting(volume: app.volume ?? 1, muted: app.muted ?? false, output: app.output, boost: app.boost ?? 1)
+                let setting = MixerState.Setting(volume: app.volume ?? 1, muted: app.muted ?? false, output: app.output, boost: app.boost ?? 1,
+                                                 rewind: app.rewind != nil)
                 return setting.isDefault ? nil : (app.id, setting)
             }))
             _ = state.handle(.outputsChanged(outputs.map { MixerState.Output(uid: $0.uid, name: $0.name) }, defaultOutput: outputs.first?.uid))
@@ -448,16 +461,32 @@ extension SceneFile.Setup: Decodable {
 }
 
 extension SceneFile.Mixer: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case apps, outputs }
+    enum CodingKeys: String, CodingKey, CaseIterable { case apps, outputs, replay }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
         let values = try decoder.container(keyedBy: CodingKeys.self)
         apps = try values.decode([App].self, forKey: .apps)
         outputs = try values.decode([Output].self, forKey: .outputs)
+        replay = try values.decodeIfPresent(Replay.self, forKey: .replay)
         if Set(apps.map(\.id)).count != apps.count {
             throw DecodingError.dataCorruptedError(forKey: .apps, in: values, debugDescription: "The mixer names each app once.")
         }
+        if let replay, apps.first(where: { $0.id == replay.app })?.rewind == nil {
+            throw DecodingError.dataCorruptedError(forKey: .replay, in: values, debugDescription: "A replay plays an app that keeps its sound.")
+        }
+    }
+}
+
+extension SceneFile.Mixer.Replay: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case app, seconds, elapsed }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        app = try values.decode(String.self, forKey: .app)
+        seconds = try values.decode(Double.self, forKey: .seconds)
+        elapsed = try values.decodeIfPresent(Double.self, forKey: .elapsed) ?? 0
     }
 }
 
@@ -542,7 +571,7 @@ extension WiFiNetwork: Decodable {
 }
 
 extension SceneFile.Mixer.App: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, name, volume, muted, output, boost, playing }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, name, volume, muted, output, boost, playing, rewind }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
@@ -554,6 +583,7 @@ extension SceneFile.Mixer.App: Decodable {
         output = try values.decodeIfPresent(String.self, forKey: .output)
         boost = try values.decodeIfPresent(Double.self, forKey: .boost)
         playing = try values.decodeIfPresent(Bool.self, forKey: .playing)
+        rewind = try values.decodeIfPresent(Double.self, forKey: .rewind)
     }
 }
 

@@ -51,8 +51,20 @@
               "muted": { "type": "boolean" },
               "output": { "type": "string" },
               "boost": { "type": "number", "minimum": 1, "maximum": 3 },
-              "playing": { "type": "boolean" }
+              "playing": { "type": "boolean" },
+              "rewind": { "description": "The seconds its rewind buffer holds, which turns rewind on for it.", "type": "number", "minimum": 0, "maximum": 30 }
             }
+          }
+        },
+        "replay": {
+          "description": "A replay of an app's last seconds, as the Sound details show it while it plays. The app must keep its sound.",
+          "type": "object",
+          "required": ["app", "seconds"],
+          "additionalProperties": false,
+          "properties": {
+            "app": { "type": "string" },
+            "seconds": { "type": "number", "minimum": 1, "maximum": 30 },
+            "elapsed": { "type": "number", "minimum": 0 }
           }
         },
         "outputs": {

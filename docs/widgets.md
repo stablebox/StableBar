@@ -69,7 +69,7 @@ The Sound details' **Apps** card plays each app through StableBar, so it can do 
 The output button's menu of an app also holds:
 
 - **Level Loudness:** evens out the app's loudness: quiet passages come up, by at most four times, and sudden loud ones come down. Silence isn't lifted.
-- **Keep Last 30 Seconds:** keeps the app's last 30 seconds of sound in memory, never on disk. While it's on, the app's row shows **Replay** with **15 s** and **30 s**, which play those seconds again on the default output, with a progress bar and a stop button. Turning it off, or quitting StableBar, overwrites and forgets them.
+- **Keep Last 30 Seconds for Replay:** keeps the app's last 30 seconds of sound in memory, never on disk, for when you miss something in a call. While it's on, the app's row asks **Missed something?** with buttons that play the last 15 or 30 seconds again on the app's own output, with a progress bar and a stop button. Meanwhile the app's live sound fades to 20% and its row says **Lowered**; it comes back when the replay ends. Turning it off, or quitting StableBar, overwrites and forgets them.
 
 **Ducking** lowers apps such as music players while something more important plays: while an app uses the microphone, or while a call app plays, the ducked apps fade to 15% of their volume, and after a short hold once the reason ends they fade back. The **Apps** card says **Ducking** meanwhile. It's off until the configuration's `audio` turns it on:
 

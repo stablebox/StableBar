@@ -405,3 +405,13 @@ private func allowedMixer(settings: [String: MixerState.Setting] = [:]) -> Mixer
         #expect(abs(back.volume - volume) < 1e-9 && abs(back.boost - boost) < 1e-9)
     }
 }
+
+@Test func aReplayLowersItsAppsLiveSoundUnlessDuckingHoldsItLower() {
+    var replay = AudioRewindReplay()
+    #expect(replay.lowering(["com.apple.Music": 0.15]) == ["com.apple.Music": 0.15])
+    _ = replay.handle(.replay(app: "com.apple.FaceTime", seconds: 15, available: 24))
+    #expect(replay.lowering([:]) == ["com.apple.FaceTime": AudioRewindReplay.liveLevel])
+    #expect(replay.lowering(["com.apple.FaceTime": 0.1, "com.apple.Music": 0.15]) == ["com.apple.FaceTime": 0.1, "com.apple.Music": 0.15])
+    _ = replay.handle(.stop)
+    #expect(replay.lowering([:]).isEmpty)
+}

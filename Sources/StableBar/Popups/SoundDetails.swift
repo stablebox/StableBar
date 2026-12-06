@@ -214,7 +214,9 @@ struct SoundDetails: View {
                 if setting.normalize {
                     appBadge("Level", symbol: "waveform")
                 }
-                if isDucked {
+                if mixer.replay.playingApp == app.id {
+                    appBadge("Lowered", symbol: "speaker.wave.1.fill")
+                } else if isDucked {
                     appBadge("Ducked", symbol: "waveform.badge.minus")
                 }
                 Spacer(minLength: 4)
@@ -240,9 +242,9 @@ struct SoundDetails: View {
                     }
                     .pickerStyle(.inline).labelsHidden()
                     Toggle("Level Loudness", isOn: Binding(get: { setting.normalize }, set: { mixer.setNormalize($0, of: app.id) }))
-                    Toggle("Keep Last 30 Seconds", isOn: Binding(get: { setting.rewind }, set: { mixer.setRewind($0, of: app.id) }))
+                    Toggle("Keep Last 30 Seconds for Replay", isOn: Binding(get: { setting.rewind }, set: { mixer.setRewind($0, of: app.id) }))
                 } label: {
-                    RoundFace(symbol: "hifispeaker.fill", active: setting.output != nil || setting.normalize || setting.rewind,
+                    RoundFace(symbol: "hifispeaker.fill", active: setting.output != nil || setting.normalize,
                               size: 22, appearance: appearance)
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -308,31 +310,46 @@ struct SoundDetails: View {
     private func rewind(_ app: MixerState.App) -> some View {
         TimelineView(.periodic(from: .now, by: 0.2)) { _ in
             HStack(spacing: 8) {
-                Image(systemName: "gobackward").font(.system(size: 11, weight: .semibold)).foregroundStyle(appearance.accent.opacity(0.85))
                 if case let .playing(playing, seconds, _) = mixer.replay.mode, playing == app.id {
                     let elapsed = min(mixer.replayElapsed ?? 0, seconds)
-                    ProgressView(value: elapsed, total: max(seconds, 0.1))
-                        .progressViewStyle(.linear).tint(appearance.accent)
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 4) {
+                            Text("Replaying the last \(Int(seconds.rounded())) s").font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+                            Spacer(minLength: 4)
+                            Text("\(Int(elapsed.rounded())) / \(Int(seconds.rounded())) s")
+                                .font(.system(size: 10.5, weight: .medium)).monospacedDigit().opacity(0.6)
+                        }
+                        GeometryReader { geometry in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(appearance.foreground.opacity(0.12))
+                                Capsule().fill(appearance.accent)
+                                    .frame(width: max(geometry.size.width * elapsed / max(seconds, 0.1), 4))
+                            }
+                        }
+                        .frame(height: 4)
                         .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOutCubic(duration: 0.18), value: elapsed)
-                    Text("\(Int(elapsed.rounded()))s / \(Int(seconds.rounded()))s")
-                        .font(.system(size: 10, weight: .medium)).monospacedDigit().opacity(0.75)
-                    RoundButton(symbol: "stop.fill", active: true, label: "Stop the replay", size: 22, appearance: appearance) {
+                    }
+                    RoundButton(symbol: "stop.fill", active: true, label: "Stop the replay", size: 24, appearance: appearance) {
                         mixer.stopReplay()
                     }
                 } else {
                     let buffered = mixer.rewindSeconds(of: app.id)
-                    Text(buffered < 1 ? "Buffering last 30 s…" : "\(Int(buffered.rounded())) s ready")
-                        .font(.system(size: 11)).monospacedDigit().opacity(0.65).frame(maxWidth: .infinity, alignment: .leading)
-                        .contentTransition(.numericText())
-                    ForEach([15.0, 30], id: \.self) { seconds in
-                        SoundLink(title: "\(Int(seconds)) s", appearance: appearance) { mixer.replayRecentAudio(of: app.id, seconds: seconds) }
-                            .disabled(buffered < 1)
-                            .help("Play the last \(Int(seconds)) seconds of \(app.name) again")
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Missed something?").font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+                        Text(buffered < 1 ? "Nothing kept yet" : "Last \(Int(buffered.rounded())) s kept")
+                            .font(.system(size: 10.5)).monospacedDigit().opacity(0.6)
+                            .contentTransition(.numericText())
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    ForEach([15, 30], id: \.self) { seconds in
+                        ReplayButton(seconds: seconds, ready: buffered >= 1, appName: app.name, appearance: appearance) {
+                            mixer.replayRecentAudio(of: app.id, seconds: Double(seconds))
+                        }
                     }
                 }
             }
-            .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: min(cardRadius, 8), style: .continuous).fill(appearance.foreground.opacity(0.05)))
+            .padding(.leading, 10).padding(.trailing, 6).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: min(cardRadius, 8), style: .continuous).fill(appearance.foreground.opacity(0.06)))
         }
     }
 
@@ -361,6 +378,40 @@ struct RoundButton: View {
         Button(action: action) { RoundFace(symbol: symbol, active: active, size: size, iconRotation: iconRotation, appearance: appearance) }
             .buttonStyle(.plain).help(label).accessibilityLabel(label)
             .modifier(FocusRing(cornerRadius: min(appearance.cornerRadius, 14)))
+    }
+}
+
+/// Replays an app's last seconds: filled with the accent once there's sound to play, and drawn faintly before, rather
+/// than dimmed as a disabled control, which a dark theme's card made unreadable.
+struct ReplayButton: View {
+    let seconds: Int
+    let ready: Bool
+    let appName: String
+    let appearance: WidgetAppearance
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: min(appearance.cornerRadius, 12), style: .continuous)
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: "gobackward").font(.system(size: 10.5, weight: .bold))
+                Text("\(seconds) s").font(.system(size: 11.5, weight: .semibold)).monospacedDigit()
+            }
+            .foregroundStyle(ready ? appearance.accentText : appearance.foreground.opacity(0.45))
+            .padding(.horizontal, 9)
+            .frame(height: 24)
+            .background(shape.fill(ready ? appearance.accent : appearance.foreground.opacity(0.08)))
+            .overlay { if ready, hovered { shape.fill(appearance.accentText.opacity(0.15)) } }
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(ready)
+        .onHover { hovered = $0 }
+        .help(ready ? "Play the last \(seconds) seconds of \(appName) again" : "Nothing kept yet")
+        .accessibilityLabel("Replay the last \(seconds) seconds of \(appName)")
+        .accessibilityAddTraits(ready ? [] : .isStaticText)
+        .modifier(FocusRing(cornerRadius: min(appearance.cornerRadius, 14)))
     }
 }
 

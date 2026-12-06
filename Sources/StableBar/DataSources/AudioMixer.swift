@@ -40,6 +40,8 @@ final class AudioMixer {
     @ObservationIgnored private var duckTarget: Double?
     @ObservationIgnored private var duckingTimer: Task<Void, Never>?
     @ObservationIgnored private var microphone: AudioMonitor?
+    @ObservationIgnored private var sampleRewind: [String: Double] = [:]
+    @ObservationIgnored private var sampleElapsed: Double?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -47,11 +49,17 @@ final class AudioMixer {
         state = MixerState(settings: saved ?? [:])
     }
 
-    /// A mixer that shows `state` and never touches CoreAudio, for drawing scenes.
-    init(sample state: MixerState) {
+    /// A mixer that shows `state` and never touches CoreAudio, for drawing scenes: `rewind` holds the seconds each app's
+    /// buffer keeps, and `replay` a replay `elapsed` seconds in.
+    init(sample state: MixerState, rewind: [String: Double] = [:], replay: (app: String, seconds: Double, elapsed: Double)? = nil) {
         defaults = .standard
         self.state = state
         follows = false
+        sampleRewind = rewind
+        if let replay {
+            _ = self.replay.handle(.replay(app: replay.app, seconds: replay.seconds, available: rewind[replay.app] ?? 0))
+            sampleElapsed = replay.elapsed
+        }
     }
 
     /// Follows CoreAudio from the first call, and checks the permission again on each, since the person can change it
@@ -181,14 +189,15 @@ final class AudioMixer {
         }
     }
 
-    /// The ducked apps at `duckTarget`, leaving out those that duck the others.
+    /// The ducked apps at `duckTarget`, leaving out those that duck the others, and the app a replay plays lowered.
     private func applyDucking() {
         let triggering = Set(ducking.triggers.compactMap { trigger -> String? in
             guard case let .app(id) = trigger else { return nil }
             return id
         })
         let apps = configuration.ducking.apps.filter { !triggering.contains($0) }
-        perform(state.handle(.setDucking(duckTarget.map { level in Dictionary(apps.map { ($0, level) }) { first, _ in first } } ?? [:])))
+        let ducked = duckTarget.map { level in Dictionary(apps.map { ($0, level) }) { first, _ in first } } ?? [:]
+        perform(state.handle(.setDucking(replay.lowering(ducked))))
     }
 
     private func startDuckingTimer(_ seconds: Double, _ event: @escaping @MainActor () -> AudioDucking.Event) {
@@ -216,7 +225,7 @@ final class AudioMixer {
 
     /// Seconds of the app's sound its rewind buffer holds.
     func rewindSeconds(of app: String) -> Double {
-        rewindBuffers.existing(app)?.bufferedSeconds ?? 0
+        follows ? rewindBuffers.existing(app)?.bufferedSeconds ?? 0 : sampleRewind[app] ?? 0
     }
 
     /// The app whose buffer holds the most seconds, for a replay that names none.
@@ -236,7 +245,7 @@ final class AudioMixer {
     }
 
     /// Seconds the replay has played, or nil when none plays.
-    var replayElapsed: Double? { replay.mode == .idle ? nil : replayPlayer.elapsed }
+    var replayElapsed: Double? { replay.mode == .idle ? nil : follows ? replayPlayer.elapsed : sampleElapsed }
 
     /// Overwrites and forgets the app's buffer, or every app's. Apps that are still recording keep their registered
     /// buffer cleared in place so running taps remain reachable for future replays.
@@ -254,7 +263,8 @@ final class AudioMixer {
             case let .play(app, seconds, number):
                 guard let buffer = rewindBuffers.existing(app) else { continue }
                 do {
-                    try replayPlayer.play(buffer.recent(seconds: seconds), sampleRate: buffer.sampleRate) { [weak self] in
+                    try replayPlayer.play(buffer.recent(seconds: seconds), sampleRate: buffer.sampleRate,
+                                          output: state.taps[app]?.output) { [weak self] in
                         guard let self else { return }
                         performReplay(replay.handle(.finished(number)))
                     }
@@ -264,6 +274,7 @@ final class AudioMixer {
             case .stopPlayback: replayPlayer.stop()
             }
         }
+        applyDucking()
     }
 
     private func updateRewindApps() {

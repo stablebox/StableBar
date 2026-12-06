@@ -151,6 +151,17 @@ struct AudioRewindReplay: StateMachine, Equatable {
         return app
     }
 
+    /// The share of its gain the replayed app's live sound keeps while the replay plays, so the replay is heard over it.
+    static let liveLevel = 0.2
+
+    /// `ducked` with the replayed app lowered to `liveLevel`, unless ducking already holds it lower.
+    func lowering(_ ducked: [String: Double]) -> [String: Double] {
+        guard let app = playingApp else { return ducked }
+        var lowered = ducked
+        lowered[app] = min(ducked[app] ?? 1, Self.liveLevel)
+        return lowered
+    }
+
     mutating func handle(_ event: Event) -> [Effect] {
         switch event {
         case let .replay(app, seconds, available):
