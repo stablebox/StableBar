@@ -62,9 +62,17 @@ struct WidgetSampleContent: View {
             case let .appMenu(expandOnHover, _): Text(expandOnHover ? "Finder" : "File   Edit   View")
             case .spacer: Label("Space", systemImage: "arrow.left.and.right")
             case let .dockedApp(apps):
-                HStack(spacing: 6) {
-                    if apps.isEmpty { Image(systemName: "menubar.dock.rectangle") }
-                    ForEach(apps, id: \.app) { Image(nsImage: DockedApps.icon($0)).resizable().frame(width: 16, height: 16) }
+                // A layout of its own replaces the station on the bar, so it does here too. A package's layout shows
+                // before the package is installed, so it loads no image from the network.
+                if let layout = widget.layout {
+                    PopupBlockView(block: layout, inheritedStyle: inheritedStyle, fields: [:],
+                                   context: BlockContext(roles: roles, fillsWidth: false, open: { _ in }, runAction: { _, _ in }))
+                        .environment(\.offline, true)
+                } else {
+                    HStack(spacing: 6) {
+                        if apps.isEmpty { Image(systemName: "menubar.dock.rectangle") }
+                        ForEach(apps, id: \.app) { Image(nsImage: DockedApps.icon($0)).resizable().frame(width: 16, height: 16) }
+                    }
                 }
             default:
                 let output = sample ?? ScriptOutput(text: "Sample", icon: widget.icon ?? "terminal")
