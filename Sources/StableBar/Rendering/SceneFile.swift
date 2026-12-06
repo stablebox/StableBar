@@ -162,6 +162,7 @@ struct SceneFile: Decodable {
             var volume: Double?
             var muted: Bool?
             var output: String?
+            var boost: Double?
             var playing: Bool?
         }
 
@@ -176,7 +177,7 @@ struct SceneFile: Decodable {
         /// The mixer's state with these apps running and System Audio Recording allowed.
         var state: MixerState {
             var state = MixerState(settings: Dictionary(uniqueKeysWithValues: apps.compactMap { app in
-                let setting = MixerState.Setting(volume: app.volume ?? 1, muted: app.muted ?? false, output: app.output)
+                let setting = MixerState.Setting(volume: app.volume ?? 1, muted: app.muted ?? false, output: app.output, boost: app.boost ?? 1)
                 return setting.isDefault ? nil : (app.id, setting)
             }))
             _ = state.handle(.outputsChanged(outputs.map { MixerState.Output(uid: $0.uid, name: $0.name) }, defaultOutput: outputs.first?.uid))
@@ -541,7 +542,7 @@ extension WiFiNetwork: Decodable {
 }
 
 extension SceneFile.Mixer.App: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, name, volume, muted, output, playing }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, name, volume, muted, output, boost, playing }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
@@ -551,6 +552,7 @@ extension SceneFile.Mixer.App: Decodable {
         volume = try values.decodeIfPresent(Double.self, forKey: .volume)
         muted = try values.decodeIfPresent(Bool.self, forKey: .muted)
         output = try values.decodeIfPresent(String.self, forKey: .output)
+        boost = try values.decodeIfPresent(Double.self, forKey: .boost)
         playing = try values.decodeIfPresent(Bool.self, forKey: .playing)
     }
 }

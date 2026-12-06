@@ -118,3 +118,24 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
     #expect(minutes.stop(after: .value(240), forward: true) == .end)
     #expect(minutes.stop(after: .end, forward: false) == .value(240))
 }
+
+@Test func aDetentCatchesANearbyDragAndHoldsItUntilItPullsFurther() {
+    let detent = SliderDetent(value: 0.7)
+    #expect(detent.apply(0.68, from: 0.5, range: 1) == 0.7)
+    #expect(detent.apply(0.65, from: 0.5, range: 1) == 0.65)
+    #expect(detent.apply(0.76, from: 0.7, range: 1) == 0.7, "Resting on it, a drag past capture but short of release stays.")
+    #expect(detent.apply(0.79, from: 0.7, range: 1) == 0.79)
+    #expect(detent.apply(0.71, from: 0.9, range: 1) == 0.7)
+    #expect(detent.apply(0.95, from: 0, range: 1) == 0.95)
+    #expect(detent.apply(0.95, from: 0, range: 10) == 0.7, "Capture scales with the range.")
+}
+
+@Test func aHeldDragPullsHarderUpToReleaseAndTheFillGivesALittle() {
+    let detent = SliderDetent(value: 0.7)
+    #expect(detent.pull(0.7, range: 1) == 0)
+    #expect(abs(detent.pull(0.74, range: 1) - 0.5) < 1e-9)
+    #expect(detent.pull(0.6, range: 1) == -1)
+    #expect(SliderDetent.stretch(pull: 0) == 0)
+    #expect(SliderDetent.stretch(pull: 1) == 4 && SliderDetent.stretch(pull: -1) == -4)
+    #expect(SliderDetent.stretch(pull: 0.5) > 2, "It eases out: half the pull gives more than half the stretch.")
+}

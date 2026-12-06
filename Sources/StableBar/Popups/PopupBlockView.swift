@@ -18,6 +18,8 @@ struct BlockContext {
     /// the role's height is meant for popups.
     var tooltipLineHeight: Double?
     var continuousSliders = false
+    /// A value the filled sliders stick to, such as 100% on a slider that boosts past it.
+    var sliderDetent: SliderDetent?
     /// Popup layouts fill their width; bar layouts take their content's width.
     var fillsWidth = true
     /// Opens an `open` or `openField` block's target; a popup's also closes the popup when its actions dismiss it.
@@ -567,7 +569,7 @@ extension PopupBlockView {
         let inset = (style.box.paddingTop ?? style.box.paddingVertical ?? 0) + (style.box.paddingBottom ?? style.box.paddingVertical ?? 0)
         return FilledSlider(title: title, value: value, minimum: minimum, maximum: maximum, step: step, endStop: endStop, icon: icon,
                             height: max((style.box.height ?? 28) - inset, 1), drawsTrack: style.box.background == nil,
-                            appearance: appearance, continuous: context.continuousSliders) {
+                            appearance: appearance, continuous: context.continuousSliders, detent: context.sliderDetent) {
             context.runAction(action, ["VALUE": String($0)])
         }
     }

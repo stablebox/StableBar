@@ -63,6 +63,31 @@ struct FilledSliderTrack: Equatable {
     }
 }
 
+/// A value a dragged slider sticks to: a drag within `capture` of it lands on it, and one resting on it leaves only
+/// past `release`, both as shares of the slider's range.
+struct SliderDetent: Equatable {
+    let value: Double
+    var capture = 0.03
+    var release = 0.08
+
+    func apply(_ dragged: Double, from shown: Double, range: Double) -> Double {
+        let held = abs(shown - value) < 1e-9
+        return abs(dragged - value) <= (held ? release : capture) * range ? value : dragged
+    }
+
+    /// How hard a held drag pulls: 0 on the detent, and -1 or 1 where it lets go.
+    func pull(_ dragged: Double, range: Double) -> Double {
+        min(max((dragged - value) / max(release * range, .ulpOfOne), -1), 1)
+    }
+
+    /// How many points a held fill gives toward the pointer, easing out to `maximum` as the pull nears release, so the
+    /// bar reads as held rather than stuck.
+    static func stretch(pull: Double, maximum: Double = 4) -> Double {
+        let eased = 1 - (1 - min(abs(pull), 1)) * (1 - min(abs(pull), 1))
+        return (pull < 0 ? -1 : 1) * maximum * eased
+    }
+}
+
 /// A slider drawn as a bar in the block's style rather than macOS's control: its background is the track, the
 /// accent fills it from the leading edge, and an optional symbol sits on the fill in the accent's text color. An end
 /// stop follows a notch at its trailing end and fills the whole bar. Clicking or dragging anywhere sets the value. It
@@ -80,9 +105,12 @@ struct FilledSlider: View {
     let drawsTrack: Bool
     let appearance: WidgetAppearance
     var continuous = false
+    var detent: SliderDetent?
     let onChange: (Double) -> Void
     @State private var dragged: FilledSliderTrack.Stop?
     @State private var editing = false
+    /// Where the pointer is while the detent holds the drag elsewhere: the bar stretches toward it and shows it faintly.
+    @State private var reach: Double?
     /// Resets however the drag ends, unlike `onEnded`, which a cancelled drag skips.
     @GestureState private var dragging = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -108,9 +136,28 @@ struct FilledSlider: View {
                 if drawsTrack {
                     RoundedRectangle(cornerRadius: radius).fill(appearance.foreground.opacity(0.12))
                 }
+                let fill = track.fillWidth(for: shown)
+                let pull = reach.flatMap { detent?.pull($0, range: maximum - minimum) } ?? 0
+                let stretched = reduceMotion ? fill : min(max(fill + SliderDetent.stretch(pull: pull), track.cap), track.width)
+                // Pulled past the detent, a faint fill reaches to the pointer; pulled back, the held part of the fill pales.
+                if let reach, pull > 0 {
+                    RoundedRectangle(cornerRadius: radius)
+                        .fill(appearance.accent.opacity(0.2 + 0.15 * pull))
+                        .frame(width: track.fillWidth(for: .value(reach)))
+                }
                 RoundedRectangle(cornerRadius: radius)
                     .fill(appearance.accent)
-                    .frame(width: track.fillWidth(for: shown))
+                    .frame(width: stretched)
+                    .overlay(alignment: .leading) {
+                        if let reach, pull < 0 {
+                            let start = track.fillWidth(for: .value(reach))
+                            Rectangle()
+                                .fill(appearance.accentText.opacity(0.12 + 0.2 * -pull))
+                                .frame(width: max(stretched - start, 0))
+                                .offset(x: start)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: radius))
                 if let endStop {
                     let filled = shown == .end
                     Rectangle()
@@ -137,7 +184,16 @@ struct FilledSlider: View {
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .updating($dragging) { _, active, _ in active = true }
-                .onChanged { drag in move(to: track.stop(at: drag.location.x, from: shown)) }
+                .onChanged { drag in
+                    let pointer = track.stop(at: drag.location.x, from: shown)
+                    let stop = detained(pointer)
+                    move(to: stop)
+                    if held(stop), case let .value(value) = pointer, let detent, abs(value - detent.value) > 1e-9 {
+                        reach = value
+                    } else {
+                        reach = nil
+                    }
+                }
                 .onEnded { _ in finish() })
         }
         // An ideal width rather than a minimum, which would clamp an explicit narrower width before the track sees it.
@@ -165,6 +221,7 @@ struct FilledSlider: View {
             if !active, editing {
                 editing = false
                 dragged = nil
+                reach = nil
             }
         }
         .preference(key: ControlEditingPreference.self, value: editing)
@@ -177,11 +234,26 @@ struct FilledSlider: View {
         }
     }
 
+    /// The dragged stop, or the detent when it holds the drag.
+    private func detained(_ stop: FilledSliderTrack.Stop) -> FilledSliderTrack.Stop {
+        guard let detent, case let .value(value) = stop else { return stop }
+        let current: Double = if case let .value(shown) = shown { shown } else { .infinity }
+        return .value(detent.apply(value, from: current, range: maximum - minimum))
+    }
+
+    private func held(_ stop: FilledSliderTrack.Stop) -> Bool {
+        guard let detent, case let .value(value) = stop else { return false }
+        return abs(value - detent.value) < 1e-9
+    }
+
     private func move(to stop: FilledSliderTrack.Stop) {
         editing = true
         let previous = shown
         guard stop != previous else { return }
-        if (stop == .end) != (previous == .end) {
+        if held(stop) != held(previous) {
+            if held(stop) { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.12)) { dragged = stop }
+        } else if (stop == .end) != (previous == .end) {
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { dragged = stop }
         } else {
@@ -192,6 +264,7 @@ struct FilledSlider: View {
 
     private func finish() {
         editing = false
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { reach = nil }
         if !continuous, let dragged { onChange(sent(dragged)) }
     }
 

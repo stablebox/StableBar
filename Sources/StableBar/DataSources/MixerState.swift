@@ -258,3 +258,23 @@ extension MixerState.Setting {
         rewind = try values.decodeIfPresent(Bool.self, forKey: .rewind) ?? false
     }
 }
+
+/// An app's slider in the Sound details: up to `unity` it sets the volume, and past it the boost, up to
+/// `AudioDSP.maximumBoost`. The slider's detent holds a drag at `unity`; `snap` only absorbs rounding.
+enum MixerSliderScale {
+    static let unity = 0.7
+    static let snap = 0.001
+
+    static func position(volume: Double, boost: Double) -> Double {
+        boost > 1 ? unity + (min(boost, AudioDSP.maximumBoost) - 1) / (AudioDSP.maximumBoost - 1) * (1 - unity)
+                  : min(max(volume, 0), 1) * unity
+    }
+
+    static func setting(at position: Double) -> (volume: Double, boost: Double) {
+        let position = min(max(position, 0), 1)
+        if abs(position - unity) <= snap { return (1, 1) }
+        if position < unity { return (position / unity, 1) }
+        let boost = 1 + (position - unity) / (1 - unity) * (AudioDSP.maximumBoost - 1)
+        return (1, (boost * 20).rounded() / 20)
+    }
+}

@@ -100,12 +100,13 @@ struct SoundDetails: View {
 
     /// A filled slider like Control Center's, drawn as the theme's slider role draws popup sliders. `set` takes its
     /// value; the block's own action stays unused.
-    private func level(_ value: Double, title: String, symbol: String, height: Double = 28, set: @escaping (Double) -> Void) -> some View {
+    private func level(_ value: Double, title: String, symbol: String, height: Double = 28, detent: SliderDetent? = nil,
+                       set: @escaping (Double) -> Void) -> some View {
         let block = PopupBlock(content: .filledSlider(title: title, source: "level", minimum: 0, maximum: 1, step: 0.01, endStop: nil,
                                                       icon: symbol, action: .set(.volume)),
                                role: .slider, style: WidgetStyle(iconSize: height * 0.43, height: height))
         return PopupBlockView(block: block, inheritedStyle: style, fields: [:],
-                              context: BlockContext(values: ["level": value], roles: context.roles, continuousSliders: true, open: { _ in },
+                              context: BlockContext(values: ["level": value], roles: context.roles, continuousSliders: true, sliderDetent: detent, open: { _ in },
                                                     runAction: { _, values in values["VALUE"].flatMap(Double.init).map(set) }))
     }
 
@@ -225,8 +226,7 @@ struct SoundDetails: View {
             }
             .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOutCubic(duration: 0.22), value: [setting.boost > 1.01, setting.normalize, isDucked])
             HStack(spacing: 8) {
-                level(setting.muted ? 0 : setting.volume, title: "\(app.name) volume",
-                      symbol: setting.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", height: 20) { mixer.setVolume($0, of: app.id) }
+                volumeAndBoost(app, setting: setting, muted: setting.muted)
                 RoundButton(symbol: "speaker.slash.fill", active: setting.muted,
                             label: setting.muted ? "Unmute \(app.name)" : "Mute \(app.name)", size: 22, appearance: appearance) {
                     mixer.setMuted(!setting.muted, of: app.id)
@@ -239,18 +239,10 @@ struct SoundDetails: View {
                         }
                     }
                     .pickerStyle(.inline).labelsHidden()
-                    Section("Boost") {
-                        Picker("Boost", selection: Binding(get: { setting.boost }, set: { mixer.setBoost($0, of: app.id) })) {
-                            ForEach(Self.boosts, id: \.self) { boost in
-                                Text(boost == 1 ? "No Boost" : "\(Int(boost * 100))%").tag(boost)
-                            }
-                        }
-                        .pickerStyle(.inline).labelsHidden()
-                    }
                     Toggle("Level Loudness", isOn: Binding(get: { setting.normalize }, set: { mixer.setNormalize($0, of: app.id) }))
                     Toggle("Keep Last 30 Seconds", isOn: Binding(get: { setting.rewind }, set: { mixer.setRewind($0, of: app.id) }))
                 } label: {
-                    RoundFace(symbol: "hifispeaker.fill", active: setting.output != nil || setting.boost != 1 || setting.normalize || setting.rewind,
+                    RoundFace(symbol: "hifispeaker.fill", active: setting.output != nil || setting.normalize || setting.rewind,
                               size: 22, appearance: appearance)
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -265,6 +257,41 @@ struct SoundDetails: View {
         .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOutCubic(duration: 0.24), value: state.rewinds(app.id))
     }
 
+    /// The app's volume slider, which runs past a notch at 100% into the boost.
+    private func volumeAndBoost(_ app: MixerState.App, setting: MixerState.Setting, muted: Bool) -> some View {
+        let position = muted ? 0 : MixerSliderScale.position(volume: setting.volume, boost: setting.boost)
+        let height = 20.0
+        return level(position, title: "\(app.name) volume",
+                     symbol: muted ? "speaker.slash.fill" : setting.boost > 1.01 ? "bolt.fill" : "speaker.wave.2.fill", height: height,
+                     detent: SliderDetent(value: MixerSliderScale.unity)) {
+            let choice = MixerSliderScale.setting(at: $0)
+            if choice.volume != setting.volume { mixer.setVolume(choice.volume, of: app.id) }
+            if choice.boost != setting.boost { mixer.setBoost(choice.boost, of: app.id) }
+        }
+        .overlay(alignment: .topLeading) {
+            GeometryReader { geometry in
+                let cap = min(height, geometry.size.width / 2)
+                let x = cap + MixerSliderScale.unity * (geometry.size.width - cap)
+                let boosted = position > MixerSliderScale.unity + 0.001
+                let atUnity = !muted && abs(position - MixerSliderScale.unity) < 0.001
+                Rectangle()
+                    .fill(boosted ? appearance.accentText.opacity(0.45) : appearance.foreground.opacity(atUnity ? 0.6 : 0.3))
+                    .frame(width: atUnity ? 2 : 1, height: height * (atUnity ? 0.7 : 0.5))
+                    .offset(x: x - (atUnity ? 1 : 0.5), y: height * (atUnity ? 0.15 : 0.25))
+                Text("\(Int(((muted ? 0 : setting.volume * setting.boost) * 100).rounded()))%")
+                    .font(.system(size: 9.5, weight: .semibold)).monospacedDigit()
+                    .foregroundStyle(atUnity ? appearance.accent : appearance.foreground.opacity(boosted ? 0.9 : 0.45))
+                    .frame(width: geometry.size.width - 6, height: height, alignment: .trailing)
+            }
+            .allowsHitTesting(false)
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.15), value: atUnityKey(position, muted: muted))
+        }
+    }
+
+    private func atUnityKey(_ position: Double, muted: Bool) -> Bool {
+        !muted && abs(position - MixerSliderScale.unity) < 0.001
+    }
+
     private func appBadge(_ text: String, symbol: String) -> some View {
         HStack(spacing: 3) {
             Image(systemName: symbol).font(.system(size: 8.5, weight: .semibold))
@@ -276,9 +303,6 @@ struct SoundDetails: View {
         .fixedSize()
         .transition(.opacity.combined(with: .scale(scale: 0.9)))
     }
-
-    /// The boosts the menu offers, up to `AudioDSP.maximumBoost`.
-    private static let boosts = [1, 1.5, 2, AudioDSP.maximumBoost]
 
     /// Plays the app's last seconds again from memory, and shows how far a replay has played.
     private func rewind(_ app: MixerState.App) -> some View {

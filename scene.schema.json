@@ -50,6 +50,7 @@
               "volume": { "type": "number", "minimum": 0, "maximum": 1 },
               "muted": { "type": "boolean" },
               "output": { "type": "string" },
+              "boost": { "type": "number", "minimum": 1, "maximum": 3 },
               "playing": { "type": "boolean" }
             }
           }

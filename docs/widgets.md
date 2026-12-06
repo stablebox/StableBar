@@ -62,9 +62,12 @@ A System monitor widget with details creates a default system provider sampling 
 
 ## Sound boost, leveling, ducking and rewind
 
-The Sound details' **Apps** card plays each app through StableBar, so it can do more than macOS's own volume. The output button's menu of an app holds:
+The Sound details' **Apps** card plays each app through StableBar, so it can do more than macOS's own volume.
 
-- **Boost:** plays the app at 150%, 200% or 300% of its volume. A soft limiter bends the loudest peaks instead of clipping them, so a boosted app doesn't distort.
+- **Boost:** an app's volume slider goes past a notch at 100%, up to 300%, and shows the level it plays at. A soft limiter bends the loudest peaks instead of clipping them, so a boosted app doesn't distort.
+
+The output button's menu of an app also holds:
+
 - **Level Loudness:** evens out the app's loudness: quiet passages come up, by at most four times, and sudden loud ones come down. Silence isn't lifted.
 - **Keep Last 30 Seconds:** keeps the app's last 30 seconds of sound in memory, never on disk. While it's on, the app's row shows **Replay** with **15 s** and **30 s**, which play those seconds again on the default output, with a progress bar and a stop button. Turning it off, or quitting StableBar, overwrites and forgets them.
 

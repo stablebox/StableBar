@@ -393,3 +393,15 @@ private func allowedMixer(settings: [String: MixerState.Setting] = [:]) -> Mixer
     #expect(resized == [.startTap("us.zoom.xos", .init(processes: [20], output: "speakers", gain: 1, playing: true,
                                                        rewind: true, rewindSeconds: 10))])
 }
+
+@Test func anAppsSliderSetsTheVolumeUpToTheNotchAndTheBoostPastIt() {
+    #expect(MixerSliderScale.setting(at: 0) == (0, 1))
+    #expect(MixerSliderScale.setting(at: MixerSliderScale.unity / 2) == (0.5, 1))
+    #expect(MixerSliderScale.setting(at: MixerSliderScale.unity + MixerSliderScale.snap / 2) == (1, 1))
+    #expect(MixerSliderScale.setting(at: 1) == (1, AudioDSP.maximumBoost))
+    #expect(MixerSliderScale.setting(at: 2) == (1, AudioDSP.maximumBoost))
+    for (volume, boost) in [(0.0, 1.0), (0.4, 1), (1, 1), (1, 1.5), (1, 2), (1, AudioDSP.maximumBoost)] {
+        let back = MixerSliderScale.setting(at: MixerSliderScale.position(volume: volume, boost: boost))
+        #expect(abs(back.volume - volume) < 1e-9 && abs(back.boost - boost) < 1e-9)
+    }
+}

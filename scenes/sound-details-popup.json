@@ -40,7 +40,7 @@
   },
   "mixer": {
     "apps": [
-      { "id": "com.apple.Music", "name": "Music", "volume": 0.6, "playing": true },
+      { "id": "com.apple.Music", "name": "Music", "volume": 1, "boost": 1.5, "playing": true },
       { "id": "com.apple.Safari", "name": "Safari", "muted": true },
       { "id": "com.apple.podcasts", "name": "Podcasts", "output": "airpods" }
     ],
