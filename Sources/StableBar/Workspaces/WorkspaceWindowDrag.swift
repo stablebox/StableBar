@@ -14,6 +14,21 @@ final class WorkspaceWindowDragSession {
     static let typeIdentifier = "com.stablebar.workspace-window-move"
     private(set) var active: Payload?
     var target: String?
+    /// The windows whose icon is off the bar, in the lift window, the workspace it left a gap in, and the gap's width.
+    private(set) var lifted: (workspace: String, app: WorkspaceApp, windows: Set<Int>, width: CGFloat)?
+    /// How near the pointer is to each cell that takes the dragged windows, from 0 to 1.
+    private(set) var nearness: [String: Double] = [:]
+    /// The cell that opens a gap for the icon, and how far, from 0 to 1.
+    private(set) var room: (workspace: String, amount: Double)?
+    /// From a drop until the window manager has moved its windows, or the icon is back home.
+    var isSettling: Bool { lifted != nil && active == nil }
+    @ObservationIgnored private var motion = WorkspaceDragMotion()
+    @ObservationIgnored private var lift: WorkspaceDragLift?
+    @ObservationIgnored private weak var home: WorkspaceWindowDragSourceView?
+    @ObservationIgnored private let cells = NSHashTable<WorkspaceWindowDropTargetView>.weakObjects()
+    @ObservationIgnored private let slots = NSHashTable<WorkspaceDropSlotView>.weakObjects()
+    /// Counts drops, so a move that finishes after the next drop began leaves that one alone.
+    @ObservationIgnored private var drops = 0
 
     func begin(source: WorkspaceSource, windows: [WorkspaceWindow]) -> Payload? {
         guard source.supportsWindowMoves, let workspace = windows.first?.app.workspace,
@@ -29,6 +44,113 @@ final class WorkspaceWindowDragSession {
         active = nil
         target = nil
     }
+
+    /// Whether a drop can land: an icon still held by its cell can't.
+    var acceptsDrops: Bool { motion.acceptsDrops }
+
+    func register(_ cell: WorkspaceWindowDropTargetView) { cells.add(cell) }
+
+    func register(slot: WorkspaceDropSlotView) { slots.add(slot) }
+
+    /// Lifts the icon of `source`, which the pointer took hold of at `grab`, both in screen coordinates. A `crisp` image
+    /// stays sharp at any size.
+    func pickUp(_ source: WorkspaceWindowDragSourceView, image: NSImage, crisp: Bool, home: CGRect, grab: CGPoint,
+                level: NSWindow.Level) {
+        guard let payload = active else { return }
+        self.home = source
+        motion = WorkspaceDragMotion(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        let lift = lift ?? WorkspaceDragLift()
+        self.lift = lift
+        lift.fillsSlot = crisp
+        perform(motion.handle(.began(home: home, pointer: grab, crisp: crisp)), image: image, level: level)
+        // The bar hides its own icon a turn later, once the lift window has drawn the icon over it.
+        let windows = Set(payload.windows.map(\.id))
+        guard let app = payload.windows.first?.app else { return }
+        let width = source.bounds.width
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.motion.hidesHome, self.active == payload else { return }
+            self.lifted = (payload.workspace, app, windows, width)
+        }
+    }
+
+    func moved(to pointer: CGPoint) {
+        let payload = active
+        let cells = cells.allObjects.compactMap { cell -> WorkspaceDragMotion.Cell? in
+            guard let frame = cell.screenFrame else { return nil }
+            return WorkspaceDragMotion.Cell(workspace: cell.workspace, frame: frame, accepts: payload.map(cell.accepts) ?? false)
+        }
+        perform(motion.handle(.moved(pointer: pointer, cells: cells)))
+    }
+
+    /// The drop on `workspace` started `move`; `landed` tells, once it's done, whether the windows are there.
+    func dropped(on workspace: String, cell: CGRect, move: Task<Void, Never>, landed: @escaping @MainActor () -> Bool) {
+        // Two widgets can show the same workspace; the slot is the one in the cell that took the drop.
+        let slot = slots.allObjects.filter { $0.workspace == workspace }.compactMap(Self.screenFrame)
+            .first { cell.intersects($0) } ?? iconSized(cell)
+        perform(motion.handle(.dropped(workspace: workspace, slot: slot)))
+        guard case .landing = motion.phase else { return }
+        drops += 1
+        let drop = drops
+        Task { [weak self] in
+            await move.value
+            guard let self, self.drops == drop, case .landing = self.motion.phase else { return }
+            self.perform(self.motion.handle(.moveFinished(landed: landed(), home: self.homeFrame)))
+        }
+    }
+
+    /// The dragging session ended; a drop has already been handled by then.
+    func sessionEnded() {
+        perform(motion.handle(.ended(home: homeFrame)))
+    }
+
+    private var homeFrame: CGRect? { home?.iconScreenFrame }
+
+    /// The middle of `cell`, at the carried icon's size on the bar, for a cell that shows no slot.
+    private func iconSized(_ cell: CGRect) -> CGRect {
+        guard case let .carried(grip) = motion.phase else { return cell }
+        return CGRect(x: cell.midX - grip.home.width / 2, y: cell.midY - grip.home.height / 2,
+                      width: grip.home.width, height: grip.home.height)
+    }
+
+    static func screenFrame(of view: NSView) -> CGRect? {
+        guard let window = view.window else { return nil }
+        return window.convertToScreen(view.convert(view.bounds, to: nil))
+    }
+
+    private func perform(_ effects: [WorkspaceDragMotion.Effect], image: NSImage? = nil, level: NSWindow.Level = .statusBar) {
+        for effect in effects {
+            switch effect {
+            case let .lift(home, scale):
+                if let image { lift?.lift(image, home: home, scale: scale, level: level, spring: WorkspaceDragMotion.snap, reduceMotion: motion.reduceMotion) }
+            case .tick:
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            case let .move(center, lag):
+                lift?.move(to: center, lag: lag, spring: WorkspaceDragMotion.snap)
+            case let .settle(frame):
+                lift?.settle(in: frame, spring: WorkspaceDragMotion.glide) { [weak self] in
+                    guard let self else { return }
+                    self.perform(self.motion.handle(.settled))
+                }
+            case .fadeOut:
+                lift?.fadeOut()
+            case .hide:
+                lift?.hide()
+            }
+        }
+        publish()
+    }
+
+    /// Copies what the bar draws from the motion, only when it changed, since the pointer moves it many times a second.
+    private func publish() {
+        if !motion.hidesHome, lifted != nil {
+            if motion.reduceMotion { withAnimation(.easeOut(duration: 0.15)) { lifted = nil } } else { lifted = nil }
+        }
+        // Steps of 2 % are finer than the eye can tell apart and spare the bar most redraws.
+        let nearness = motion.nearness.mapValues { ($0 * 50).rounded() / 50 }
+        if nearness != self.nearness { self.nearness = nearness }
+        let room = motion.room.map { (workspace: $0.workspace, amount: ($0.amount * 50).rounded() / 50) }
+        if room?.workspace != self.room?.workspace || room?.amount != self.room?.amount { self.room = room }
+    }
 }
 
 /// Keep the button's keyboard and accessibility actions, while AppKit distinguishes
@@ -36,6 +158,8 @@ final class WorkspaceWindowDragSession {
 struct WorkspaceWindowDragSource<Content: View>: NSViewRepresentable {
     let store: WorkspaceStore
     let windows: [WorkspaceWindow]
+    /// Whether the cell draws the app's own icon, which a drag lifts sharp and large, rather than a text glyph.
+    var showsAppIcon = true
     let action: () -> Void
     @ViewBuilder let content: () -> Content
 
@@ -47,6 +171,7 @@ struct WorkspaceWindowDragSource<Content: View>: NSViewRepresentable {
         view.rootView = AnyView(content().environment(\.self, context.nestedEnvironment))
         view.store = store
         view.windows = windows
+        view.showsAppIcon = showsAppIcon
         view.action = action
     }
 
@@ -59,6 +184,7 @@ class WorkspaceWindowDragSourceView: WidgetHostingView, NSDraggingSource {
     static let pasteboardType = NSPasteboard.PasteboardType(WorkspaceWindowDragSession.typeIdentifier)
     weak var store: WorkspaceStore?
     var windows: [WorkspaceWindow] = []
+    var showsAppIcon = true
     var action: () -> Void = {}
     private var mouseDownPoint: NSPoint?
     private var drag: (session: WorkspaceWindowDragSession, payload: WorkspaceWindowDragSession.Payload)?
@@ -90,26 +216,55 @@ class WorkspaceWindowDragSourceView: WidgetHostingView, NSDraggingSource {
         let item = NSPasteboardItem()
         item.setString(payload.token.uuidString, forType: Self.pasteboardType)
         let draggingItem = NSDraggingItem(pasteboardWriter: item)
-        let frame = bounds.insetBy(dx: -bounds.height, dy: 0)
-        let image = NSImage(size: frame.size)
-        if let bitmap = bitmapImageRepForCachingDisplay(in: frame) {
-            cacheDisplay(in: frame, to: bitmap)
-            image.addRepresentation(bitmap)
+        // The lift window draws the icon, so AppKit's own image stays blank.
+        draggingItem.setDraggingFrame(bounds, contents: NSImage(size: bounds.size))
+        if let window, let home = iconScreenFrame {
+            let appIcon = showsAppIcon ? windows.first.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.app.bundleID) }
+                .map { NSWorkspace.shared.icon(forFile: $0.path) } : nil
+            store.windowDrag.pickUp(self, image: appIcon ?? snapshot(of: iconBounds), crisp: appIcon != nil, home: home,
+                                    grab: window.convertPoint(toScreen: start), level: window.level)
+            store.windowDrag.moved(to: window.convertPoint(toScreen: event.locationInWindow))
         }
-        draggingItem.setDraggingFrame(frame, contents: image)
         beginWindowDrag(with: draggingItem, event: event)
     }
 
+    /// The icon's square: the whole view for an app's icon, the leading end of a window's icon and title.
+    private var iconBounds: NSRect {
+        let side = min(bounds.width, bounds.height)
+        return NSRect(x: 0, y: isFlipped ? 0 : bounds.height - side, width: side, height: side)
+    }
+
+    var iconScreenFrame: CGRect? {
+        window.map { $0.convertToScreen(convert(iconBounds, to: nil)) }
+    }
+
+    private func snapshot(of rect: NSRect) -> NSImage {
+        let image = NSImage(size: rect.size)
+        if let bitmap = bitmapImageRepForCachingDisplay(in: rect) {
+            cacheDisplay(in: rect, to: bitmap)
+            image.addRepresentation(bitmap)
+        }
+        return image
+    }
+
     func beginWindowDrag(with item: NSDraggingItem, event: NSEvent) {
-        beginDraggingSession(with: [item], event: event, source: self)
+        let session = beginDraggingSession(with: [item], event: event, source: self)
+        // The lift window takes the icon home, or into the cell it's dropped on.
+        session.animatesToStartingPositionsOnCancelOrFail = false
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
         context == .withinApplication ? .move : []
     }
 
+    func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
+        drag?.session.moved(to: NSEvent.mouseLocation)
+    }
+
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        let session = drag?.session
         endWindowDrag()
+        session?.sessionEnded()
     }
 
     func endWindowDrag() {
@@ -159,13 +314,17 @@ private struct WorkspaceWindowDropTarget<Content: View>: NSViewRepresentable {
 /// A workspace cell. It isn't registered for drags itself: the bar window receives them and
 /// forwards them to the cell under the pointer.
 final class WorkspaceWindowDropTargetView: WidgetHostingView {
-    weak var store: WorkspaceStore?
+    weak var store: WorkspaceStore? { didSet { store?.windowDrag.register(self) } }
     var workspace = ""
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
 
+    var screenFrame: CGRect? { WorkspaceWindowDragSession.screenFrame(of: self) }
+
+    func accepts(_ payload: WorkspaceWindowDragSession.Payload) -> Bool { store?.canMoveWindows(payload, to: workspace) == true }
+
     override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        guard acceptedPayload(sender) != nil else {
+        guard acceptedPayload(sender) != nil, store?.windowDrag.acceptsDrops != false else {
             clearTarget()
             return []
         }
@@ -175,11 +334,19 @@ final class WorkspaceWindowDropTargetView: WidgetHostingView {
 
     override func draggingExited(_ sender: (any NSDraggingInfo)?) { clearTarget() }
 
-    override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool { acceptedPayload(sender) != nil }
+    override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        acceptedPayload(sender) != nil && store?.windowDrag.acceptsDrops != false
+    }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        guard let payload = acceptedPayload(sender), let store else { return false }
-        return store.moveWindows(payload, to: workspace) != nil
+        guard let payload = acceptedPayload(sender), let store, store.windowDrag.acceptsDrops,
+              let move = store.moveWindows(payload, to: workspace) else { return false }
+        let workspace = workspace
+        let windows = Set(payload.windows.map(\.id))
+        store.windowDrag.dropped(on: workspace, cell: screenFrame ?? .zero, move: move) { [weak store] in
+            WorkspaceDragMotion.landed(windows, on: workspace, in: store?.workspaces ?? [])
+        }
+        return true
     }
 
     private func acceptedPayload(_ sender: any NSDraggingInfo) -> WorkspaceWindowDragSession.Payload? {
@@ -194,6 +361,23 @@ final class WorkspaceWindowDropTargetView: WidgetHostingView {
     private func clearTarget() {
         if store?.windowDrag.target == workspace { store?.windowDrag.target = nil }
     }
+}
+
+/// Marks where a cell opens room for a dragged icon, so a drop glides the icon there.
+struct WorkspaceDropSlot: NSViewRepresentable {
+    let session: WorkspaceWindowDragSession
+    let workspace: String
+
+    func makeNSView(context: Context) -> WorkspaceDropSlotView { WorkspaceDropSlotView() }
+
+    func updateNSView(_ view: WorkspaceDropSlotView, context: Context) {
+        view.workspace = workspace
+        session.register(slot: view)
+    }
+}
+
+final class WorkspaceDropSlotView: NSView {
+    var workspace = ""
 }
 
 /// AppKit looks for a drop destination by walking view frames, but SwiftUI can host a cell in a

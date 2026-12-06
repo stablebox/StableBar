@@ -219,6 +219,22 @@ func workspaceWindowDragDisablesWhenTheManagerBecomesUnsupported(source: Workspa
     #expect(!fixture.panel.isVisible)
 }
 
+/// A cell drawing an app's own icon lifts it large and sharp; one drawing a text glyph lifts a snapshot of the glyph.
+@Test @MainActor func workspaceDragLiftsTheAppsOwnIconUnlessTheCellShowsAGlyph() async throws {
+    let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
+    {"bar":{"height":40},"widgets":[{"id":"spaces","type":"workspaces","position":"left",
+      "workspace":{"appGlyphs":{"Terminal":">"}}}]}
+    """#.utf8))
+    let fixture = OffscreenBar(configuration: configuration,
+        display: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil), width: 600, workspaces: dragWorkspaces())
+    defer { fixture.close() }
+    await fixture.settle()
+    let items = workspaceDragSources(fixture.host)
+    #expect(items.map { $0.windows.first?.app.name } == ["Finder", "Terminal"])
+    #expect(items.map(\.showsAppIcon) == [true, false])
+    #expect(!fixture.panel.isVisible)
+}
+
 @MainActor private func workspaceDragSources(_ view: NSView) -> [WorkspaceWindowDragSourceView] {
     (view as? WorkspaceWindowDragSourceView).map { [$0] } ?? view.subviews.flatMap(workspaceDragSources)
 }

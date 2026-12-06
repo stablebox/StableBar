@@ -23,7 +23,8 @@ struct WorkspaceView: View {
     var body: some View {
         let workspaces = workspaceStore.workspaces(on: monitor,
             showEmpty: configuration?.showEmpty == true
-                || (workspaceStore.source.supportsWindowMoves && workspaceStore.windowDrag.active != nil),
+                || (workspaceStore.source.supportsWindowMoves
+                    && (workspaceStore.windowDrag.active != nil || workspaceStore.windowDrag.isSettling)),
             hideApps: configuration?.hideApps ?? [], hideWorkspaces: configuration?.hideWorkspaces ?? [],
             order: configuration?.order ?? [])
         let indicator = configuration?.indicator ?? .background
@@ -38,6 +39,9 @@ struct WorkspaceView: View {
                 let glyph = styles.glyph(hovered: hovered)
                 let zoomedBelow = magnification.map { (glyph.height ?? 14) * ($0 - 1) } ?? 0
                 let textColor = style.foreground?.color ?? (workspace.isFocused ? appearance.accentText : appearance.foreground)
+                let showsApps = configuration?.showApps != false && (show == .both || show == .apps)
+                let room = showsApps ? dropRoom(for: workspace, glyph: glyph, spacing: style.spacing ?? 4) : nil
+                let left = showsApps ? leftWidth(in: workspace, spacing: style.spacing ?? 4) : 0
                 let highlight = configuration?.focusedWindowStyle
                     .map { $0.resolved(for: StyleStates(workspace: WorkspaceState(workspace), mode: mode, hover: hovered)) }
                     .map { FocusedWindowHighlight(style: $0, color: textColor, magnifying: magnifying,
@@ -58,10 +62,10 @@ struct WorkspaceView: View {
                         .accessibilityValue(layoutValue(for: workspace))
                         .accessibilityAddTraits(workspace.isFocused ? .isSelected : [])
                     }
-                    if configuration?.showApps != false && (show == .both || show == .apps) {
+                    if showsApps {
                         if configuration?.windows == true {
                             ForEach(workspace.windows) { window in
-                                windowButton(windows: [window], below: zoomedBelow, action: { workspaceStore.focus(window) }) {
+                                windowButton(windows: [window], in: workspace, below: zoomedBelow, action: { workspaceStore.focus(window) }) {
                                     HStack(spacing: style.spacing ?? 4) {
                                         appIcon(window.app, style: glyph, color: textColor, spacing: style.spacing ?? 4,
                                                 highlight: window.isFocused ? highlight : nil)
@@ -83,8 +87,17 @@ struct WorkspaceView: View {
                             ForEach(workspace.apps) { app in
                                 let windows = workspace.windows.filter { $0.app.bundleID == app.bundleID }
                                 let focused = windows.contains(where: \.isFocused)
-                                windowButton(windows: windows, below: zoomedBelow, action: { workspaceStore.select(workspace) }) {
+                                windowButton(windows: windows, in: workspace, below: zoomedBelow, action: { workspaceStore.select(workspace) }) {
                                     appIcon(app, style: glyph, color: textColor, spacing: style.spacing ?? 4, highlight: focused ? highlight : nil)
+                                }
+                                .padding(.leading, room?.place == .before(bundleID: app.bundleID) ? room?.width ?? 0 : 0)
+                                // Over the padding, the slot sits in the gap; with no gap, it's the app's own icon.
+                                .overlay(alignment: .leading) {
+                                    if let room, room.place == .before(bundleID: app.bundleID) || room.place == .join(bundleID: app.bundleID) {
+                                        WorkspaceDropSlot(session: workspaceStore.windowDrag, workspace: workspace.name)
+                                            .frame(width: glyph.width ?? 14, height: glyph.height ?? 14)
+                                            .allowsHitTesting(false)
+                                    }
                                 }
                                 .help(magnification == nil ? app.name : "")
                                 .accessibilityValue(badgeValue(for: app))
@@ -94,6 +107,17 @@ struct WorkspaceView: View {
                         }
                     }
                 }
+                .padding(.trailing, (room?.place == .end ? room?.width ?? 0 : 0) + left)
+                .overlay(alignment: .trailing) {
+                    if room?.place == .end {
+                        WorkspaceDropSlot(session: workspaceStore.windowDrag, workspace: workspace.name)
+                            .frame(width: glyph.width ?? 14, height: glyph.height ?? 14)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .animation(.interactiveSpring(response: 0.3, dampingFraction: 0.8), value: room?.width)
+                .animation(reduceMotion ? nil : .interactiveSpring(response: 0.3, dampingFraction: 0.8),
+                           value: left)
                 .font(WidgetAppearance(style, defaults: defaults).font)
                 .foregroundStyle(textColor)
                 .padding(.leading, style.paddingLeading ?? style.paddingHorizontal ?? 7)
@@ -142,10 +166,20 @@ struct WorkspaceView: View {
                     }
                 }
                 .overlay {
-                    if canDragWindows && workspaceStore.windowDrag.target == workspace.name {
-                        RoundedRectangle(cornerRadius: styles.resting.cornerRadius ?? max(appearance.cornerRadius - 4, 0))
-                            .pixelBorder(appearance.accent, width: 2)
-                            .allowsHitTesting(false)
+                    if canDragWindows {
+                        let nearness = workspaceStore.windowDrag.nearness[workspace.name] ?? 0
+                        let targeted = workspaceStore.windowDrag.target == workspace.name
+                        let shape = RoundedRectangle(cornerRadius: styles.resting.cornerRadius ?? max(appearance.cornerRadius - 4, 0))
+                        // Cells light up as the dragged icon nears them, before the pointer is on one.
+                        ZStack {
+                            shape.fill(appearance.accent.opacity(0.25 * nearness))
+                            shape.pixelBorder(appearance.accent, width: 2).opacity(targeted ? 1 : 0)
+                        }
+                        .allowsHitTesting(false)
+                        .animation(reduceMotion ? .easeOut(duration: 0.12) : .interactiveSpring(response: 0.25, dampingFraction: 0.85),
+                                   value: nearness)
+                        .animation(reduceMotion ? .easeOut(duration: 0.12) : .interactiveSpring(response: 0.25, dampingFraction: 0.85),
+                                   value: targeted)
                     }
                 }
                 .anchorPreference(key: BarAnchorPreference.self, value: .bounds) { anchor in
@@ -185,12 +219,37 @@ struct WorkspaceView: View {
         allowsWindowDragging && !measuring && workspaceStore.source.supportsWindowMoves
     }
 
-    @ViewBuilder private func windowButton(windows: [WorkspaceWindow], below: CGFloat, action: @escaping () -> Void,
+    /// Where a cell opens a gap for a dragged icon as it nears, and how wide, until the icon's windows are in it.
+    private func dropRoom(for workspace: Workspace, glyph: WidgetStyle, spacing: CGFloat) -> (place: WorkspaceDropPlace, width: CGFloat)? {
+        guard canDragWindows, let room = workspaceStore.windowDrag.room, room.workspace == workspace.name,
+              let lifted = workspaceStore.windowDrag.lifted,
+              !workspace.windows.contains(where: { lifted.windows.contains($0.id) }) else { return nil }
+        let place = WorkspaceDropPlace(lifted.app, in: workspace, byWindow: configuration?.windows == true)
+        if case .join = place { return (place, 0) }
+        return (place, room.amount * ((glyph.width ?? 14) + spacing))
+    }
+
+    /// The room a dropped icon's windows leave in the cell they moved from, kept until the icon has landed, so the
+    /// cells after it don't slide under the icon while it glides into its slot.
+    private func leftWidth(in workspace: Workspace, spacing: CGFloat) -> CGFloat {
+        guard canDragWindows, let lifted = workspaceStore.windowDrag.lifted, lifted.workspace == workspace.name,
+              !workspace.windows.contains(where: { lifted.windows.contains($0.id) }) else { return 0 }
+        return lifted.width + spacing
+    }
+
+    @ViewBuilder private func windowButton(windows: [WorkspaceWindow], in workspace: Workspace, below: CGFloat,
+                                           action: @escaping () -> Void,
                                            @ViewBuilder label: @escaping () -> some View) -> some View {
         if canDragWindows && !windows.isEmpty {
-            WorkspaceWindowDragSource(store: workspaceStore, windows: windows, action: action) {
+            let lifted = workspaceStore.windowDrag.lifted
+            // The lift window carries the icon; its slot stays, holding its place until it comes back or lands, and the
+            // icon of windows already moved shows only once the carried one has settled over it.
+            let away = windows.contains { lifted?.windows.contains($0.id) == true }
+            let glyph = configuration?.appGlyphs.flatMap { glyphs in windows.first.flatMap { appGlyph(for: $0.app, in: glyphs) } }
+            WorkspaceWindowDragSource(store: workspaceStore, windows: windows, showsAppIcon: glyph == nil, action: action) {
                 Button(action: action) { label().padding(.bottom, below).contentShape(Rectangle()) }.buttonStyle(.plain)
             }
+            .opacity(away ? 0 : 1)
             .padding(.bottom, -below)
         } else {
             Button(action: action) { label().padding(.bottom, below).contentShape(Rectangle()) }
