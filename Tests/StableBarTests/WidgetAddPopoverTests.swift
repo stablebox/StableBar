@@ -66,14 +66,17 @@ final class WidgetAddPopoverTests: XCTestCase {
         XCTAssertEqual(model.selected, ids[1])
         model.move(by: 1)
         XCTAssertEqual(model.selected, ids[3])
-        model.selected = ids[19]
+        let last = ids.count - 1
+        model.selected = ids[last]
         model.move(by: 1)
-        XCTAssertEqual(model.selected, ids[19], "The last row has no row below")
-        model.selected = ids[17]
+        XCTAssertEqual(model.selected, ids[last], "The last row has no row below")
+        // A choice in the right column, above the last row.
+        let right = ids.count - (ids.count % 2 == 0 ? 3 : 2)
+        model.selected = ids[right]
         model.moveColumn(by: 1)
-        XCTAssertEqual(model.selected, ids[17], "Right must not wrap to the next row")
+        XCTAssertEqual(model.selected, ids[right], "Right must not wrap to the next row")
         model.moveColumn(by: -1)
-        XCTAssertEqual(model.selected, ids[16])
+        XCTAssertEqual(model.selected, ids[right - 1])
         model.hover(ids[1], at: CGPoint(x: -100, y: -100))
         XCTAssertEqual(model.selected, ids[1])
         model.move(by: 1)

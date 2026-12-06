@@ -1,8 +1,9 @@
 import AppKit
 import ApplicationServices
 
-/// Runs every `dockedApp` widget's drawer for all of StableBar: it launches the docked app, slides its real window out
-/// under the pill through Accessibility, and hides the app again, as each widget's `DockedAppStateMachine` decides.
+/// Runs the drawer of every app in a `dockedApp` widget, for all of StableBar: it launches the docked app, slides its
+/// real window out under its icon through Accessibility, and hides the app again, as each app's
+/// `DockedAppStateMachine` decides.
 /// It watches which app is in front, apps quitting and displays changing, and offers the docked apps to the command
 /// palette, the drop zone and Autopilot.
 @MainActor @Observable
@@ -18,10 +19,12 @@ final class DockedApps {
     }
 
     private(set) var machines: [String: DockedAppStateMachine] = [:]
-    /// The widgets' labels, by widget ID.
+    /// The docked apps that are open, by their `app`, so the widget dims those that aren't.
+    private(set) var openApps: Set<String> = []
+    /// The apps' names, by entry ID.
     @ObservationIgnored private var names: [String: String] = [:]
     @ObservationIgnored weak var store: BarStore?
-    /// The pills on the bar, which a reveal hangs the window under. A pill on another display can replace one.
+    /// The apps' icons on the bar, which a reveal hangs the window under. An icon on another display can replace one.
     @ObservationIgnored private var anchors: [String: WeakView] = [:]
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var keyMonitor: Any?
@@ -35,14 +38,43 @@ final class DockedApps {
         init(_ view: NSView) { self.view = view }
     }
 
+    init() {}
+
+    /// Docked apps as a scene draws them, watching nothing: those whose `app` is in `open` are open and those in
+    /// `revealed` are out.
+    init(sample widgets: [WidgetConfiguration], open: Set<String>, revealed: Set<String>) {
+        for (id, entry) in Self.docked(widgets) {
+            var machine = DockedAppStateMachine(settings: entry.settings)
+            names[id] = entry.name
+            if revealed.contains(entry.settings.app) {
+                _ = machine.handle(.reveal(DockedAppPlacement(display: 0, frame: .zero)))
+                _ = machine.handle(.revealFinished(succeeded: true))
+            }
+            machines[id] = machine
+        }
+        openApps = open.union(revealed)
+    }
+
+    /// The ID of an app in a `dockedApp` widget, as the command line and the palette name it.
+    nonisolated static func entryID(station: String, app: String) -> String { "\(station)/\(app)" }
+
+    /// The configuration's docked apps by ID, with their names.
+    private static func docked(_ widgets: [WidgetConfiguration]) -> [String: (settings: DockedAppSettings, name: String)] {
+        var docked: [String: (settings: DockedAppSettings, name: String)] = [:]
+        for widget in widgets where widget.enabled {
+            guard case let .dockedApp(apps) = widget.content else { continue }
+            for settings in apps { docked[entryID(station: widget.id, app: settings.app)] = (settings, name(settings)) }
+        }
+        return docked
+    }
+
     /// Takes the configuration's docked apps: new ones start tucked, changed ones keep their state, and removed ones
     /// tuck away.
     func configure(_ widgets: [WidgetConfiguration]) {
         var docked: [String: DockedAppSettings] = [:]
-        for widget in widgets where widget.enabled {
-            guard case let .dockedApp(settings) = widget.content else { continue }
-            docked[widget.id] = settings
-            names[widget.id] = widget.dockedAppLabel
+        for (id, entry) in Self.docked(widgets) {
+            docked[id] = entry.settings
+            names[id] = entry.name
         }
         for id in machines.keys where docked[id] == nil {
             tuck(id)
@@ -57,6 +89,15 @@ final class DockedApps {
             }
         }
         watch(!machines.isEmpty)
+        refreshOpenApps()
+    }
+
+    func isOpen(_ settings: DockedAppSettings) -> Bool { openApps.contains(settings.app) }
+
+    private func refreshOpenApps() {
+        // An app that just quit can still be listed as it goes.
+        let open = Set(machines.values.map(\.settings).filter { Self.running($0)?.isTerminated == false }.map(\.app))
+        if open != openApps { openApps = open }
     }
 
     func register(anchor: NSView, for id: String) {
@@ -69,7 +110,7 @@ final class DockedApps {
         if case .revealing = machines[id]?.mode { true } else { false }
     }
 
-    /// Slides the app out, or tucks it away when it's out. `anchor` is the pill clicked, if any.
+    /// Slides the app out, or tucks it away when it's out. `anchor` is the icon clicked, if any.
     func toggle(_ id: String, anchor: NSView? = nil) {
         if let anchor { register(anchor: anchor, for: id) }
         guard let placement = placement(for: id) else { return }
@@ -107,23 +148,23 @@ final class DockedApps {
 
     // MARK: Placing the window
 
-    /// Where the app's window goes now: under its pill when it's on the bar, otherwise under the bar of the display
+    /// Where the app's window goes now: under its icon when it's on the bar, otherwise under the bar of the display
     /// with the pointer.
     private func placement(for id: String) -> DockedAppPlacement? {
         guard let settings = machines[id]?.settings else { return nil }
-        let pill = anchors[id]?.view.flatMap { view -> (CGRect, NSWindow)? in
+        let icon = anchors[id]?.view.flatMap { view -> (CGRect, NSWindow)? in
             guard let window = view.window, window.isVisible else { return nil }
             return (window.convertToScreen(view.convert(view.bounds, to: nil)), window)
         }
         let mouse = NSEvent.mouseLocation
-        guard let screen = pill?.1.screen ?? NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main,
+        guard let screen = icon?.1.screen ?? NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main,
               let display = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return nil }
-        let bar = pill?.1.frame ?? store?.barPanel(Int(display))?.frame
+        let bar = icon?.1.frame ?? store?.barPanel(Int(display))?.frame
         let visible = screen.visibleFrame
         let edge: DockedAppLayout.Edge = if let bar, bar.midY < screen.frame.midY { .above(bar.maxY) }
             else { .below(min(bar?.minY ?? visible.maxY, visible.maxY)) }
         return DockedAppPlacement(display: Int(display),
-                                  frame: DockedAppLayout.frame(for: settings, pill: pill?.0, edge: edge, visible: visible))
+                                  frame: DockedAppLayout.frame(for: settings, icon: icon?.0, edge: edge, visible: visible))
     }
 
     private func send(_ event: DockedAppStateMachine.Event, to id: String) {
@@ -356,7 +397,13 @@ final class DockedApps {
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             let bundleID = app?.bundleIdentifier
             let url = app?.bundleURL
-            MainActor.assumeIsolated { DockedApps.shared.terminated(bundleID: bundleID, url: url) }
+            MainActor.assumeIsolated {
+                DockedApps.shared.terminated(bundleID: bundleID, url: url)
+                DockedApps.shared.refreshOpenApps()
+            }
+        })
+        observers.append(center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { DockedApps.shared.refreshOpenApps() }
         })
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil,
                                                                 queue: .main) { _ in
@@ -465,18 +512,10 @@ private enum DockedWindow {
     }
 }
 
-extension WidgetConfiguration {
-    /// A docked app's settings, or nil for another widget.
-    var dockedApp: DockedAppSettings? {
-        guard case let .dockedApp(settings) = content else { return nil }
-        return settings
-    }
-
-    /// What a docked app's pill says: its own text, or the app's name.
-    var dockedAppLabel: String {
-        guard let settings = dockedApp else { return "" }
-        if let text = settings.label, !text.isEmpty { return text }
-        if let url = DockedApps.applicationURL(settings) {
+extension DockedApps {
+    /// The app's name, or the end of its bundle ID while it isn't installed.
+    nonisolated static func name(_ settings: DockedAppSettings) -> String {
+        if let url = applicationURL(settings) {
             return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
         }
         return settings.app.split(separator: ".").last.map(String.init) ?? settings.app

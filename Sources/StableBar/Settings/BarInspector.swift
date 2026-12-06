@@ -48,6 +48,8 @@ struct BarInspector: View {
     @State private var clickError: String?
     @State private var explainingSetup = false
     @State private var resetting: WidgetConfiguration?
+    /// The docked app whose window settings show, by its `app`.
+    @State private var dockedAppOptions: String?
     private var store: BarStore { editor.store }
 
     var body: some View {
@@ -468,9 +470,8 @@ struct BarInspector: View {
             case let .provider(name):
                 NativeWidgetSettings(editor: editor, widget: widget, provider: store.configuration!.providers[name]!)
                 iconGroup(widget)
-            case let .dockedApp(settings):
-                dockedAppGroup(widget, settings: settings)
-                iconGroup(widget)
+            case let .dockedApp(apps):
+                dockedAppsGroup(widget, apps: apps)
             case .text:
                 SettingsGroup("Text") {
                     TextDraft(text: string("text", for: widget)) { text in
@@ -588,52 +589,91 @@ struct BarInspector: View {
         }
     }
 
-    /// The app a docked app widget slides out, its label and how its window behaves.
-    private func dockedAppGroup(_ widget: WidgetConfiguration, settings: DockedAppSettings) -> some View {
-        func set(_ key: DockedAppSettings.CodingKeys, _ value: ConfigurationValue) {
-            editor.set(["dock": .object([key.stringValue: value])], for: widget.id)
+    /// The apps a docked apps widget holds, in order, with buttons to move, undock and add them, and each app's window
+    /// settings.
+    private func dockedAppsGroup(_ widget: WidgetConfiguration, apps: [DockedAppSettings]) -> some View {
+        func set(_ apps: [DockedAppSettings]) {
+            editor.set(DockStationEdits.edit(station: widget.id, apps: apps).properties!, for: widget.id)
         }
-        let app = Binding(get: { settings.app }, set: { if !$0.isEmpty, $0 != settings.app { set(.app, .string($0)) } })
-        return SettingsGroup("Docked app") {
-            TextDraft(text: app) { app in
-                SettingRow(title: "App", hint: "A bundle ID, such as com.apple.Notes, or the path of an app") {
-                    TextField("App", text: app, prompt: Text("com.apple.Notes")).labelsHidden().frame(width: 200)
-                    Button("Choose…") {
-                        let panel = NSOpenPanel()
-                        panel.allowedContentTypes = [.application]
-                        panel.directoryURL = URL(filePath: "/Applications")
-                        guard panel.runModal() == .OK, let url = panel.url else { return }
-                        set(.app, .string(Bundle(url: url)?.bundleIdentifier ?? url.path))
+        func moving(_ index: Int, by offset: Int) -> [DockedAppSettings] {
+            var next = apps
+            next.swapAt(index, index + offset)
+            return next
+        }
+        func changing(_ index: Int, _ change: (inout DockedAppSettings) -> Void) -> [DockedAppSettings] {
+            var next = apps
+            change(&next[index])
+            return next
+        }
+        return SettingsGroup("Docked apps", detail: "Drag a window onto the widget on your bar to dock its app.") {
+            ForEach(Array(apps.enumerated()), id: \.element.app) { index, settings in
+                let name = DockedApps.name(settings)
+                let showsOptions = dockedAppOptions == settings.app
+                SettingRow(title: name, hint: settings.app) {
+                    Image(nsImage: DockedApps.icon(settings)).resizable().interpolation(.high).frame(width: 18, height: 18)
+                        .accessibilityHidden(true)
+                    Button { dockedAppOptions = showsOptions ? nil : settings.app } label: {
+                        Image(systemName: showsOptions ? "gearshape.fill" : "gearshape")
+                    }
+                    .help("\(name)’s window")
+                    .accessibilityLabel("\(name)’s window settings")
+                    Button { set(moving(index, by: -1)) } label: { Image(systemName: "chevron.up") }
+                        .disabled(index == 0)
+                        .help("Move \(name) earlier")
+                        .accessibilityLabel("Move \(name) earlier")
+                    Button { set(moving(index, by: 1)) } label: { Image(systemName: "chevron.down") }
+                        .disabled(index == apps.count - 1)
+                        .help("Move \(name) later")
+                        .accessibilityLabel("Move \(name) later")
+                    Button { set(DockStationEdits.removing(settings.app, from: apps)) } label: { Image(systemName: "minus.circle") }
+                        .help("Undock \(name)")
+                        .accessibilityLabel("Undock \(name)")
+                }
+                .buttonStyle(.borderless)
+                if showsOptions {
+                    SettingRow(title: "Placement") {
+                        Picker("Placement", selection: Binding(get: { settings.placement }, set: { placement in
+                            set(changing(index) { $0.placement = placement })
+                        })) {
+                            Text("Under its icon").tag(DockedAppSettings.Placement.pill)
+                            Text("Centered under the bar").tag(DockedAppSettings.Placement.center)
+                        }
+                        .labelsHidden().frame(width: 220)
+                    }
+                    ForEach([("Width", \DockedAppSettings.width), ("Height", \DockedAppSettings.height)], id: \.0) { title, path in
+                        let value = Binding(get: { settings[keyPath: path] ?? 0 }, set: { size in
+                            set(changing(index) { $0[keyPath: path] = size < 200 ? nil : size.rounded() })
+                        })
+                        NumberDraft(value: value) { value in
+                            SettingRow(title: title, hint: "0 fits the window to the screen") {
+                                NumberField(title: title, value: value, range: 0...4000, step: 50)
+                            }
+                        }
+                    }
+                    SettingRow(title: "Tuck when another app comes forward") {
+                        Toggle("Tuck when another app comes forward", isOn: Binding(get: { settings.autoTuck }, set: { on in
+                            set(changing(index) { $0.autoTuck = on })
+                        }))
+                        .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                    }
+                    SettingRow(title: "Tuck on Escape", hint: "Leave it off for apps that use Escape, such as Terminal") {
+                        Toggle("Tuck on Escape", isOn: Binding(get: { settings.tuckOnEscape }, set: { on in
+                            set(changing(index) { $0.tuckOnEscape = on })
+                        }))
+                        .toggleStyle(.switch).labelsHidden().controlSize(.small)
                     }
                 }
             }
-            TextDraft(text: string("text", for: widget)) { text in
-                SettingRow(title: "Label", hint: "Leave it empty for the app’s name") {
-                    TextField("Label", text: text, prompt: Text(widget.dockedAppLabel)).labelsHidden().frame(width: 220)
+            SettingRow(title: apps.isEmpty ? "No apps docked yet" : "Dock another app") {
+                Button("Choose…") {
+                    let panel = NSOpenPanel()
+                    panel.allowedContentTypes = [.application]
+                    panel.directoryURL = URL(filePath: "/Applications")
+                    panel.prompt = "Dock"
+                    guard panel.runModal() == .OK, let url = panel.url,
+                          let next = DockStationEdits.adding(Bundle(url: url)?.bundleIdentifier ?? url.path, to: apps) else { return }
+                    set(next)
                 }
-            }
-            SettingRow(title: "Placement") {
-                Picker("Placement", selection: Binding(get: { settings.placement }, set: { set(.placement, .string($0.rawValue)) })) {
-                    Text("Under its pill").tag(DockedAppSettings.Placement.pill)
-                    Text("Centered under the bar").tag(DockedAppSettings.Placement.center)
-                }
-                .labelsHidden().frame(width: 220)
-            }
-            ForEach([(DockedAppSettings.CodingKeys.width, "Width", settings.width), (.height, "Height", settings.height)], id: \.0) { key, title, size in
-                let value = Binding(get: { size ?? 0 }, set: { set(key, $0 < 200 ? .null : .number($0.rounded())) })
-                NumberDraft(value: value) { value in
-                    SettingRow(title: title, hint: "0 fits the window to the screen") {
-                        NumberField(title: title, value: value, range: 0...4000, step: 50)
-                    }
-                }
-            }
-            SettingRow(title: "Tuck when another app comes forward") {
-                Toggle("Tuck when another app comes forward", isOn: Binding(get: { settings.autoTuck }, set: { set(.autoTuck, .bool($0)) }))
-                    .toggleStyle(.switch).labelsHidden().controlSize(.small)
-            }
-            SettingRow(title: "Tuck on Escape", hint: "Leave it off for apps that use Escape, such as Terminal") {
-                Toggle("Tuck on Escape", isOn: Binding(get: { settings.tuckOnEscape }, set: { set(.tuckOnEscape, .bool($0)) }))
-                    .toggleStyle(.switch).labelsHidden().controlSize(.small)
             }
         }
     }

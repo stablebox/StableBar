@@ -39,9 +39,7 @@ extension WidgetConfiguration {
             icon = output?.icon ?? icon
         case .stableBar:
             text = ""
-        case .dockedApp:
-            text = dockedAppLabel
-        case .workspaces, .appMenu, .appleMenu, .spacer:
+        case .workspaces, .appMenu, .appleMenu, .spacer, .dockedApp:
             return WidgetLabel(text: "", icon: icon, fields: fields)
         }
         fields["text"] = text
@@ -151,11 +149,6 @@ extension WidgetConfiguration {
         case .activeApp:
             let app = appIcon ? PopupBlock(content: .appIcon) : nil
             return PopupBlock(content: .row([app, PopupBlock(content: .field("text"), monospacedDigits: false)].compactMap { $0 }))
-        case .dockedApp:
-            // The app's icon, unless the widget names a symbol, then its label.
-            let app = icon ?? (appIcon ? PopupBlock(content: .appIcon) : nil)
-            return PopupBlock(content: .row([app, PopupBlock(content: .field("text"), hideWhenEmpty: "text", monospacedDigits: false)].compactMap { $0 }),
-                              keepsLineHeight: true)
         case .provider where (providerType ?? providerName) == DataSourceType.audio.name:
             guard output != nil else { return nil }
             let field = AudioMonitor.changedVolumeField
@@ -194,7 +187,7 @@ extension WidgetConfiguration {
                 : PopupBlock(content: .graph(height: 16, source: nil, lineWidth: 1.2), style: WidgetStyle(width: 40))
             let label = PopupBlock(content: .row([icon, text].compactMap { $0 }), keepsLineHeight: true)
             return PopupBlock(content: .row([graph, label].compactMap { $0 }))
-        case .workspaces, .appMenu, .appleMenu, .stableBar, .spacer:
+        case .workspaces, .appMenu, .appleMenu, .stableBar, .spacer, .dockedApp:
             return nil
         }
     }

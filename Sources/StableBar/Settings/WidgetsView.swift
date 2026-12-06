@@ -32,7 +32,7 @@ extension WidgetContent {
         case .clock: "clock"
         case .text: "textformat"
         case .script: "terminal"
-        case .dockedApp: "dock.rectangle"
+        case .dockedApp: "menubar.dock.rectangle"
         }
     }
 }

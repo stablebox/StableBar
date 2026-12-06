@@ -1619,9 +1619,14 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "apps": {
+          "type": "array",
+          "items": {"$ref": "#/definitions/dock"},
+          "description": "For a dockedApp widget: the real apps it docks, in order, each drawn as its icon and sliding its window out under it. Each app appears once; without it, the widget is empty until an app is added."
+        },
         "dock": {
           "$ref": "#/definitions/dock",
-          "description": "For a dockedApp widget: the real app whose window slides out under the pill. The widget's text labels the pill; without it, the app's name."
+          "description": "For a dockedApp widget, the earlier form of apps with a single app. Use apps instead; a widget can't have both."
         },
         "details": {
           "default": false,
@@ -2884,7 +2889,7 @@
               "type": "null"
             }
           ],
-          "description": "Under the pill, or centered under the bar. Defaults to pill."
+          "description": "Under the app's icon (pill), or centered under the bar. Defaults to pill."
         }
       }
     },

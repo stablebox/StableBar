@@ -6,7 +6,7 @@ struct DockedAppPlacement: Equatable, Sendable {
     let frame: CGRect
 }
 
-/// Whether a docked app's real window is out under its pill or tucked away. A click on the pill, the command line or
+/// Whether a docked app's real window is out under its icon or tucked away. A click on the icon, the command line or
 /// the command palette toggles it; it tucks once another app comes to the front when `autoTuck` is on, on Escape when
 /// `tuckOnEscape` is, when its display goes and when something such as Autopilot's screen-share shield forces it. Its
 /// owner, `DockedApps`, launches the app, moves its window and hides it.
@@ -136,16 +136,16 @@ enum DockedAppLayout {
         case above(CGFloat)
     }
 
-    /// The window's frame for `settings`, under `pill` when it's known and placed there, on a screen whose visible area
+    /// The window's frame for `settings`, under `icon` when it's known and placed there, on a screen whose visible area
     /// is `visible`.
-    static func frame(for settings: DockedAppSettings, pill: CGRect?, edge: Edge, visible: CGRect) -> CGRect {
+    static func frame(for settings: DockedAppSettings, icon: CGRect?, edge: Edge, visible: CGRect) -> CGRect {
         let room: CGFloat = switch edge {
         case let .below(barBottom): barBottom - gap - (visible.minY + gap)
         case let .above(barTop): visible.maxY - gap - (barTop + gap)
         }
         let width = min(settings.width.map { CGFloat($0) } ?? defaultWidth, visible.width - 2 * gap)
         let height = max(min(settings.height.map { CGFloat($0) } ?? (visible.height * 0.6).rounded(), room), 1)
-        let center = settings.placement == .pill ? pill?.midX ?? visible.midX : visible.midX
+        let center = settings.placement == .pill ? icon?.midX ?? visible.midX : visible.midX
         let x = min(max(center - width / 2, visible.minX + gap), visible.maxX - gap - width)
         let y: CGFloat = switch edge {
         case let .below(barBottom): barBottom - gap - height
