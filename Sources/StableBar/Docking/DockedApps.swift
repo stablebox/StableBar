@@ -399,9 +399,16 @@ final class DockedApps {
                 if await !showsWindow(pid: pid) { await unlessCanceled { _ = app.unhide() } }
                 _ = try? await BlockingWork.run { DockedWindow.raise(window) }
                 if slides {
-                    await glide(window, x: targetFrame.minX, from: initialFrame.minY, to: targetFrame.minY, duration: 0.22,
-                                frame: frame) {
+                    let arrived = await glide(window, x: targetFrame.minX, from: initialFrame.minY, to: targetFrame.minY,
+                                              duration: 0.22, frame: frame) {
                         1 - pow(1 - $0, 3)
+                    }
+                    // A window that won't take its last step is asked again with time to answer, then hidden.
+                    let end = targetFrame.origin
+                    if !arrived, !Task.isCancelled,
+                       (try? await BlockingWork.run { DockedWindow.move(window, to: end, timeout: 1) }) != true {
+                        await unlessCanceled { _ = app.hide() }
+                        return RevealResult(succeeded: false, failureReason: "Couldn’t position window")
                     }
                 }
                 return RevealResult(succeeded: !Task.isCancelled)
@@ -465,12 +472,14 @@ final class DockedApps {
     /// Slides the window's top edge from `start` to `end`, in Accessibility's coordinates, over `duration` seconds
     /// along `curve`, one step every `frame` seconds. Each frame goes where the time says rather than one step further,
     /// so a slow frame shortens the slide instead of stretching it. A stall, such as an app busy coming forward, counts
-    /// as one frame: the slide pauses instead of jumping to its end.
+    /// as one frame: the slide pauses instead of jumping to its end. True once the window took its last step.
+    @discardableResult
     nonisolated private static func glide(_ window: DockedWindowElement, x: CGFloat, from start: CGFloat, to end: CGFloat,
-                                          duration: Double, frame: Double, curve: @Sendable (Double) -> Double) async {
+                                          duration: Double, frame: Double, curve: @Sendable (Double) -> Double) async -> Bool {
         let clock = ContinuousClock()
         var last = clock.now
         var played = 0.0
+        var arrived = false
         while played < duration, !Task.isCancelled {
             let now = clock.now
             let elapsed = last.duration(to: now)
@@ -478,9 +487,11 @@ final class DockedApps {
             played = min(played + (seconds > 0.05 ? frame : seconds), duration)
             last = now
             let origin = CGPoint(x: x, y: (start + (end - start) * CGFloat(curve(played / duration))).rounded())
-            _ = try? await BlockingWork.run { DockedWindow.move(window, to: origin) }
+            let moved = (try? await BlockingWork.run { DockedWindow.move(window, to: origin) }) == true
+            arrived = played >= duration && moved
             if played < duration { try? await Task.sleep(for: .seconds(frame)) }
         }
+        return arrived
     }
 
     private static func launch(_ settings: DockedAppSettings) async -> NSRunningApplication? {
@@ -683,11 +694,13 @@ enum DockedWindow {
         return size
     }
 
-    static func move(_ window: DockedWindowElement, to origin: CGPoint) {
-        AXUIElementSetMessagingTimeout(window.element, 0.25)
+    /// Whether the app took the move.
+    @discardableResult
+    static func move(_ window: DockedWindowElement, to origin: CGPoint, timeout: Float = 0.25) -> Bool {
+        AXUIElementSetMessagingTimeout(window.element, timeout)
         var point = origin
-        guard let value = AXValueCreate(.cgPoint, &point) else { return }
-        AXUIElementSetAttributeValue(window.element, kAXPositionAttribute as CFString, value)
+        guard let value = AXValueCreate(.cgPoint, &point) else { return false }
+        return AXUIElementSetAttributeValue(window.element, kAXPositionAttribute as CFString, value) == .success
     }
 
     private static func focusedWindow(of app: AXUIElement) -> AXUIElement? {
