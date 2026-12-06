@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Settings › Status › Unexpected quits: the quits another app or macOS asked for in the last 30 days, outside a log out,
+/// Settings › Help › Status › Unexpected quits: the quits another app or macOS asked for in the last 30 days, outside a log out,
 /// restart or shut down, with the process that asked.
 struct QuitsView: View {
     let crashes: CrashReports

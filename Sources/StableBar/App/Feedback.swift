@@ -1,6 +1,6 @@
 import Foundation
 
-/// What Send feedback in Settings › Status turns into an issue: a bug or an idea, in the fields of the matching
+/// What Send feedback in Settings › Help turns into an issue: a bug or an idea, in the fields of the matching
 /// GitHub issue form. A bug also carries the bug report as Environment and the chosen crash as Evidence.
 struct Feedback {
     enum Kind {

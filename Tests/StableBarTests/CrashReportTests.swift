@@ -237,12 +237,17 @@ private func reportFolders() throws -> (folders: [URL], write: (String, Data, Bo
     defer { store.stop() }
     let editor = ConfigurationEditor(store: store)
     editor.troubleshoot("crashes")
-    #expect(editor.section == .diagnostics)
+    #expect(editor.section == .help)
     #expect(editor.diagnosticSelection == .widget("crashes"))
     editor.section = .general
     editor.showCrashes()
-    #expect(editor.section == .diagnostics)
+    #expect(editor.section == .help)
     #expect(editor.diagnosticSelection == .crashes)
+    editor.showFeedback()
+    #expect(editor.diagnosticSelection == nil)
+    editor.showStatus()
+    #expect(editor.section == .help)
+    #expect(editor.helpSelection == .status(.overview))
     #expect(SettingsSearchResult.allCases.filter { $0.matches("crash") } == [.status])
     #expect(SettingsSearchResult.status.matches("quit unexpectedly"))
 }

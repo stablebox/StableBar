@@ -617,7 +617,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return item
     }
 
-    /// Keeps an error's line near the width of the menus' other lines; Settings › Status shows all of it.
+    /// Keeps an error's line near the width of the menus' other lines; Settings › Help › Status shows all of it.
     static func menuTitle(error: String) -> String {
         error.count > 32 ? String(error.prefix(32)) + "…" : error
     }
@@ -626,7 +626,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func showCrashes() { customization.showCrashes(store: store) }
     @objc func showFeedback() { customization.showFeedback(store: store) }
     @objc private func showHelp() { customization.show(store: store, section: .help) }
-    @objc func showStatus() { customization.show(store: store, section: .diagnostics) }
+    @objc func showStatus() { customization.showStatus(store: store) }
     @objc func getWidgets() {
         customization.editor?.selectedPackageID = nil
         customization.show(store: store)

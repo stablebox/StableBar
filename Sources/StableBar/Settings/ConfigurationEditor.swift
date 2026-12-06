@@ -36,9 +36,12 @@ final class ConfigurationEditor {
     var barScreen = ScreenKind.laptop
     var themeChangesEveryBar = true
     var selectedPackageID: String?
-    /// What Status shows; nil is the overview of every widget.
-    var diagnosticSelection: DiagnosticsSelection? = .overview
     var helpSelection = HelpSelection.questions
+    /// What Help's Status shows, or nil while Help shows Questions or Send feedback.
+    var diagnosticSelection: DiagnosticsSelection? {
+        get { if case let .status(selection) = helpSelection { selection } else { nil } }
+        set { if let newValue { helpSelection = .status(newValue) } }
+    }
     /// The question whose answer Help shows open.
     var expandedQuestion: String?
     var feedback = Feedback()
@@ -170,14 +173,21 @@ final class ConfigurationEditor {
         finishEditing()
         searchTarget = nil
         diagnosticSelection = .widget(id)
-        section = .diagnostics
+        section = .help
     }
 
     func showCrashes() {
         finishEditing()
         searchTarget = nil
         diagnosticSelection = .crashes
-        section = .diagnostics
+        section = .help
+    }
+
+    func showStatus() {
+        finishEditing()
+        searchTarget = nil
+        diagnosticSelection = .overview
+        section = .help
     }
 
     func showFeedback() {

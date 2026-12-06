@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 enum HelpSelection: Hashable {
-    case questions, feedback
+    case questions, feedback, status(DiagnosticsSelection)
 }
 
 extension EnvironmentValues {
@@ -10,7 +10,7 @@ extension EnvironmentValues {
     @Entry var starRequestSample: StarRequest.State?
 }
 
-/// Settings › Help: the guide's questions, Send feedback, and links to the guide, setup and the repository.
+/// Settings › Help: the guide's questions, Send feedback, links to the guide, setup and the repository, and Status.
 struct HelpView: View {
     @Bindable var editor: ConfigurationEditor
     @Environment(\.starRequestSample) private var sample
@@ -23,12 +23,14 @@ struct HelpView: View {
             switch editor.helpSelection {
             case .questions: QuestionsView(editor: editor)
             case .feedback: FeedbackView(editor: editor)
+            case .status: DiagnosticsView(editor: editor)
             }
         }
         .task(id: editor.searchTarget) {
             switch editor.searchTarget {
             case SettingsSearchResult.help.id: editor.helpSelection = .questions
             case SettingsSearchResult.feedback.id: editor.helpSelection = .feedback
+            case SettingsSearchResult.status.id: editor.helpSelection = .status(.overview)
             default: return
             }
             editor.searchTarget = nil
@@ -73,6 +75,9 @@ struct HelpView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
+            Section("Status") {
+                DiagnosticsSidebarRows(editor: editor)
+            }
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)

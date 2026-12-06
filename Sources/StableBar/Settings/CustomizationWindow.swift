@@ -70,6 +70,11 @@ final class CustomizationWindow: NSObject, NSWindowDelegate {
         editor?.showFeedback()
     }
 
+    func showStatus(store: BarStore) {
+        show(store: store)
+        editor?.showStatus()
+    }
+
     func windowDidBecomeKey(_ notification: Notification) {
         guard awaitingInitialFocus, let window else { return }
         awaitingInitialFocus = false
@@ -91,7 +96,7 @@ final class CustomizationWindow: NSObject, NSWindowDelegate {
 }
 
 enum CustomizationSection: String, CaseIterable, Identifiable {
-    case general = "General", widgets = "Widgets", appearance = "Appearance", packages = "Store", profiles = "Profiles", diagnostics = "Status", help = "Help"
+    case general = "General", widgets = "Widgets", appearance = "Appearance", packages = "Store", profiles = "Profiles", help = "Help"
 
     var id: Self { self }
 
@@ -112,7 +117,6 @@ enum CustomizationSection: String, CaseIterable, Identifiable {
         case .appearance: "paintpalette"
         case .profiles: "switch.2"
         case .packages: "bag"
-        case .diagnostics: "waveform.path.ecg"
         case .help: "questionmark.circle"
         }
     }
@@ -140,7 +144,6 @@ struct SettingsView: View {
                     case .appearance: AppearanceView(editor: editor)
                     case .profiles: ProfilesView(editor: editor)
                     case .packages: PackagesView(store: store, selectedPackageID: editor.selectedPackageID, searchTarget: $editor.searchTarget)
-                    case .diagnostics: DiagnosticsView(editor: editor)
                     case .help: HelpView(editor: editor)
                     }
                 }
@@ -310,7 +313,7 @@ private struct SettingsHeader: View {
         HStack(spacing: 2) {
             ForEach(CustomizationSection.allCases) { section in
                 SettingsTab(section: section, labelled: labelled, selected: (editor.section ?? .general) == section,
-                            badge: section == .diagnostics ? attentionCount : 0) {
+                            badge: section == .help ? attentionCount : 0) {
                     editor.section = section
                 }
             }

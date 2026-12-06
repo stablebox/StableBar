@@ -31,7 +31,7 @@ private let example = BugReport(
     - Active profiles: work
     - Problems:
       - Widget Weather: curl failed reading ~/.cache/weather
-    - Crashes in the last 30 days (Settings → Status → Crashes has each report):
+    - Crashes in the last 30 days (Settings → Help → Status → Crashes has each report):
       - \(crash)
     """)
 }

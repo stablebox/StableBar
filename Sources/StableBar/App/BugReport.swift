@@ -55,7 +55,7 @@ struct BugReport: Equatable, Sendable {
             lines.append("- Running bar: \(barRunning ? "didn't answer (an older StableBar?)" : "none with this configuration"), "
                          + "so access, connections and problems are missing")
         }
-        lines += list(crashes.isEmpty ? "Crashes in the last 30 days" : "Crashes in the last 30 days (Settings → Status → Crashes has each report)",
+        lines += list(crashes.isEmpty ? "Crashes in the last 30 days" : "Crashes in the last 30 days (Settings → Help → Status → Crashes has each report)",
                       crashes)
         if !quits.isEmpty { lines += list("Recent quits", quits) }
         return CrashReport.redacted(lines.joined(separator: "\n"))

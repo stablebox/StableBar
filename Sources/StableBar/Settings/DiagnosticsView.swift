@@ -57,9 +57,64 @@ enum WidgetStatus: Equatable {
     }
 }
 
-/// What Status shows: the overview of every widget, StableBar's recent crashes or unexpected quits, or one widget.
+/// What Help's Status shows: the overview of every widget, StableBar's recent crashes or unexpected quits, or one widget.
 enum DiagnosticsSelection: Hashable {
     case overview, crashes, quits, widget(String)
+}
+
+/// Status's rows in Help's sidebar: the overview, crashes, unexpected quits and each widget, those needing attention first.
+struct DiagnosticsSidebarRows: View {
+    @Bindable var editor: ConfigurationEditor
+    /// Taken once, so a widget doesn't jump in the list while it's being fixed.
+    @State private var needingAttention: Set<String>
+
+    init(editor: ConfigurationEditor) {
+        self.editor = editor
+        _needingAttention = State(initialValue: Set((editor.store.configuration?.widgets ?? []).filter { editor.store.widgetScripts.widgetStatus(for: $0).needsAttention }.map(\.id)))
+    }
+
+    private var store: BarStore { editor.store }
+
+    var body: some View {
+        let widgets = store.configuration?.widgets ?? []
+        let names = WidgetDisplayName.names(for: widgets, packageNames: store.widgetPackageNames, providers: store.configuration?.providers ?? [:])
+        let crashes = store.crashReports
+        Label("All widgets", systemImage: "list.bullet").foregroundStyle(.primary).tag(HelpSelection.status(.overview))
+        Label {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Crashes").foregroundStyle(.primary)
+                Text(crashes.reports.isEmpty ? "None in 30 days" : "\(crashes.reports.count) in 30 days")
+                    .font(.caption).foregroundStyle(crashes.unseen.isEmpty ? .secondary : Color.red)
+            }
+        } icon: {
+            Image(systemName: "exclamationmark.octagon")
+        }
+        .tag(HelpSelection.status(.crashes))
+        if !crashes.quits.isEmpty || editor.diagnosticSelection == .quits {
+            Label {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Unexpected quits").foregroundStyle(.primary)
+                    Text(crashes.quits.isEmpty ? "None in 30 days" : "\(crashes.quits.count) in 30 days")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } icon: {
+                Image(systemName: "power")
+            }
+            .tag(HelpSelection.status(.quits))
+        }
+        ForEach(widgets.sorted { needingAttention.contains($0.id) && !needingAttention.contains($1.id) }) { widget in
+            let status = store.widgetScripts.widgetStatus(for: widget)
+            Label {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(names[widget.id]!).foregroundStyle(.primary)
+                    Text(status.title).font(.caption).foregroundStyle(.secondary)
+                }
+            } icon: {
+                Circle().fill(status.color).frame(width: 8, height: 8)
+            }
+            .tag(HelpSelection.status(.widget(widget.id)))
+        }
+    }
 }
 
 struct DiagnosticsView: View {
@@ -74,12 +129,6 @@ struct DiagnosticsView: View {
     @State private var actionTask: Task<Void, Never>?
     @State private var reportTask: Task<Void, Never>?
     @State private var reportNotice: String?
-    @State private var needingAttention: Set<String>
-
-    init(editor: ConfigurationEditor) {
-        self.editor = editor
-        _needingAttention = State(initialValue: Set((editor.store.configuration?.widgets ?? []).filter { editor.store.widgetScripts.widgetStatus(for: $0).needsAttention }.map(\.id)))
-    }
 
     private var store: BarStore { editor.store }
     private var selectedID: String? {
@@ -91,93 +140,38 @@ struct DiagnosticsView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar.frame(width: 216)
-            Divider()
-            VStack(spacing: 0) {
-                if let error = error ?? store.configurationError {
-                    Label(error, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding()
-                    Divider()
-                } else if let warning = store.configurationWarning {
-                    Label(warning, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(SettingsPalette.warning)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding()
-                    Divider()
-                }
-                if editor.diagnosticSelection == .crashes {
-                    CrashesView(crashes: store.crashReports)
-                } else if editor.diagnosticSelection == .quits {
-                    QuitsView(crashes: store.crashReports)
-                } else if let widget = widgets.first(where: { $0.id == selectedID }) {
-                    details(widget)
-                } else {
-                    overview
-                }
+        VStack(spacing: 0) {
+            if let error = error ?? store.configurationError {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                Divider()
+            } else if let warning = store.configurationWarning {
+                Label(warning, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(SettingsPalette.warning)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding()
+                Divider()
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if editor.diagnosticSelection == .crashes {
+                CrashesView(crashes: store.crashReports)
+            } else if editor.diagnosticSelection == .quits {
+                QuitsView(crashes: store.crashReports)
+            } else if let widget = widgets.first(where: { $0.id == selectedID }) {
+                details(widget)
+            } else {
+                overview
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: editor.diagnosticSelection) { clearSelection() }
         .onChange(of: widgets.map(\.id)) {
             if let selectedID, !widgets.contains(where: { $0.id == selectedID }) { editor.diagnosticSelection = .overview }
         }
         .onDisappear { clearSelection() }
-        .task(id: editor.searchTarget) {
-            if editor.searchTarget == SettingsSearchResult.status.id {
-                editor.diagnosticSelection = .overview
-                editor.searchTarget = nil
-            }
-        }
-    }
-
-    private var sidebar: some View {
-        let names = names
-        let crashes = store.crashReports
-        return List(selection: $editor.diagnosticSelection) {
-            Label("All widgets", systemImage: "list.bullet").foregroundStyle(.primary).tag(DiagnosticsSelection.overview)
-            Label {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Crashes").foregroundStyle(.primary)
-                    Text(crashes.reports.isEmpty ? "None in 30 days" : "\(crashes.reports.count) in 30 days")
-                        .font(.caption).foregroundStyle(crashes.unseen.isEmpty ? .secondary : Color.red)
-                }
-            } icon: {
-                Image(systemName: "exclamationmark.octagon")
-            }
-            .tag(DiagnosticsSelection.crashes)
-            if !crashes.quits.isEmpty || editor.diagnosticSelection == .quits {
-                Label {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text("Unexpected quits").foregroundStyle(.primary)
-                        Text(crashes.quits.isEmpty ? "None in 30 days" : "\(crashes.quits.count) in 30 days")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                } icon: {
-                    Image(systemName: "power")
-                }
-                .tag(DiagnosticsSelection.quits)
-            }
-            ForEach(widgets.sorted { needingAttention.contains($0.id) && !needingAttention.contains($1.id) }) { widget in
-                let status = store.widgetScripts.widgetStatus(for: widget)
-                Label {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(names[widget.id]!).foregroundStyle(.primary)
-                        Text(status.title).font(.caption).foregroundStyle(.secondary)
-                    }
-                } icon: {
-                    Circle().fill(status.color).frame(width: 8, height: 8)
-                }
-                .tag(DiagnosticsSelection.widget(widget.id))
-            }
-        }
-        .listStyle(.sidebar)
-        .scrollContentBackground(.hidden)
-        .background(SettingsPalette.sidebar)
     }
 
     private var overview: some View {

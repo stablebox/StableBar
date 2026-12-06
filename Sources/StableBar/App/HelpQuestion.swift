@@ -161,7 +161,7 @@ struct HelpQuestion: Identifiable {
 
     ## What do I do when StableBar crashes or something goes wrong?
 
-    Open **Settings → Status**. It shows which widgets have a problem and what to do, such as allowing access or restarting a connection. **Crashes**, in its sidebar, lists the times StableBar quit unexpectedly in the last 30 days, and after a new crash the menu-bar icon's menu shows **StableBar Quit Unexpectedly…**.
+    Open **Settings → Help → Status**. It shows which widgets have a problem and what to do, such as allowing access or restarting a connection. **Crashes**, in its sidebar, lists the times StableBar quit unexpectedly in the last 30 days, and after a new crash the menu-bar icon's menu shows **StableBar Quit Unexpectedly…**.
 
     To report it, open **Settings → Help → Send feedback**, or choose **Send Feedback…** in the menu-bar icon's menu. Choose **Something's wrong** and answer its questions; StableBar adds a bug report with your versions, displays, configuration errors and recent crashes, without your configuration's values; widget errors show what your scripts printed, so read it first. Then send it:
 
@@ -169,7 +169,7 @@ struct HelpQuestion: Identifiable {
     - **Post as @account…** posts the issue for you when the [GitHub CLI](https://cli.github.com) is installed and signed in.
     - **Copy** copies the title and answers as Markdown.
 
-    **Report a problem**, at the bottom of **Settings → Status**, shows the same bug report, and **Copy bug report** copies it. See [Settings](settings.md).
+    **Report a problem**, at the bottom of **Settings → Help → Status**, shows the same bug report, and **Copy bug report** copies it. See [Settings](settings.md).
 
     ## Does StableBar use much CPU or battery?
 

@@ -18,7 +18,7 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
         case .windows: ("Keep windows clear of the bar", .general, "General", "windows notifications overlap clearance accessibility")
         case .hover: ("Hover delay and controls", .general, "General › Hover", "tooltip wait milliseconds popup inline slider volume")
         case .workspaces: ("Workspace manager", .general, "General", "aerospace yabai omniwm rift kiwidesk spaces mission control desktops source rescan reconnect connection")
-        case .access: ("Permissions", .general, "General", "access accessibility calendar location automation denied desktop shortcuts keyboard spaces")
+        case .access: ("Permissions and setup", .general, "General › Access", "access accessibility calendar location automation denied desktop shortcuts keyboard spaces setup onboarding getting started run again")
         case .configuration: ("Configuration file", .general, "General", "json path reload finder temporary icloud sync macs")
         case .commandLine: ("Install the stablebar command", .general, "General › Command line", "terminal shell path cli script usr local bin")
         case .updates: ("Updates", .general, "General", "version release beta stable automatic download about package notification")
@@ -48,7 +48,7 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
         case .library: ("Installed packages", .packages, "Store › Installed", "package version update uninstall settings credentials local folder built-in")
         case .store: ("Get widgets and themes from the Store", .packages, "Store", "store install download")
         case .packageSources: ("Package sources", .packages, "Store › Sources", "private team company source repository index token gitlab github")
-        case .status: ("Status and troubleshooting", .diagnostics, "Status", "diagnostics error failed refresh snapshot event crash quit unexpectedly report bug issue")
+        case .status: ("Status and troubleshooting", .help, "Help › Status", "diagnostics error failed refresh snapshot event crash quit unexpectedly report bug issue")
         }
     }
 

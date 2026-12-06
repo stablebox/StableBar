@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Settings › Status › Crashes: StableBar's crashes from the last 30 days, from the reports macOS keeps on this Mac.
+/// Settings › Help › Status › Crashes: StableBar's crashes from the last 30 days, from the reports macOS keeps on this Mac.
 struct CrashesView: View {
     let crashes: CrashReports
     @State private var newIDs: Set<String> = []
