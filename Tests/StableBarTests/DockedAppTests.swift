@@ -153,6 +153,11 @@ private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)
     #expect(frame.width == screen.width - 2 * DockedAppLayout.gap)
     #expect(frame.minY == screen.minY + DockedAppLayout.gap)
     #expect(frame.maxY == 912 - DockedAppLayout.gap)
+    let pill = CGRect(x: 1_200, y: 912, width: 30, height: 32)
+    let centered = DockedAppSettings(app: "com.apple.Notes", width: 600, height: 400, placement: .center)
+    #expect(DockedAppLayout.frame(for: centered, icon: pill, edge: .below(912), visible: screen).midX == screen.midX)
+    #expect(DockedAppLayout.frame(for: DockedAppSettings(app: "com.apple.Notes", width: 600, height: 400), icon: pill, edge: .below(912),
+                                  visible: screen).midX > screen.midX)
 }
 
 @Test func aBarAtTheBottomPutsTheWindowAboveIt() {

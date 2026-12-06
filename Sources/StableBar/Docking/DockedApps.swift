@@ -187,7 +187,7 @@ final class DockedApps {
               let display = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return nil }
         let bar = icon?.1.frame ?? store?.barPanel(Int(display))?.frame
         let visible = screen.visibleFrame
-        let edge: DockedAppLayout.Edge = if let bar, bar.midY < screen.frame.midY { .above(bar.maxY) }
+        let edge: DockedAppLayout.Edge = if let bar, bar.midY < screen.frame.midY { .above(max(bar.maxY, visible.minY)) }
             else { .below(min(bar?.minY ?? visible.maxY, visible.maxY)) }
         return DockedAppPlacement(display: Int(display),
                                   frame: DockedAppLayout.frame(for: settings, icon: icon?.0, edge: edge, visible: visible))
