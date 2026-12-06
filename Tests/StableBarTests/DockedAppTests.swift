@@ -89,6 +89,15 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
     #expect(kept.handle(.forceTuck) == [.tuck(keptSettings, immediate: true)])
 }
 
+@Test func anotherAppInFrontWhileTheWindowSlidesOutLeavesItOut() {
+    var machine = DockedAppStateMachine(settings: notes)
+    _ = machine.handle(.toggle(here))
+    #expect(machine.handle(.appActivated(isDockedApp: false)).isEmpty)
+    #expect(machine.handle(.revealFinished(succeeded: true)).isEmpty)
+    #expect(machine.mode == .revealed(here))
+    #expect(machine.handle(.appActivated(isDockedApp: false)) == [.tuck(notes, immediate: false)], "Once out, it tucks.")
+}
+
 @Test func escapeTucksOnlyWhenAsked() {
     var machine = revealed()
     #expect(machine.handle(.escape).isEmpty)
