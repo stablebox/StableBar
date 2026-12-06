@@ -151,13 +151,27 @@ final class DockedApps {
     /// Slides the app out, or tucks it away when it's out. `anchor` is the icon clicked, if any.
     func toggle(_ id: String, anchor: NSView? = nil) {
         if let anchor { register(anchor: anchor, for: id) }
-        guard let placement = placement(for: id) else { return }
-        send(.toggle(placement), to: id)
+        afterSizeSave(of: id) { [weak self] in
+            guard let self, let placement = self.placement(for: id) else { return }
+            self.send(.toggle(placement), to: id)
+        }
     }
 
     func reveal(_ id: String) {
-        guard let placement = placement(for: id) else { return }
-        send(.reveal(placement), to: id)
+        afterSizeSave(of: id) { [weak self] in
+            guard let self, let placement = self.placement(for: id) else { return }
+            self.send(.reveal(placement), to: id)
+        }
+    }
+
+    /// Runs `work` once the size that `id`'s window, tucked, was resized to is saved, so the window comes back out at
+    /// that size.
+    private func afterSizeSave(of id: String, _ work: @escaping @MainActor () -> Void) {
+        guard machines[id]?.isOut == false, let pending = sizeSaves[id]?.task else { return work() }
+        Task { @MainActor in
+            await pending.value
+            work()
+        }
     }
 
     func tuck(_ id: String) { send(.tuck, to: id) }
@@ -746,6 +760,8 @@ enum DockedWindow {
     }
 
     static func size(of window: AXUIElement) -> CGSize? {
+        // A window coming back out waits for its size.
+        AXUIElementSetMessagingTimeout(window, 0.5)
         var value: CFTypeRef?
         var size = CGSize.zero
         guard AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &value) == .success, let value,
