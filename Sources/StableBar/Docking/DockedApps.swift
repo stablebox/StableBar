@@ -683,6 +683,8 @@ enum DockedWindow {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 1)
         guard let window = front(of: app) else { return nil }
+        // Raising and unhiding leave a minimized window in the Dock.
+        if isMinimized(window) { AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse) }
         var size = frame.size
         var origin = frame.origin
         guard let sizeValue = AXValueCreate(.cgSize, &size), let originValue = AXValueCreate(.cgPoint, &origin) else { return nil }
@@ -727,9 +729,16 @@ enum DockedWindow {
         return value as? String
     }
 
-    /// The window `place` moves.
+    /// The window `place` moves: the focused one, else one that isn't minimized.
     static func front(of app: AXUIElement) -> AXUIElement? {
-        focusedWindow(of: app) ?? windows(of: app).first
+        if let focused = focusedWindow(of: app) { return focused }
+        let windows = windows(of: app)
+        return windows.first { !isMinimized($0) } ?? windows.first
+    }
+
+    private static func isMinimized(_ window: AXUIElement) -> Bool {
+        var value: CFTypeRef?
+        return AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &value) == .success && value as? Bool == true
     }
 
     static func size(of window: AXUIElement) -> CGSize? {
