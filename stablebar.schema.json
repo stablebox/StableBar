@@ -3035,7 +3035,8 @@
                   "git",
                   "ci",
                   "cleanURL",
-                  "pip"
+                  "pip",
+                  "meeting"
                 ]
               },
               {

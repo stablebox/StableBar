@@ -16,6 +16,7 @@ final class ContextualHUD {
     private(set) var inputMuted = false
     /// The branch and CI of the project in the front window, for `git` and `ci`.
     let project = HUDProject()
+    let meeting = HUDMeeting()
     @ObservationIgnored weak var store: BarStore?
     @ObservationIgnored private var activation: NSObjectProtocol?
     @ObservationIgnored private var settleTimer: Task<Void, Never>?
@@ -128,13 +129,15 @@ final class ContextualHUD {
         let items = strip?.items ?? []
         func has(_ item: ContextualHUDItem.BuiltIn) -> Bool { items.contains(.builtIn(item)) }
         project.watch(pid: has(.git) || has(.ci) ? frontApp?.processIdentifier : nil, ci: has(.ci))
+        meeting.watch(has(.meeting))
     }
 
-    /// Whether a button has something to show now: a branch for `git` and a run for `ci`.
+    /// Whether a button has something to show now: a branch for `git`, a run for `ci`, or a meeting for `meeting`.
     func shows(_ item: ContextualHUDItem) -> Bool {
         switch item {
         case .builtIn(.git): project.git != nil
         case .builtIn(.ci): project.ci != nil
+        case .builtIn(.meeting): meeting.meeting != nil
         default: true
         }
     }
@@ -168,6 +171,8 @@ final class ContextualHUD {
             if let frontApp { HUDBrowser.copyCleanURL(of: frontApp) }
         case .builtIn(.pip):
             if let frontApp { HUDBrowser.pictureInPicture(in: frontApp) }
+        case .builtIn(.meeting):
+            if let link = meeting.meeting?.link { NSWorkspace.shared.open(link) }
         case .builtIn(.micMute):
             try? AudioMonitor.setMuted(!inputMuted, input: true)
             readPrivacy()
@@ -282,6 +287,10 @@ final class ContextualHUD {
             }
         case .builtIn(.cleanURL): return ("link", "Copy Clean Link", nil, false)
         case .builtIn(.pip): return ("pip.enter", "Picture in Picture", nil, false)
+        case .builtIn(.meeting):
+            guard let meeting = meeting.meeting else { return ("calendar", "No meeting soon", nil, false) }
+            return ("calendar", "\(meeting.title), \(meeting.countdown)" + (meeting.link == nil ? "" : ". Click to join."), meeting.countdown,
+                    meeting.live)
         case let .custom(title, symbol, _, _): return (symbol ?? "circle", title, symbol == nil ? title : nil, false)
         }
     }
@@ -325,7 +334,7 @@ private struct ContextualHUDButton: View {
         let isOnAir = item == .builtIn(.onAir)
         let ci = item == .builtIn(.ci) ? hud.project.ci?.state : nil
         let changes = item == .builtIn(.git) ? hud.project.git?.changes ?? 0 : 0
-        let interactive = !isPrivacy && !isOnAir
+        let interactive = !isPrivacy && !isOnAir && (item != .builtIn(.meeting) || hud.meeting.meeting?.link != nil)
         let color: Color = if isPrivacy && look.lit {
             hud.cameraInUse ? .green : .orange
         } else if isOnAir && look.lit {

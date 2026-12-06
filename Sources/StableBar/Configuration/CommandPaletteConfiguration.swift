@@ -50,7 +50,7 @@ struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
 /// the person's own rules, which come first.
 struct ContextualHUDConfiguration: Decodable, Equatable, Sendable {
     enum Preset: String, CaseIterable, Decodable, Sendable {
-        /// Call apps: what the camera and microphone do, a mute, the camera mirror and a replay.
+        /// Call apps: what the camera and microphone do, a mute, the camera mirror, the meeting's countdown and a replay.
         case call
         /// Browsers: the tab's sound, its volume and its boost, a clean copy of its address and Picture in Picture.
         case browser
@@ -62,7 +62,8 @@ struct ContextualHUDConfiguration: Decodable, Equatable, Sendable {
             switch self {
             case .call:
                 ContextualHUDRule(id: "call", title: "Call", apps: DuckingRule.callApps,
-                                  items: [.builtIn(.privacy), .builtIn(.micMute), .builtIn(.cameraMirror), .builtIn(.replay)])
+                                  items: [.builtIn(.privacy), .builtIn(.micMute), .builtIn(.cameraMirror),
+                                          .builtIn(.meeting), .builtIn(.replay)])
             case .browser:
                 ContextualHUDRule(id: "browser", title: "Browser",
                                   apps: ["com.apple.Safari", "com.apple.SafariTechnologyPreview", "com.google.Chrome", "com.google.Chrome.canary",
@@ -192,6 +193,8 @@ enum ContextualHUDItem: Decodable, Equatable, Sendable {
         case cleanURL
         /// Puts the front tab's video in Picture in Picture.
         case pip
+        /// The time to the next meeting, or left in the current one.
+        case meeting
     }
 
     case builtIn(BuiltIn)
