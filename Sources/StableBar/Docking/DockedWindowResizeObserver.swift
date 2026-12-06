@@ -20,10 +20,9 @@ final class DockedWindowResizeObserver: @unchecked Sendable {
         guard let window = DockedWindow.front(of: app) else { return nil }
         var created: AXObserver?
         guard AXObserverCreate(pid, { _, element, _, _ in
-            guard let size = DockedWindow.size(of: element) else { return }
             let window = DockedWindowElement(element: element)
             // The observer's source runs on the main run loop.
-            MainActor.assumeIsolated { DockedApps.shared.windowResized(window, to: size) }
+            MainActor.assumeIsolated { DockedApps.shared.windowResized(window) }
         }, &created) == .success, let created,
               AXObserverAddNotification(created, window, kAXResizedNotification as CFString, nil) == .success else { return nil }
         // Common modes, so a resize still reaches StableBar while one of its menus is open.

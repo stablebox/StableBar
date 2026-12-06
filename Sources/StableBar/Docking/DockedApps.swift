@@ -28,13 +28,14 @@ final class DockedApps {
     @ObservationIgnored weak var store: BarStore?
     /// The apps' icons on the bar, which a reveal hangs the window under. An icon on another display can replace one.
     @ObservationIgnored private var anchors: [String: WeakView] = [:]
-    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
     @ObservationIgnored private var keyMonitor: Any?
     @ObservationIgnored private var reveals: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var tucks: [String: Task<Void, Never>] = [:]
     /// The windows out, watched for a resize, by entry ID.
     @ObservationIgnored private var resizeObservers: [String: DockedWindowResizeObserver] = [:]
-    @ObservationIgnored private var startingResizeObservers: Set<String> = []
+    /// The resize observers starting, each with its own token, so only the latest start for a window takes effect.
+    @ObservationIgnored private var startingResizeObservers: [String: UUID] = [:]
     @ObservationIgnored private var sizeSaves: [String: Task<Void, Never>] = [:]
     /// Last user-facing status/error note for a docked app, such as missing Accessibility access.
     private(set) var lastNotice: String?
@@ -282,12 +283,18 @@ final class DockedApps {
 
     /// Watches the window of `id`, out now, so a resize outlasts it.
     private func observeSize(_ id: String, pid: pid_t?) {
-        guard let pid, resizeObservers[id] == nil, startingResizeObservers.insert(id).inserted else { return }
+        guard let pid, resizeObservers[id] == nil, startingResizeObservers[id] == nil else { return }
+        let start = UUID()
+        startingResizeObservers[id] = start
         Task { [weak self] in
-            let observer = try? await BlockingWork.run { DockedWindowResizeObserver.start(pid: pid) }
-            guard let self, self.startingResizeObservers.remove(id) != nil, case .revealed = self.machines[id]?.mode,
-                  let observer = observer ?? nil else {
-                (observer ?? nil)?.stop()
+            let observer = try? await BlockingWork.run { DockedWindowResizeObserver.start(pid: pid) } ?? nil
+            guard let self, self.startingResizeObservers[id] == start else {
+                observer?.stop()
+                return
+            }
+            self.startingResizeObservers[id] = nil
+            guard case .revealed = self.machines[id]?.mode, let observer else {
+                observer?.stop()
                 return
             }
             self.resizeObservers[id] = observer
@@ -295,19 +302,22 @@ final class DockedApps {
     }
 
     private func stopObservingSize(_ id: String) {
-        startingResizeObservers.remove(id)
+        startingResizeObservers[id] = nil
         resizeObservers.removeValue(forKey: id)?.stop()
     }
 
     /// Keeps the size a docked app's window was resized to, as its `width` and `height`, once the resize settles.
-    func windowResized(_ window: DockedWindowElement, to size: CGSize) {
+    func windowResized(_ window: DockedWindowElement) {
         for (id, observer) in resizeObservers where observer.watches(window) && observer.isSettled {
             sizeSaves[id]?.cancel()
             sizeSaves[id] = Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(800))
+                guard !Task.isCancelled else { return }
+                // Asking the app waits on it, so the size is read once the resize settles, off the main thread.
+                let size = try? await BlockingWork.run { DockedWindow.size(of: window.element) } ?? nil
                 guard !Task.isCancelled, let self else { return }
                 self.sizeSaves[id] = nil
-                self.save(size, of: id)
+                if let size { self.save(size, of: id) }
             }
         }
     }
@@ -502,19 +512,19 @@ final class DockedApps {
     private func watch(_ watches: Bool) {
         guard watches == observers.isEmpty else { return }
         guard watches else {
-            for observer in observers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+            for observer in observers { observer.center.removeObserver(observer.token) }
             observers = []
             if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
             keyMonitor = nil
             return
         }
         let center = NSWorkspace.shared.notificationCenter
-        observers.append(center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
+        observers.append((center, center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             let pid = app?.processIdentifier
             MainActor.assumeIsolated { DockedApps.shared.activated(pid) }
-        })
-        observers.append(center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { note in
+        }))
+        observers.append((center, center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             let bundleID = app?.bundleIdentifier
             let url = app?.bundleURL
@@ -522,14 +532,14 @@ final class DockedApps {
                 DockedApps.shared.terminated(bundleID: bundleID, url: url)
                 DockedApps.shared.refreshOpenApps()
             }
-        })
-        observers.append(center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { _ in
+        }))
+        observers.append((center, center.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { DockedApps.shared.refreshOpenApps() }
-        })
-        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil,
-                                                                queue: .main) { _ in
+        }))
+        observers.append((.default, NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                                                           object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { DockedApps.shared.displaysChanged() }
-        })
+        }))
         // Escape reaches the docked app, which is in front, so only a monitor of every app's keys hears it.
         keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { event in
             guard event.keyCode == 53 else { return }
