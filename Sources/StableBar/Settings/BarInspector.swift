@@ -596,15 +596,16 @@ struct BarInspector: View {
         func set(_ apps: [DockedAppSettings]) {
             editor.set(DockStationEdits.edit(station: widget.id, apps: apps, in: store.effectiveDocument).properties!, for: widget.id)
         }
-        func moving(_ index: Int, by offset: Int) -> [DockedAppSettings] {
-            var next = apps
-            next.swapAt(index, index + offset)
-            return next
-        }
         // The apps as they are when a change lands: a draft saved as its row goes, or a reload while the app picker is
         // open, would otherwise write back the list drawn before.
         func current() -> [DockedAppSettings] {
             store.configuration?.onScreen(screen).widgets.first { $0.id == widget.id }?.dockedApps ?? apps
+        }
+        func move(_ app: String, by offset: Int) {
+            var next = current()
+            guard let index = next.firstIndex(where: { $0.app == app }), next.indices.contains(index + offset) else { return }
+            next.swapAt(index, index + offset)
+            set(next)
         }
         func change(_ app: String, _ change: (inout DockedAppSettings) -> Void) {
             var next = current()
@@ -624,15 +625,15 @@ struct BarInspector: View {
                     }
                     .help("\(name)’s window")
                     .accessibilityLabel("\(name)’s window settings")
-                    Button { set(moving(index, by: -1)) } label: { Image(systemName: "chevron.up") }
+                    Button { move(settings.app, by: -1) } label: { Image(systemName: "chevron.up") }
                         .disabled(index == 0)
                         .help("Move \(name) earlier")
                         .accessibilityLabel("Move \(name) earlier")
-                    Button { set(moving(index, by: 1)) } label: { Image(systemName: "chevron.down") }
+                    Button { move(settings.app, by: 1) } label: { Image(systemName: "chevron.down") }
                         .disabled(index == apps.count - 1)
                         .help("Move \(name) later")
                         .accessibilityLabel("Move \(name) later")
-                    Button { set(DockStationEdits.removing(settings.app, from: apps)) } label: { Image(systemName: "minus.circle") }
+                    Button { set(DockStationEdits.removing(settings.app, from: current())) } label: { Image(systemName: "minus.circle") }
                         .help("Undock \(name)")
                         .accessibilityLabel("Undock \(name)")
                 }
