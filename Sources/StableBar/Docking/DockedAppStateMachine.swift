@@ -35,6 +35,8 @@ struct DockedAppStateMachine: StateMachine, Equatable {
         case displaysChanged(Set<Int>)
         /// The app quit, which took its window.
         case appTerminated
+        /// The same app came out from another station, which took its window.
+        case shownElsewhere
         case configure(DockedAppSettings)
     }
 
@@ -112,7 +114,7 @@ struct DockedAppStateMachine: StateMachine, Equatable {
         case let .displaysChanged(displays):
             guard let placement, !displays.contains(placement.display) else { return [] }
             return tuck()
-        case .appTerminated:
+        case .appTerminated, .shownElsewhere:
             mode = .tucked
             return []
         case let .configure(settings):

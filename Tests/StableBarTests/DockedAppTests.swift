@@ -121,6 +121,16 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
     #expect(!DockedApps.showsWindow(of: 7, over: spot, in: [window(8, spot), window(7, spot, layer: 3)]))
 }
 
+@Test func theSameAppComingOutFromAnotherStationTakesItsWindow() {
+    var out = revealed()
+    #expect(out.handle(.shownElsewhere).isEmpty, "The window moves to the other station, so nothing hides.")
+    #expect(out.mode == .tucked)
+    var slidingBack = revealed()
+    _ = slidingBack.handle(.tuck)
+    #expect(slidingBack.handle(.shownElsewhere).isEmpty)
+    #expect(slidingBack.mode == .tucked)
+}
+
 @Test func theAppTucksWhenItsDisplayGoes() {
     var machine = revealed()
     #expect(machine.handle(.displaysChanged([1, 2])).isEmpty)

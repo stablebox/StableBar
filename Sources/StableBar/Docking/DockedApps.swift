@@ -128,6 +128,9 @@ final class DockedApps {
 
     func isRevealed(_ id: String) -> Bool { machines[id]?.isOut == true }
 
+    /// Whether `app` is out in any station.
+    private func showsApp(_ app: String) -> Bool { machines.values.contains { $0.isOut && $0.settings.app == app } }
+
     func isRevealing(_ id: String) -> Bool {
         if case .revealing = machines[id]?.mode { true } else { false }
     }
@@ -217,14 +220,21 @@ final class DockedApps {
                 }
                 let mainHeight = NSScreen.screens.first?.frame.height ?? 0
                 let frame = Self.frameDuration
+                // One process has one window to show, so another station with the same app lets go of it.
+                for (other, machine) in machines where other != id && machine.settings.app == settings.app && machine.mode != .tucked {
+                    reveals.removeValue(forKey: other)?.cancel()
+                    tucks.removeValue(forKey: other)?.cancel()
+                    send(.shownElsewhere, to: other)
+                }
                 for (other, machine) in machines where other != id && machine.isOvertaken(by: placement) { send(.tuck, to: other) }
                 let swaps = machines.contains { $0.key != id && $0.value.givesWay(to: placement) }
                 reveals[id] = Task { [weak self] in
                     let result = await Self.reveal(settings, at: placement, screen: screen, atBottom: atBottom,
                                                    slides: !reduceMotion && !swaps, mainHeight: mainHeight, frame: frame)
                     guard !Task.isCancelled else {
-                        // A reveal started since then shows the same app, so it isn't hidden from under it.
-                        if let shown = result.shown, self?.machines[id]?.isOut != true {
+                        // A reveal started since then shows the same app, here or in another station, so it isn't
+                        // hidden from under it.
+                        if let shown = result.shown, self?.showsApp(settings.app) != true {
                             NSRunningApplication(processIdentifier: shown)?.hide()
                         }
                         return
