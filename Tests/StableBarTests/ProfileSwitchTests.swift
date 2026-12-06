@@ -170,8 +170,8 @@ private func codeProfile(height: Int) -> String {
     store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.code"))
     #expect(store.configuration?.bar.height == 40)
     #expect(store.configurationStore.configurationWatcher.generation == generation)
+    // Notes matches the profiles read for mail, so it shows the change only if the watcher's report dropped that read.
     try await awaitCondition { store.configurationStore.reloadTask != nil }
-    await store.configurationStore.reloadTask?.value
     store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.notes"))
     #expect(store.activeProfiles.isEmpty)
     #expect(store.configuration?.bar.height == 40)
