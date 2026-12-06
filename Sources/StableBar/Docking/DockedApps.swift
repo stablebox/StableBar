@@ -383,7 +383,8 @@ final class DockedApps {
             do {
                 try DockStationEdits.save(resized, of: widget.id, in: store)
             } catch {
-                FileHandle.standardError.write(Data("Couldn’t keep the size of \(settings.app): \(errorMessage(error))\n".utf8))
+                FeedbackToast.shared.show("Couldn’t keep the window’s size", detail: errorMessage(error),
+                                          symbol: "exclamationmark.triangle.fill", tone: .warning)
             }
             return
         }
