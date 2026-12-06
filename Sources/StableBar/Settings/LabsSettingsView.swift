@@ -79,10 +79,10 @@ struct SoundSettings: View {
                        hint: "Lowers music apps while a call app plays or an app uses the microphone. It needs System Audio Recording.")
         // The mixer clamps these as `DuckingRule` decodes them, so the controls show what it applies.
         ducking.percentage("Ducked volume", "level", default: 0.15, clamped: true)
-        ducking.number("Fade", "fade", default: 0.4, in: 0...10, step: 0.1, unit: "s",
+        ducking.number("Fade", "fade", default: 0.4, in: DuckingRule.fades, step: 0.1, unit: "s",
                        hint: "How long the music takes to go down and to come back.", clamped: true)
         ducking.toggle("Duck for the microphone", "microphone", default: true)
-        ducking.number("Wait before coming back", "hold", default: 1.5, in: 0...60, step: 0.5, unit: "s",
+        ducking.number("Wait before coming back", "hold", default: 1.5, in: DuckingRule.holds, step: 0.5, unit: "s",
                        hint: "So a pause in a conversation doesn’t bring the music back.", clamped: true)
     }
 }

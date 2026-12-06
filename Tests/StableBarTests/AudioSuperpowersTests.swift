@@ -490,7 +490,7 @@ private func allowedMixer(settings: [String: MixerState.Setting] = [:]) -> Mixer
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let url = directory.appending(path: "config.json")
-    try Data(#"{"audio":{"ducking":{"level":4,"hold":90}},"widgets":[{"id":"a","type":"text","position":"left","text":"A"}]}"#.utf8)
+    try Data(#"{"audio":{"ducking":{"level":4,"fade":-1,"hold":90}},"widgets":[{"id":"a","type":"text","position":"left","text":"A"}]}"#.utf8)
         .write(to: url)
     let store = BarStore(configurationURL: url, themesDirectory: nil, customizationSaveDelay: .zero)
     defer {
@@ -498,10 +498,14 @@ private func allowedMixer(settings: [String: MixerState.Setting] = [:]) -> Mixer
         try? FileManager.default.removeItem(at: directory)
     }
     store.configurationStore.reloadConfiguration()
-    let ducking = StyleFields(store: store, path: "audio.ducking", values: ["level": .number(4), "hold": .number(90)],
+    let ducking = StyleFields(store: store, path: "audio.ducking", values: ["level": .number(4), "fade": .number(-1), "hold": .number(90)],
                               set: { _ in }, unset: { _ in })
-    #expect(ducking.numberBinding("level", default: 0.15, clampedTo: 0...1).wrappedValue == 1)
-    #expect(ducking.numberBinding("hold", default: 1.5, clampedTo: 0...60).wrappedValue == 60)
+    // Labs' controls clamp to the ranges the mixer reads the file with, so they show the rule it applies.
+    let rule = try #require(store.configuration?.audio.ducking)
+    #expect(ducking.numberBinding("level", default: 0.15, clampedTo: DuckingRule.levels).wrappedValue == rule.level)
+    #expect(ducking.numberBinding("fade", default: 0.4, clampedTo: DuckingRule.fades).wrappedValue == rule.fade)
+    #expect(ducking.numberBinding("hold", default: 1.5, clampedTo: DuckingRule.holds).wrappedValue == rule.hold)
+    #expect(rule.level == 1 && rule.fade == 0 && rule.hold == 60)
     // A control that doesn't clamp still shows what the file says.
     #expect(ducking.numberBinding("hold", default: 1.5).wrappedValue == 90)
 }

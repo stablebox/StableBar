@@ -28,6 +28,11 @@ struct DuckingRule: Decodable, Equatable, Sendable {
     static let callApps = ["us.zoom.xos", "com.microsoft.teams2", "com.microsoft.teams", "com.apple.FaceTime", "com.tinyspeck.slackmacgap",
                            "com.hnc.Discord", "Cisco-Systems.Spark"]
 
+    /// The ranges the mixer keeps the numbers to, which Labs shows them within too.
+    static let levels = 0.0...1
+    static let fades = 0.0...10
+    static let holds = 0.0...60
+
     var enabled = false
     /// The volume ducked apps play at, from 0 to 1.
     var level = 0.15
@@ -51,12 +56,16 @@ struct DuckingRule: Decodable, Equatable, Sendable {
         try decoder.rejectUnknownKeys(CodingKeys.self)
         let values = try decoder.container(keyedBy: CodingKeys.self)
         enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
-        level = min(max(try values.decodeIfPresent(Double.self, forKey: .level) ?? 0.15, 0), 1)
-        fade = min(max(try values.decodeIfPresent(Double.self, forKey: .fade) ?? 0.4, 0), 10)
-        hold = min(max(try values.decodeIfPresent(Double.self, forKey: .hold) ?? 1.5, 0), 60)
+        level = Self.clamp(try values.decodeIfPresent(Double.self, forKey: .level) ?? 0.15, to: Self.levels)
+        fade = Self.clamp(try values.decodeIfPresent(Double.self, forKey: .fade) ?? 0.4, to: Self.fades)
+        hold = Self.clamp(try values.decodeIfPresent(Double.self, forKey: .hold) ?? 1.5, to: Self.holds)
         microphone = try values.decodeIfPresent(Bool.self, forKey: .microphone) ?? true
         priorityApps = try values.decodeIfPresent([String].self, forKey: .priorityApps) ?? Self.callApps
         apps = try values.decodeIfPresent([String].self, forKey: .apps) ?? Self.musicApps
+    }
+
+    private static func clamp(_ value: Double, to range: ClosedRange<Double>) -> Double {
+        min(max(value, range.lowerBound), range.upperBound)
     }
 }
 
