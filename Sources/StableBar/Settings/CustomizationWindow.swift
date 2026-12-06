@@ -96,18 +96,18 @@ final class CustomizationWindow: NSObject, NSWindowDelegate {
 }
 
 enum CustomizationSection: String, CaseIterable, Identifiable {
-    case general = "General", widgets = "Widgets", appearance = "Appearance", packages = "Store", profiles = "Profiles", help = "Help"
+    case general = "General", widgets = "Widgets", appearance = "Appearance", packages = "Store", profiles = "Profiles", labs = "Labs", help = "Help"
 
     var id: Self { self }
 
     func bannerError(customization: String?, configuration: String?) -> String? {
-        if [.appearance, .widgets, .profiles, .general].contains(self) { return customization ?? configuration }
+        if [.appearance, .widgets, .profiles, .general, .labs].contains(self) { return customization ?? configuration }
         return customization == configuration ? nil : customization
     }
 
     /// The configuration's warning, on the sections that show its error.
     func bannerWarning(_ warning: String?) -> String? {
-        [.appearance, .widgets, .profiles, .general].contains(self) ? warning : nil
+        [.appearance, .widgets, .profiles, .general, .labs].contains(self) ? warning : nil
     }
 
     var symbol: String {
@@ -117,6 +117,7 @@ enum CustomizationSection: String, CaseIterable, Identifiable {
         case .appearance: "paintpalette"
         case .profiles: "switch.2"
         case .packages: "bag"
+        case .labs: "flask"
         case .help: "questionmark.circle"
         }
     }
@@ -144,6 +145,7 @@ struct SettingsView: View {
                     case .appearance: AppearanceView(editor: editor)
                     case .profiles: ProfilesView(editor: editor)
                     case .packages: PackagesView(store: store, selectedPackageID: editor.selectedPackageID, searchTarget: $editor.searchTarget)
+                    case .labs: LabsSettingsView(editor: editor)
                     case .help: HelpView(editor: editor)
                     }
                 }

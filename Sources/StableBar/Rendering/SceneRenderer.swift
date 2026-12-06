@@ -404,6 +404,7 @@ enum SceneRenderer {
                 case .packages:
                     editor.section = .packages
                     editor.selectedPackageID = scene.package
+                case .labs: editor.section = .labs
                 case .help:
                     editor.section = .help
                     editor.expandedQuestion = HelpQuestion.all[0].id

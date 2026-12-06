@@ -87,7 +87,7 @@ The output button's menu of an app also holds:
 - `ducking.microphone` ducks while any app uses the microphone. `ducking.priorityApps` lists the apps whose sound ducks the others, by default common call apps, and `ducking.apps` the apps it lowers, by default common music apps. A priority app is never ducked itself.
 - `rewind.apps` keeps the last `rewind.seconds`, at most 30, of those apps' sound, besides the apps whose menu turns it on.
 
-Boost, leveling, ducking and rewind play the app through a tap, so they need **System Audio Recording** and macOS 14.2 or later, as the volume does. The mixer asks for it the first time an app changes; ducking and rewind from the configuration wait until it's allowed. The configuration's `audio` can go in a profile, like the rest of the configuration.
+Boost, leveling, ducking and rewind play the app through a tap, so they need **System Audio Recording** and macOS 14.2 or later, as the volume does. The mixer asks for it the first time an app changes; ducking and rewind from the configuration wait until it's allowed. The configuration's `audio` can go in a profile, like the rest of the configuration. Turn ducking on and set its level in **Settings → Labs → Sound**.
 
 ## Quick toggles
 
