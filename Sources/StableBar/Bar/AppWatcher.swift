@@ -64,10 +64,19 @@ final class AppWatcher: NSObject {
         if let screen = NSScreen.main { activeDisplayID = BarDisplay(screen: screen).id }
         store.popup.close()
         contextRefresh?.cancel()
-        contextRefresh = Self.whenStill(moving: { DockedApps.shared.isMoving }) { [weak self] in
-            self?.store?.configurationStore.refreshContext()
+        contextRefresh = nil
+        let name = activeApp?.localizedName ?? "Desktop"
+        // After the profiles follow the front app, so a script that its profile turns on hears it too.
+        let refresh = { @MainActor [weak self] in
+            guard let store = self?.store else { return }
+            store.configurationStore.refreshContext()
+            store.widgetScripts.send(.frontApp, ["INFO": name])
         }
-        store.widgetScripts.send(.frontApp, ["INFO": activeApp?.localizedName ?? "Desktop"])
+        if DockedApps.shared.isMoving {
+            contextRefresh = Self.whenStill(moving: { DockedApps.shared.isMoving }, then: refresh)
+        } else {
+            refresh()
+        }
     }
 
     /// Runs `work` once `moving` turns false, checking it `polls` times at most, `interval` apart, and not when
@@ -118,6 +127,8 @@ final class AppWatcher: NSObject {
     }
 
     func stop() {
+        contextRefresh?.cancel()
+        contextRefresh = nil
         menuBarAppObservation = nil
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         DistributedNotificationCenter.default().removeObserver(self)

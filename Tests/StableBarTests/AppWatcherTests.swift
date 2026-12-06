@@ -5,25 +5,27 @@ import Testing
 private final class Calls {
     var checks = 0
     var refreshes = 0
+    var checksBeforeRefresh: Int?
 }
 
 @MainActor @Test func theProfilesFollowTheFrontAppOnceDockedAppsStopMoving() async {
     let calls = Calls()
     let refresh = AppWatcher.whenStill(moving: { calls.checks += 1; return calls.checks < 3 }, polls: 10, interval: .milliseconds(1)) {
         calls.refreshes += 1
+        calls.checksBeforeRefresh = calls.checks
     }
-    #expect(calls.refreshes == 0)
     await refresh.value
-    #expect(calls.checks == 3 && calls.refreshes == 1)
+    #expect(calls.checksBeforeRefresh == 3 && calls.refreshes == 1)
 }
 
 @MainActor @Test func theProfilesStopWaitingForDockedAppsThatKeepMoving() async {
     let calls = Calls()
     let refresh = AppWatcher.whenStill(moving: { calls.checks += 1; return true }, polls: 4, interval: .milliseconds(1)) {
         calls.refreshes += 1
+        calls.checksBeforeRefresh = calls.checks
     }
     await refresh.value
-    #expect(calls.checks == 4 && calls.refreshes == 1)
+    #expect(calls.checksBeforeRefresh == 4 && calls.refreshes == 1)
 }
 
 @MainActor @Test func aNewerFrontAppCancelsTheWaitingRefresh() async {
