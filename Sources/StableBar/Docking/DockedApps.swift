@@ -128,6 +128,11 @@ final class DockedApps {
         if case .revealing = machines[id]?.mode { true } else { false }
     }
 
+    /// Whether a docked app's window slides or waits to come forward.
+    var isMoving: Bool {
+        reveals.values.contains { !$0.isCancelled } || tucks.values.contains { !$0.isCancelled }
+    }
+
     /// Slides the app out, or tucks it away when it's out. `anchor` is the icon clicked, if any.
     func toggle(_ id: String, anchor: NSView? = nil) {
         if let anchor { register(anchor: anchor, for: id) }
@@ -205,8 +210,11 @@ final class DockedApps {
                 let screen = NSScreen.screens.firstIndex {
                     ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID).map(Int.init) == placement.display
                 }
+                let mainHeight = NSScreen.screens.first?.frame.height ?? 0
+                let frame = Self.frameDuration
                 reveals[id] = Task { [weak self] in
-                    let result = await Self.reveal(settings, at: placement, screen: screen, atBottom: atBottom, reduceMotion: reduceMotion)
+                    let result = await Self.reveal(settings, at: placement, screen: screen, atBottom: atBottom, reduceMotion: reduceMotion,
+                                                   mainHeight: mainHeight, frame: frame)
                     guard !Task.isCancelled else { return }
                     self?.reveals[id] = nil
                     if !result.succeeded, let reason = result.failureReason {
@@ -235,11 +243,13 @@ final class DockedApps {
                 } else {
                     let app = Self.running(targetSettings)
                     let mainHeight = NSScreen.screens.first?.frame.height ?? 0
+                    let frame = Self.frameDuration
                     tucks[id] = Task { [weak self] in
                         if let app, let placement {
                             let axFrame = DockedAppLayout.accessibilityFrame(placement.frame, mainHeight: mainHeight)
                             await Self.glide(pid: app.processIdentifier, x: axFrame.minX, from: axFrame.minY,
-                                             to: axFrame.minY + (atBottom ? Self.slide : -Self.slide), duration: 0.16) { $0 * $0 * $0 }
+                                             to: axFrame.minY + (atBottom ? Self.slide : -Self.slide), duration: 0.16,
+                                             frame: frame) { $0 * $0 * $0 }
                         }
                         guard !Task.isCancelled else { return }
                         app?.hide()
@@ -311,9 +321,10 @@ final class DockedApps {
 
     /// Launches the app if it isn't running, moves its front window to where the slide starts, brings the app forward
     /// and glides the window to `placement`. If canceled mid-flight or if Accessibility cannot place the window, the app
-    /// is hidden so it never leaks onto screen.
-    private static func reveal(_ settings: DockedAppSettings, at placement: DockedAppPlacement, screen: Int?, atBottom: Bool,
-                               reduceMotion: Bool) async -> RevealResult {
+    /// is hidden so it never leaks onto screen. It runs off the main thread: an app coming forward makes StableBar
+    /// reload its configuration when profiles follow the front app, which would hold the window where the slide starts.
+    nonisolated private static func reveal(_ settings: DockedAppSettings, at placement: DockedAppPlacement, screen: Int?,
+                                           atBottom: Bool, reduceMotion: Bool, mainHeight: CGFloat, frame: Double) async -> RevealResult {
         let trusted = AXIsProcessTrusted()
         guard trusted else {
             return RevealResult(succeeded: false, failureReason: "Allow Accessibility to dock apps",
@@ -336,7 +347,7 @@ final class DockedApps {
         }
         // AeroSpace lets go of a window only once its app shows. Otherwise the app stays hidden until it comes forward.
         if !handedOver { app.unhide() }
-        let targetFrame = DockedAppLayout.accessibilityFrame(placement.frame, mainHeight: NSScreen.screens.first?.frame.height ?? 0)
+        let targetFrame = DockedAppLayout.accessibilityFrame(placement.frame, mainHeight: mainHeight)
         // A freshly launched app opens its window a moment later.
         for attempt in 0..<30 {
             if Task.isCancelled {
@@ -365,7 +376,8 @@ final class DockedApps {
                 if await !showsWindow(pid: pid), !Task.isCancelled { app.unhide() }
                 _ = try? await BlockingWork.run { DockedWindow.raise(pid: pid) }
                 if !reduceMotion {
-                    await glide(pid: pid, x: targetFrame.minX, from: initialFrame.minY, to: targetFrame.minY, duration: 0.22) {
+                    await glide(pid: pid, x: targetFrame.minX, from: initialFrame.minY, to: targetFrame.minY, duration: 0.22,
+                                frame: frame) {
                         1 - pow(1 - $0, 3)
                     }
                 }
@@ -391,11 +403,14 @@ final class DockedApps {
 
     /// How far the window slides in from the bar and back. Tucking ends where the next reveal starts, so the window
     /// unhides where its slide begins.
-    private static let slide: CGFloat = 22
+    nonisolated private static let slide: CGFloat = 22
+
+    /// One frame at the main display's refresh rate, at least 60 a second.
+    private static var frameDuration: Double { 1 / Double(max(NSScreen.main?.maximumFramesPerSecond ?? 60, 60)) }
 
     /// Whether the app shows a window within about a second. An app coming forward can stay busy for a few hundred
     /// milliseconds before it shows its windows, well after macOS reports it active and unhidden.
-    private static func showsWindow(pid: pid_t) async -> Bool {
+    nonisolated private static func showsWindow(pid: pid_t) async -> Bool {
         for _ in 0..<100 where !Task.isCancelled {
             let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 as? [[String: Any]] ?? []
@@ -419,12 +434,11 @@ final class DockedApps {
     }
 
     /// Slides the window's top edge from `start` to `end`, in Accessibility's coordinates, over `duration` seconds
-    /// along `curve`, at the display's refresh rate. Each frame goes where the time says rather than one step further,
+    /// along `curve`, one step every `frame` seconds. Each frame goes where the time says rather than one step further,
     /// so a slow frame shortens the slide instead of stretching it. A stall, such as an app busy coming forward, counts
     /// as one frame: the slide pauses instead of jumping to its end.
-    private static func glide(pid: pid_t, x: CGFloat, from start: CGFloat, to end: CGFloat, duration: Double,
-                              curve: (Double) -> Double) async {
-        let frame = 1 / Double(max(NSScreen.main?.maximumFramesPerSecond ?? 60, 60))
+    nonisolated private static func glide(pid: pid_t, x: CGFloat, from start: CGFloat, to end: CGFloat, duration: Double,
+                                          frame: Double, curve: @Sendable (Double) -> Double) async {
         let clock = ContinuousClock()
         var last = clock.now
         var played = 0.0
