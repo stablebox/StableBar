@@ -194,7 +194,7 @@ final class BarPresentation {
                                                                     mode: usesMode ? mode : ModePresentation()),
                                          screenStyles: screenStyles,
                                          hidden: (ownOutput?.hidden == true || entry.hidesWhenEmpty && !store.barEditing.hasContent(widget))
-                                             && script?.error == nil,
+                                             && script?.error == nil || Autopilot.shared.hides(widget.id),
                                          display: ownOutput?.display,
                                          visibility: visibilityAnimation(widget.transition ?? configuration.bar.motion.transition, animation: animation,
                                                                          reduceMotion: reduceMotion))

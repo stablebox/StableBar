@@ -489,7 +489,9 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
         "commandPalette": CommandPaletteConfiguration.CodingKeys.allCases, "contextualHUD": ContextualHUDConfiguration.CodingKeys.allCases,
         "hudRule": ContextualHUDRule.CodingKeys.allCases, "hudItem": ContextualHUDItem.CodingKeys.allCases,
         "dropZone": DropZoneConfiguration.CodingKeys.allCases, "dropScript": DropScript.CodingKeys.allCases,
-        "dropImage": DropImageSettings.CodingKeys.allCases
+        "dropImage": DropImageSettings.CodingKeys.allCases, "autopilot": AutopilotConfiguration.CodingKeys.allCases,
+        "reflex": AutopilotReflex.CodingKeys.allCases, "reflexTriggers": AutopilotTriggers.CodingKeys.allCases,
+        "reflexActions": AutopilotActions.CodingKeys.allCases
     ]
     for (name, keys) in decoders {
         #expect(try schemaProperties(definitions[name]) == Set(keys.map(\.stringValue) + (name == "widget" ? ["template"] : [])), "\(name)")

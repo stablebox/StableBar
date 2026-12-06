@@ -58,6 +58,8 @@ struct ConfigurationContext: Sendable, Equatable {
     var app = ""
     /// The ID of the theme the bar is drawn with, set by the loader once it has settled the theme.
     var theme = "built-in"
+    /// The profiles Autopilot's running reflexes use, which apply even when turned off or their conditions don't match.
+    var autopilotProfiles: [String] = []
 }
 
 struct ConfigurationProfile: Codable, Equatable, Sendable {
@@ -165,6 +167,7 @@ enum ThemeConfigurationError: LocalizedError {
     case referenceNestingTooDeep(String)
     case unknownProfile(String)
     case duplicateProfile(String)
+    case autopilotInProfile(String)
 
     var errorDescription: String? {
         switch self {
@@ -181,6 +184,7 @@ enum ThemeConfigurationError: LocalizedError {
                 + "Check tokens or settings that refer to each other."
         case let .unknownProfile(name): "Unknown configuration profile: \(name)."
         case let .duplicateProfile(name): "Duplicate configuration profile: \(name)."
+        case let .autopilotInProfile(name): "Profile \(name) cannot change autopilot, since Autopilot's reflexes choose profiles."
         }
     }
 }

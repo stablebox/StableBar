@@ -31,8 +31,10 @@ final class AudioMixer {
     private(set) var replay = AudioRewindReplay()
     private(set) var microphoneInUse = false
     @ObservationIgnored private var configuration = AudioConfiguration()
-    /// The apps a caller keeps rewind on for, over the configuration's.
+    /// The apps a caller such as Autopilot keeps rewind on for, over the configuration's.
     @ObservationIgnored private var temporaryRewind: Set<String> = []
+    /// The apps a caller such as Autopilot mutes temporarily without persisting into user settings.
+    @ObservationIgnored private var temporaryMuted: Set<String> = []
     @ObservationIgnored private let rewindBuffers = AudioRewindBuffers()
     @ObservationIgnored private let replayPlayer = AudioRewindPlayer()
     /// The share of their gain ducked apps play at now: the rule's level while ducked, 1 while they fade back, and nil
@@ -98,6 +100,18 @@ final class AudioMixer {
     func setNormalize(_ normalize: Bool, of app: String) {
         guard !follows || Self.isAvailable else { return }
         perform(state.handle(.setNormalize(app, normalize)))
+    }
+
+    /// Mutes an app transiently (for Autopilot reflexes) without touching persisted user preferences.
+    func setTemporaryMuted(_ muted: Bool, for app: String) {
+        guard !follows || Self.isAvailable else { return }
+        if muted {
+            temporaryMuted.insert(app)
+            start()
+        } else {
+            temporaryMuted.remove(app)
+        }
+        perform(state.handle(.setTemporaryMuted(temporaryMuted)))
     }
 
     /// Keeps the app's last seconds in memory from now on, or stops and forgets them, as the app's own choice.

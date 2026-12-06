@@ -17,6 +17,14 @@ enum NowPlaying {
         _ = try await runCommand("/usr/bin/perl", arguments: [script, library, "send", command.rawValue])
     }
 
+    static func sendPlay() async throws {
+        _ = try await runCommand("/usr/bin/perl", arguments: [script, library, "send", "play"])
+    }
+
+    static func sendPause() async throws {
+        _ = try await runCommand("/usr/bin/perl", arguments: [script, library, "send", "pause"])
+    }
+
     private static var script: String { Bundle.main.bundleURL.appending(path: "Contents/Resources/now-playing.pl").path }
     private static var library: String { Bundle.main.bundleURL.appending(path: "Contents/Frameworks/libStableBarNowPlaying.dylib").path }
 }

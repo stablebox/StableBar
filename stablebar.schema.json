@@ -314,6 +314,9 @@
     "dropZone": {
       "$ref": "#/definitions/dropZone"
     },
+    "autopilot": {
+      "$ref": "#/definitions/autopilot"
+    },
     "tokens": {
       "type": "object",
       "description": "Values referenced as \"@token.name\"."
@@ -2913,7 +2916,7 @@
     "commandPalette": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The command palette, which searches the menus of the app in front, apps, windows, docked apps, toggles, sound actions and popups.",
+      "description": "The command palette, which searches the menus of the app in front, apps, windows, docked apps, toggles, sound actions, popups and Autopilot reflexes.",
       "properties": {
         "hotkey": {
           "$ref": "#/definitions/string",
@@ -2937,6 +2940,7 @@
               "toggles",
               "audio",
               "popups",
+              "reflexes",
               "stableBar"
             ]
           }
@@ -3038,6 +3042,11 @@
                   "palette",
                   "tuckDocked",
                   "micLevel",
+                  "git",
+                  "ci",
+                  "cleanURL",
+                  "pip",
+                  "meeting",
                   "git",
                   "ci",
                   "cleanURL",
@@ -3183,6 +3192,213 @@
             }
           ],
           "description": "The longest side in pixels; larger images shrink to it."
+        }
+      }
+    },
+    "autopilot": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Reflexes that change the Mac while something holds, such as a call, and put everything back after.",
+      "properties": {
+        "enabled": {
+          "$ref": "#/definitions/boolean",
+          "description": "Turns every reflex off when false. Default true."
+        },
+        "presets": {
+          "type": "array",
+          "description": "Built-in reflexes to use. A reflex of your own with a preset's id replaces it.",
+          "items": {
+            "enum": [
+              "inCall",
+              "screenShield",
+              "desk",
+              "portable"
+            ]
+          }
+        },
+        "reflexes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/reflex"
+          }
+        }
+      }
+    },
+    "reflex": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "when",
+        "actions"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/string"
+        },
+        "name": {
+          "$ref": "#/definitions/string"
+        },
+        "enabled": {
+          "$ref": "#/definitions/boolean",
+          "description": "When false, the triggers don't run the reflex, but you can still run it by hand. Default true."
+        },
+        "priority": {
+          "$ref": "#/definitions/number",
+          "description": "Where two running reflexes change the same thing, the higher wins. Default 0."
+        },
+        "when": {
+          "$ref": "#/definitions/reflexTriggers"
+        },
+        "match": {
+          "enum": [
+            "all",
+            "any"
+          ],
+          "description": "Whether every trigger or any must hold. Default all."
+        },
+        "actions": {
+          "$ref": "#/definitions/reflexActions"
+        }
+      }
+    },
+    "reflexTriggers": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "micActive": {
+          "$ref": "#/definitions/boolean"
+        },
+        "cameraActive": {
+          "$ref": "#/definitions/boolean"
+        },
+        "callActive": {
+          "$ref": "#/definitions/boolean",
+          "description": "A call app runs while the microphone or camera is in use."
+        },
+        "screenSharing": {
+          "$ref": "#/definitions/boolean",
+          "description": "Set with StableBar --sharing on or the command palette."
+        },
+        "onBattery": {
+          "$ref": "#/definitions/boolean"
+        },
+        "externalDisplayConnected": {
+          "$ref": "#/definitions/boolean"
+        },
+        "wifiSSID": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/string"
+          }
+        },
+        "frontApp": {
+          "type": "array",
+          "description": "Bundle identifiers, with * at the end for any that begins so.",
+          "items": {
+            "$ref": "#/definitions/string"
+          }
+        },
+        "meetingInProgress": {
+          "$ref": "#/definitions/boolean",
+          "description": "An event with attendees or a link to join is on now; needs calendar access."
+        },
+        "manual": {
+          "$ref": "#/definitions/boolean",
+          "description": "Runs only when turned on by hand."
+        }
+      }
+    },
+    "reflexActions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pauseMedia": {
+          "$ref": "#/definitions/boolean"
+        },
+        "duck": {
+          "$ref": "#/definitions/boolean"
+        },
+        "muteApps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/string"
+          }
+        },
+        "rewind": {
+          "type": "array",
+          "description": "Apps whose last seconds to keep, callApp for the call app.",
+          "items": {
+            "$ref": "#/definitions/string"
+          }
+        },
+        "clearRewind": {
+          "$ref": "#/definitions/boolean"
+        },
+        "keepAwake": {
+          "$ref": "#/definitions/boolean"
+        },
+        "hideDesktopIcons": {
+          "$ref": "#/definitions/boolean"
+        },
+        "hud": {
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "enum": [
+                  "privacy",
+                  "onAir",
+                  "micMute",
+                  "cameraMirror",
+                  "replay",
+                  "appMute",
+                  "appVolume",
+                  "appBoost",
+                  "duck",
+                  "palette",
+                  "tuckDocked",
+                  "git",
+                  "ci",
+                  "cleanURL",
+                  "pip",
+                  "meeting"
+                ]
+              },
+              {
+                "$ref": "#/definitions/hudItem"
+              }
+            ]
+          }
+        },
+        "profile": {
+          "$ref": "#/definitions/string"
+        },
+        "hideWidgets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/string"
+          }
+        },
+        "tuckDocked": {
+          "$ref": "#/definitions/boolean"
+        },
+        "maskShelf": {
+          "$ref": "#/definitions/boolean"
+        },
+        "audioOutput": {
+          "$ref": "#/definitions/string"
+        },
+        "brightness": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "command": {
+          "$ref": "#/definitions/string"
+        },
+        "revertCommand": {
+          "$ref": "#/definitions/string"
         }
       }
     },

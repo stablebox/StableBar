@@ -1,0 +1,318 @@
+import AppKit
+
+/// Runs the configuration's reflexes for all of StableBar: it follows the facts their triggers check, has
+/// `AutopilotStateMachine` decide which run, changes the Mac as they say, and puts each change back once no reflex
+/// asks for it, unless the person changed it since. There is one, since the Mac it changes is shared by every bar.
+@MainActor @Observable
+final class Autopilot {
+    static var shared = Autopilot()
+
+    @ObservationIgnored weak var store: BarStore?
+    private(set) var machine = AutopilotStateMachine()
+    private(set) var configuration = AutopilotConfiguration()
+    @ObservationIgnored private lazy var sensors = AutopilotSensors { [weak self] in self?.sense() }
+    /// The last command a reflex runs, which the next waits for.
+    @ObservationIgnored private var commandsTail: Task<Void, Never>?
+    /// Deferred profile refresh so `.setProfiles` never re-enters `perform` or loops synchronously on `configure`.
+    @ObservationIgnored private var profileRefreshTask: Task<Void, Never>?
+    /// The last desktop-icons toggle task, so a quick restore waits for Finder's relaunch instead of being dropped.
+    @ObservationIgnored private var desktopIconsTask: Task<Void, Never>?
+    /// Call apps from the configuration without Autopilot profile overrides, preventing profile-reload trigger cycles.
+    @ObservationIgnored private var baseCallApps: [String] = DuckingRule.callApps
+    /// Guards against synchronous reentry while performing effects.
+    @ObservationIgnored private var isPerforming = false
+    /// Avoids toast popups during initial startup configuration.
+    @ObservationIgnored private var hasConfigured = false
+
+    /// The profiles the running reflexes use, which the bar applies on top of those whose conditions match.
+    var profiles: [String] { machine.profiles }
+    var screenSharing: Bool { machine.facts.screenSharing }
+    var hasActiveChanges: Bool { !machine.applied.isEmpty || !machine.running.isEmpty }
+
+    func hides(_ widget: String) -> Bool { machine.hiddenWidgets.contains(widget) }
+
+    func configure(_ configuration: AutopilotConfiguration, audio: AudioConfiguration) {
+        self.configuration = configuration
+        let reflexes = configuration.enabled ? configuration.allReflexes : []
+        // Only adopt new call apps when no Autopilot profile is active so a reflex profile can't change its own trigger.
+        if machine.profiles.isEmpty {
+            baseCallApps = audio.ducking.priorityApps
+        }
+        sensors.callApps = baseCallApps
+        sensors.watch(AutopilotSensors.Needs(reflexes))
+        if reflexes.contains(where: { $0.actions.pauseMedia || $0.actions.duck || !$0.actions.muteApps.isEmpty || !$0.actions.rewind.isEmpty }) {
+            AudioMixer.shared.start()
+        }
+        guard !isPerforming else { return }
+        // The facts first, so a reflex doesn't start on the facts before the first read.
+        sense(announce: false)
+        perform(machine.handle(.configure(configuration.allReflexes, enabled: configuration.enabled)), announce: false)
+        hasConfigured = true
+        if reflexes.isEmpty {
+            CommandPalette.shared.unregister(source: "reflexes")
+        } else {
+            CommandPalette.shared.register(source: "reflexes") { [weak self] in self?.paletteEntries() ?? [] }
+        }
+    }
+
+    /// Ends all running reflexes and awaits their restores, called during orderly app termination.
+    func stop() async {
+        profileRefreshTask?.cancel()
+        profileRefreshTask = nil
+        perform(machine.handle(.configure([], enabled: false)), announce: false)
+        await desktopIconsTask?.value
+        await commandsTail?.value
+    }
+
+    // MARK: The person's choices
+
+    @discardableResult
+    func setOverride(_ id: String, _ override: AutopilotStateMachine.Override?) -> Bool {
+        guard reflex(id) != nil else { return false }
+        perform(machine.handle(.setOverride(id, override)), announce: hasConfigured)
+        return true
+    }
+
+    @discardableResult
+    func toggle(_ id: String) -> Bool {
+        guard reflex(id) != nil else { return false }
+        perform(machine.handle(.toggle(id)), announce: hasConfigured)
+        return true
+    }
+
+    /// Tells Autopilot the screen is shared, since macOS doesn't tell other apps.
+    func setScreenSharing(_ sharing: Bool) {
+        sensors.screenSharing = sharing
+        sense(announce: hasConfigured)
+    }
+
+    func reflex(_ id: String) -> AutopilotReflex? { machine.reflexes.first { $0.id == id } }
+
+    func isRunning(_ id: String) -> Bool { machine.runningIDs.contains(id) }
+
+    /// Each reflex and whether it runs, for the command line.
+    var status: ConfigurationValue {
+        .object([
+            "enabled": .bool(configuration.enabled),
+            "screenSharing": .bool(screenSharing),
+            "hiddenWidgets": .array(machine.hiddenWidgets.map(ConfigurationValue.string)),
+            "reflexes": .array(machine.reflexes.map { reflex in
+                .object(["id": .string(reflex.id), "name": .string(reflex.title), "running": .bool(isRunning(reflex.id)),
+                         "enabled": .bool(reflex.enabled), "override": machine.overrides[reflex.id].map { .string($0.rawValue) } ?? .null])
+            }),
+        ])
+    }
+
+    private func paletteEntries() -> [PaletteEntry] {
+        machine.reflexes.map { reflex in
+            let running = isRunning(reflex.id)
+            let command = PaletteCommand(id: "reflex.\(reflex.id)", title: "\(running ? "Stop" : "Run") \(reflex.title)", kind: .reflex,
+                                         subtitle: running ? "Running" : "Autopilot", keywords: ["autopilot", "reflex", reflex.id])
+            return PaletteEntry(command: command) { [weak self] in self?.toggle(reflex.id) }
+        } + [PaletteEntry(command: PaletteCommand(id: "reflex.sharing", title: screenSharing ? "Stop Screen Sharing" : "Start Screen Sharing",
+                                                  kind: .reflex, subtitle: "Autopilot", keywords: ["autopilot", "share", "present", "shield"])) {
+            [weak self] in
+            guard let self else { return }
+            setScreenSharing(!screenSharing)
+        }]
+    }
+
+    // MARK: Effects
+
+    private func sense(announce: Bool = true) {
+        perform(machine.handle(.factsChanged(sensors.read())), announce: announce && hasConfigured)
+    }
+
+    private func perform(_ effects: [AutopilotStateMachine.Effect], announce: Bool = true) {
+        let wasPerforming = isPerforming
+        isPerforming = true
+        defer { isPerforming = wasPerforming }
+        for effect in effects {
+            switch effect {
+            case let .apply(actuator, value, captures, previous):
+                if captures { _ = machine.handle(.captured(actuator, current(actuator))) }
+                apply(actuator, value, snapshot: machine.snapshots[actuator], previous: previous)
+            case let .restore(actuator, snapshot, applied):
+                restore(actuator, snapshot: snapshot, applied: applied)
+            case .setProfiles:
+                // Defer profile reload off the current `perform` stack so `Autopilot.configure` cannot re-enter.
+                profileRefreshTask?.cancel()
+                profileRefreshTask = Task { @MainActor [weak self] in
+                    guard !Task.isCancelled else { return }
+                    self?.store?.configurationStore.refreshContext()
+                }
+            case .setHiddenWidgets:
+                store?.barPresentation.updatePresentations()
+            case let .run(command, reflex):
+                run(command, reflex: reflex)
+            case let .reflexesChanged(started, stopped):
+                guard announce, store?.managesConnections == true else { break }
+                if let first = started.first, let reflex = reflex(first) {
+                    let detail = started.count > 1 ? "+\(started.count - 1) more" : "Autopilot active"
+                    FeedbackToast.shared.show(reflex.title, detail: detail, symbol: "sparkles", tone: .positive)
+                } else if let first = stopped.first, let reflex = reflex(first) {
+                    let detail = stopped.count > 1 ? "Restored \(stopped.count) reflexes" : "Restored previous settings"
+                    FeedbackToast.shared.show("\(reflex.title) ended", detail: detail, symbol: "arrow.uturn.backward.circle.fill", tone: .neutral)
+                }
+            }
+        }
+    }
+
+    /// How the actuator is now: `.on` when it's already in the target state (so Autopilot leaves it alone), or the
+    /// prior value/identity to restore later.
+    private func current(_ actuator: AutopilotActuator) -> AutopilotValue? {
+        switch actuator {
+        case .pauseMedia:
+            // Capture the playing music app's bundle ID so restore only resumes that same app; `.on` means already silent.
+            if let playing = playingMedia.first { return .text(playing) }
+            return .on
+        case .ducking:
+            return AudioMixer.shared.ducking.override.map { .text($0.rawValue) }
+        case let .mute(app):
+            return AudioMixer.shared.state.setting(app).muted ? .on : nil
+        case let .rewind(app):
+            // Note when the user's own setting already keeps rewind on so restore won't wipe their personal buffer.
+            return AudioMixer.shared.state.setting(app).rewind ? .on : nil
+        case .keepAwake: return QuickToggles.shared.keepAwake.state.mode == .off ? nil : .on
+        case .desktopIcons:
+            QuickToggles.shared.readStates()
+            return QuickToggles.shared.states[.desktopIcons] == true ? .on : nil
+        case .hud:
+            return ContextualHUD.shared.machine.override.map(AutopilotValue.hud)
+        case .shelfMask: return DropShelfStore.shared.isMasked ? .on : nil
+        case .audioOutput: return (try? AudioMonitor.defaultDevice(input: false)).map { .text(String($0)) }
+        case .brightness: return builtInDisplay.map { .number($0.level) }
+        case .tuckDocked: return nil
+        }
+    }
+
+    private func apply(_ actuator: AutopilotActuator, _ value: AutopilotValue, snapshot: AutopilotValue?, previous: AutopilotValue?) {
+        // On a reflex-to-reflex handoff, respect manual user adjustments made since `previous`.
+        if let previous, userChanged(actuator, since: previous) {
+            _ = machine.handle(.yielded(actuator))
+            return
+        }
+        let changes = snapshot == nil
+        switch (actuator, value) {
+        case (.pauseMedia, _):
+            if case .text = snapshot {
+                Task { try? await NowPlaying.sendPause() }
+            }
+        case (.ducking, _): AudioMixer.shared.setDuckingOverride(.duck)
+        case let (.mute(app), _):
+            if changes { AudioMixer.shared.setTemporaryMuted(true, for: app) }
+        case let (.rewind(app), _): AudioMixer.shared.setRewindEnabled(true, for: app)
+        case (.keepAwake, _): if changes { QuickToggles.shared.keepAwake.turnOn(.turnedOff) }
+        case (.desktopIcons, _):
+            if changes { queueDesktopIcons(hidden: true) }
+        case let (.hud, .hud(strip)): ContextualHUD.shared.setOverride(strip)
+        case (.tuckDocked, _): DockedApps.shared.tuckAll()
+        case (.shelfMask, _): if changes { DropZone.shared.maskShelf(true) }
+        case let (.audioOutput, .text(name)):
+            guard let device = Self.outputDevice(named: name) else { return }
+            try? AudioMonitor.setDefaultDevice(device, input: false)
+        case let (.brightness, .number(level)):
+            guard let display = builtInDisplay else { return }
+            QuickToggles.shared.displays.setLevel(level, of: display.id)
+        default: break
+        }
+    }
+
+    /// Whether the person changed `actuator` away from `previous` while a reflex was holding it.
+    private func userChanged(_ actuator: AutopilotActuator, since previous: AutopilotValue) -> Bool {
+        switch (actuator, previous) {
+        case let (.brightness, .number(level)):
+            guard let display = builtInDisplay else { return false }
+            return abs(display.level - level) >= 0.02
+        case let (.audioOutput, .text(name)):
+            guard let now = try? AudioMonitor.name(of: AudioMonitor.defaultDevice(input: false)) else { return false }
+            return now.localizedCaseInsensitiveCompare(name) != .orderedSame
+        default:
+            return false
+        }
+    }
+
+    /// Puts the actuator back, unless the person changed it since Autopilot did.
+    private func restore(_ actuator: AutopilotActuator, snapshot: AutopilotValue?, applied: AutopilotValue) {
+        let changed = snapshot == nil
+        switch actuator {
+        case .pauseMedia:
+            if case let .text(pausedApp) = snapshot, playingMedia.isEmpty,
+               !NSRunningApplication.runningApplications(withBundleIdentifier: pausedApp).isEmpty {
+                Task { try? await NowPlaying.sendPlay() }
+            }
+        case .ducking:
+            if AudioMixer.shared.ducking.override == .duck {
+                let prior: AudioDucking.Override? = if case let .text(raw) = snapshot { AudioDucking.Override(rawValue: raw) } else { nil }
+                AudioMixer.shared.setDuckingOverride(prior)
+            }
+        case let .mute(app):
+            if changed { AudioMixer.shared.setTemporaryMuted(false, for: app) }
+        case let .rewind(app):
+            AudioMixer.shared.setRewindEnabled(false, for: app)
+            // Don't wipe the user's own rewind buffer when their personal setting kept it enabled.
+            if applied == .rewind(clears: true), snapshot != .on, !AudioMixer.shared.state.setting(app).rewind {
+                AudioMixer.shared.clearRewindBuffer(of: app)
+            }
+        case .keepAwake:
+            if changed, case .on(.turnedOff, _) = QuickToggles.shared.keepAwake.state.mode { QuickToggles.shared.keepAwake.turnOff() }
+        case .desktopIcons:
+            if changed { queueDesktopIcons(hidden: false) }
+        case .hud:
+            if case let .hud(strip) = applied, ContextualHUD.shared.machine.override == strip {
+                let prior: ContextualHUDStrip? = if case let .hud(before) = snapshot { before } else { nil }
+                ContextualHUD.shared.setOverride(prior)
+            }
+        case .tuckDocked: break
+        case .shelfMask: if changed { DropZone.shared.maskShelf(false) }
+        case .audioOutput:
+            guard case let .text(before) = snapshot, case let .text(name) = applied,
+                  let now = try? AudioMonitor.name(of: AudioMonitor.defaultDevice(input: false)),
+                  now.localizedCaseInsensitiveCompare(name) == .orderedSame else { return }
+            try? AudioMonitor.setDefaultDevice(before, input: false)
+        case .brightness:
+            guard case let .number(before) = snapshot, case let .number(level) = applied, let display = builtInDisplay,
+                  abs(display.level - level) < 0.02 else { return }
+            QuickToggles.shared.displays.setLevel(before, of: display.id)
+        }
+    }
+
+    /// Serializes Finder's desktop-icons toggle so a quick restore waits for an in-flight relaunch instead of being
+    /// dropped by `QuickToggles.toggle`.
+    private func queueDesktopIcons(hidden: Bool) {
+        let previous = desktopIconsTask
+        desktopIconsTask = Task { @MainActor in
+            await previous?.value
+            QuickToggles.shared.readStates()
+            let isHidden = QuickToggles.shared.states[.desktopIcons] == true
+            guard isHidden != hidden else { return }
+            if let task = QuickToggles.shared.toggle(.desktopIcons, from: isHidden) {
+                _ = await task.value
+            }
+        }
+    }
+
+    /// The music apps that play now, as the mixer sees them; none when it can't tell, so Autopilot never starts music.
+    private var playingMedia: [String] {
+        AudioMixer.shared.state.apps.filter { $0.playing && DuckingRule.musicApps.contains($0.id) }.map(\.id)
+    }
+
+    private var builtInDisplay: DisplayControls.Display? {
+        QuickToggles.shared.displays.read()
+        return QuickToggles.shared.displays.displays.first(where: \.builtIn)
+    }
+
+    /// The output device's ID by its name, as Sound settings shows it.
+    private static func outputDevice(named name: String) -> String? {
+        let devices = (try? AudioMonitor(input: false).read().lists?["devices"]) ?? []
+        return devices.first { $0["name"]?.localizedCaseInsensitiveCompare(name) == .orderedSame }?["id"]
+    }
+
+    private func run(_ command: String, reflex: String) {
+        let previous = commandsTail
+        commandsTail = Task {
+            await previous?.value
+            _ = try? await runCommand("/bin/sh", arguments: ["-c", command], timeout: 60, environment: ["STABLEBAR_REFLEX": reflex])
+        }
+    }
+}

@@ -217,6 +217,7 @@ struct CommandPaletteView: View {
         case .toggle: "Toggle"
         case .audio: "Sound"
         case .popup: "Popup"
+        case .reflex: "Autopilot"
         case .stableBar: "StableBar"
         }
     }

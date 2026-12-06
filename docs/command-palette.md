@@ -2,13 +2,13 @@
 
 ## Command palette
 
-The command palette searches everything StableBar can do from the keyboard: the menus of the app in front, the menu bar's items, open windows, running apps, docked apps, quick toggles, sound actions and widget popups. Type a few letters of what you want, in order, such as `exp pdf` for **File › Export › PDF…**. Matches at the start of a word count most. What you ran lately comes first before you type, and counts for more as you type, so it can come before a closer match. **↑** and **↓** (or **⌃N** and **⌃P**) move through the results, **Return** runs one, a click runs it too, and **Escape** or a click elsewhere closes the palette. Drag it by its footer, or by the search row beside the field, to move it: it opens there from then on, at the same place on any screen. Double-click either to put it back.
+The command palette searches everything StableBar can do from the keyboard: the menus of the app in front, the menu bar's items, open windows, running apps, docked apps, quick toggles, sound actions, widget popups and [Autopilot](autopilot.md) reflexes. Type a few letters of what you want, in order, such as `exp pdf` for **File › Export › PDF…**. Matches at the start of a word count most. What you ran lately comes first before you type, and counts for more as you type, so it can come before a closer match. **↑** and **↓** (or **⌃N** and **⌃P**) move through the results, **Return** runs one, a click runs it too, and **Escape** or a click elsewhere closes the palette. Drag it by its footer, or by the search row beside the field, to move it: it opens there from then on, at the same place on any screen. Double-click either to put it back.
 
 Open it with the shortcut you set, a modifier key pressed twice, **Command Palette…** in the menu-bar icon's menu, `StableBar --palette` from the [command line](command-line.md), or the contextual HUD's palette button. The palette takes the keyboard without bringing StableBar to the front, so the app you were in keeps its menus, and it closes before running a command, which goes to that app. Opened from StableBar's own windows, such as Settings, it lists the menus of the app you were in before, and a menu item chosen there brings that app to the front.
 
 ```json
 { "commandPalette": { "hotkey": "cmd+shift+space", "doublePress": "right cmd", "limit": 60,
-                      "sources": ["menus", "menuBarItems", "windows", "apps", "dockedApps", "toggles", "audio", "popups", "stableBar"] } }
+                      "sources": ["menus", "menuBarItems", "windows", "apps", "dockedApps", "toggles", "audio", "popups", "reflexes", "stableBar"] } }
 ```
 
 - `hotkey` is modifiers and a key joined with `+`, such as `cmd+shift+space` or `ctrl+opt+p`, or written as symbols, such as `⌥⌘K`. A key other than F1 to F12 needs `cmd`, `ctrl` or `opt`. macOS needs no permission for it; a shortcut another app already holds isn't registered.
@@ -47,4 +47,4 @@ Your own rules come first. Each matches apps by bundle ID, with `*` at the end f
 - A button of your own has a `title`, an optional SF Symbol `symbol`, and either a `command`, which runs with `HUD_APP` set to the app's bundle ID, or a `menu`, the path of a menu item of the app in front, written with `›` or `>`, which needs **Accessibility** access.
 - `presets` chooses the built-in strips, all three when omitted, and `settle` is how many seconds an app stays in front before its strip shows, 0 to 5.
 
-`StableBar --hud RULE` shows a rule's strip whatever app is in front, `--hud --clear` goes back to the rules, and `--hud --dismiss` hides the strip until another app comes to the front. The strip shows only on a bar with a Contextual HUD widget. Choose the presets and the settle delay in **Settings → Labs → Command palette**.
+`StableBar --hud RULE` shows a rule's strip whatever app is in front, `--hud --clear` goes back to the rules, and `--hud --dismiss` hides the strip until another app comes to the front. The strip shows only on a bar with a Contextual HUD widget. [Autopilot](autopilot.md) shows its own strip the same way during a call. Choose the presets and the settle delay in **Settings → Labs → Command palette**.

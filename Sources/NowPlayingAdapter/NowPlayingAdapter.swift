@@ -57,6 +57,8 @@ public func send() {
         exit(sent ? 0 : 1)
     }
     switch CommandLine.arguments.last {
+    case "play": finish(send(0, nil))
+    case "pause": finish(send(1, nil))
     case "togglePlayPause": finish(send(2, nil))
     case "nextTrack": finish(send(4, nil))
     case "previousTrack": finish(send(5, nil))

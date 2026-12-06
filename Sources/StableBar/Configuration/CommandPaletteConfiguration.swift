@@ -4,7 +4,7 @@ import Foundation
 /// from and how many it lists.
 struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
     enum Source: String, CaseIterable, Decodable, Sendable {
-        case menus, menuBarItems, windows, apps, dockedApps, toggles, audio, popups, stableBar
+        case menus, menuBarItems, windows, apps, dockedApps, toggles, audio, popups, reflexes, stableBar
     }
 
     /// Such as `cmd+shift+space`; nil leaves the palette to the command line, the StableBar menu and the HUD.

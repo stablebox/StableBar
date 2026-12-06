@@ -209,7 +209,7 @@ final class CommandPalette {
 
     private func load() {
         var entries = PaletteSources.immediate(Set(configuration.sources), store: store, target: target)
-        entries += sources.values.flatMap { $0() }
+        if configuration.sources.contains(.reflexes) { entries += sources.values.flatMap { $0() } }
         publish(entries, finished: false)
         let wanted = Set(configuration.sources), target = target, store = store
         loading = Task { [weak self] in

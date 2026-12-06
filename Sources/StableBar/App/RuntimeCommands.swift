@@ -80,6 +80,10 @@ extension BarStore {
             }
             return .object(["open": .bool(CommandPalette.shared.isOpen)])
         case .hud: return try hud(request)
+        case .reflex: return try reflex(request)
+        case .sharing:
+            if let state = request.mode { Autopilot.shared.setScreenSharing(state == "on") }
+            return Autopilot.shared.status
         case .shelf:
             let zone = DropZone.shared
             switch request.mode {
@@ -137,6 +141,21 @@ extension BarStore {
         return .object(["strip": hud.strip.map { .string($0.id) } ?? .null, "override": hud.machine.override.map { .string($0.id) } ?? .null])
     }
 
+    /// Runs or stops a reflex by hand, or leaves it to its triggers again, and reports every reflex.
+    private func reflex(_ request: RuntimeRequest) throws -> ConfigurationValue {
+        let autopilot = Autopilot.shared
+        if let id = request.id {
+            guard autopilot.reflex(id) != nil else { throw CommandFailure(message: "Unknown reflex: \(id).") }
+            switch request.mode {
+            case "on": autopilot.setOverride(id, .on)
+            case "off": autopilot.setOverride(id, .off)
+            case "auto": autopilot.setOverride(id, nil)
+            default: autopilot.toggle(id)
+            }
+        }
+        return autopilot.status
+    }
+
     func snapshot(id: String? = nil) throws -> ConfigurationValue {
         if let id {
             let definitions = try effectiveDocument["widgets"]?.decoded([[String: ConfigurationValue]].self) ?? []
@@ -156,6 +175,7 @@ extension BarStore {
                     prefixes.contains { entry.key == $0 || entry.key.hasPrefix($0 + ".") }
                 }.mapValues { .string($0.description) })
                 result["role"] = widget.role.map { .string($0.rawValue) } ?? .null
+                result["hiddenByAutopilot"] = .bool(Autopilot.shared.hides(id))
                 result["resolvedStyle"] = barPresentation.presentations[id]?.style.style(hovered: false).configurationValue ?? .object([:])
                 result["presentationLayers"] = .array(presentationLayers(for: widget))
                 if widget.content == .workspaces {

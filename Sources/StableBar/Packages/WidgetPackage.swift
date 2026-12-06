@@ -878,7 +878,7 @@ func preparePackageAssets(_ value: ConfigurationValue, path: String = "", origin
     }
 }
 
-private let commandKeys = ["command", "onClick", "rightClick", "middleClick", "scrollUp", "scrollDown", "mouseEntered", "mouseExited", "onChange", "onSubmit", "onStop", "onStar", "onOpen", "onClose"]
+private let commandKeys = ["command", "onClick", "rightClick", "middleClick", "scrollUp", "scrollDown", "mouseEntered", "mouseExited", "onChange", "onSubmit", "onStop", "onStar", "onOpen", "onClose", "revertCommand"]
 
 /// The apps a `dockedApp` widget's `dock` or `apps` names, or nil for another property. Other settings' `apps` list
 /// bundle IDs as strings, where a docked app is an object naming its `app`.

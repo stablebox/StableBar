@@ -200,6 +200,8 @@ struct SoundDetails: View {
     private func appRow(_ app: MixerState.App, state: MixerState) -> some View {
         let setting = state.setting(app.id)
         let output = state.outputs.first { $0.uid == setting.output }
+        let tempMuted = state.temporaryMuted.contains(app.id)
+        let effectiveMuted = setting.muted || tempMuted
         let isDucked = (state.ducked[app.id] ?? 1) < 0.99
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
@@ -220,6 +222,9 @@ struct SoundDetails: View {
                 } else if isDucked {
                     appBadge("Ducked", symbol: "waveform.badge.minus")
                 }
+                if tempMuted {
+                    appBadge("Auto-muted", symbol: "sparkles")
+                }
                 Spacer(minLength: 4)
                 if state.fallsBack(app.id) {
                     Text("Output not connected").font(.system(size: 11)).opacity(0.6).lineLimit(1)
@@ -227,11 +232,11 @@ struct SoundDetails: View {
                     Text(output.name).font(.system(size: 11)).opacity(0.6).lineLimit(1)
                 }
             }
-            .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOutCubic(duration: 0.22), value: [setting.boost > 1.01, setting.normalize, isDucked])
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOutCubic(duration: 0.22), value: [setting.boost > 1.01, setting.normalize, isDucked, tempMuted])
             HStack(spacing: 8) {
-                volumeAndBoost(app, setting: setting, muted: setting.muted)
-                RoundButton(symbol: "speaker.slash.fill", active: setting.muted,
-                            label: setting.muted ? "Unmute \(app.name)" : "Mute \(app.name)", size: 22, appearance: appearance) {
+                volumeAndBoost(app, setting: setting, muted: effectiveMuted)
+                RoundButton(symbol: "speaker.slash.fill", active: effectiveMuted,
+                            label: effectiveMuted ? "Unmute \(app.name)" : "Mute \(app.name)", size: 22, appearance: appearance) {
                     mixer.setMuted(!setting.muted, of: app.id)
                 }
                 Menu {

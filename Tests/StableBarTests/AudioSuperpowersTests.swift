@@ -385,13 +385,21 @@ private func allowedMixer(settings: [String: MixerState.Setting] = [:]) -> Mixer
     #expect(registry.existing("us.zoom.xos") == nil)
 }
 
-@Test func changingRewindDurationRestartsLiveTap() {
+@Test func changingRewindDurationRestartsLiveTapAndTemporaryMuteNeverSaves() {
     var state = allowedMixer()
     _ = state.handle(.setRewindApps(["us.zoom.xos"]))
     #expect(state.taps["us.zoom.xos"]?.rewindSeconds == AudioRewindBuffer.maximumSeconds)
     let resized = state.handle(.setRewindSeconds(10))
     #expect(resized == [.startTap("us.zoom.xos", .init(processes: [20], output: "speakers", gain: 1, playing: true,
                                                        rewind: true, rewindSeconds: 10))])
+    let muted = state.handle(.setTemporaryMuted(["com.apple.Music"]))
+    #expect(state.settings["com.apple.Music"] == nil)
+    #expect(state.isMuted("com.apple.Music"))
+    #expect(!muted.contains(where: { if case .save = $0 { true } else { false } }))
+    #expect(muted == [.startTap("com.apple.Music", .init(processes: [10], output: "speakers", gain: 0, playing: true,
+                                                         rewindSeconds: 10))])
+    let unmuted = state.handle(.setTemporaryMuted([]))
+    #expect(unmuted == [.stopTap("com.apple.Music")])
 }
 
 @Test func anAppsSliderSetsTheVolumeUpToTheNotchAndTheBoostPastIt() {

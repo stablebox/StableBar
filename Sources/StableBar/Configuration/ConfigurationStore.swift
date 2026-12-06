@@ -96,7 +96,8 @@ final class ConfigurationStore {
 
     func refreshContext(_ next: ConfigurationContext? = nil) {
         guard let store else { return }
-        let next = next ?? SystemContext.current(checking: store.profiles.filter(\.enabled))
+        var next = next ?? SystemContext.current(checking: store.profiles.filter(\.enabled))
+        next.autopilotProfiles = Autopilot.shared.profiles
         // A theme on trial brings profiles of its own.
         let reload = configurationLoader.profilesMayChange(from: context, to: next)
             || triedTheme?.loader.profilesMayChange(from: context, to: next) == true

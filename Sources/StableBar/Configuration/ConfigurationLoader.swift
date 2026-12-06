@@ -733,12 +733,13 @@ struct ConfigurationLoader: Sendable {
         for profile in profiles {
             guard names.insert(profile.name).inserted else { throw ThemeConfigurationError.duplicateProfile(profile.name) }
             if profile.configuration["packageSources"] != nil { throw PackageSourceError.inProfile(profile.name) }
+            if profile.configuration["autopilot"] != nil { throw ThemeConfigurationError.autopilotInProfile(profile.name) }
         }
         if let selected, !names.contains(selected) { throw ThemeConfigurationError.unknownProfile(selected) }
-        for profile in profiles where profile.enabled || profile.name == previewProfile {
+        for profile in profiles where profile.enabled || profile.name == previewProfile || context.autopilotProfiles.contains(profile.name) {
             // A theme's edits belong to its look, so they still apply while another profile is pinned.
             let matches = selected.map { $0 == profile.name || profile.when?.onlyTheme != nil && profile.when!.matches(context) }
-                ?? (profile.when?.matches(context) ?? true)
+                ?? (context.autopilotProfiles.contains(profile.name) || profile.enabled && profile.when?.matches(context) ?? true)
             if matches {
                 let source = layer.origins["profiles.\(profile.name).name"]!.inProfile(profile.name)
                 var origins = configurationOrigins(.object(profile.configuration), source: source)

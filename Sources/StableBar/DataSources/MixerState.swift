@@ -89,6 +89,8 @@ struct MixerState: StateMachine, Equatable {
         case setRewindApps(Set<String>)
         /// How many seconds a rewind buffer keeps.
         case setRewindSeconds(Double)
+        /// Non-persisted mutes claimed by transient callers such as Autopilot reflexes, never written to UserDefaults.
+        case setTemporaryMuted(Set<String>)
         /// The person asked for System Audio Recording, such as from Settings, without changing an app.
         case requestPermission
         /// The app's tap couldn't start or play as `Tap` planned: it plays as macOS does until its processes or its
@@ -125,6 +127,8 @@ struct MixerState: StateMachine, Equatable {
     /// The apps that keep their last seconds without their setting asking for it.
     private(set) var rewindApps: Set<String> = []
     private(set) var rewindSeconds = AudioRewindBuffer.maximumSeconds
+    /// Transient mutes held by Autopilot reflexes, kept separate from saved user preferences.
+    private(set) var temporaryMuted: Set<String> = []
     /// The taps that couldn't start, which aren't tried again as they were.
     private var failed: [String: Tap] = [:]
 
@@ -144,6 +148,9 @@ struct MixerState: StateMachine, Equatable {
 
     /// Whether the app keeps its last seconds now.
     func rewinds(_ id: String) -> Bool { settings[id]?.rewind == true || rewindApps.contains(id) }
+
+    /// Whether the app is muted by the user's choice or by a temporary reflex claim.
+    func isMuted(_ id: String) -> Bool { settings[id]?.muted == true || temporaryMuted.contains(id) }
 
     /// Whether the app's chosen output is gone, so it plays on the default output for now.
     func fallsBack(_ id: String) -> Bool {
@@ -169,6 +176,7 @@ struct MixerState: StateMachine, Equatable {
         case let .setDucking(ducked): self.ducked = ducked.mapValues { min(max($0, 0), 1) }
         case let .setRewindApps(apps): rewindApps = apps
         case let .setRewindSeconds(seconds): rewindSeconds = min(max(seconds, 1), AudioRewindBuffer.maximumSeconds)
+        case let .setTemporaryMuted(apps): temporaryMuted = apps
         case .requestPermission:
             guard permission == .unknown else { break }
             permission = .asking
@@ -239,10 +247,12 @@ struct MixerState: StateMachine, Equatable {
         var wanted: [String: Tap] = [:]
         for app in apps {
             let duck = ducked[app.id]
-            guard settings[app.id] != nil || duck != nil || rewindApps.contains(app.id) else { continue }
+            let tempMuted = temporaryMuted.contains(app.id)
+            guard settings[app.id] != nil || duck != nil || rewindApps.contains(app.id) || tempMuted else { continue }
             let setting = setting(app.id)
             let output = output(of: app.id) ?? defaultOutput
-            let tap = Tap(processes: app.processes, output: output, gain: setting.gain, playing: app.playing, duck: duck ?? 1,
+            let gain = tempMuted ? 0 : setting.gain
+            let tap = Tap(processes: app.processes, output: output, gain: gain, playing: app.playing, duck: duck ?? 1,
                           normalize: setting.normalize, rewind: rewinds(app.id), rewindSeconds: rewindSeconds)
             if let failed = failed[app.id], failed.processes == tap.processes, failed.output == tap.output { continue }
             wanted[app.id] = tap

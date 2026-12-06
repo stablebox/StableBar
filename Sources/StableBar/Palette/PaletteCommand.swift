@@ -5,7 +5,7 @@ import Foundation
 /// it does, by `id`.
 struct PaletteCommand: Identifiable, Equatable, Sendable {
     enum Kind: String, CaseIterable, Sendable {
-        case menu, menuBarItem, window, app, dockedApp, toggle, audio, popup, stableBar
+        case menu, menuBarItem, window, app, dockedApp, toggle, audio, popup, reflex, stableBar
 
         /// Shown beside a command that has no symbol of its own.
         var symbol: String {
@@ -18,6 +18,7 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
             case .toggle: "switch.2"
             case .audio: "speaker.wave.2"
             case .popup: "rectangle.portrait.and.arrow.forward"
+            case .reflex: "bolt.horizontal"
             case .stableBar: "menubar.dock.rectangle"
             }
         }

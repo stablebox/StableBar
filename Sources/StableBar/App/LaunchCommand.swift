@@ -47,6 +47,8 @@ enum LaunchCommand {
            StableBar [--config PATH] --palette [--open | --close]
            StableBar [--config PATH] --hud [RULE | --clear | --dismiss]
            StableBar [--config PATH] --shelf [--open | --close | --clear]
+           StableBar [--config PATH] --reflex [--status] | --reflex ID [--on | --off | --auto | --toggle]
+           StableBar [--config PATH] --sharing [on | off]
            StableBar [--config PATH] --packages | --inspect-package PATH | --install-package PATH|ID [--source SOURCE]
            StableBar --build-source PACKAGES OUT [--previous FILE] [--url URL --name NAME]
            StableBar [--config PATH] --enable-package ID VERSION [--persist]
@@ -145,6 +147,18 @@ enum LaunchCommand {
             let modes = ["--open": "open", "--close": "close", "--clear": "clear"]
             guard arguments.count == 1 || modes[arguments[1]] != nil else { throw CommandFailure(message: Self.usage) }
             self = .control(url, RuntimeRequest(action: .shelf, mode: arguments.dropFirst().first.flatMap { modes[$0] }))
+        case "--reflex" where arguments.count <= 3:
+            var rest = Array(arguments.dropFirst())
+            let mode = rest.last.flatMap { ["--on": "on", "--off": "off", "--auto": "auto", "--toggle": "toggle", "--status": "status"][$0] }
+            if mode != nil { rest.removeLast() }
+            guard rest.count <= 1, !(rest.first?.hasPrefix("--") ?? false), rest.isEmpty ? mode == nil || mode == "status" : mode != "status" else {
+                throw CommandFailure(message: Self.usage)
+            }
+            self = .control(url, RuntimeRequest(action: .reflex, id: rest.first, mode: rest.isEmpty ? nil : mode))
+        case "--sharing" where arguments.count <= 2:
+            let state = arguments.dropFirst().first
+            guard state == nil || state == "on" || state == "off" else { throw CommandFailure(message: Self.usage) }
+            self = .control(url, RuntimeRequest(action: .sharing, mode: state))
         case "--packages" where arguments.count == 1:
             self = .packages(url, "list", nil)
         case "--inspect-package" where arguments.count == 2:
