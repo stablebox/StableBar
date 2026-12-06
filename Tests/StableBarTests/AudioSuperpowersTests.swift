@@ -486,10 +486,24 @@ private func allowedMixer(settings: [String: MixerState.Setting] = [:]) -> Mixer
     }
 }
 
-@Test func labsShowsTheDuckingValuesTheMixerApplies() {
-    let applied = SoundSettings.applied(["level": .number(4), "fade": .number(-1), "hold": .number(90), "enabled": .bool(true)])
-    #expect(applied == ["level": .number(1), "fade": .number(0), "hold": .number(60), "enabled": .bool(true)])
-    #expect(SoundSettings.applied(["level": .number(0.3)]) == ["level": .number(0.3)])
+@MainActor @Test func labsShowsTheDuckingValuesTheMixerApplies() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let url = directory.appending(path: "config.json")
+    try Data(#"{"audio":{"ducking":{"level":4,"hold":90}},"widgets":[{"id":"a","type":"text","position":"left","text":"A"}]}"#.utf8)
+        .write(to: url)
+    let store = BarStore(configurationURL: url, themesDirectory: nil, customizationSaveDelay: .zero)
+    defer {
+        store.stop()
+        try? FileManager.default.removeItem(at: directory)
+    }
+    store.configurationStore.reloadConfiguration()
+    let ducking = StyleFields(store: store, path: "audio.ducking", values: ["level": .number(4), "hold": .number(90)],
+                              set: { _ in }, unset: { _ in })
+    #expect(ducking.numberBinding("level", default: 0.15, clampedTo: 0...1).wrappedValue == 1)
+    #expect(ducking.numberBinding("hold", default: 1.5, clampedTo: 0...60).wrappedValue == 60)
+    // A control that doesn't clamp still shows what the file says.
+    #expect(ducking.numberBinding("hold", default: 1.5).wrappedValue == 90)
 }
 
 @Test func theVolumeSliderSpeaksThePercentItShows() {

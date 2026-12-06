@@ -68,7 +68,7 @@ struct SoundSettings: View {
     var body: some View {
         let audio = (try? store.effectiveDocument["audio"]?.decoded([String: ConfigurationValue].self)) ?? [:]
         let ducking = StyleFields(store: store, path: "audio.ducking",
-                                  values: Self.applied((try? audio["ducking"]?.decoded([String: ConfigurationValue].self)) ?? [:]),
+                                  values: (try? audio["ducking"]?.decoded([String: ConfigurationValue].self)) ?? [:],
                                   set: { values in
                                       editor.change(ConfigurationEdit(action: .audio, properties: ["ducking": .object(values)]))
                                       // A configuration file never asks for the permission, so turning ducking on here does.
@@ -77,21 +77,12 @@ struct SoundSettings: View {
                                   unset: { editor.change(ConfigurationEdit(action: .unset, properties: ["audio": .object(["ducking": .object($0)])])) })
         ducking.toggle("Duck music", "enabled", default: false,
                        hint: "Lowers music apps while a call app plays or an app uses the microphone. It needs System Audio Recording.")
-        ducking.percentage("Ducked volume", "level", default: 0.15)
+        // The mixer clamps these as `DuckingRule` decodes them, so the controls show what it applies.
+        ducking.percentage("Ducked volume", "level", default: 0.15, clamped: true)
         ducking.number("Fade", "fade", default: 0.4, in: 0...10, step: 0.1, unit: "s",
-                       hint: "How long the music takes to go down and to come back.")
+                       hint: "How long the music takes to go down and to come back.", clamped: true)
         ducking.toggle("Duck for the microphone", "microphone", default: true)
         ducking.number("Wait before coming back", "hold", default: 1.5, in: 0...60, step: 0.5, unit: "s",
-                       hint: "So a pause in a conversation doesn’t bring the music back.")
-    }
-
-    /// The ducking values as the mixer applies them, within the ranges `DuckingRule` keeps them to.
-    static func applied(_ values: [String: ConfigurationValue]) -> [String: ConfigurationValue] {
-        var values = values
-        for (key, range) in [("level", 0.0...1), ("fade", 0...10), ("hold", 0...60)] {
-            guard case let .number(value)? = values[key] else { continue }
-            values[key] = .number(min(max(value, range.lowerBound), range.upperBound))
-        }
-        return values
+                       hint: "So a pause in a conversation doesn’t bring the music back.", clamped: true)
     }
 }

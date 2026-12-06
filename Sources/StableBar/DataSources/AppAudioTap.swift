@@ -63,7 +63,7 @@ final class AppAudioTap: @unchecked Sendable {
             try check(AudioHardwareCreateAggregateDevice(device as CFDictionary, &aggregate), "open the app’s output")
             sampleRate = Self.nominalSampleRate(of: aggregate) ?? 48_000
             var rate = Self.rateAddress
-            AudioObjectAddPropertyListenerBlock(aggregate, &rate, Self.listenerQueue, rateListener)
+            try check(AudioObjectAddPropertyListenerBlock(aggregate, &rate, Self.listenerQueue, rateListener), "follow the output’s rate")
             parameters.duckStep = AudioDSP.smoothing(seconds: fade / 4, sampleRate: Float(sampleRate))
             var dsp = AudioDSP(sampleRate: sampleRate, gain: plan.gain)
             if replaces { dsp.duck = Float(plan.duck) }
