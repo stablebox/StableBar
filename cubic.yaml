@@ -21,6 +21,17 @@ reviews:
         and the docs page and examples. Point out any surface this change leaves out.
       include:
         - Sources/**
+    - name: Make it feel physical
+      description: >-
+        Interactions follow "Make it feel physical" in AGENTS.md. Point out a drag, hover or change
+        of state this pull request adds or changes that jumps or pops instead of moving, a drop
+        target that reacts only once the pointer is exactly on it, a dragged item that doesn't lift
+        or doesn't glide back on cancel, a fixed-length animation for motion the user drives where a
+        spring belongs, motion that restarts when interrupted, and motion that ignores Reduce Motion
+        or drops the cue under it. Point out work the user waits for that shows no progress, and a
+        failure reported only in the log. Don't ask for motion on changes the user doesn't see.
+      include:
+        - Sources/**
     - name: Tests
       description: >-
         Most tests run on the main actor, in parallel. A test that bounds main-actor scheduling
