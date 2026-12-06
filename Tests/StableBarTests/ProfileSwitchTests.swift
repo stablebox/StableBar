@@ -119,3 +119,80 @@ private func composed() throws -> (Configuration, ConfigurationLoader) {
     #expect(store.activeProfiles == ["Code"])
     #expect(store.configuration?.bar.height == 40)
 }
+
+private func codeProfile(height: Int) -> String {
+    #"{"bar":{"height":\#(height)},"widgets":[],"profiles":[{"name":"Code","when":{"app":"com.example.code"},"configuration":{"bar":{"margin":3}}}]}"#
+}
+
+/// A file change the watcher reports just before a switch back to an app reaches the bar.
+@Test @MainActor func aFileChangeReachesTheBarWhenTheAppSwitchesBeforeItsReload() async throws {
+    let fixture = try ThemeGalleryFixture(codeProfile(height: 30))
+    defer { fixture.close() }
+    let store = BarStore(configurationURL: fixture.url, themesDirectory: fixture.themes)
+    defer { store.stop() }
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.mail"))
+    store.configurationStore.reloadConfiguration()
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.code"))
+    try fixture.write(codeProfile(height: 40), to: fixture.url)
+    store.configurationStore.scheduleReload()
+    let reload = try #require(store.configurationStore.reloadTask)
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.notes"))
+    await reload.value
+    #expect(store.activeProfiles.isEmpty)
+    #expect(store.configuration?.bar.height == 40)
+}
+
+/// Switching back to profiles read before reads no file, so a change the watcher hasn't reported yet still reaches it.
+@Test @MainActor func switchingBackToProfilesReadBeforeKeepsWatchingTheFiles() throws {
+    let fixture = try ThemeGalleryFixture(codeProfile(height: 30))
+    defer { fixture.close() }
+    let store = BarStore(configurationURL: fixture.url, themesDirectory: fixture.themes)
+    defer { store.stop() }
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.mail"))
+    store.configurationStore.reloadConfiguration()
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.code"))
+    let generation = store.configurationStore.configurationWatcher.generation
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.notes"))
+    #expect(store.activeProfiles.isEmpty)
+    #expect(store.configurationStore.configurationWatcher.generation == generation)
+}
+
+private let mailProfile = #"{"profiles":[{"name":"Mail","when":{"app":"com.example.mail"},"configuration":{"bar":{"height":32}}}]}"#
+
+/// A screen's own theme can bring a profile for an app that no shared profile names.
+@Test @MainActor func aScreensOwnThemeFollowsTheAppInFront() throws {
+    let fixture = try ThemeGalleryFixture(#"""
+    {"screens":{"laptop":{"theme":{"id":"test-theme","version":"1"}}},"bar":{"height":40},"widgets":[]}
+    """#)
+    defer { fixture.close() }
+    _ = try fixture.theme(mailProfile)
+    let store = BarStore(configurationURL: fixture.url, themesDirectory: fixture.themes)
+    defer { store.stop() }
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.notes"))
+    store.configurationStore.reloadConfiguration()
+    #expect(store.configurationError == nil)
+    #expect(store.configuration?.screenLooks["laptop"]?.bar.height == 40)
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.mail"))
+    #expect(store.configuration?.screenLooks["laptop"]?.bar.height == 32)
+    #expect(store.configuration?.bar.height == 40)
+}
+
+/// A theme on trial can bring a profile for an app that the saved configuration doesn't name.
+@Test @MainActor func aThemeOnTrialFollowsTheAppInFront() throws {
+    let fixture = try ThemeGalleryFixture(#"{"bar":{"height":40},"widgets":[]}"#)
+    defer { fixture.close() }
+    let choice = try fixture.theme(mailProfile)
+    let store = BarStore(configurationURL: fixture.url, themesDirectory: fixture.themes, customizationSaveDelay: .zero)
+    defer { store.stop() }
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.notes"))
+    store.configurationStore.reloadConfiguration()
+    try store.configurationStore.tryTheme(choice)
+    #expect(store.configuration?.bar.height == 40)
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.mail"))
+    #expect(store.activeProfiles == ["Mail"])
+    #expect(store.configuration?.bar.height == 32)
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.notes"))
+    #expect(store.configuration?.bar.height == 40)
+    store.configurationStore.endThemeTrial()
+    #expect(store.activeProfiles.isEmpty)
+}

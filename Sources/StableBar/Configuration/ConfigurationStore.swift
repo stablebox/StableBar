@@ -25,7 +25,7 @@ final class ConfigurationStore {
     var configurationLoader = ConfigurationLoader()
     // A trial changes the displayed composition, never the saved or command-line edits.
     private var normalComposition: (configuration: Configuration, loader: ConfigurationLoader)?
-    private var triedTheme: (choice: ThemeChoice, edits: [ConfigurationEdit])?
+    private var triedTheme: (choice: ThemeChoice, edits: [ConfigurationEdit], loader: ConfigurationLoader)?
     /// Reading the configuration takes a moment on the main thread, too long for every app that comes forward.
     @ObservationIgnored private var compositions = ProfileCompositions()
     let configurationWatcher = ConfigurationWatcher()
@@ -97,12 +97,16 @@ final class ConfigurationStore {
     func refreshContext(_ next: ConfigurationContext? = nil) {
         guard let store else { return }
         let next = next ?? SystemContext.current(checking: store.profiles.filter(\.enabled))
+        // A theme on trial brings profiles of its own.
         let reload = configurationLoader.profilesMayChange(from: context, to: next)
+            || triedTheme?.loader.profilesMayChange(from: context, to: next) == true
         context = next
         if reload { readConfiguration(leavingEditMode: false, profilesChange: true) }
     }
 
     func scheduleReload() {
+        // What was read before the change is out of date, also for a switch that comes before the reload.
+        compositions.forget()
         reloadTask?.cancel()
         let generation = configurationWatcher.generation
         reloadTask = Task {
@@ -126,16 +130,18 @@ final class ConfigurationStore {
     private func readConfiguration(leavingEditMode: Bool, profilesChange: Bool = false) {
         guard let store else { return }
         if leavingEditMode { store.barEditing.end() }
-        defer { configurationWatcher.watch(configurationLoader.dependencies) }
         // Only another context can show what was read before; anything else reads the files again.
         if !profilesChange { compositions.forget() }
         customizationPreview = nil
         store.customizationHistory.checkForExternalChanges()
-        if profilesChange, customizationEdits.isEmpty, sessionEdits.isEmpty, let composed = compositions.composition(for: context) {
+        // This reads no file, so it leaves the watcher alone: watching again drops a change on its way and its reload.
+        if profilesChange, customizationEdits.isEmpty, sessionEdits.isEmpty, let composed = compositions.composition(for: context),
+           composed.loader.dependencies == configurationLoader.dependencies {
             configurationLoader = composed.loader
             apply(composed.configuration, profilesChange: true)
             return
         }
+        defer { configurationWatcher.watch(configurationLoader.dependencies) }
         do {
             let base = try configurationLoader.load(configurationURL, context: context)
             let next: Configuration
@@ -488,6 +494,7 @@ final class ConfigurationStore {
         if let triedTheme {
             do {
                 let (preview, loader) = try configurationTryingTheme(triedTheme.choice, edits: triedTheme.edits)
+                self.triedTheme?.loader = loader
                 store.display(preview, loader: loader, profilesChange: profilesChange)
             } catch { store.configurationError = errorMessage(error) }
         } else {
@@ -570,7 +577,7 @@ final class ConfigurationStore {
         }
         store.pendingLinks.theme?.noteThemeChoice()
         let (next, loader) = try configurationTryingTheme(choice, edits: edits)
-        triedTheme = (choice, edits)
+        triedTheme = (choice, edits, loader)
         store.display(next, loader: loader)
     }
 

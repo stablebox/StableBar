@@ -549,6 +549,8 @@ struct ConfigurationLoader: Sendable {
     private(set) var profileContext = ConfigurationContext()
     private(set) var templates: [String: [String: ConfigurationValue]] = [:]
     private(set) var screenDocuments: [String: [String: ConfigurationValue]] = [:]
+    /// The profiles of each screen with its own look, whose theme can bring profiles of its own.
+    private var screenProfiles: [(pinned: String?, profiles: [ConfigurationProfile])] = []
     private var packageBoundaries: [String: URL] = [:]
     private(set) var packageNames: [String: String] = [:]
     private(set) var packageIDs: [String: String] = [:]
@@ -567,18 +569,19 @@ struct ConfigurationLoader: Sendable {
         return "This configuration was written for StableBar \(newerVersion), so \(appVersion) skips \(listed). Update StableBar to use them."
     }
 
-    /// Whether `old` and `new` can match different profiles. The app in front and the connected screens tell them apart
-    /// only when an enabled profile names an app or a screen that one has and the other hasn't, and a pinned profile
-    /// matches whatever is in front; any other change can.
+    /// Whether `old` and `new` can match different profiles, the shared bar's or a screen's own. The app in front and
+    /// the connected screens tell them apart only when an enabled profile names an app or a screen that one has and the
+    /// other hasn't, and a pinned profile matches whatever is in front; any other change can.
     func profilesMayChange(from old: ConfigurationContext, to new: ConfigurationContext) -> Bool {
         var alike = new
         (alike.app, alike.displays) = (old.app, old.displays)
         guard alike == old else { return true }
-        guard pinnedProfile == nil else { return false }
-        return profiles.contains { profile in
-            guard profile.enabled, let when = profile.when else { return false }
-            return when.appList.map { $0.contains(old.app) != $0.contains(new.app) } == true
-                || when.display.map { old.displays.contains($0) != new.displays.contains($0) } == true
+        return ([(pinnedProfile, profiles)] + screenProfiles).contains { pinned, profiles in
+            pinned == nil && profiles.contains { profile in
+                guard profile.enabled, let when = profile.when else { return false }
+                return when.appList.map { $0.contains(old.app) != $0.contains(new.app) } == true
+                    || when.display.map { old.displays.contains($0) != new.displays.contains($0) } == true
+            }
         }
     }
 
@@ -592,12 +595,14 @@ struct ConfigurationLoader: Sendable {
                 configuration.providers[name]!.hosts = loader.origins["providers.\(name).url"].flatMap { loader.packageHosts[$0.file] }
             }
             loader.screenDocuments = [:]
+            loader.screenProfiles = []
             for kind in configuration.screensWithOwnLook {
                 var screenLoader = loader
                 let document = try screenLoader.compose(url, data: data, context: context, previewTheme: previewTheme, screen: kind)
                 do { configuration.screenLooks[kind.rawValue] = try ConfigurationValue.object(document).decoded(Configuration.self) }
                 catch { throw CommandFailure(message: "screens.\(kind.rawValue): \(errorMessage(error))") }
                 loader.screenDocuments[kind.rawValue] = document
+                loader.screenProfiles.append((screenLoader.pinnedProfile, screenLoader.profiles))
                 loader.dependencies.formUnion(screenLoader.dependencies)
             }
             return configuration
