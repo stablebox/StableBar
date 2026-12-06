@@ -81,7 +81,8 @@ final class DockStation {
     func dock(_ app: String, into station: String) throws -> Bool {
         guard let store, let apps = store.configuration?.widgets.first(where: { $0.id == station })?.dockedApps,
               let next = DockStationEdits.adding(app, to: apps) else { return false }
-        try store.customizationHistory.change(DockStationEdits.edit(station: station, apps: next, in: store.effectiveDocument))
+        // Saved before it returns, unlike a single edit's delayed save, so a file that can't be written fails here.
+        try store.customizationHistory.change([DockStationEdits.edit(station: station, apps: next, in: store.effectiveDocument)])
         return true
     }
 
@@ -89,8 +90,8 @@ final class DockStation {
     func undock(_ app: String, from station: String) -> Bool {
         guard let store, let apps = store.configuration?.widgets.first(where: { $0.id == station })?.dockedApps else { return false }
         do {
-            try store.customizationHistory.change(DockStationEdits.edit(station: station, apps: DockStationEdits.removing(app, from: apps),
-                                                                        in: store.effectiveDocument))
+            try store.customizationHistory.change([DockStationEdits.edit(station: station, apps: DockStationEdits.removing(app, from: apps),
+                                                                         in: store.effectiveDocument)])
             return true
         } catch {
             FeedbackToast.shared.show("Couldn’t undock the app", detail: errorMessage(error), symbol: "exclamationmark.triangle.fill", tone: .warning)

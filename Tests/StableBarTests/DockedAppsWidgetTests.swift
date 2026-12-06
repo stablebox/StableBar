@@ -182,6 +182,25 @@ private func docked(_ apps: String) throws -> Configuration {
     #expect(store.configuration?.widgets.first?.dockedApps?.map(\.app) == ["com.apple.Notes", "com.apple.Terminal"])
 }
 
+@MainActor @Test func dockingAndUndockingSaveTheStationBeforeTheyReturn() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let url = directory.appending(path: "config.json")
+    try Data(#"{"widgets":[{"id":"dock","type":"dockedApp","position":"right","apps":[{"app":"com.apple.Notes"}]}]}"#.utf8).write(to: url)
+    let store = BarStore(configurationURL: url, themesDirectory: nil, customizationSaveDelay: .seconds(60))
+    defer {
+        store.stop()
+        try? FileManager.default.removeItem(at: directory)
+    }
+    store.configurationStore.reloadConfiguration()
+    let station = DockStation()
+    station.store = store
+    #expect(try station.dock("com.apple.Terminal", into: "dock"))
+    #expect(try String(contentsOf: url, encoding: .utf8).contains("com.apple.Terminal"), "Docking hides the app, so it's saved first.")
+    #expect(station.undock("com.apple.Notes", from: "dock"))
+    #expect(try !String(contentsOf: url, encoding: .utf8).contains("com.apple.Notes"))
+}
+
 @Test func dockingIntoAStationThatUsesDockClearsIt() throws {
     func document(_ dock: ConfigurationValue) -> [String: ConfigurationValue] {
         ["widgets": .array([.object(["id": .string("dock"), "type": .string("dockedApp"), "dock": dock])])]
