@@ -215,6 +215,7 @@ final class DockedApps {
                 }
                 let mainHeight = NSScreen.screens.first?.frame.height ?? 0
                 let frame = Self.frameDuration
+                for (other, machine) in machines where other != id && machine.isOvertaken(by: placement) { send(.tuck, to: other) }
                 let swaps = machines.contains { $0.key != id && $0.value.givesWay(to: placement) }
                 reveals[id] = Task { [weak self] in
                     let result = await Self.reveal(settings, at: placement, screen: screen, atBottom: atBottom,
@@ -549,14 +550,15 @@ final class DockedApps {
     }
 
     /// Hides `id` as soon as the docked app `pid`, coming out at `placement`, shows its window, so one window replaces
-    /// the other without the desktop showing between them. A click on `id` meanwhile cancels it.
+    /// the other without the desktop showing between them. A click on `id` meanwhile cancels it. An app that shows no
+    /// window has nothing to cover `id`, which then slides back as it would for any other app.
     private func swapOut(_ id: String, for pid: pid_t, at placement: DockedAppPlacement) {
         tucks[id]?.cancel()
         tucks[id] = Task { [weak self] in
-            _ = await Self.showsWindow(pid: pid)
+            let covered = await Self.showsWindow(pid: pid)
             guard !Task.isCancelled, let self, self.machines[id]?.givesWay(to: placement) == true else { return }
             self.tucks[id] = nil
-            self.send(.forceTuck, to: id)
+            self.send(covered ? .forceTuck : .tuck, to: id)
         }
     }
 

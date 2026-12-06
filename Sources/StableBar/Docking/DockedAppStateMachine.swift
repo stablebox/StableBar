@@ -72,6 +72,13 @@ struct DockedAppStateMachine: StateMachine, Equatable {
         return out.display == placement.display
     }
 
+    /// Whether a docked app starting to come out at `placement` sends this one back: it's still coming out on the same
+    /// display and would tuck once the other comes forward, so the latest click wins.
+    func isOvertaken(by placement: DockedAppPlacement) -> Bool {
+        guard settings.autoTuck, case let .revealing(out) = mode else { return false }
+        return out.display == placement.display
+    }
+
     mutating func handle(_ event: Event) -> [Effect] {
         switch event {
         case let .toggle(placement):

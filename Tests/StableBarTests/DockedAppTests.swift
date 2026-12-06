@@ -62,6 +62,19 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
     #expect(!revealed(DockedAppSettings(app: "com.apple.Notes", autoTuck: false)).givesWay(to: here))
 }
 
+@Test func anAppStillComingOutGoesBackWhenAnotherStartsOnTheSameDisplay() {
+    var machine = DockedAppStateMachine(settings: notes)
+    #expect(!machine.isOvertaken(by: here))
+    _ = machine.handle(.toggle(here))
+    #expect(machine.isOvertaken(by: here) && !machine.isOvertaken(by: there))
+    #expect(machine.handle(.tuck) == [.tuck(notes, immediate: false)])
+    #expect(!machine.isOvertaken(by: here))
+    #expect(!revealed().isOvertaken(by: here))
+    var stays = DockedAppStateMachine(settings: DockedAppSettings(app: "com.apple.Notes", autoTuck: false))
+    _ = stays.handle(.toggle(here))
+    #expect(!stays.isOvertaken(by: here))
+}
+
 @Test func anotherAppInFrontTucksTheAppUnlessAutoTuckIsOff() {
     var machine = revealed()
     #expect(machine.handle(.appActivated(isDockedApp: true)).isEmpty)
