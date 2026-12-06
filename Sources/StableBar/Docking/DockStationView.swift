@@ -136,6 +136,8 @@ private struct DockStationTile: View {
         let drag = DockStation.shared.iconDrag.flatMap { $0.entry == entry && $0.display == display ? $0 : nil }
         let gone = drag?.torn == true || DockStation.shared.leaving == entry
         let pull = drag.map { DockedAppDragStateMachine.pull(distance: hypot($0.translation.width, $0.translation.height)) } ?? 0
+        let badges = store.configuration?.dockedAppBadges
+        let badge = badges == nil ? nil : DockedApps.bundleID(settings).flatMap { store.workspaceStore.dockBadges.labels[$0] }
         Button {
             if store.barEditing.allowsWidgetActions { docked.toggle(entry, anchor: anchor) }
         } label: {
@@ -145,6 +147,11 @@ private struct DockStationTile: View {
                 .frame(width: metrics.icon, height: metrics.icon)
                 .saturation(open ? 1 : 0.75)
                 .opacity(open ? 1 : 0.46)
+                .overlay(alignment: .topTrailing) {
+                    if let badges, let badge {
+                        DockBadge(style: badges, label: badge, iconHeight: metrics.icon).offset(x: 2, y: -2)
+                    }
+                }
                 .frame(width: metrics.tile, height: metrics.tile)
         }
         .buttonStyle(DockStationTileStyle(out: out, hovered: hovered && drag == nil, appearance: appearance, metrics: metrics,
@@ -200,7 +207,8 @@ private struct DockStationTile: View {
             WidgetContextMenu(widget: station, store: store, display: display, dividerAbove: store.barEditing.allowsWidgetActions)
         }
         .accessibilityLabel(name)
-        .accessibilityValue(out ? "Out" : open ? "Tucked away" : "Not open")
+        .accessibilityValue([out ? "Out" : open ? "Tucked away" : "Not open", badge.map { "Badge \($0)" }].compactMap(\.self)
+            .joined(separator: ", "))
         .accessibilityHint(out ? "Tucks the window away" : "Slides the window out")
         .accessibilityAction(named: "Undock \(name)") {
             if store.barEditing.allowsWidgetActions { DockStation.shared.undock(settings.app, from: station.id) }

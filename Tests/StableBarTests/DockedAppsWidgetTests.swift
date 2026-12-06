@@ -189,3 +189,25 @@ private func docked(_ apps: String) throws -> Configuration {
     // The size is written as the configuration keeps it, and decodes back.
     #expect(resized[1].configurationValue == .object(["app": .string("com.apple.Terminal"), "width": .number(1024), "height": .number(480)]))
 }
+
+@Test func dockedAppsShowBadgesAsTheWorkspaceWidgetDoes() throws {
+    func configuration(_ workspace: String, apps: String = #"[{"app":"com.apple.Notes"}]"#) throws -> Configuration {
+        try JSONDecoder().decode(Configuration.self, from: Data(#"""
+            {"widgets":[{"id":"spaces","type":"workspaces","position":"left"\#(workspace)},
+                        {"id":"dock","type":"dockedApp","position":"center","apps":\#(apps)}]}
+            """#.utf8))
+    }
+    let dots = try configuration(#","workspace":{"badges":"dot","showApps":false}"#)
+    #expect(dots.dockedAppBadges == .dot)
+    // A workspace widget without app icons still says how badges look, and the docked apps need them read.
+    #expect(dots.showsDockBadges)
+    #expect(try configuration("").dockedAppBadges == nil)
+    #expect(try !configuration("").showsDockBadges)
+    #expect(try !configuration(#","workspace":{"badges":"count","showApps":false}"#, apps: "[]").showsDockBadges)
+}
+
+@MainActor @Test func theDockedAppsListTheBundleIDsTheWorkspaceWidgetsLeaveOut() throws {
+    let widgets = try docked(#","apps":[{"app":"com.apple.Terminal"},{"app":"com.apple.Notes"},{"app":"/Applications/Missing.app"}]"#).widgets
+    // An app docked by a path that isn't there has no bundle ID to leave out.
+    #expect(DockedApps(sample: widgets, open: [], revealed: []).bundleIDs == ["com.apple.Notes", "com.apple.Terminal"])
+}

@@ -25,7 +25,7 @@ struct WorkspaceView: View {
             showEmpty: configuration?.showEmpty == true
                 || (workspaceStore.source.supportsWindowMoves
                     && (workspaceStore.windowDrag.active != nil || workspaceStore.windowDrag.isSettling)),
-            hideApps: configuration?.hideApps ?? [], hideWorkspaces: configuration?.hideWorkspaces ?? [],
+            hideApps: (configuration?.hideApps ?? []) + DockedApps.shared.bundleIDs, hideWorkspaces: configuration?.hideWorkspaces ?? [],
             order: configuration?.order ?? [])
         let indicator = configuration?.indicator ?? .background
         HStack(spacing: appearance.spacing) {
