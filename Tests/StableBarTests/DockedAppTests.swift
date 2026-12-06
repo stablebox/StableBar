@@ -242,6 +242,12 @@ private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)
     #expect(AeroSpaceDocking.Window.pick(in: "14325\t8\th_tiles\tNotes", title: "Notes – 27 notes")?.id == 14325,
             "An app's only window is the one, whatever its title.")
     #expect(AeroSpaceDocking.Window.pick(in: "", title: nil) == nil)
+    #expect(AeroSpaceDocking.Window.pick(in: "1\t8\tfloating\tNotes\n2\t8\th_tiles\tNotes", title: "Notes") == nil,
+            "Either window of two with the same title may be the one.")
+    #expect(AeroSpaceDocking.Window.pick(in: "1\t8\tfloating\t\n2\t8\th_tiles\t", title: "")?.id == 1)
+    #expect(AeroSpaceDocking.Window(id: 1, workspace: "8", layout: "h_tiles", title: "").isTiled)
+    #expect(AeroSpaceDocking.Window(id: 1, workspace: "8", layout: "v_accordion", title: "").isTiled)
+    #expect(!AeroSpaceDocking.Window(id: 1, workspace: "8", layout: "floating", title: "").isTiled)
     let hidden = AeroSpaceDocking.Window(id: 1, workspace: "8", layout: "macos_native_window_of_hidden_app", title: "")
     #expect(hidden.isOfHiddenApp && !hidden.canFloat)
     #expect(!AeroSpaceDocking.Window(id: 1, workspace: "8", layout: "macos_native_fullscreen", title: "").canFloat)
@@ -256,5 +262,4 @@ private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)
         ["layout", "--window-id", "14325", "floating"],
         ["move-node-to-workspace", "--window-id", "14325", "--", "3"],
     ])
-    #expect(AeroSpaceDocking.commands(window: 14325, workspace: nil) == [["layout", "--window-id", "14325", "floating"]])
 }

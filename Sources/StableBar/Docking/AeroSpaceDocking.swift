@@ -22,7 +22,7 @@ enum AeroSpaceDocking {
         guard let executable = executable() else { return true }
         guard let window = try? await window(pid: pid, title: title, executable: executable),
               let target = try? await workspace(screen: screen, executable: executable) else { return false }
-        return floated[window.id] == target && window.workspace == target
+        return floated[window.id] == target && window.workspace == target && !window.isTiled
     }
 
     /// Prepares the app's window that Accessibility docks, `title` picking it among the app's windows, for the screen
@@ -33,11 +33,12 @@ enum AeroSpaceDocking {
         do {
             guard let window = try await window(pid: pid, title: title, executable: executable), !window.isOfHiddenApp else { return .notYet }
             guard window.canFloat else { return .ready }
-            let target = try await workspace(screen: screen, executable: executable)
+            // A screen AeroSpace doesn't list yet, such as one just connected, would leave the window on its own workspace.
+            guard let target = try await workspace(screen: screen, executable: executable) else { return .notYet }
             for arguments in commands(window: window.id, workspace: target) {
                 _ = try await runCommand(executable, arguments: arguments)
             }
-            floated[window.id] = target ?? window.workspace
+            floated[window.id] = target
         } catch {}
         return .ready
     }
@@ -71,17 +72,21 @@ enum AeroSpaceDocking {
         var isOfHiddenApp: Bool { layout.hasSuffix("hidden_app") }
         /// AeroSpace won't change the layout of a minimized or full-screen window.
         var canFloat: Bool { !layout.hasPrefix("macos_native") }
+        /// Laid out in a tile, as AeroSpace can put a window StableBar floated back.
+        var isTiled: Bool { layout.hasSuffix("_tiles") || layout.hasSuffix("_accordion") }
 
         /// The window titled `title`, as Accessibility names the one it moves. Without a match, the app's only window, or
-        /// the first when Accessibility named none; nil when another of several windows may be the one, so the caller
-        /// asks again once the titles agree.
+        /// the first when Accessibility named none; nil when another of several windows may be the one, such as two
+        /// with that title, so the caller asks again once the titles agree.
         static func pick(in list: String, title: String?) -> Window? {
             let windows = list.split(separator: "\n").compactMap { line -> Window? in
                 let fields = line.split(separator: "\t", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
                 guard fields.count >= 3, let id = Int(fields[0]) else { return nil }
                 return Window(id: id, workspace: fields[1], layout: fields[2], title: fields.count > 3 ? fields[3] : "")
             }
-            if let match = windows.first(where: { $0.title == title }) { return match }
+            let matches = windows.filter { $0.title == title }
+            if matches.count == 1 || matches.count > 1 && title?.isEmpty != false { return matches.first }
+            if !matches.isEmpty { return nil }
             return windows.count == 1 || title?.isEmpty != false ? windows.first : nil
         }
     }
@@ -95,9 +100,7 @@ enum AeroSpaceDocking {
     }
 
     /// Floats the window first, so moving it never puts it into the target workspace's tiling.
-    nonisolated static func commands(window: Int, workspace: String?) -> [[String]] {
-        let float = ["layout", "--window-id", String(window), "floating"]
-        guard let workspace else { return [float] }
-        return [float, ["move-node-to-workspace", "--window-id", String(window), "--", workspace]]
+    nonisolated static func commands(window: Int, workspace: String) -> [[String]] {
+        [["layout", "--window-id", String(window), "floating"], ["move-node-to-workspace", "--window-id", String(window), "--", workspace]]
     }
 }
