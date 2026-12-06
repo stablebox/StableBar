@@ -75,11 +75,14 @@ final class DockStation {
 
     // MARK: Docking
 
-    /// Adds the app with bundle ID or path `app` to the end of `station`, unless it's there already.
-    func dock(_ app: String, into station: String) throws {
+    /// Adds the app with bundle ID or path `app` to the end of `station`, unless it's there already. False when it
+    /// added nothing.
+    @discardableResult
+    func dock(_ app: String, into station: String) throws -> Bool {
         guard let store, let apps = store.configuration?.widgets.first(where: { $0.id == station })?.dockedApps,
-              let next = DockStationEdits.adding(app, to: apps) else { return }
+              let next = DockStationEdits.adding(app, to: apps) else { return false }
         try store.customizationHistory.change(DockStationEdits.edit(station: station, apps: next, in: store.effectiveDocument))
+        return true
     }
 
     @discardableResult
@@ -118,7 +121,8 @@ final class DockStation {
         guard !Self.docks(apps, pid: window.pid) else { return }
         let bar = bays[station]?.lazy.compactMap(\.view?.window).first
         do {
-            try dock(id, into: station)
+            // Another copy of an app the station docks already, such as one with the same bundle ID, stays out.
+            guard try dock(id, into: station) else { return }
         } catch {
             FeedbackToast.shared.show("Couldn’t dock the app", detail: errorMessage(error), symbol: "exclamationmark.triangle.fill",
                                       tone: .warning, bar: bar)
@@ -246,6 +250,8 @@ final class DockStation {
     private func mouse(_ type: NSEvent.EventType, at location: CGPoint) {
         switch type {
         case .leftMouseDown:
+            // A bar being edited only rearranges its stations.
+            guard store?.barEditing.allowsWidgetActions != false else { return }
             pressLocation = location
             lastFrameCheck = nil
             perform(machine.handle(.pressed))
@@ -263,7 +269,8 @@ final class DockStation {
             }
             if case .moving = machine.mode { perform(machine.handle(.pointer(over: stationTaking(at: location)))) }
         case .leftMouseUp:
-            // The release can land off the station the last drag event was over.
+            // A window let go of before its first frame check, or off the station the last drag event was over.
+            if case let .watching(window) = machine.mode { perform(machine.handle(.windowFrame(Self.frame(of: window.id)))) }
             if case .moving = machine.mode { perform(machine.handle(.pointer(over: stationTaking(at: location)))) }
             perform(machine.handle(.released))
         default:
@@ -296,21 +303,28 @@ final class DockStation {
 
     /// The station under `location` that would dock the dragged window's app.
     private func stationTaking(at location: CGPoint) -> String? {
-        station(at: location).flatMap { declining.contains($0) ? nil : $0 }
+        stations(at: location).first { !declining.contains($0) }
     }
 
-    /// The station whose bay is under `location`, in AppKit's screen coordinates, taking the bar's whole height so the
-    /// pointer can rest on the screen's edge.
     private func station(at location: CGPoint) -> String? {
+        stations(at: location).first
+    }
+
+    /// The stations whose bays are under `location`, in AppKit's screen coordinates, taking the bar's whole height so
+    /// the pointer can rest on the screen's edge. A bay under the pointer comes first, then the nearest whose margin
+    /// is, since two bays' margins can overlap.
+    private func stations(at location: CGPoint) -> [String] {
+        var hits: [(station: String, distance: CGFloat)] = []
         for (station, views) in bays {
             for view in views.compactMap(\.view) {
-                guard let window = view.window, window.isVisible else { continue }
+                guard let window = view.window, window.isVisible, location.y >= window.frame.minY, location.y < window.frame.maxY
+                else { continue }
                 let bay = window.convertToScreen(view.convert(view.bounds, to: nil))
-                let target = CGRect(x: bay.minX - 6, y: window.frame.minY, width: bay.width + 12, height: window.frame.height)
-                if target.contains(location) { return station }
+                let distance = max(bay.minX - location.x, location.x - bay.maxX, 0)
+                if distance <= 6 { hits.append((station, distance)) }
             }
         }
-        return nil
+        return hits.sorted { ($0.distance, $0.station) < ($1.distance, $1.station) }.map(\.station)
     }
 
     /// Another app's window under `location`, in AppKit's screen coordinates.

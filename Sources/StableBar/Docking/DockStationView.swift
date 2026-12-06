@@ -197,7 +197,11 @@ private struct DockStationTile: View {
                 if DockStation.shared.iconDrag == nil { hover(false, name, anchor) }
                 DockStation.shared.dragIcon(settings, in: station.id, display: display, translation: value.translation, from: anchor)
             }
-            .onEnded { _ in DockStation.shared.endIconDrag() },
+            .onEnded { value in
+                // The release can land somewhere the last change didn't, such as back over the station.
+                DockStation.shared.dragIcon(settings, in: station.id, display: display, translation: value.translation, from: anchor)
+                DockStation.shared.endIconDrag()
+            },
             including: store.barEditing.allowsWidgetActions ? .all : .subviews)
         // A drag that ended without `onEnded` was cancelled: put the icon back rather than undock its app.
         .onChange(of: dragging) { _, active in if !active { DockStation.shared.cancelIconDrag(entry) } }
@@ -292,7 +296,7 @@ struct DockStationMetrics: Equatable {
     }
 }
 
-/// Hands `view` to `register` once SwiftUI places it, so StableBar can find where it is on screen.
+/// Hands `view` to `register` as SwiftUI makes and updates it, so StableBar can find where it is on screen later.
 private struct RegisteredView: NSViewRepresentable {
     let view: NSView
     var identifier: String?

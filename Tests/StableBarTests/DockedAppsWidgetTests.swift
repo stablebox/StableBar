@@ -163,6 +163,25 @@ private func docked(_ apps: String) throws -> Configuration {
     #expect(DockStationEdits.adding("/Applications/Missing.app", to: [DockedAppSettings(app: "/Applications/Other.app")])?.count == 2)
 }
 
+/// A window dropped on a station that has its app already, such as another copy of it, leaves that app out.
+@MainActor @Test func dockingAnAppTheStationHasAlreadyChangesNothing() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let url = directory.appending(path: "config.json")
+    try Data(#"{"widgets":[{"id":"dock","type":"dockedApp","position":"right","apps":[{"app":"com.apple.Notes"}]}]}"#.utf8).write(to: url)
+    let store = BarStore(configurationURL: url, themesDirectory: nil, customizationSaveDelay: .zero)
+    defer {
+        store.stop()
+        try? FileManager.default.removeItem(at: directory)
+    }
+    store.configurationStore.reloadConfiguration()
+    let station = DockStation()
+    station.store = store
+    #expect(try !station.dock("/System/Applications/Notes.app", into: "dock"))
+    #expect(try station.dock("com.apple.Terminal", into: "dock"))
+    #expect(store.configuration?.widgets.first?.dockedApps?.map(\.app) == ["com.apple.Notes", "com.apple.Terminal"])
+}
+
 @Test func dockingIntoAStationThatUsesDockClearsIt() throws {
     func document(_ dock: ConfigurationValue) -> [String: ConfigurationValue] {
         ["widgets": .array([.object(["id": .string("dock"), "type": .string("dockedApp"), "dock": dock])])]
