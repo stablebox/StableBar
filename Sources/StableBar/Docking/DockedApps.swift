@@ -36,7 +36,8 @@ final class DockedApps {
     @ObservationIgnored private var resizeObservers: [String: DockedWindowResizeObserver] = [:]
     /// The resize observers starting, each with its own token, so only the latest start for a window takes effect.
     @ObservationIgnored private var startingResizeObservers: [String: UUID] = [:]
-    @ObservationIgnored private var sizeSaves: [String: Task<Void, Never>] = [:]
+    /// The sizes waiting to be kept, each with the window it reads, by entry ID.
+    @ObservationIgnored private var sizeSaves: [String: (window: DockedWindowElement, task: Task<Void, Never>)] = [:]
     /// Last user-facing status/error note for a docked app, such as missing Accessibility access.
     private(set) var lastNotice: String?
 
@@ -250,6 +251,8 @@ final class DockedApps {
                     self?.send(.revealFinished(succeeded: result.succeeded), to: id)
                 }
             case let .tuck(targetSettings, immediate):
+                // A resize still settling is kept now, or a reveal soon after would put back the size saved before it.
+                if let pending = sizeSaves[id] { saveSize(of: pending.window, for: id, after: .zero) }
                 stopObservingSize(id)
                 reveals[id]?.cancel()
                 reveals[id] = nil
@@ -319,17 +322,22 @@ final class DockedApps {
     /// Keeps the size a docked app's window was resized to, as its `width` and `height`, once the resize settles.
     func windowResized(_ window: DockedWindowElement) {
         for (id, observer) in resizeObservers where observer.watches(window) && observer.isSettled {
-            sizeSaves[id]?.cancel()
-            sizeSaves[id] = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(800))
-                guard !Task.isCancelled else { return }
-                // Asking the app waits on it, so the size is read once the resize settles, off the main thread.
-                let size = try? await BlockingWork.run { DockedWindow.size(of: window.element) } ?? nil
-                guard !Task.isCancelled, let self else { return }
-                self.sizeSaves[id] = nil
-                if let size { self.save(size, of: id) }
-            }
+            saveSize(of: window, for: id, after: .milliseconds(800))
         }
+    }
+
+    /// Keeps the size of `window`, out for `id`, once `delay` passes without another resize.
+    private func saveSize(of window: DockedWindowElement, for id: String, after delay: Duration) {
+        sizeSaves[id]?.task.cancel()
+        sizeSaves[id] = (window, Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            // Asking the app waits on it, so the size is read off the main thread.
+            let size = try? await BlockingWork.run { DockedWindow.size(of: window.element) } ?? nil
+            guard !Task.isCancelled, let self else { return }
+            self.sizeSaves[id] = nil
+            if let size { self.save(size, of: id) }
+        })
     }
 
     private func save(_ size: CGSize, of id: String) {
