@@ -1,0 +1,10 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "autopilot": { "presets": ["inCall", "screenShield"] },
+    "widgets": [{ "id": "clock", "type": "clock", "position": "right" }]
+  },
+  "appearances": ["dark"],
+  "draw": "settings",
+  "section": "labs"
+}

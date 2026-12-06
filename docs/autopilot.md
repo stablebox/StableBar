@@ -4,7 +4,7 @@ Autopilot runs **reflexes**: while something holds, such as a call, a reflex cha
 
 ## Presets
 
-Four built-in reflexes are off until you list them in `presets`, or check them in **Settings → Labs → Autopilot**:
+Four built-in reflexes are off until you list them in `presets`, or turn them on in **Settings → Labs → Autopilot**, where a preset that's on also shows whether it runs, with a button to run or stop it:
 
 - **In a Call** (`inCall`) runs while a call app, such as Zoom, Teams, FaceTime or Slack, runs and the microphone or camera is in use. It pauses the music that plays, [ducks](widgets.md#sound-boost-leveling-ducking-and-rewind) the other apps, keeps the Mac awake, hides the desktop's icons, keeps the call's last 30 seconds for a replay, and shows an **On Air**, **Mute** and **Replay** strip on a [Contextual HUD](command-palette.md#contextual-hud) widget. After the call, the music plays again and the call's sound is forgotten.
 - **Screen Share Shield** (`screenShield`) runs while the screen is shared. It hides the desktop's icons, tucks [docked apps](widgets.md#docked-apps) away, masks the [shelf](drop-zone.md#shelf) and uses the profile named `presentation`, if there is one.

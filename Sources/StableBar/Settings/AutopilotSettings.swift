@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Labs › Autopilot: whether reflexes run, which presets to use, each reflex's state with a button to run or stop
+/// Labs › Autopilot: whether reflexes run, a switch for each preset, each reflex's state with a button to run or stop
 /// it, and whether the screen is shared.
 struct AutopilotSettings: View {
     let editor: ConfigurationEditor
@@ -15,34 +15,49 @@ struct AutopilotSettings: View {
                                  unset: { editor.change(ConfigurationEdit(action: .unset, properties: ["autopilot": .object($0)])) })
         fields.toggle("Run reflexes", "enabled", default: true,
                       hint: "Reflexes change your Mac while something holds, such as a call, and put everything back after.")
-        SettingRow(title: "Presets", hint: "In a Call pauses music, ducks and keeps the call’s last seconds; Screen Share Shield hides "
-                   + "private things; At the Desk and On the Go switch to the profiles named desk and portable.") {
-            LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)], spacing: 6) {
-                ForEach(AutopilotConfiguration.Preset.allCases, id: \.self) { preset in
+        ForEach(AutopilotConfiguration.Preset.allCases, id: \.self) { preset in
+            let reflex = autopilot.machine.reflexes.first { $0.id == preset.rawValue }
+            SettingRow(title: preset.reflex.title, hint: summary(of: preset)) {
+                HStack(spacing: 8) {
+                    if let reflex { controls(for: reflex) }
                     Toggle(preset.reflex.title, isOn: Binding(get: { presets(fields).contains(preset) }, set: { on in
                         let chosen = AutopilotConfiguration.Preset.allCases.filter { $0 == preset ? on : presets(fields).contains($0) }
                         editor.change(ConfigurationEdit(action: .autopilot, properties: ["presets": .array(chosen.map { .string($0.rawValue) })]))
                     }))
-                    .toggleStyle(.checkbox)
+                    .labelsHidden().toggleStyle(.switch).controlSize(.small)
                 }
             }
         }
-        ForEach(autopilot.machine.reflexes, id: \.id) { reflex in
-            let running = autopilot.isRunning(reflex.id)
-            SettingRow(title: reflex.title, hint: state(of: reflex, running: running)) {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(running ? Color.green : Color.secondary.opacity(0.28))
-                        .frame(width: 7, height: 7)
-                        .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2), value: running)
-                    Button(running ? "Stop" : "Run") { autopilot.toggle(reflex.id) }
-                }
-            }
+        // A preset has its row above, so only reflexes of your own get one here.
+        ForEach(autopilot.machine.reflexes.filter { AutopilotConfiguration.Preset(rawValue: $0.id) == nil }, id: \.id) { reflex in
+            SettingRow(title: reflex.title, hint: state(of: reflex, running: autopilot.isRunning(reflex.id))) { controls(for: reflex) }
         }
         SettingRow(title: "Screen is shared", hint: "macOS doesn’t tell other apps when you share your screen. Turn this on, or run "
                    + "StableBar --sharing on, for reflexes that wait for screen sharing.") {
             Toggle("Screen is shared", isOn: Binding(get: { autopilot.screenSharing }, set: { autopilot.setScreenSharing($0) }))
-                .labelsHidden().toggleStyle(.switch)
+                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+        }
+    }
+
+    /// Whether `reflex` runs, said by a dot and its state, with a button to run or stop it.
+    private func controls(for reflex: AutopilotReflex) -> some View {
+        let running = autopilot.isRunning(reflex.id)
+        return HStack(spacing: 8) {
+            Circle()
+                .fill(running ? Color.green : Color.secondary.opacity(0.28))
+                .frame(width: 7, height: 7)
+                .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2), value: running)
+                .help(state(of: reflex, running: running))
+            Button(running ? "Stop" : "Run") { autopilot.toggle(reflex.id) }
+        }
+    }
+
+    private func summary(of preset: AutopilotConfiguration.Preset) -> String {
+        switch preset {
+        case .inCall: "During a call, pauses music, ducks other apps, keeps the Mac awake and keeps the call’s last 30 seconds."
+        case .screenShield: "While you share your screen, hides desktop icons, docked apps and the shelf, and uses the presentation profile."
+        case .desk: "On power with an external display, uses the profile named desk."
+        case .portable: "On battery, uses the profile named portable and sets the built-in display to 70% brightness."
         }
     }
 
