@@ -66,7 +66,11 @@ enum SceneRenderer {
         QuickToggles.shared = quickToggles(scene.quickToggles)
         DockedApps.shared = DockedApps(sample: configuration.widgets, open: Set(scene.dock?.open ?? []), revealed: Set(scene.dock?.revealed ?? []))
         DockStation.shared = DockStation(sampleDragging: scene.dock?.dragging ?? false, hovered: scene.dock?.hovered,
-                                         justDocked: scene.dock?.justDocked)
+                                         justDocked: scene.dock?.justDocked,
+                                         iconDrag: scene.dock?.pulled.map {
+                                             DockStation.IconDrag(entry: $0.entry, display: display.id, translation: CGSize(width: $0.x, height: $0.y),
+                                                                  torn: $0.torn)
+                                         })
         // The Sound details read their providers by name, and a provider no widget shows, such as the microphone behind
         // them, takes its sample by name.
         store.widgetScripts.providers = providers

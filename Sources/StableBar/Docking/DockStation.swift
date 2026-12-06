@@ -1,9 +1,10 @@
 import AppKit
+import SwiftUI
 
 /// The stations of the `dockedApp` widgets, where their icons sit: whether another app's window is being dragged onto
 /// one, as each station shows it, and docking or undocking an app, which edits the widget's `apps`. It watches the
 /// mouse across apps while the bar has docked apps, and its `WindowDockStateMachine` decides when a drag carries a
-/// window.
+/// window. An icon dragged out of its station undocks its app once its `DockedAppDragStateMachine` tears it loose.
 @MainActor @Observable
 final class DockStation {
     static var shared = DockStation()
@@ -16,6 +17,20 @@ final class DockStation {
     private(set) var declining: Set<String> = []
     /// The entry ID of the app just docked, which its icon greets.
     private(set) var justDocked: String?
+    /// The icon being dragged out of its station.
+    private(set) var iconDrag: IconDrag?
+    /// The entry ID of the app just undocked by dragging its icon away, whose place stays empty until its station
+    /// lets it go.
+    private(set) var leaving: String?
+
+    /// A docked app's icon dragged out of its station: on the bar of which display, how far from where the drag began,
+    /// in points, and whether it has torn loose.
+    struct IconDrag: Equatable {
+        let entry: String
+        let display: Int
+        var translation: CGSize
+        var torn: Bool
+    }
 
     @ObservationIgnored weak var store: BarStore?
     @ObservationIgnored private var machine = WindowDockStateMachine()
@@ -24,6 +39,11 @@ final class DockStation {
     @ObservationIgnored private var lastFrameCheck: ContinuousClock.Instant?
     @ObservationIgnored private var bays: [String: [WeakView]] = [:]
     @ObservationIgnored private var greeting: Task<Void, Never>?
+    @ObservationIgnored private var dragMachine = DockedAppDragStateMachine()
+    @ObservationIgnored private var dragged: (settings: DockedAppSettings, station: String)?
+    @ObservationIgnored private weak var dragBar: NSWindow?
+    @ObservationIgnored private var token: DockedAppDragToken?
+    @ObservationIgnored private var leavingTask: Task<Void, Never>?
 
     private final class WeakView {
         weak var view: NSView?
@@ -32,11 +52,13 @@ final class DockStation {
 
     init() {}
 
-    /// A station as a scene draws it: a window on its way, over `hovered` when given, and `justDocked` greeted.
-    init(sampleDragging dragging: Bool, hovered: String?, justDocked: String?) {
+    /// A station as a scene draws it: a window on its way, over `hovered` when given, `justDocked` greeted, and an
+    /// icon dragged out.
+    init(sampleDragging dragging: Bool, hovered: String?, justDocked: String?, iconDrag: IconDrag? = nil) {
         isDragging = dragging || hovered != nil
         self.hovered = hovered
         self.justDocked = justDocked
+        self.iconDrag = iconDrag
     }
 
     /// Watches the mouse while the bar has docked apps.
@@ -60,12 +82,15 @@ final class DockStation {
         try store.customizationHistory.change(DockStationEdits.edit(station: station, apps: next))
     }
 
-    func undock(_ app: String, from station: String) {
-        guard let store, let apps = store.configuration?.widgets.first(where: { $0.id == station })?.dockedApps else { return }
+    @discardableResult
+    func undock(_ app: String, from station: String) -> Bool {
+        guard let store, let apps = store.configuration?.widgets.first(where: { $0.id == station })?.dockedApps else { return false }
         do {
             try store.customizationHistory.change(DockStationEdits.edit(station: station, apps: DockStationEdits.removing(app, from: apps)))
+            return true
         } catch {
             FeedbackToast.shared.show("Couldn’t undock the app", detail: errorMessage(error), symbol: "exclamationmark.triangle.fill", tone: .warning)
+            return false
         }
     }
 
@@ -119,6 +144,80 @@ final class DockStation {
             try? await Task.sleep(for: .milliseconds(700))
             guard !Task.isCancelled else { return }
             self?.justDocked = nil
+        }
+    }
+
+    // MARK: Dragging icons out
+
+    /// Follows a drag on the icon of `settings` in `station`, `translation` points from where it began, on the bar of
+    /// `display` that `view` is in.
+    func dragIcon(_ settings: DockedAppSettings, in station: String, display: Int, translation: CGSize, from view: NSView) {
+        let entry = DockedApps.entryID(station: station, app: settings.app)
+        if dragMachine.entry != entry {
+            perform(dragMachine.handle(.began(entry)))
+            dragged = (settings, station)
+            dragBar = view.window
+            token = DockedAppDragToken(icon: DockedApps.icon(settings))
+        }
+        let location = NSEvent.mouseLocation
+        let over = self.station(at: location) != nil
+        let distance = hypot(translation.width, translation.height)
+        perform(dragMachine.handle(.moved(distance: distance, overStation: over)))
+        let torn = dragMachine.isTorn
+        iconDrag = IconDrag(entry: entry, display: display, translation: translation, torn: torn)
+        let level = NSWindow.Level((dragBar?.level ?? .statusBar).rawValue + 1)
+        token?.move(to: location, pull: DockedAppDragStateMachine.pull(distance: distance), torn: torn, shown: !over, level: level)
+        // AppKit puts the arrow back as the pointer crosses the bar's views.
+        if torn { NSCursor.disappearingItem.set() }
+    }
+
+    func endIconDrag() {
+        perform(dragMachine.handle(.ended))
+    }
+
+    /// Ends a drag on the icon of `entry` that stopped without letting go, such as when its station went away.
+    func cancelIconDrag(_ entry: String) {
+        guard dragMachine.entry == entry else { return }
+        perform(dragMachine.handle(.cancelled))
+    }
+
+    private func perform(_ effects: [DockedAppDragStateMachine.Effect]) {
+        for effect in effects {
+            switch effect {
+            case .tore:
+                NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
+                NSCursor.disappearingItem.set()
+            case .reattached:
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                NSCursor.arrow.set()
+            case .settle:
+                NSCursor.arrow.set()
+                token?.dismiss()
+                token = nil
+                dragged = nil
+                let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.34, dampingFraction: 0.5)) { iconDrag = nil }
+            case let .undock(entry):
+                NSCursor.arrow.set()
+                token?.puff()
+                token = nil
+                iconDrag = nil
+                guard let dragged else { break }
+                self.dragged = nil
+                leave(entry)
+                if !undock(dragged.settings.app, from: dragged.station) { leaving = nil }
+            }
+        }
+    }
+
+    /// Keeps the place of `entry` empty while its station drops it, rather than showing its icon again for a moment.
+    private func leave(_ entry: String) {
+        leavingTask?.cancel()
+        leaving = entry
+        leavingTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self, self.leaving == entry else { return }
+            self.leaving = nil
         }
     }
 

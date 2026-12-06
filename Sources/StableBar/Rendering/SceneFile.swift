@@ -156,13 +156,34 @@ struct SceneFile: Decodable {
     }
 
     /// The docked apps, by bundle ID, that are open and whose window is out, and a window dragged toward them: over the
-    /// `dockedApp` widget `hovered`, when given. `justDocked`, an app's entry ID, shows the greeting of an app just docked.
+    /// `dockedApp` widget `hovered`, when given. `justDocked`, an app's entry ID, shows the greeting of an app just docked,
+    /// and `pulled` an icon dragged out of its station.
     struct Dock: Equatable {
         var open: [String] = []
         var revealed: [String] = []
         var dragging = false
         var hovered: String?
         var justDocked: String?
+        var pulled: Pulled?
+
+        /// The entry ID of the app whose icon is dragged, how far in points, and whether it has torn loose.
+        struct Pulled: Equatable, Decodable {
+            var entry: String
+            var x = 0.0
+            var y = 0.0
+            var torn = false
+
+            enum CodingKeys: String, CodingKey, CaseIterable { case entry, x, y, torn }
+
+            init(from decoder: Decoder) throws {
+                try decoder.rejectUnknownKeys(CodingKeys.self)
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                entry = try values.decode(String.self, forKey: .entry)
+                x = try values.decodeIfPresent(Double.self, forKey: .x) ?? 0
+                y = try values.decodeIfPresent(Double.self, forKey: .y) ?? 0
+                torn = try values.decodeIfPresent(Bool.self, forKey: .torn) ?? false
+            }
+        }
     }
 
     /// Regular apps that talk to CoreAudio, each with its own choice and whether it plays, and the output devices, the
@@ -474,7 +495,7 @@ extension SceneFile.Setup: Decodable {
 }
 
 extension SceneFile.Dock: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case open, revealed, dragging, hovered, justDocked }
+    enum CodingKeys: String, CodingKey, CaseIterable { case open, revealed, dragging, hovered, justDocked, pulled }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
@@ -484,6 +505,7 @@ extension SceneFile.Dock: Decodable {
         dragging = try values.decodeIfPresent(Bool.self, forKey: .dragging) ?? false
         hovered = try values.decodeIfPresent(String.self, forKey: .hovered)
         justDocked = try values.decodeIfPresent(String.self, forKey: .justDocked)
+        pulled = try values.decodeIfPresent(Pulled.self, forKey: .pulled)
     }
 }
 
