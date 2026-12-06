@@ -6,6 +6,7 @@ private final class Calls {
     var checks = 0
     var refreshes = 0
     var checksBeforeRefresh: Int?
+    var task: Task<Void, Never>?
 }
 
 @MainActor @Test func theProfilesFollowTheFrontAppOnceDockedAppsStopMoving() async {
@@ -34,6 +35,17 @@ private final class Calls {
     refresh.cancel()
     await refresh.value
     #expect(calls.refreshes == 0)
+}
+
+@MainActor @Test func aNewerFrontAppStopsARefreshAlreadyWaiting() async {
+    let calls = Calls()
+    calls.task = AppWatcher.whenStill(moving: {
+        calls.checks += 1
+        if calls.checks == 2 { calls.task?.cancel() }
+        return true
+    }, polls: 1_000, interval: .milliseconds(1)) { calls.refreshes += 1 }
+    await calls.task?.value
+    #expect(calls.checks == 2 && calls.refreshes == 0)
 }
 
 @Test func theProfilesFollowTheFrontAppAtOnceOrOnceDockedAppsSettle() {
