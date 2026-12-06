@@ -34,7 +34,7 @@ struct CommandPaletteSettings: View {
         SettingRow(title: "Double-press", hint: AXIsProcessTrusted()
                    ? "Press a modifier key twice on its own to open the palette."
                    : "Press a modifier key twice on its own to open the palette. Needs Accessibility access.") {
-            Picker("Double-press", selection: Binding(get: { doublePress?.text ?? "" }, set: saveDoublePress)) {
+            Picker("Double-press", selection: Binding(get: { doublePress?.text ?? "" }, set: { saveDoublePress($0) })) {
                 Text("Off").tag("")
                 Divider()
                 ForEach(doublePressChoices(including: doublePress), id: \.text) { Text($0.title).tag($0.text) }
