@@ -2966,7 +2966,7 @@
     "clipboardHistory": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The clipboard history, which the palette lists from its own shortcut or double press. It keeps text only, in memory, and leaves out what password managers copy or mark as secret and what is copied while macOS's secure input is on.",
+      "description": "The clipboard history, which the palette lists from its own shortcut or double press. It keeps text and images, in memory, and leaves out what password managers copy or mark as secret and what is copied while macOS's secure input is on.",
       "properties": {
         "enabled": {
           "$ref": "#/definitions/boolean",

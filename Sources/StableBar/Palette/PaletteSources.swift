@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 
 /// The command palette's sources: what each offers now, for the app that was in front when it opened.
 @MainActor
@@ -120,14 +121,20 @@ enum PaletteSources {
             })
         }
         entries += history.entries.map { entry in
-            let lines = entry.text.split(whereSeparator: \.isNewline).count
-            let details = [entry.appName, entry.date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)),
-                           lines > 1 ? "\(lines) lines" : nil].compactMap { $0 }
-            return PaletteEntry(command: PaletteCommand(id: "clipboard:\(entry.id)", title: ClipboardPreview.title(entry.text), kind: .clipboard,
-                                                        subtitle: details.joined(separator: " · "), keywords: [String(entry.text.prefix(20_000))],
-                                                        appIcon: entry.app)) {
-                ClipboardHistory.shared.paste(entry.id)
+            let when = entry.date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated))
+            let (title, details, keywords): (String, [String?], [String]) = switch entry.content {
+            case let .text(text):
+                (ClipboardPreview.title(text), [entry.appName, when, ClipboardPreview.lines(text)], [String(text.prefix(20_000))])
+            case let .image(image):
+                ("Image, \(image.width) × \(image.height)",
+                 [entry.appName, when, (UTType(image.type)?.preferredFilenameExtension?.uppercased() ?? "Image") + ", "
+                    + ByteCountFormatter.string(fromByteCount: Int64(image.data.count), countStyle: .file)],
+                 ["image", "picture", "screenshot"] + [entry.appName].compactMap { $0 })
             }
+            var command = PaletteCommand(id: "clipboard:\(entry.id)", title: title, kind: .clipboard,
+                                         subtitle: details.compactMap { $0 }.joined(separator: " · "), keywords: keywords, appIcon: entry.app)
+            command.clipboardImage = entry.image == nil ? nil : entry.id
+            return PaletteEntry(command: command) { ClipboardHistory.shared.paste(entry.id) }
         }
         if !history.entries.isEmpty { entries.append(clearClipboard()) }
         return entries

@@ -37,7 +37,7 @@ struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
 }
 
 /// `commandPalette.clipboard`: the clipboard history, which the palette lists from its own shortcut or double press. It
-/// keeps text only, in memory, for `hours`, and leaves out what `ignoreApps` copy, besides the password managers.
+/// keeps text and images, in memory, for `hours`, and leaves out what `ignoreApps` copy, besides the password managers.
 struct ClipboardHistoryConfiguration: Decodable, Equatable, Sendable {
     var enabled = false
     var hotkey: HotKeyShortcut?

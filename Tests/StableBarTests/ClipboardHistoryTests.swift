@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 @testable import StableBar
 import Testing
@@ -81,7 +82,7 @@ private func copy(_ text: String?, _ copy: History.Copy = .init(app: "com.apple.
     copy("one", into: &history)
     copy("two", into: &history)
     let one = history.entries[1].id
-    #expect(history.handle(.choose(one, at: Date(timeIntervalSince1970: 3000))) == [.paste("one")])
+    #expect(history.handle(.choose(one, at: Date(timeIntervalSince1970: 3000))) == [.paste(.text("one"))])
     #expect(history.entries.map(\.text) == ["one", "two"] && history.entries[0].id == one)
     #expect(history.handle(.choose(999, at: .now)).isEmpty)
 }
@@ -100,9 +101,82 @@ private func copy(_ text: String?, _ copy: History.Copy = .init(app: "com.apple.
     #expect(history.entries.isEmpty && history.mode == .watching)
 }
 
+private func image(_ byte: UInt8, bytes: Int = 4, type: String = "public.png") -> ClipboardImage {
+    ClipboardImage(data: Data(repeating: byte, count: bytes), type: type, width: 1920, height: 1080)
+}
+
+/// Copies an image as `copy` describes, with `text` beside it, and returns the image type the history asked for.
+private func copyImage(_ image: ClipboardImage?, text: String? = nil, _ copy: History.Copy, into history: inout History) -> History.Effect? {
+    _ = history.handle(.changed(copy))
+    let effects = history.handle(.read(text, at: Date(timeIntervalSince1970: 1000)))
+    guard effects.count == 1, case .readImage = effects[0] else { return nil }
+    _ = history.handle(.readImage(image, at: Date(timeIntervalSince1970: 1000)))
+    return effects[0]
+}
+
+@Test func theClipboardHistoryKeepsImages() {
+    var history = watching()
+    // A screenshot is an image alone; a PNG is read before a TIFF of the same image.
+    #expect(copyImage(image(1), .init(types: ["public.tiff", "public.png"], app: "com.apple.screencaptureui"), into: &history)
+        == .readImage("public.png"))
+    #expect(history.entries.map(\.content) == [.image(image(1))])
+    // A browser's Copy Image adds the image's address as text, which the image wins over.
+    #expect(copyImage(image(2, type: "public.tiff"), text: "https://example.com/cat.png", .init(types: ["public.utf8-plain-text", "public.tiff"]),
+                      into: &history) == .readImage("public.tiff"))
+    #expect(history.entries.first?.image == image(2, type: "public.tiff"))
+    // Cells copied from a spreadsheet keep their text, and a file copied in Finder its name, not its icon.
+    #expect(copyImage(image(3), text: "Name\tTotal\nRent\t1200", .init(types: ["public.utf8-plain-text", "public.png"]), into: &history) == nil)
+    #expect(history.entries.first?.text == "Name\tTotal\nRent\t1200")
+    #expect(copyImage(image(4), text: "cat.png", .init(types: ["public.file-url", "public.utf8-plain-text", "public.tiff"]), into: &history) == nil)
+    #expect(history.entries.first?.text == "cat.png")
+    // An image that can't be read keeps the address copied with it.
+    _ = copyImage(nil, text: "https://example.com/broken.png", .init(types: ["public.utf8-plain-text", "public.png"]), into: &history)
+    #expect(history.entries.first?.text == "https://example.com/broken.png")
+    // The same image copied again moves up, and choosing it pastes it as it was copied.
+    _ = copyImage(image(1), .init(types: ["public.png"]), into: &history)
+    #expect(history.entries.filter { $0.image != nil }.count == 2 && history.entries[0].image == image(1))
+    let first = history.entries[0].id
+    #expect(history.handle(.choose(first, at: .now)) == [.paste(.image(image(1)))])
+}
+
+@MainActor @Test func anImageIsReadWithItsSizeWithoutDrawingIt() throws {
+    let pasteboard = NSPasteboard(name: NSPasteboard.Name("StableBarTests.\(UUID().uuidString)"))
+    defer { pasteboard.releaseGlobally() }
+    let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 3, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4,
+                                               hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+    let png = try #require(bitmap.representation(using: .png, properties: [:]))
+    pasteboard.clearContents()
+    pasteboard.setData(png, forType: .png)
+    #expect(ClipboardHistory.image("public.png", on: pasteboard) == ClipboardImage(data: png, type: "public.png", width: 3, height: 2))
+    // macOS makes a TIFF of a PNG for an app that asks for one, so an image put back as PNG pastes there too.
+    #expect(ClipboardHistory.image("public.tiff", on: pasteboard).map { [$0.width, $0.height] } == [3, 2])
+    pasteboard.clearContents()
+    pasteboard.setData(Data("not an image".utf8), forType: .png)
+    #expect(ClipboardHistory.image("public.png", on: pasteboard) == nil)
+}
+
+@Test func theOldestImagesGoOnceTheyTakeTooMuchMemory() {
+    var history = History(largestImage: 6, imageBudget: 10)
+    _ = history.handle(.configure(ClipboardHistoryConfiguration(enabled: true)))
+    let png = History.Copy(types: ["public.png"])
+    _ = copyImage(image(1, bytes: 4), png, into: &history)
+    copy("between", into: &history)
+    _ = copyImage(image(2, bytes: 4), png, into: &history)
+    // Too large to keep at all, in bytes or in pixels, which a small file can claim.
+    _ = copyImage(image(3, bytes: 7), png, into: &history)
+    _ = copyImage(ClipboardImage(data: Data([5]), type: "public.png", width: 50_000, height: 50_000), png, into: &history)
+    _ = copyImage(ClipboardImage(data: Data([6]), type: "public.png", width: 0, height: 10), png, into: &history)
+    #expect(history.entries.compactMap(\.image) == [image(2, bytes: 4), image(1, bytes: 4)])
+    // A third image takes the budget past 10 bytes, so the oldest image goes, and the text stays.
+    _ = copyImage(image(4, bytes: 4), png, into: &history)
+    #expect(history.entries.compactMap(\.image) == [image(4, bytes: 4), image(2, bytes: 4)])
+    #expect(history.entries.map(\.text).contains("between"))
+}
+
 @Test func aClipboardPreviewIsOneShortLine() {
     #expect(ClipboardPreview.title("  let a = 1\n\n\tlet b = 2  ") == "let a = 1 let b = 2")
     #expect(ClipboardPreview.title(String(repeating: "word ", count: 100), length: 12) == "word word w…")
+    #expect(ClipboardPreview.lines("one\ntwo\n\nthree") == "3 lines" && ClipboardPreview.lines("one\n") == nil)
 }
 
 // MARK: The palette's clipboard scope

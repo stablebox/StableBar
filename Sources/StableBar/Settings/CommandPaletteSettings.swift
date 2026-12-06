@@ -27,7 +27,7 @@ struct CommandPaletteSettings: View {
         doublePressRow(.palette, palette, hint: "Press a modifier key twice on its own to open the palette.")
         palette.number("Results", "limit", default: 60, in: 5...500, step: 5, unit: "")
         clipboard.toggle("Clipboard history", "enabled", default: false,
-                         hint: "Keeps the text you copy, in memory only, and forgets it when the screen locks. Leaves out what password managers copy and what you copy while macOS’s secure input is on.")
+                         hint: "Keeps the text and images you copy, in memory only, and forgets it when the screen locks. Leaves out what password managers copy and what you copy while macOS’s secure input is on.")
         if (try? clipboard.values["enabled"]?.decoded(Bool.self)) == true {
             clipboardRows(clipboard)
         }

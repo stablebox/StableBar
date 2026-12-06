@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import ImageIO
 
 /// Keeps the clipboard history for the palette: it checks the clipboard twice a second while the history is on, has
 /// `ClipboardHistoryStateMachine` decide what to keep, forgets everything when the screen locks or the Mac sleeps, and
@@ -14,13 +15,33 @@ final class ClipboardHistory {
     @ObservationIgnored private var lastChange = -1
     /// The change StableBar made itself by putting an entry back, which isn't a new copy.
     @ObservationIgnored private var ownChange: Int?
+    /// Small copies of the images kept, by entry, for the palette's rows.
+    @ObservationIgnored private var thumbnails: [Int: NSImage] = [:]
 
     var entries: [ClipboardHistoryStateMachine.Entry] { machine.entries }
 
     func configure(_ configuration: ClipboardHistoryConfiguration) { perform(machine.handle(.configure(configuration))) }
-    func clear() { perform(machine.handle(.clear)) }
+    func clear() {
+        thumbnails = [:]
+        perform(machine.handle(.clear))
+    }
     func expire() { perform(machine.handle(.expire(.now))) }
     func paste(_ id: Int) { perform(machine.handle(.choose(id, at: .now))) }
+
+    /// The image of entry `id`, drawn at most `size` points wide or high.
+    func thumbnail(_ id: Int, size: CGFloat = 48) -> NSImage? {
+        if let thumbnail = thumbnails[id] { return thumbnail }
+        guard let image = entries.first(where: { $0.id == id })?.image,
+              let source = CGImageSourceCreateWithData(image.data as CFData, nil),
+              let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                                                         kCGImageSourceCreateThumbnailWithTransform: true,
+                                                                         kCGImageSourceThumbnailMaxPixelSize: size] as CFDictionary)
+        else { return nil }
+        let thumbnail = NSImage(cgImage: small, size: .zero)
+        thumbnails = thumbnails.filter { id in entries.contains { $0.id == id.key } }
+        thumbnails[id] = thumbnail
+        return thumbnail
+    }
 
     /// What macOS lets StableBar do with other apps' copies.
     static var access: ClipboardHistoryStateMachine.Access {
@@ -40,10 +61,11 @@ final class ClipboardHistory {
             case .watch(true): start()
             case .watch(false): stop()
             case .read: perform(machine.handle(.read(NSPasteboard.general.string(forType: .string), at: .now)))
+            case let .readImage(type): perform(machine.handle(.readImage(Self.image(type), at: .now)))
             case .askForAccess:
                 FeedbackToast.shared.show("Allow StableBar to read what you copy", detail: "Privacy & Security › Paste from Other Apps",
                                           symbol: "doc.on.clipboard", tone: .warning)
-            case let .paste(text): paste(text)
+            case let .paste(content): paste(content)
             }
         }
     }
@@ -72,6 +94,17 @@ final class ClipboardHistory {
         polling = nil
         for (center, observer) in observers { center.removeObserver(observer) }
         observers = []
+        thumbnails = [:]
+    }
+
+    /// The clipboard's image of `type`, with its size in pixels, read without drawing it.
+    static func image(_ type: String, on pasteboard: NSPasteboard = .general) -> ClipboardImage? {
+        guard let data = pasteboard.data(forType: NSPasteboard.PasteboardType(type)),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int
+        else { return nil }
+        return ClipboardImage(data: data, type: type, width: width, height: height)
     }
 
     private func check() {
@@ -88,12 +121,15 @@ final class ClipboardHistory {
                                               secureInput: IsSecureEventInputEnabled(), access: access))))
     }
 
-    /// Puts `text` on the clipboard and presses ⌘V in the app in front once the palette has let go of the keyboard. Without
-    /// Accessibility access, which posting keys needs, it's only copied.
-    private func paste(_ text: String) {
+    /// Puts `content` on the clipboard and presses ⌘V in the app in front once the palette has let go of the keyboard.
+    /// Without Accessibility access, which posting keys needs, it's only copied.
+    private func paste(_ content: ClipboardHistoryStateMachine.Content) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+        switch content {
+        case let .text(text): pasteboard.setString(text, forType: .string)
+        case let .image(image): pasteboard.setData(image.data, forType: NSPasteboard.PasteboardType(image.type))
+        }
         ownChange = pasteboard.changeCount
         guard AXIsProcessTrusted() else {
             FeedbackToast.shared.show("Copied", detail: "Press ⌘V to paste", symbol: "doc.on.clipboard", tone: .neutral)

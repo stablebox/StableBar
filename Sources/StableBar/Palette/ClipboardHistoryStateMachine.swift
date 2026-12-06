@@ -1,10 +1,10 @@
 import Foundation
 
-/// The clipboard history: the text copied lately, newest first, kept in memory only. It leaves out what password managers
-/// mark as secret, what's copied while macOS's secure input is on and what the ignored apps copy, and forgets everything
-/// when its owner clears it, such as when the screen locks. While macOS asks before each read, it reads nothing until
-/// StableBar may paste from other apps. Its owner, `ClipboardHistory`, watches the clipboard, reads a copy when told to
-/// and pastes the entry chosen.
+/// The clipboard history: the text and images copied lately, newest first, kept in memory only. It leaves out what
+/// password managers mark as secret, what's copied while macOS's secure input is on and what the ignored apps copy, and
+/// forgets everything when its owner clears it, such as when the screen locks. While macOS asks before each read, it
+/// reads nothing until StableBar may paste from other apps. Its owner, `ClipboardHistory`, watches the clipboard, reads
+/// a copy when told to and pastes the entry chosen.
 struct ClipboardHistoryStateMachine: StateMachine, Equatable {
     enum Mode: Equatable, Sendable {
         case off
@@ -33,12 +33,26 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
         var access = Access.allowed
     }
 
+    /// What a copy holds.
+    enum Content: Equatable, Sendable {
+        case text(String)
+        case image(ClipboardImage)
+    }
+
     struct Entry: Identifiable, Equatable, Sendable {
         let id: Int
-        let text: String
+        let content: Content
         let app: String?
         let appName: String?
         let date: Date
+
+        var text: String? {
+            if case let .text(text) = content { text } else { nil }
+        }
+
+        var image: ClipboardImage? {
+            if case let .image(image) = content { image } else { nil }
+        }
     }
 
     enum Event: Equatable {
@@ -46,6 +60,8 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
         case changed(Copy)
         /// The text of the copy last reported, once read; nil when the clipboard holds none.
         case read(String?, at: Date)
+        /// The image `readImage` asked for; nil when it can't be read.
+        case readImage(ClipboardImage?, at: Date)
         /// Puts the entry back on the clipboard, at the top of the history.
         case choose(Int, at: Date)
         case clear
@@ -57,9 +73,11 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
         case watch(Bool)
         /// Read the clipboard's text and send it back with `read`.
         case read
+        /// Read the clipboard's data of this image type and send it back with `readImage`.
+        case readImage(String)
         /// Tell the person to allow StableBar in Paste from Other Apps.
         case askForAccess
-        case paste(String)
+        case paste(Content)
     }
 
     /// Markers that apps put on a copy so clipboard histories leave it out, as nspasteboard.org lists them.
@@ -75,13 +93,29 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
     ]
     /// The longest text kept, in bytes.
     static let longest = 256 * 1024
+    /// The image types kept, the first one a copy has.
+    static let imageTypes = ["public.png", "public.tiff", "public.jpeg", "public.heic", "com.compuserve.gif", "org.webmproject.webp"]
+    /// A file copied in Finder also carries its icon as an image, which isn't what was copied.
+    static let fileTypes: Set = ["public.file-url", "NSFilenamesPboardType"]
 
     private(set) var mode = Mode.off
     private(set) var entries: [Entry] = []
     private(set) var configuration = ClipboardHistoryConfiguration()
-    /// The copy waiting to be read.
+    /// The largest image kept, in bytes and in pixels, and the most bytes the images take together before the oldest go.
+    /// A small file can claim a huge size, which drawing even its thumbnail would need memory for.
+    let largestImage: Int
+    let mostPixels: Int
+    let imageBudget: Int
+    /// The copy waiting to be read, and its text once read while its image is read.
     private var pending: Copy?
+    private var pendingText: String?
     private var nextID = 1
+
+    init(largestImage: Int = 50 << 20, mostPixels: Int = 64_000_000, imageBudget: Int = 256 << 20) {
+        self.largestImage = largestImage
+        self.mostPixels = mostPixels
+        self.imageBudget = imageBudget
+    }
 
     mutating func handle(_ event: Event) -> [Effect] {
         switch event {
@@ -101,6 +135,7 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
         case let .changed(copy):
             guard mode != .off else { return [] }
             pending = nil
+            pendingText = nil
             guard copy.access == .allowed else {
                 let asked = mode == .needsAccess
                 mode = .needsAccess
@@ -114,21 +149,42 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
             return [.read]
         case let .read(text, date):
             guard mode == .watching, let copy = pending else { return [] }
+            // An image wins over text that's only its address, as a browser's Copy Image adds, but not over real text,
+            // such as cells copied from a spreadsheet, which carry a picture of themselves too.
+            if let type = Self.imageTypes.first(where: copy.types.contains), copy.types.allSatisfy({ !Self.fileTypes.contains($0) }),
+               text.map(Self.isAddress) ?? true {
+                pendingText = text
+                return [.readImage(type)]
+            }
             pending = nil
-            guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= Self.longest else { return [] }
-            entries.removeAll { $0.text == text }
-            entries.insert(Entry(id: nextID, text: text, app: copy.app, appName: copy.appName, date: date), at: 0)
-            nextID += 1
-            entries = Array(entries.prefix(configuration.limit))
+            keep(text: text, from: copy, at: date)
+            return []
+        case let .readImage(image, date):
+            guard mode == .watching, let copy = pending else { return [] }
+            let text = pendingText
+            pending = nil
+            pendingText = nil
+            guard let image, image.data.count <= largestImage, image.width > 0, image.height > 0,
+                  image.width <= mostPixels / image.height else {
+                keep(text: text, from: copy, at: date)
+                return []
+            }
+            keep(.image(image), from: copy, at: date)
+            // The oldest images go first once the images take too much memory.
+            while entries.reduce(0, { $0 + ($1.image?.data.count ?? 0) }) > imageBudget,
+                  let oldest = entries.lastIndex(where: { $0.image != nil }) {
+                entries.remove(at: oldest)
+            }
             return []
         case let .choose(id, date):
             guard mode != .off, let index = entries.firstIndex(where: { $0.id == id }) else { return [] }
             let entry = entries.remove(at: index)
-            entries.insert(Entry(id: entry.id, text: entry.text, app: entry.app, appName: entry.appName, date: date), at: 0)
-            return [.paste(entry.text)]
+            entries.insert(Entry(id: entry.id, content: entry.content, app: entry.app, appName: entry.appName, date: date), at: 0)
+            return [.paste(entry.content)]
         case .clear:
             entries = []
             pending = nil
+            pendingText = nil
             return []
         case let .expire(now):
             let oldest = now.addingTimeInterval(-Double(configuration.hours) * 3600)
@@ -136,6 +192,32 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
             return []
         }
     }
+
+    private mutating func keep(text: String?, from copy: Copy, at date: Date) {
+        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.utf8.count <= Self.longest else { return }
+        keep(.text(text), from: copy, at: date)
+    }
+
+    private mutating func keep(_ content: Content, from copy: Copy, at date: Date) {
+        entries.removeAll { $0.content == content }
+        entries.insert(Entry(id: nextID, content: content, app: copy.app, appName: copy.appName, date: date), at: 0)
+        nextID += 1
+        entries = Array(entries.prefix(configuration.limit))
+    }
+
+    /// Whether `text` is only an address, such as the one a browser copies with an image.
+    private static func isAddress(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty || (!trimmed.contains(where: \.isWhitespace) && URL(string: trimmed)?.scheme != nil)
+    }
+}
+
+/// An image copied, kept as its data in the type it was copied as, such as `public.png`.
+struct ClipboardImage: Equatable, Sendable {
+    let data: Data
+    let type: String
+    let width: Int
+    let height: Int
 }
 
 enum ClipboardPreview {
@@ -143,5 +225,11 @@ enum ClipboardPreview {
     static func title(_ text: String, length: Int = 160) -> String {
         let line = text.prefix(length * 8).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return line.count > length ? line.prefix(length - 1) + "…" : line
+    }
+
+    /// How many lines `text` has, when more than one, such as "3 lines".
+    static func lines(_ text: String) -> String? {
+        let count = text.split(whereSeparator: \.isNewline).count
+        return count > 1 ? "\(count) lines" : nil
     }
 }

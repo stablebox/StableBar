@@ -106,7 +106,12 @@ struct CommandPaletteView: View {
         let detail = command.path.isEmpty ? command.subtitle : ([command.subtitle].compactMap { $0 } + command.path).joined(separator: " › ")
         return HStack(spacing: 11) {
             ZStack {
-                if let bundle = command.appIcon, let icon = icons.image(for: bundle, size: NSSize(width: 24, height: 24), scale: displayScale) {
+                if let id = command.clipboardImage, let image = ClipboardHistory.shared.thumbnail(id, size: 24 * displayScale) {
+                    Image(nsImage: image).resizable().interpolation(.high).scaledToFill()
+                        .frame(width: 24, height: 24)
+                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).pixelBorder(Color.primary.opacity(0.14)))
+                } else if let bundle = command.appIcon, let icon = icons.image(for: bundle, size: NSSize(width: 24, height: 24), scale: displayScale) {
                     Image(nsImage: icon).resizable().interpolation(.high).scaledToFit()
                 } else {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)

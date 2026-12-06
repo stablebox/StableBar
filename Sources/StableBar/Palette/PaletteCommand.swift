@@ -40,6 +40,8 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
     var isEnabled = true
     /// The bundle identifier of an app whose icon it shows, such as for a window or a menu bar item.
     var appIcon: String?
+    /// The clipboard history's entry whose image it shows instead of an icon.
+    var clipboardImage: Int?
 
     /// The menu path and title, as the palette shows a menu item: File › Export….
     var pathTitle: String { (path + [title]).joined(separator: " › ") }
