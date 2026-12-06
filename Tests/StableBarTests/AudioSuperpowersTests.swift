@@ -518,7 +518,7 @@ private func allowedMixer(settings: [String: MixerState.Setting] = [:]) -> Mixer
 }
 
 /// A boost between the slider's steps, such as 150%, is spoken as the label shows it, not as the nearest step.
-@Test func aBoostedVolumeIsSpokenAsItShows() {
+@MainActor @Test func aBoostedVolumeIsSpokenAsItShows() {
     let position = MixerSliderScale.position(volume: 1, boost: 1.5)
     let slider = FilledSlider(title: "Music volume", value: position, minimum: 0, maximum: 1, step: 0.01, endStop: nil, icon: nil,
                               height: 20, drawsTrack: false, appearance: WidgetAppearance(WidgetStyle(), defaults: WidgetStyle()),
