@@ -34,13 +34,18 @@ final class AppAudioTap: @unchecked Sendable {
     private static let listenerQueue = DispatchQueue(label: "org.stablebar.mixer.taps")
     /// Hears that a start the tap made on its own failed, which leaves the app muted with nothing playing.
     private let failed: @Sendable (AppAudioTap) -> Void
+    /// Hears that the output's sample rate changed, such as a headset's as a call starts: the fades and the rewind
+    /// buffer were made for the rate the tap opened at.
+    private let rateChanged: @Sendable (AppAudioTap) -> Void
+    private lazy var rateListener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.checkRate() }
 
     /// `fade` is how long a change of the duck takes; `rewind` gives the app's buffer for the device's sample rate when
     /// the plan keeps its sound.
     @available(macOS 14.2, *)
     init(_ plan: MixerState.Tap, fade: Double = 0.4, rewind: ((Double) -> AudioRewindBuffer)? = nil,
-         failed: @escaping @Sendable (AppAudioTap) -> Void) throws {
+         rateChanged: @escaping @Sendable (AppAudioTap) -> Void = { _ in }, failed: @escaping @Sendable (AppAudioTap) -> Void) throws {
         self.failed = failed
+        self.rateChanged = rateChanged
         // A ducked tap starts at full volume and fades down, as the app played before it.
         parameters = AudioDSPParameters(gain: plan.gain, duck: plan.duck, normalize: plan.normalize)
         do {
@@ -56,7 +61,9 @@ final class AppAudioTap: @unchecked Sendable {
                 kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: tapID.uuidString, kAudioSubTapDriftCompensationKey: true]],
             ]
             try check(AudioHardwareCreateAggregateDevice(device as CFDictionary, &aggregate), "open the app’s output")
-            sampleRate = nominalSampleRate()
+            sampleRate = Self.nominalSampleRate(of: aggregate) ?? 48_000
+            var rate = Self.rateAddress
+            AudioObjectAddPropertyListenerBlock(aggregate, &rate, Self.listenerQueue, rateListener)
             parameters.duckStep = AudioDSP.smoothing(seconds: fade / 4, sampleRate: Float(sampleRate))
             let processor = Processor(dsp: AudioDSP(sampleRate: sampleRate, gain: plan.gain), parameters: parameters,
                                       rewind: plan.rewind ? rewind?(sampleRate) : nil)
@@ -196,12 +203,21 @@ final class AppAudioTap: @unchecked Sendable {
         return AudioObjectGetPropertyData(process, &address, 0, nil, &size, &playing) == noErr && playing != 0
     }
 
-    private func nominalSampleRate() -> Double {
+    private static let rateAddress = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyNominalSampleRate,
+                                                                mScope: kAudioObjectPropertyScopeGlobal,
+                                                                mElement: kAudioObjectPropertyElementMain)
+
+    private static func nominalSampleRate(of device: AudioObjectID) -> Double? {
         var rate: Float64 = 0
         var size = UInt32(MemoryLayout<Float64>.size)
-        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyNominalSampleRate, mScope: kAudioObjectPropertyScopeGlobal,
-                                                 mElement: kAudioObjectPropertyElementMain)
-        return AudioObjectGetPropertyData(aggregate, &address, 0, nil, &size, &rate) == noErr && rate > 0 ? rate : 48_000
+        var address = rateAddress
+        return AudioObjectGetPropertyData(device, &address, 0, nil, &size, &rate) == noErr && rate > 0 ? rate : nil
+    }
+
+    private func checkRate() {
+        let device = lock.withLock { aggregate }
+        guard device != kAudioObjectUnknown, let rate = Self.nominalSampleRate(of: device), rate != sampleRate else { return }
+        rateChanged(self)
     }
 
     private var isRunning: Bool {
@@ -215,6 +231,10 @@ final class AppAudioTap: @unchecked Sendable {
     /// Ends the tap, so the app plays as macOS does again.
     func stop() {
         follow([])
+        // Outside the lock, which the listener takes: removing it waits for a call in progress.
+        var rate = Self.rateAddress
+        let device = lock.withLock { aggregate }
+        if device != kAudioObjectUnknown { AudioObjectRemovePropertyListenerBlock(device, &rate, Self.listenerQueue, rateListener) }
         lock.withLock {
             if let proc {
                 AudioDeviceStop(aggregate, proc)

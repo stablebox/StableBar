@@ -321,19 +321,7 @@ final class AudioMixer {
                     defaults.set(try? JSONEncoder().encode(settings), forKey: Self.settingsKey)
                 }
             case let .stopTap(id): onTaps { $0.byApp.removeValue(forKey: id)?.stop() }
-            case let .startTap(id, tap):
-                let fade = configuration.ducking.fade
-                let seconds = configuration.rewind.seconds
-                let buffers = rewindBuffers
-                onTaps(failing: (id, tap)) { [weak self] taps in
-                    guard #available(macOS 14.2, *) else { return }
-                    let replaced = taps.byApp.removeValue(forKey: id)
-                    defer { replaced?.stop() }
-                    let rewind = { buffers.buffer(for: id, sampleRate: $0, seconds: seconds) }
-                    taps.byApp[id] = try AppAudioTap(tap, fade: fade, rewind: rewind) { failed in
-                        Task { @MainActor in self?.tapFailed(failed, of: id) }
-                    }
-                }
+            case let .startTap(id, tap): startTap(tap, of: id)
             case let .setProcesses(id, processes):
                 onTaps(failing: state.taps[id].map { (id, $0) }) { taps in
                     guard #available(macOS 14.2, *) else { return }
@@ -362,6 +350,30 @@ final class AudioMixer {
                 try await BlockingWork.run { try work(taps) }
             } catch {
                 if let plan { perform(state.handle(.tapFailed(plan.id, plan.tap))) }
+            }
+        }
+    }
+
+    /// Opens the app's tap in place of the one running, or only in place of `stale` when given, unless another tap has
+    /// replaced that one already.
+    private func startTap(_ plan: MixerState.Tap, of id: String, replacing stale: AppAudioTap? = nil) {
+        let fade = configuration.ducking.fade
+        let seconds = configuration.rewind.seconds
+        let buffers = rewindBuffers
+        onTaps(failing: (id, plan)) { [weak self] taps in
+            guard #available(macOS 14.2, *) else { return }
+            if let stale, taps.byApp[id] !== stale { return }
+            let replaced = taps.byApp.removeValue(forKey: id)
+            defer { replaced?.stop() }
+            let rewind = { buffers.buffer(for: id, sampleRate: $0, seconds: seconds) }
+            taps.byApp[id] = try AppAudioTap(plan, fade: fade, rewind: rewind, rateChanged: { changed in
+                // The new tap opens at the output's new rate, with a rewind buffer for it.
+                Task { @MainActor in
+                    guard let self, let plan = self.state.taps[id] else { return }
+                    self.startTap(plan, of: id, replacing: changed)
+                }
+            }) { failed in
+                Task { @MainActor in self?.tapFailed(failed, of: id) }
             }
         }
     }

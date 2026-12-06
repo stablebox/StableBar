@@ -7,8 +7,8 @@ final class AudioRewindPlayer {
     private var engine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
 
-    /// Plays interleaved stereo `frames` at `sampleRate` on the output device of UID `output`, or the default output, and
-    /// calls `finished` on the main actor once they've played.
+    /// Plays interleaved stereo `frames` at `sampleRate` on the output device of UID `output`, or the default output when
+    /// it's nil, and calls `finished` on the main actor once they've played.
     func play(_ frames: [Float], sampleRate: Double, output: String? = nil, finished: @escaping @MainActor () -> Void) throws {
         stop()
         guard let format = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2),
@@ -24,8 +24,10 @@ final class AudioRewindPlayer {
         }
         let engine = AVAudioEngine()
         // The device must be set before the engine connects its nodes, which fixes the output's format.
-        if let output, var device = Self.device(uid: output), let unit = engine.outputNode.audioUnit {
-            guard AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device,
+        // A call replayed on another output, such as the speakers instead of a headset, could be overheard.
+        if let output {
+            guard var device = Self.device(uid: output), let unit = engine.outputNode.audioUnit,
+                  AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device,
                                        UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr else {
                 throw CommandFailure(message: "Could not play the replay on the app’s output.")
             }

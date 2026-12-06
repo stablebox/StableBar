@@ -451,6 +451,12 @@ private func allowedMixer(settings: [String: MixerState.Setting] = [:]) -> Mixer
     #expect(mixer.state.ducked.isEmpty)
 }
 
+@MainActor @Test func aReplayNeverFallsBackToAnotherOutput() {
+    #expect(throws: CommandFailure.self) {
+        try AudioRewindPlayer().play([0, 0], sampleRate: 48_000, output: "org.stablebar.missing-output") {}
+    }
+}
+
 @MainActor @Test func aBurstOfSoundEditsSavesOnceAsOneUndoStep() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
