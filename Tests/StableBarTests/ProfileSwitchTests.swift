@@ -157,6 +157,26 @@ private func codeProfile(height: Int) -> String {
     #expect(store.configurationStore.configurationWatcher.generation == generation)
 }
 
+/// A switch that reads the files keeps watching them, so a change on its way also reaches what was read for another app.
+@Test @MainActor func aFileChangeOnItsWayReachesWhatWasReadBeforeASwitchReadTheFiles() async throws {
+    let fixture = try ThemeGalleryFixture(codeProfile(height: 30))
+    defer { fixture.close() }
+    let store = BarStore(configurationURL: fixture.url, themesDirectory: fixture.themes)
+    defer { store.stop() }
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.mail"))
+    store.configurationStore.reloadConfiguration()
+    let generation = store.configurationStore.configurationWatcher.generation
+    try fixture.write(codeProfile(height: 40), to: fixture.url)
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.code"))
+    #expect(store.configuration?.bar.height == 40)
+    #expect(store.configurationStore.configurationWatcher.generation == generation)
+    try await awaitCondition { store.configurationStore.reloadTask != nil }
+    await store.configurationStore.reloadTask?.value
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.notes"))
+    #expect(store.activeProfiles.isEmpty)
+    #expect(store.configuration?.bar.height == 40)
+}
+
 private let mailProfile = #"{"profiles":[{"name":"Mail","when":{"app":"com.example.mail"},"configuration":{"bar":{"height":32}}}]}"#
 
 /// A screen's own theme can bring a profile for an app that no shared profile names.

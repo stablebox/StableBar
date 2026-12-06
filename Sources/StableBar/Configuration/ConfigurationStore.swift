@@ -133,19 +133,18 @@ final class ConfigurationStore {
         // Only another context can show what was read before; anything else reads the files again.
         if !profilesChange { compositions.forget() }
         customizationPreview = nil
-        store.customizationHistory.checkForExternalChanges()
-        // This reads no file, so it leaves the watcher alone: watching again drops a change on its way and its reload.
+        // This reads no file: a change to them reaches the bar, and the undo history, through the watcher's reload.
         if profilesChange, customizationEdits.isEmpty, sessionEdits.isEmpty, let composed = compositions.composition(for: context),
-           composed.loader.dependencies == configurationLoader.dependencies {
+           composed.loader.dependencies == configurationWatcher.urls {
             configurationLoader = composed.loader
             apply(composed.configuration, profilesChange: true)
             return
         }
-        defer { configurationWatcher.watch(configurationLoader.dependencies) }
+        store.customizationHistory.checkForExternalChanges()
+        var fromFiles: Configuration?
         do {
             let base = try configurationLoader.load(configurationURL, context: context)
             let next: Configuration
-            var plain = false
             if !customizationEdits.isEmpty {
                 let edits = try store.customizationHistory.pendingEdits()
                 let data = try customizationData(edits, editing: Data(contentsOf: configurationURL))
@@ -155,16 +154,22 @@ final class ConfigurationStore {
                 next = preview
             } else if sessionEdits.isEmpty {
                 next = base
-                plain = true
+                fromFiles = base
             } else {
                 let root = try editedDocument([])
                 next = try configurationLoader.load(configurationURL, data: configurationData(root), context: context)
             }
             apply(next, profilesChange: profilesChange)
-            if plain { compositions.remember(next, loader: configurationLoader, for: context) }
         } catch {
             store.configurationError = errorMessage(error)
         }
+        // Watching again drops a change on its way, so a switch that read the same files keeps the watcher, and what
+        // was read before is shown only while the watcher that saw its files runs.
+        if !profilesChange || configurationLoader.dependencies != configurationWatcher.urls {
+            compositions.forget()
+            configurationWatcher.watch(configurationLoader.dependencies)
+        }
+        if let fromFiles { compositions.remember(fromFiles, loader: configurationLoader, for: context) }
     }
 
     private var configurationEditing: ConfigurationEditing {

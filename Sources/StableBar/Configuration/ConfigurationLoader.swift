@@ -1059,9 +1059,11 @@ final class ConfigurationWatcher {
     var onChange: (() -> Void)?
     private var sources: [DispatchSourceFileSystemObject] = []
     private(set) var generation = 0
+    private(set) var urls: Set<URL> = []
 
     func watch(_ urls: Set<URL>) {
         stop()
+        self.urls = urls
         let generation = generation
         var targets = urls
         for url in urls {
@@ -1090,6 +1092,7 @@ final class ConfigurationWatcher {
 
     func stop() {
         generation += 1
+        urls = []
         for source in sources { source.cancel() }
         sources.removeAll()
     }
