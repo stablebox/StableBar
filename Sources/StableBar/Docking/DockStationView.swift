@@ -129,6 +129,7 @@ private struct DockStationTile: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.barPreview) private var preview
     @Environment(\.measuringBarWidths) private var measuring
+    @Environment(\.screenKind) private var screenKind
 
     private var docked: DockedApps { .shared }
     private var entry: String { DockedApps.entryID(station: station.id, app: settings.app) }
@@ -141,7 +142,7 @@ private struct DockStationTile: View {
         let drag = DockStation.shared.iconDrag.flatMap { $0.entry == entry && $0.display == display ? $0 : nil }
         let gone = drag?.torn == true || DockStation.shared.leaving == entry
         let pull = drag.map { DockedAppDragStateMachine.pull(distance: hypot($0.translation.width, $0.translation.height)) } ?? 0
-        let badges = store.configuration?.dockedAppBadges
+        let badges = store.configuration?.dockedAppBadges(on: screenKind)
         let badge = badges == nil ? nil : DockedApps.bundleID(settings).flatMap { store.workspaceStore.dockBadges.labels[$0] }
         Button {
             if store.barEditing.allowsWidgetActions { docked.toggle(entry, anchor: anchor) }

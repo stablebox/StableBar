@@ -290,6 +290,11 @@ private func docked(_ apps: String) throws -> Configuration {
     #expect(try !configuration(#","workspace":{"badges":"count","showApps":false}"#, apps: "[]").showsDockBadges)
     // A workspace widget drawn by its own layout shows no badges.
     #expect(try configuration(#","workspace":{"badges":"dot"},"layout":{"type":"text","text":"1"}"#).dockedAppBadges == nil)
+    // A screen with a look of its own shows badges as its own workspace widget does.
+    var screens = dots
+    screens.screenLooks[ScreenKind.monitor.rawValue] = try configuration(#","workspace":{"badges":"count"}"#)
+    #expect(screens.dockedAppBadges(on: .monitor) == .count)
+    #expect(screens.dockedAppBadges(on: .laptop) == .dot)
 }
 
 @MainActor @Test func theDockedAppsListTheBundleIDsTheWorkspaceWidgetsLeaveOut() throws {

@@ -103,6 +103,11 @@ extension Configuration {
         ([self] + screenLooks.sorted { $0.key < $1.key }.map(\.value)).lazy.flatMap(\.widgets)
             .first { $0.enabled && $0.layout == nil && $0.content == .workspaces && $0.workspace?.badges != nil }?.workspace?.badges
     }
+
+    /// How docked apps on screens of `kind` show their Dock badges: as that screen's own look says, when it has one.
+    func dockedAppBadges(on kind: ScreenKind) -> DockBadgeStyle? {
+        screenLooks[kind.rawValue]?.dockedAppBadges ?? dockedAppBadges
+    }
 }
 
 struct DataSourceRegistry: Sendable {
