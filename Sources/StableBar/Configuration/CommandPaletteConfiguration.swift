@@ -52,7 +52,7 @@ struct ContextualHUDConfiguration: Decodable, Equatable, Sendable {
     enum Preset: String, CaseIterable, Decodable, Sendable {
         /// Call apps: what the camera and microphone do, a mute, the camera mirror and a replay.
         case call
-        /// Browsers: the tab's sound, its volume and its boost.
+        /// Browsers: the tab's sound, its volume and its boost, a clean copy of its address and Picture in Picture.
         case browser
         /// Editors, terminals and developer tools: the branch and CI of the project in front, the palette and the
         /// docked apps.
@@ -68,8 +68,8 @@ struct ContextualHUDConfiguration: Decodable, Equatable, Sendable {
                                   apps: ["com.apple.Safari", "com.apple.SafariTechnologyPreview", "com.google.Chrome", "com.google.Chrome.canary",
                                          "org.mozilla.firefox", "com.microsoft.edgemac", "company.thebrowser.Browser", "company.thebrowser.dia",
                                          "com.brave.Browser", "com.operasoftware.Opera", "com.vivaldi.Vivaldi", "app.zen-browser.zen",
-                                         "com.kagi.kagimacOS", "org.chromium.Chromium"],
-                                  items: [.builtIn(.appMute), .builtIn(.appVolume), .builtIn(.appBoost)])
+                                         "com.kagi.kagimacOS", "org.chromium.Chromium", "com.ardia.browser"],
+                                  items: [.builtIn(.appMute), .builtIn(.appVolume), .builtIn(.appBoost), .builtIn(.cleanURL), .builtIn(.pip)])
             case .editor:
                 ContextualHUDRule(id: "editor", title: "Editor",
                                   apps: ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.apple.dt.Xcode", "dev.zed.Zed",
@@ -188,6 +188,10 @@ enum ContextualHUDItem: Decodable, Equatable, Sendable {
         case git
         /// Whether GitHub Actions pass on the project's current commit.
         case ci
+        /// Copies the front tab's address without its tracking parameters.
+        case cleanURL
+        /// Puts the front tab's video in Picture in Picture.
+        case pip
     }
 
     case builtIn(BuiltIn)

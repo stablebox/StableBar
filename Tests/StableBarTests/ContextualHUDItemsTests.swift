@@ -84,3 +84,27 @@ import Testing
     #expect(GitTool.runsCommands(config: listing(plain + [("worktree", "Filter.Evil.Process\nsh -c id")])))
     #expect(GitTool.runsCommands(config: listing([("local", "filter.lfs.smudge\ngit-lfs smudge -- %f; id")])))
 }
+
+// MARK: Browsers
+
+@Test func aCleanLinkLeavesOutTrackingParameters() throws {
+    func clean(_ text: String) throws -> (String, Int) {
+        let cleaned = CleanURL.clean(try #require(URL(string: text)))
+        return (cleaned.url.absoluteString, cleaned.removed)
+    }
+    #expect(try clean("https://shop.example/item?id=7&utm_source=news&utm_medium=mail&fbclid=abc#reviews")
+        == ("https://shop.example/item?id=7#reviews", 3))
+    #expect(try clean("https://youtu.be/dQw4w9WgXcQ?si=xyz") == ("https://youtu.be/dQw4w9WgXcQ", 1))
+    #expect(try clean("https://example.com/?GCLID=1&_ga=2&mc_eid=3&q=swift") == ("https://example.com/?q=swift", 3))
+    #expect(try clean("https://github.com/stablebox/StableBar?tab=readme") == ("https://github.com/stablebox/StableBar?tab=readme", 0))
+}
+
+@Test func aBrowserIsScriptedAsItsFamilyAllows() {
+    #expect(BrowserScripting.family("com.apple.Safari") == .safari)
+    #expect(BrowserScripting.family("com.kagi.kagimacOS") == .safari)
+    #expect(BrowserScripting.family("com.google.Chrome") == .chromium)
+    #expect(BrowserScripting.family("com.ardia.browser") == .chromium)
+    #expect(BrowserScripting.family("org.mozilla.firefox") == nil)
+    // A quote or backslash in the script stays inside its AppleScript string.
+    #expect(BrowserScripting.quoted(#"a "b" \c"#) == #""a \"b\" \\c""#)
+}

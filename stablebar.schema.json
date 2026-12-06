@@ -3033,7 +3033,9 @@
                   "palette",
                   "tuckDocked",
                   "git",
-                  "ci"
+                  "ci",
+                  "cleanURL",
+                  "pip"
                 ]
               },
               {

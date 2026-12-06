@@ -164,6 +164,10 @@ final class ContextualHUD {
             FeedbackToast.shared.show("Copied branch", detail: branch, symbol: "arrow.triangle.branch", tone: .positive)
         case .builtIn(.ci):
             if let url = project.ci?.url { NSWorkspace.shared.open(url) }
+        case .builtIn(.cleanURL):
+            if let frontApp { HUDBrowser.copyCleanURL(of: frontApp) }
+        case .builtIn(.pip):
+            if let frontApp { HUDBrowser.pictureInPicture(in: frontApp) }
         case .builtIn(.micMute):
             try? AudioMonitor.setMuted(!inputMuted, input: true)
             readPrivacy()
@@ -276,6 +280,8 @@ final class ContextualHUD {
             case .passed: ("checkmark.circle.fill", "CI passing: \(workflows)", nil, false)
             case nil: ("circle.dashed", "No CI run for this commit", nil, false)
             }
+        case .builtIn(.cleanURL): return ("link", "Copy Clean Link", nil, false)
+        case .builtIn(.pip): return ("pip.enter", "Picture in Picture", nil, false)
         case let .custom(title, symbol, _, _): return (symbol ?? "circle", title, symbol == nil ? title : nil, false)
         }
     }
