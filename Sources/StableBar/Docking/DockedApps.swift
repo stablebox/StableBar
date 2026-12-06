@@ -197,7 +197,8 @@ final class DockedApps {
         guard var machine = machines[id] else { return }
         let previousPlacement = machine.placement
         let effects = machine.handle(event)
-        machines[id] = machine
+        // Each write redraws every view that reads the docked apps, at once, even with nothing changed.
+        if machine != machines[id] { machines[id] = machine }
         for effect in effects {
             switch effect {
             case let .reveal(placement):

@@ -35,6 +35,24 @@ private func docked(_ apps: String) throws -> Configuration {
     #expect(!docked.isOpen(DockedAppSettings(app: "com.apple.iCal")))
 }
 
+/// A configuration that leaves the docked apps as they were, such as a profile that follows the front app, leaves the
+/// views that show them alone, since redrawing them holds up the switch.
+@MainActor @Test func reconfiguringTheSameDockedAppsLeavesTheirViewsAlone() async throws {
+    let widgets = try docked(#","apps":[{"app":"com.example.notes"},{"app":"com.example.terminal"}]"#).widgets
+    let apps = DockedApps(sample: widgets, open: [], revealed: ["com.example.terminal"])
+    await confirmation("The docked apps stay as they were", expectedCount: 0) { changed in
+        withObservationTracking { _ = apps.machines } onChange: { changed() }
+        apps.configure(widgets)
+    }
+    let wider = try docked(#","apps":[{"app":"com.example.notes"},{"app":"com.example.terminal","width":800}]"#).widgets
+    await confirmation("A changed app redraws", expectedCount: 1) { changed in
+        withObservationTracking { _ = apps.machines } onChange: { changed() }
+        apps.configure(wider)
+    }
+    #expect(apps.machines["dock/com.example.terminal"]?.settings.width == 800)
+    #expect(apps.isRevealed("dock/com.example.terminal"))
+}
+
 @Test func aWindowDraggedOntoTheDockedAppsDocksItsApp() {
     var machine = WindowDockStateMachine()
     #expect(machine.handle(.pressed).isEmpty)
