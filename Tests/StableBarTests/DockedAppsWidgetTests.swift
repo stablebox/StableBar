@@ -177,3 +177,15 @@ private func docked(_ apps: String) throws -> Configuration {
     let sideways = DockedAppDragStateMachine.stretch(CGSize(width: -300, height: 0))
     #expect(abs(sideways.width + 6) < 1e-9 && sideways.height == 0)
 }
+
+@Test func aResizedDockedWindowKeepsItsSizeInWholePointsWithinTheAllowedRange() throws {
+    let apps = [DockedAppSettings(app: "com.apple.Notes"), DockedAppSettings(app: "com.apple.Terminal", width: 900, height: 600)]
+    let resized = try #require(DockStationEdits.resizing("com.apple.Terminal", to: CGSize(width: 1023.6, height: 480.2), in: apps))
+    #expect(resized == [apps[0], DockedAppSettings(app: "com.apple.Terminal", width: 1024, height: 480)])
+    #expect(DockStationEdits.resizing("com.apple.Terminal", to: CGSize(width: 900.3, height: 599.8), in: apps) == nil)
+    #expect(DockStationEdits.resizing("com.apple.Calendar", to: CGSize(width: 900, height: 600), in: apps) == nil)
+    let tiny = try #require(DockStationEdits.resizing("com.apple.Notes", to: CGSize(width: 120, height: 90), in: apps))
+    #expect(tiny[0].width == 200 && tiny[0].height == 200)
+    // The size is written as the configuration keeps it, and decodes back.
+    #expect(resized[1].configurationValue == .object(["app": .string("com.apple.Terminal"), "width": .number(1024), "height": .number(480)]))
+}

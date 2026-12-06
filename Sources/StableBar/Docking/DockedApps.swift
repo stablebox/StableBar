@@ -30,6 +30,10 @@ final class DockedApps {
     @ObservationIgnored private var keyMonitor: Any?
     @ObservationIgnored private var reveals: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var tucks: [String: Task<Void, Never>] = [:]
+    /// The windows out, watched for a resize, by entry ID.
+    @ObservationIgnored private var resizeObservers: [String: DockedWindowResizeObserver] = [:]
+    @ObservationIgnored private var startingResizeObservers: Set<String> = []
+    @ObservationIgnored private var sizeSaves: [String: Task<Void, Never>] = [:]
     /// Last user-facing status/error note for a docked app, such as missing Accessibility access.
     private(set) var lastNotice: String?
 
@@ -201,6 +205,7 @@ final class DockedApps {
                     self?.send(.revealFinished(succeeded: result.succeeded), to: id)
                 }
             case let .tuck(targetSettings, immediate):
+                stopObservingSize(id)
                 reveals[id]?.cancel()
                 reveals[id] = nil
                 tucks[id]?.cancel()
@@ -230,6 +235,58 @@ final class DockedApps {
                 }
             }
         }
+        // Only a window at rest is watched, since a reveal resizes it too.
+        if case .revealed = machine.mode { observeSize(id, pid: Self.running(machine.settings)?.processIdentifier) }
+        else { stopObservingSize(id) }
+    }
+
+    // MARK: Keeping a resize
+
+    /// Watches the window of `id`, out now, so a resize outlasts it.
+    private func observeSize(_ id: String, pid: pid_t?) {
+        guard let pid, resizeObservers[id] == nil, startingResizeObservers.insert(id).inserted else { return }
+        Task { [weak self] in
+            let observer = try? await BlockingWork.run { DockedWindowResizeObserver.start(pid: pid) }
+            guard let self, self.startingResizeObservers.remove(id) != nil, case .revealed = self.machines[id]?.mode,
+                  let observer = observer ?? nil else {
+                (observer ?? nil)?.stop()
+                return
+            }
+            self.resizeObservers[id] = observer
+        }
+    }
+
+    private func stopObservingSize(_ id: String) {
+        startingResizeObservers.remove(id)
+        resizeObservers.removeValue(forKey: id)?.stop()
+    }
+
+    /// Keeps the size a docked app's window was resized to, as its `width` and `height`, once the resize settles.
+    func windowResized(pid: pid_t, to size: CGSize) {
+        for (id, observer) in resizeObservers where observer.pid == pid && observer.isSettled {
+            sizeSaves[id]?.cancel()
+            sizeSaves[id] = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(800))
+                guard !Task.isCancelled, let self else { return }
+                self.sizeSaves[id] = nil
+                self.save(size, of: id)
+            }
+        }
+    }
+
+    private func save(_ size: CGSize, of id: String) {
+        guard let store, let widgets = store.configuration?.widgets else { return }
+        for widget in widgets {
+            guard let apps = widget.dockedApps,
+                  let settings = apps.first(where: { Self.entryID(station: widget.id, app: $0.app) == id }) else { continue }
+            guard let resized = DockStationEdits.resizing(settings.app, to: size, in: apps) else { return }
+            do {
+                try store.customizationHistory.change(DockStationEdits.edit(station: widget.id, apps: resized))
+            } catch {
+                FileHandle.standardError.write(Data("Couldn’t keep the size of \(settings.app): \(errorMessage(error))\n".utf8))
+            }
+            return
+        }
     }
 
     private struct RevealResult: Sendable {
@@ -238,9 +295,9 @@ final class DockedApps {
         var failureDetail: String?
     }
 
-    /// Launches the app if it isn't running, glides its front window smoothly to `placement` using ease-in-out cubic,
-    /// and brings it forward. If canceled mid-flight or if Accessibility cannot place the window, the app is hidden so
-    /// it never leaks onto screen.
+    /// Launches the app if it isn't running, moves its front window to where the slide starts, brings the app forward
+    /// and glides the window to `placement`. If canceled mid-flight or if Accessibility cannot place the window, the app
+    /// is hidden so it never leaks onto screen.
     private static func reveal(_ settings: DockedAppSettings, at placement: DockedAppPlacement, screen: Int?, atBottom: Bool,
                                reduceMotion: Bool) async -> RevealResult {
         let trusted = AXIsProcessTrusted()
@@ -263,7 +320,8 @@ final class DockedApps {
             let title = try? await BlockingWork.run { DockedWindow.title(pid: pid) }
             handedOver = await AeroSpaceDocking.isReady(pid: pid, title: title ?? nil, screen: screen)
         }
-        app.unhide()
+        // AeroSpace lets go of a window only once its app shows. Otherwise the app stays hidden until it comes forward.
+        if !handedOver { app.unhide() }
         let targetFrame = DockedAppLayout.accessibilityFrame(placement.frame, mainHeight: NSScreen.screens.first?.frame.height ?? 0)
         // A freshly launched app opens its window a moment later.
         for attempt in 0..<30 {
@@ -287,8 +345,11 @@ final class DockedApps {
                 return RevealResult(succeeded: false)
             }
             if placed {
-                // Bringing the app forward keeps it busy for a few hundred milliseconds, during which it answers no
-                // Accessibility move: it would freeze the slide's first frame.
+                // A window unhidden before its app is in front shows behind the front app's windows, and a raise can't
+                // lift it past them, so the hidden app comes forward with its window already where the slide starts.
+                app.activate()
+                if await !showsWindow(pid: pid), !Task.isCancelled { app.unhide() }
+                _ = try? await BlockingWork.run { DockedWindow.raise(pid: pid) }
                 if !reduceMotion {
                     await glide(pid: pid, x: targetFrame.minX, from: initialFrame.minY, to: targetFrame.minY, duration: 0.22) {
                         1 - pow(1 - $0, 3)
@@ -298,9 +359,10 @@ final class DockedApps {
                     app.hide()
                     return RevealResult(succeeded: false)
                 }
-                app.activate()
                 return RevealResult(succeeded: true)
             }
+            // A hidden app without a window opens one only once it shows.
+            if attempt == 0 { app.unhide() }
             if attempt == 5, let url = applicationURL(settings) {
                 let configuration = NSWorkspace.OpenConfiguration()
                 configuration.activates = false
@@ -317,6 +379,20 @@ final class DockedApps {
     /// unhides where its slide begins.
     private static let slide: CGFloat = 22
 
+    /// Whether the app shows a window within about a second. An app coming forward can stay busy for a few hundred
+    /// milliseconds before it shows its windows, well after macOS reports it active and unhidden.
+    private static func showsWindow(pid: pid_t) async -> Bool {
+        for _ in 0..<100 where !Task.isCancelled {
+            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] ?? []
+            if windows.contains(where: { $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0 }) {
+                return true
+            }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return false
+    }
+
     /// Asks AeroSpace to let go of the window a few times in quick succession, since it notices the app unhide a
     /// moment later. False while the app has no window AeroSpace knows.
     private static func handOver(pid: pid_t, screen: Int) async -> Bool {
@@ -329,20 +405,24 @@ final class DockedApps {
     }
 
     /// Slides the window's top edge from `start` to `end`, in Accessibility's coordinates, over `duration` seconds
-    /// along `curve`. Each frame goes where the time says rather than one step further, so a slow frame shortens the
-    /// slide instead of stretching it, at the display's refresh rate.
+    /// along `curve`, at the display's refresh rate. Each frame goes where the time says rather than one step further,
+    /// so a slow frame shortens the slide instead of stretching it. A stall, such as an app busy coming forward, counts
+    /// as one frame: the slide pauses instead of jumping to its end.
     private static func glide(pid: pid_t, x: CGFloat, from start: CGFloat, to end: CGFloat, duration: Double,
                               curve: (Double) -> Double) async {
         let frame = 1 / Double(max(NSScreen.main?.maximumFramesPerSecond ?? 60, 60))
         let clock = ContinuousClock()
-        let began = clock.now
-        var progress = 0.0
-        while progress < 1, !Task.isCancelled {
-            let elapsed = began.duration(to: clock.now)
-            progress = min(Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18, duration) / duration
-            let origin = CGPoint(x: x, y: (start + (end - start) * CGFloat(curve(progress))).rounded())
+        var last = clock.now
+        var played = 0.0
+        while played < duration, !Task.isCancelled {
+            let now = clock.now
+            let elapsed = last.duration(to: now)
+            let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
+            played = min(played + (seconds > 0.05 ? frame : seconds), duration)
+            last = now
+            let origin = CGPoint(x: x, y: (start + (end - start) * CGFloat(curve(played / duration))).rounded())
             _ = try? await BlockingWork.run { DockedWindow.move(pid: pid, to: origin) }
-            if progress < 1 { try? await Task.sleep(for: .seconds(frame)) }
+            if played < duration { try? await Task.sleep(for: .seconds(frame)) }
         }
     }
 
@@ -451,9 +531,9 @@ final class DockedApps {
 }
 
 /// Moves an app's front window through Accessibility, off the main actor, since a busy app answers slowly.
-private enum DockedWindow {
-    /// Moves the app's focused or first standard window to `frame`, in Accessibility's coordinates, and raises it.
-    /// False when the app has no window yet or doesn't let it move.
+enum DockedWindow {
+    /// Moves the app's focused or first standard window to `frame`, in Accessibility's coordinates. False when the app
+    /// has no window yet or doesn't let it move.
     static func place(pid: pid_t, frame: CGRect) -> Bool {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 1)
@@ -465,9 +545,17 @@ private enum DockedWindow {
         let moved = AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, originValue)
         AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, sizeValue)
         AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, originValue)
+        return moved == .success
+    }
+
+    /// Puts the window `place` moves above the app's other windows and makes it the app's main one. Raising a hidden
+    /// app's window shows it behind the app in front, so this waits until the app has come forward.
+    static func raise(pid: pid_t) {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.25)
+        guard let window = front(of: app) else { return }
         AXUIElementPerformAction(window, kAXRaiseAction as CFString)
         AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
-        return moved == .success
     }
 
     /// The title of the window `place` moves.
@@ -478,6 +566,19 @@ private enum DockedWindow {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &value) == .success else { return nil }
         return value as? String
+    }
+
+    /// The window `place` moves.
+    static func front(of app: AXUIElement) -> AXUIElement? {
+        focusedWindow(of: app) ?? windows(of: app).first
+    }
+
+    static func size(of window: AXUIElement) -> CGSize? {
+        var value: CFTypeRef?
+        var size = CGSize.zero
+        guard AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &value) == .success, let value,
+              CFGetTypeID(value) == AXValueGetTypeID(), AXValueGetValue(value as! AXValue, .cgSize, &size) else { return nil }
+        return size
     }
 
     static func move(pid: pid_t, to origin: CGPoint) {
@@ -504,11 +605,16 @@ private enum DockedWindow {
         return windows.filter(isStandard)
     }
 
+    /// A hidden app's windows all report themselves as dialogs, so a dialog with a minimize button counts too: alerts
+    /// and panels have none.
     private static func isStandard(_ window: AXUIElement) -> Bool {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &value) == .success, let subrole = value as? String
         else { return true }
-        return subrole == kAXStandardWindowSubrole as String
+        if subrole == kAXStandardWindowSubrole as String { return true }
+        var button: CFTypeRef?
+        return subrole == kAXDialogSubrole as String
+            && AXUIElementCopyAttributeValue(window, kAXMinimizeButtonAttribute as CFString, &button) == .success && button != nil
     }
 }
 

@@ -347,6 +347,19 @@ enum DockStationEdits {
         apps.filter { $0.app != app }
     }
 
+    /// `apps` with the window of `app` sized to `size`, in whole points within what a configuration allows, or nil when
+    /// that's its size already.
+    static func resizing(_ app: String, to size: CGSize, in apps: [DockedAppSettings]) -> [DockedAppSettings]? {
+        let width = min(max(size.width.rounded(), 200), 10_000)
+        let height = min(max(size.height.rounded(), 200), 10_000)
+        guard let index = apps.firstIndex(where: { $0.app == app }), apps[index].width != width || apps[index].height != height
+        else { return nil }
+        var apps = apps
+        apps[index].width = width
+        apps[index].height = height
+        return apps
+    }
+
     static func edit(station: String, apps: [DockedAppSettings]) -> ConfigurationEdit {
         ConfigurationEdit(action: .set, id: station, properties: ["apps": .array(apps.map(\.configurationValue))])
     }
