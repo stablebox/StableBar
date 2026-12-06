@@ -593,7 +593,7 @@ struct BarInspector: View {
     /// settings.
     private func dockedAppsGroup(_ widget: WidgetConfiguration, apps: [DockedAppSettings]) -> some View {
         func set(_ apps: [DockedAppSettings]) {
-            editor.set(DockStationEdits.edit(station: widget.id, apps: apps).properties!, for: widget.id)
+            editor.set(DockStationEdits.edit(station: widget.id, apps: apps, in: store.effectiveDocument).properties!, for: widget.id)
         }
         func moving(_ index: Int, by offset: Int) -> [DockedAppSettings] {
             var next = apps
@@ -646,7 +646,7 @@ struct BarInspector: View {
                         })
                         NumberDraft(value: value) { value in
                             SettingRow(title: title, hint: "0 fits the window to the screen") {
-                                NumberField(title: title, value: value, range: 0...4000, step: 50)
+                                NumberField(title: title, value: value, range: 0...10_000, step: 50)
                             }
                         }
                     }

@@ -16,6 +16,8 @@ struct DockStationView: View {
     @State private var bay = NSView()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.barPreview) private var preview
+    @Environment(\.measuringBarWidths) private var measuring
 
     private var station: DockStation { .shared }
 
@@ -64,7 +66,8 @@ struct DockStationView: View {
                 shape.pixelBorder(foreground.opacity(0.14), width: 1)
             }
         }
-        .background { RegisteredView(view: bay) { DockStation.shared.register(bay: $0, for: widget.id) } }
+        // Only the live bar's station takes a dragged window: a copy in Settings or measuring widths isn't on the bar.
+        .background { if !preview && !measuring { RegisteredView(view: bay) { DockStation.shared.register(bay: $0, for: widget.id) } } }
         .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18), value: dragging)
         .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18), value: hovered)
         .animation(reduceMotion ? .easeOut(duration: 0.18) : .spring(response: 0.28, dampingFraction: 0.78), value: apps.map(\.app))
@@ -124,6 +127,8 @@ private struct DockStationTile: View {
     /// Resets however the drag ends, unlike `onEnded`, which a cancelled drag skips.
     @GestureState private var dragging = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.barPreview) private var preview
+    @Environment(\.measuringBarWidths) private var measuring
 
     private var docked: DockedApps { .shared }
     private var entry: String { DockedApps.entryID(station: station.id, app: settings.app) }
@@ -182,7 +187,9 @@ private struct DockStationTile: View {
                 .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86), value: out)
                 .allowsHitTesting(false)
         }
-        .background { RegisteredView(view: anchor, identifier: entry) { DockedApps.shared.register(anchor: $0, for: entry) } }
+        .background {
+            if !preview && !measuring { RegisteredView(view: anchor, identifier: entry) { DockedApps.shared.register(anchor: $0, for: entry) } }
+        }
         .contentShape(Rectangle())
         .highPriorityGesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
             .updating($dragging) { _, active, _ in active = true }

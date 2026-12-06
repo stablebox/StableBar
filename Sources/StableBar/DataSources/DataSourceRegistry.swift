@@ -101,7 +101,7 @@ extension Configuration {
     /// one that does.
     var dockedAppBadges: DockBadgeStyle? {
         ([self] + screenLooks.values).lazy.flatMap(\.widgets)
-            .first { $0.enabled && $0.content == .workspaces && $0.workspace?.badges != nil }?.workspace?.badges
+            .first { $0.enabled && $0.layout == nil && $0.content == .workspaces && $0.workspace?.badges != nil }?.workspace?.badges
     }
 }
 

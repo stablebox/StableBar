@@ -34,6 +34,22 @@ final class PanelMotion {
         }
     }
 
+    /// Moves `panel`, showing or still fading out, to `targetFrame` at full alpha, so a hide under way never orders it out.
+    func move(_ panel: NSPanel, to targetFrame: NSRect, duration: Double = 0.18) {
+        generation += 1
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || duration <= 0 {
+            panel.setFrame(targetFrame, display: true)
+            panel.alphaValue = 1
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = duration
+            context.timingFunction = .easeInOutCubic
+            panel.animator().setFrame(targetFrame, display: true)
+            panel.animator().alphaValue = 1
+        }
+    }
+
     /// Slides `panel` out by `travel` points and fades its alpha to zero, then orders it out unless a newer `show` ran.
     func hide(_ panel: NSPanel, travel: CGFloat = 6, duration: Double = 0.15) {
         generation += 1
@@ -116,11 +132,7 @@ final class FeedbackToast {
         let target = NSRect(x: x, y: y.rounded(), width: size.width, height: size.height)
         panel.level = (resolvedBar?.level).map { NSWindow.Level($0.rawValue + 2) } ?? .statusBar
         if panel.isVisible {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.18
-                context.timingFunction = .easeInOutCubic
-                panel.animator().setFrame(target, display: true)
-            }
+            motion.move(panel, to: target)
         } else {
             motion.show(panel, frame: target, travel: atBottom ? -8 : 8, duration: 0.22)
         }

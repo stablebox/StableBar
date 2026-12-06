@@ -72,14 +72,17 @@ enum AeroSpaceDocking {
         /// AeroSpace won't change the layout of a minimized or full-screen window.
         var canFloat: Bool { !layout.hasPrefix("macos_native") }
 
-        /// The window titled `title`, as Accessibility names the one it moves, else the first.
+        /// The window titled `title`, as Accessibility names the one it moves. Without a match, the app's only window, or
+        /// the first when Accessibility named none; nil when another of several windows may be the one, so the caller
+        /// asks again once the titles agree.
         static func pick(in list: String, title: String?) -> Window? {
             let windows = list.split(separator: "\n").compactMap { line -> Window? in
                 let fields = line.split(separator: "\t", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
                 guard fields.count >= 3, let id = Int(fields[0]) else { return nil }
                 return Window(id: id, workspace: fields[1], layout: fields[2], title: fields.count > 3 ? fields[3] : "")
             }
-            return windows.first { $0.title == title } ?? windows.first
+            if let match = windows.first(where: { $0.title == title }) { return match }
+            return windows.count == 1 || title?.isEmpty != false ? windows.first : nil
         }
     }
 

@@ -1618,14 +1618,18 @@
     "widget": {
       "type": "object",
       "additionalProperties": false,
+      "not": {
+        "required": ["apps", "dock"],
+        "properties": {"apps": {"type": "array"}, "dock": {"type": "object"}}
+      },
       "properties": {
         "apps": {
-          "type": "array",
+          "type": ["array", "null"],
           "items": {"$ref": "#/definitions/dock"},
           "description": "For a dockedApp widget: the real apps it docks, in order, each drawn as its icon and sliding its window out under it. Each app appears once; without it, the widget is empty until an app is added."
         },
         "dock": {
-          "$ref": "#/definitions/dock",
+          "anyOf": [{"$ref": "#/definitions/dock"}, {"type": "null"}],
           "description": "For a dockedApp widget, the earlier form of apps with a single app. Use apps instead; a widget can't have both."
         },
         "details": {
@@ -2859,11 +2863,11 @@
           "description": "The app's bundle ID, such as com.apple.Notes, or the path of its .app."
         },
         "width": {
-          "$ref": "#/definitions/number",
+          "anyOf": [{"type": "number", "minimum": 200, "maximum": 10000}, {"$ref": "#/definitions/reference"}, {"type": "null"}],
           "description": "The window's width in points, 200 to 10000. Without it, 900 points or the screen's width."
         },
         "height": {
-          "$ref": "#/definitions/number",
+          "anyOf": [{"type": "number", "minimum": 200, "maximum": 10000}, {"$ref": "#/definitions/reference"}, {"type": "null"}],
           "description": "The window's height in points, 200 to 10000. Without it, 60% of the screen."
         },
         "autoTuck": {

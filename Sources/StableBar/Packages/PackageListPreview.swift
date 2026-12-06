@@ -61,6 +61,11 @@ struct WidgetSampleContent: View {
             case .stableBar: if let image = NSImage(named: "StatusBarIconTemplate") { Image(nsImage: image) }
             case let .appMenu(expandOnHover, _): Text(expandOnHover ? "Finder" : "File   Edit   View")
             case .spacer: Label("Space", systemImage: "arrow.left.and.right")
+            case let .dockedApp(apps):
+                HStack(spacing: 6) {
+                    if apps.isEmpty { Image(systemName: "menubar.dock.rectangle") }
+                    ForEach(apps, id: \.app) { Image(nsImage: DockedApps.icon($0)).resizable().frame(width: 16, height: 16) }
+                }
             default:
                 let output = sample ?? ScriptOutput(text: "Sample", icon: widget.icon ?? "terminal")
                 let label = widget.label(output: output, activeApp: "Finder", date: date)

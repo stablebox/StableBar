@@ -126,7 +126,7 @@ private func docked(_ apps: String) throws -> Configuration {
     #expect(added.map(\.app) == ["com.apple.Notes", "com.tinyspeck.slackmacgap"])
     #expect(DockStationEdits.adding("com.apple.Notes", to: apps) == nil)
     #expect(DockStationEdits.removing("com.apple.Notes", from: added).map(\.app) == ["com.tinyspeck.slackmacgap"])
-    let edit = DockStationEdits.edit(station: "dock", apps: added)
+    let edit = DockStationEdits.edit(station: "dock", apps: added, in: [:])
     #expect(edit.action == .set && edit.id == "dock")
     #expect(edit.properties == ["apps": .array([
         .object(["app": .string("com.apple.Notes"), "width": .number(800), "tuckOnEscape": .bool(true), "placement": .string("center")]),
@@ -136,6 +136,34 @@ private func docked(_ apps: String) throws -> Configuration {
     let written = try JSONEncoder().encode(edit.properties!["apps"]!)
     let readBack = try docked(#","apps":"# + String(decoding: written, as: UTF8.self)).widgets[0].dockedApps
     #expect(readBack == added)
+}
+
+@Test func anAppDockedByItsPathCountsAsDockedByItsBundleID() throws {
+    let notes = "/System/Applications/Notes.app"
+    #expect(DockStationEdits.adding("com.apple.Notes", to: [DockedAppSettings(app: notes)]) == nil)
+    #expect(DockStationEdits.adding(notes, to: [DockedAppSettings(app: "com.apple.Notes")]) == nil)
+    #expect(DockStationEdits.adding("/Applications/Missing.app", to: [DockedAppSettings(app: "/Applications/Other.app")])?.count == 2)
+}
+
+@Test func dockingIntoAStationThatUsesDockClearsIt() throws {
+    func document(_ dock: ConfigurationValue) -> [String: ConfigurationValue] {
+        ["widgets": .array([.object(["id": .string("dock"), "type": .string("dockedApp"), "dock": dock])])]
+    }
+    let apps = [DockedAppSettings(app: "com.apple.Notes"), DockedAppSettings(app: "com.apple.Terminal")]
+    let edit = DockStationEdits.edit(station: "dock", apps: apps, in: document(.object(["app": .string("com.apple.Notes")])))
+    #expect(edit.properties?["dock"] == .null)
+    #expect(DockStationEdits.edit(station: "dock", apps: apps, in: document(.null)).properties?["dock"] == nil)
+    #expect(DockStationEdits.edit(station: "other", apps: apps, in: document(.object([:]))).properties?["dock"] == nil)
+    // The station as the edit leaves it, `dock` cleared beside `apps`, still decodes.
+    #expect(try docked(#","dock":null,"apps":[{"app":"com.apple.Notes"}]"#).widgets[0].dockedApps == [apps[0]])
+    #expect(try docked(#","apps":null,"dock":{"app":"com.apple.Notes"}"#).widgets[0].dockedApps == [apps[0]])
+}
+
+@MainActor @Test func aSceneCanRevealAnAppDockedByItsPathByItsBundleID() throws {
+    let widgets = try docked(#","apps":[{"app":"/System/Applications/Notes.app"}]"#).widgets
+    let docked = DockedApps(sample: widgets, open: [], revealed: ["com.apple.Notes"])
+    let id = try #require(docked.listDockedApps().first?.id)
+    #expect(docked.isRevealed(id))
 }
 
 @Test func aDockedIconPulledPastTheBarTearsLooseAndUndocksItsAppWhenLetGo() {
@@ -204,6 +232,8 @@ private func docked(_ apps: String) throws -> Configuration {
     #expect(try configuration("").dockedAppBadges == nil)
     #expect(try !configuration("").showsDockBadges)
     #expect(try !configuration(#","workspace":{"badges":"count","showApps":false}"#, apps: "[]").showsDockBadges)
+    // A workspace widget drawn by its own layout shows no badges.
+    #expect(try configuration(#","workspace":{"badges":"dot"},"layout":{"type":"text","text":"1"}"#).dockedAppBadges == nil)
 }
 
 @MainActor @Test func theDockedAppsListTheBundleIDsTheWorkspaceWidgetsLeaveOut() throws {

@@ -224,7 +224,10 @@ private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)
 @Test func aeroSpaceHandsOverTheWindowAccessibilityDocksFloatingOnTheScreensWorkspace() {
     let list = "14325\t8\th_tiles\tNotes – 27 notes\n14326\t3\tfloating\tNote Preview"
     #expect(AeroSpaceDocking.Window.pick(in: list, title: "Note Preview") == .init(id: 14326, workspace: "3", layout: "floating", title: "Note Preview"))
-    #expect(AeroSpaceDocking.Window.pick(in: list, title: "Gone")?.id == 14325, "An unknown title falls back to the first window.")
+    #expect(AeroSpaceDocking.Window.pick(in: list, title: "Gone") == nil, "Another of several windows may be the one.")
+    #expect(AeroSpaceDocking.Window.pick(in: list, title: nil)?.id == 14325)
+    #expect(AeroSpaceDocking.Window.pick(in: "14325\t8\th_tiles\tNotes", title: "Notes – 27 notes")?.id == 14325,
+            "An app's only window is the one, whatever its title.")
     #expect(AeroSpaceDocking.Window.pick(in: "", title: nil) == nil)
     let hidden = AeroSpaceDocking.Window(id: 1, workspace: "8", layout: "macos_native_window_of_hidden_app", title: "")
     #expect(hidden.isOfHiddenApp && !hidden.canFloat)

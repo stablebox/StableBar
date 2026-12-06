@@ -668,7 +668,10 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
             }
             content = .script(command: try values.decode(String.self, forKey: .command), interval: interval)
         case "dockedApp":
-            if values.contains(.dock), values.contains(.apps) {
+            // A null clears either, as an edit replacing `dock` with `apps` leaves it.
+            let hasDock = try values.contains(.dock) && !values.decodeNil(forKey: .dock)
+            let hasApps = try values.contains(.apps) && !values.decodeNil(forKey: .apps)
+            if hasDock, hasApps {
                 throw DecodingError.dataCorruptedError(forKey: .dock, in: values, debugDescription: "List the apps in apps, without dock.")
             }
             // `dock`, the earlier form, names one app.

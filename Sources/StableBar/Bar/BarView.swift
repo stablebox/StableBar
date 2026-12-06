@@ -416,6 +416,8 @@ extension EnvironmentValues {
     @Entry var offline = false
     /// Drawn by `OffscreenSnapshot`, for an image rather than the screen.
     @Entry var offscreenSnapshot = false
+    /// A bar drawn in Settings, whose widgets are no place on screen the live bar's can be found at.
+    @Entry var barPreview = false
     /// The look a bar that follows the wallpaper takes instead of its display's menu bar's, as on setup's stage.
     @Entry var menuBarScheme: ColorScheme?
 }

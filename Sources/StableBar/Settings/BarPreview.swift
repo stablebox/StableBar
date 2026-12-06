@@ -25,6 +25,7 @@ struct BarPreview: View {
             ZStack(alignment: .top) {
                 SampleWallpaper()
                 BarView(store: store, display: display, preview: true)
+                    .environment(\.barPreview, true)
                     .allowsHitTesting(false)
                     .overlayPreferenceValue(BarAnchorPreference.self) { anchors in
                         GeometryReader { proxy in

@@ -79,14 +79,15 @@ final class DockStation {
     func dock(_ app: String, into station: String) throws {
         guard let store, let apps = store.configuration?.widgets.first(where: { $0.id == station })?.dockedApps,
               let next = DockStationEdits.adding(app, to: apps) else { return }
-        try store.customizationHistory.change(DockStationEdits.edit(station: station, apps: next))
+        try store.customizationHistory.change(DockStationEdits.edit(station: station, apps: next, in: store.effectiveDocument))
     }
 
     @discardableResult
     func undock(_ app: String, from station: String) -> Bool {
         guard let store, let apps = store.configuration?.widgets.first(where: { $0.id == station })?.dockedApps else { return false }
         do {
-            try store.customizationHistory.change(DockStationEdits.edit(station: station, apps: DockStationEdits.removing(app, from: apps)))
+            try store.customizationHistory.change(DockStationEdits.edit(station: station, apps: DockStationEdits.removing(app, from: apps),
+                                                                        in: store.effectiveDocument))
             return true
         } catch {
             FeedbackToast.shared.show("Couldn’t undock the app", detail: errorMessage(error), symbol: "exclamationmark.triangle.fill", tone: .warning)
@@ -260,10 +261,10 @@ final class DockStation {
                     perform(machine.handle(.windowFrame(Self.frame(of: window.id))))
                 }
             }
-            if case .moving = machine.mode {
-                perform(machine.handle(.pointer(over: station(at: location).flatMap { declining.contains($0) ? nil : $0 })))
-            }
+            if case .moving = machine.mode { perform(machine.handle(.pointer(over: stationTaking(at: location)))) }
         case .leftMouseUp:
+            // The release can land off the station the last drag event was over.
+            if case .moving = machine.mode { perform(machine.handle(.pointer(over: stationTaking(at: location)))) }
             perform(machine.handle(.released))
         default:
             break
@@ -291,6 +292,11 @@ final class DockStation {
 
     private func declining(_ pid: Int32) -> Set<String> {
         Set((store?.configuration?.widgets ?? []).filter { $0.dockedApps.map { Self.docks($0, pid: pid) } ?? false }.map(\.id))
+    }
+
+    /// The station under `location` that would dock the dragged window's app.
+    private func stationTaking(at location: CGPoint) -> String? {
+        station(at: location).flatMap { declining.contains($0) ? nil : $0 }
     }
 
     /// The station whose bay is under `location`, in AppKit's screen coordinates, taking the bar's whole height so the
@@ -338,9 +344,11 @@ final class DockStation {
 
 /// The edits that dock and undock apps in a `dockedApp` widget.
 enum DockStationEdits {
-    /// `apps` with `app` at the end, or nil when it's there already.
+    /// `apps` with `app` at the end, or nil when it's there already, by its bundle ID or by its path.
     static func adding(_ app: String, to apps: [DockedAppSettings]) -> [DockedAppSettings]? {
-        apps.contains { $0.app == app } ? nil : apps + [DockedAppSettings(app: app)]
+        let added = DockedAppSettings(app: app)
+        let bundleID = DockedApps.bundleID(added)
+        return apps.contains { $0.app == app || bundleID != nil && DockedApps.bundleID($0) == bundleID } ? nil : apps + [added]
     }
 
     static func removing(_ app: String, from apps: [DockedAppSettings]) -> [DockedAppSettings] {
@@ -360,8 +368,20 @@ enum DockStationEdits {
         return apps
     }
 
-    static func edit(station: String, apps: [DockedAppSettings]) -> ConfigurationEdit {
-        ConfigurationEdit(action: .set, id: station, properties: ["apps": .array(apps.map(\.configurationValue))])
+    /// The edit that sets the apps of `station` in `document`, the configuration as it applies. A station that names its
+    /// app with `dock`, the earlier form, can't have `apps` too, so the edit clears it.
+    static func edit(station: String, apps: [DockedAppSettings], in document: [String: ConfigurationValue]) -> ConfigurationEdit {
+        var properties: [String: ConfigurationValue] = ["apps": .array(apps.map(\.configurationValue))]
+        if usesDock(station, in: document) { properties["dock"] = .null }
+        return ConfigurationEdit(action: .set, id: station, properties: properties)
+    }
+
+    static func usesDock(_ station: String, in document: [String: ConfigurationValue]) -> Bool {
+        guard case let .array(widgets)? = document["widgets"] else { return false }
+        return widgets.contains { widget in
+            guard case let .object(widget) = widget, widget["id"] == .string(station), let dock = widget["dock"] else { return false }
+            return dock != .null
+        }
     }
 }
 
