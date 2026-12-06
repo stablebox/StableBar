@@ -145,12 +145,25 @@ final class AudioMonitor: ChangeMonitor, @unchecked Sendable {
                             value: volume, fields: fields, lists: ["devices": try Self.devices(scope: scope, selected: device)], values: volume.map { ["volume": $0] })
     }
 
-    /// Whether any process records from `device`, or before macOS 14.2 whether any uses it at all.
+    /// Whether any process records from `device`, or before macOS 14.2 whether any uses it at all. StableBar's own
+    /// listening, for the contextual HUD's microphone meter, doesn't count.
     private func isRecording(from device: AudioDeviceID) -> Bool {
         guard readsProcesses else { return Self.flag(of: device, at: Self.runningAddress) }
+        let own = ProcessInfo.processInfo.processIdentifier
         return Self.objects(of: AudioObjectID(kAudioObjectSystemObject), at: Self.processListAddress).contains { process in
             Self.flag(of: process, at: Self.recordingAddress) && Self.objects(of: process, at: Self.inputDevicesAddress).contains(device)
+                && Self.pid(of: process) != own
         }
+    }
+
+    private static let pidAddress = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyPID, mScope: kAudioObjectPropertyScopeGlobal,
+                                                               mElement: kAudioObjectPropertyElementMain)
+
+    private static func pid(of process: AudioObjectID) -> pid_t? {
+        var address = pidAddress
+        var pid: pid_t = 0
+        var size = UInt32(MemoryLayout<pid_t>.size)
+        return AudioObjectGetPropertyData(process, &address, 0, nil, &size, &pid) == noErr ? pid : nil
     }
 
     /// Calls `changed` on the main actor, so a change never runs between a refresh's read and its

@@ -50,7 +50,8 @@ struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
 /// the person's own rules, which come first.
 struct ContextualHUDConfiguration: Decodable, Equatable, Sendable {
     enum Preset: String, CaseIterable, Decodable, Sendable {
-        /// Call apps: what the camera and microphone do, a mute, the camera mirror, the meeting's countdown and a replay.
+        /// Call apps: what the camera and microphone do, the microphone's level, a mute, the camera mirror, the meeting's
+        /// countdown and a replay.
         case call
         /// Browsers: the tab's sound, its volume and its boost, a clean copy of its address and Picture in Picture.
         case browser
@@ -62,7 +63,7 @@ struct ContextualHUDConfiguration: Decodable, Equatable, Sendable {
             switch self {
             case .call:
                 ContextualHUDRule(id: "call", title: "Call", apps: DuckingRule.callApps,
-                                  items: [.builtIn(.privacy), .builtIn(.micMute), .builtIn(.cameraMirror),
+                                  items: [.builtIn(.privacy), .builtIn(.micLevel), .builtIn(.micMute), .builtIn(.cameraMirror),
                                           .builtIn(.meeting), .builtIn(.replay)])
             case .browser:
                 ContextualHUDRule(id: "browser", title: "Browser",
@@ -177,6 +178,8 @@ enum ContextualHUDItem: Decodable, Equatable, Sendable {
         /// Shows ON AIR while the microphone or camera is in use.
         case onAir
         case micMute, cameraMirror
+        /// The microphone's level as it hears you, live.
+        case micLevel
         /// Plays the app's last 15 seconds again from its rewind buffer.
         case replay
         case appMute, appVolume, appBoost
