@@ -465,3 +465,38 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
         #expect(throws: CommandFailure.self, "\(arguments)") { try LaunchCommand(arguments: arguments) }
     }
 }
+
+// MARK: Settings
+
+/// Applies `edits` one after another, as a slider dragged in Settings makes them, and returns how many undo steps there
+/// were during the burst and once it's saved.
+@MainActor func undoSteps(afterBurstOf edits: [ConfigurationEdit]) async throws -> (during: Int, after: Int) {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let url = directory.appending(path: "config.json")
+    try Data(#"{"widgets":[{"id":"a","type":"text","position":"left","text":"A"}]}"#.utf8).write(to: url)
+    let store = BarStore(configurationURL: url, themesDirectory: nil, customizationSaveDelay: .zero)
+    defer {
+        store.stop()
+        try? FileManager.default.removeItem(at: directory)
+    }
+    store.configurationStore.reloadConfiguration()
+    let history = store.customizationHistory
+    var during = 0
+    for edit in edits {
+        try history.change(edit)
+        during = max(during, history.undoSteps.count)
+    }
+    await history.writeTask?.value
+    return (during, history.undoSteps.count)
+}
+
+@MainActor @Test func aBurstOfPaletteOrHUDEditsSavesOnceAsOneUndoStep() async throws {
+    for (action, key, values) in [(ConfigurationEdit.Action.commandPalette, "limit", [10.0, 20, 30]),
+                                  (.contextualHUD, "settle", [0.5, 1, 1.5])] {
+        let steps = try await undoSteps(afterBurstOf: values.map {
+            ConfigurationEdit(action: action, properties: [key: .number($0)])
+        })
+        #expect(steps.during == 0 && steps.after == 1, "\(action)")
+    }
+}
