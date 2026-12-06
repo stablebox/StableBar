@@ -509,6 +509,8 @@ enum WidgetContent: Equatable, Sendable {
     case clock(format: String)
     case text(String)
     case script(command: String, interval: Double?)
+    /// A real app whose window slides out under the widget's pill.
+    case dockedApp(DockedAppSettings)
 }
 
 enum AppMenuDisplayMode: String, Decodable, Sendable {
@@ -522,7 +524,8 @@ enum AppMenuDisplayMode: String, Decodable, Sendable {
 struct WidgetConfiguration: Decodable, Identifiable, Sendable {
     /// The types besides those of native providers, such as `battery`.
     private static let fixedTypeNames: Set<String> = ["spacer", "provider", "aerospace", "workspaces", "activeApp", "appMenu", "appleMenu",
-                                                      "controlCenter", "stableBar", "menuBarItems", "quickToggles", "clock", "text", "script"]
+                                                      "controlCenter", "stableBar", "menuBarItems", "quickToggles", "clock", "text", "script",
+                                                      "dockedApp"]
 
     let id: String
     /// The `type` the widget declares, with `aerospace` as `workspaces`.
@@ -567,6 +570,7 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
         case id, role, position, type, icon, tooltip, onClick, open, menu, popup, popupName, style, format, text, command, interval
         case display, layout, hoverLayout, overlay, animation, workspace, events, environment, timeout, actions, enabled, provider, group, priority, overflow, rules, transition
         case expandOnHover, displayMode, openOnHover, rightClickInMenuBar, shown, hidden, tiles, details, hideWhenIdle, timeZone, click, background, popupBackground, tooltipBackground
+        case dock
     }
 
     var group: String? { ownGroup ?? joinedGroup }
@@ -662,6 +666,10 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
                 throw DecodingError.dataCorruptedError(forKey: .interval, in: values, debugDescription: "A script interval must be greater than zero.")
             }
             content = .script(command: try values.decode(String.self, forKey: .command), interval: interval)
+        case "dockedApp":
+            var settings = try values.decode(DockedAppSettings.self, forKey: .dock)
+            settings.label = try values.decodeIfPresent(String.self, forKey: .text)
+            content = .dockedApp(settings)
         case let type: content = .provider(type)
         }
         if !rules.isEmpty {

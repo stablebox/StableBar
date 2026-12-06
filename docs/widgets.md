@@ -89,6 +89,22 @@ The output button's menu of an app also holds:
 
 Boost, leveling, ducking and rewind play the app through a tap, so they need **System Audio Recording** and macOS 14.2 or later, as the volume does. The mixer asks for it the first time an app changes or you turn on ducking in Settings; ducking and rewind from the configuration file wait until it's allowed. The configuration's `audio` can go in a profile, like the rest of the configuration. Turn ducking on and set its level, fade and hold in **Settings → Labs → Sound**.
 
+## Docked apps
+
+A **Docked app** widget pins a real app, such as Notes, Terminal, Slack or Obsidian, to a pill on the bar. A click on the pill slides the app's own window out right under it, on the display you're on, and brings it to the front; another click, or bringing another app to the front, tucks it away again by hiding the app. The app keeps running in the background, so its window comes back as you left it. StableBar launches the app the first time, and asks an app whose window is closed to open one. The pill shows the app's icon and name, looks open while the window is out, and takes another icon or label from the widget's `icon` and `text`.
+
+```json
+{ "id": "notes", "type": "dockedApp", "position": "right", "text": "Notes",
+  "dock": { "app": "com.apple.Notes", "width": 900, "height": 600, "autoTuck": true, "tuckOnEscape": false, "placement": "pill" } }
+```
+
+- `dock.app` names the app by bundle ID, such as `com.apple.Terminal`, or by the path of its `.app`.
+- `dock.width` and `dock.height` size the window, 200 to 10000 points. Without them it's 900 points wide and 60% of the screen high, and it always fits between the bar and the screen's edge.
+- `dock.autoTuck`, on by default, tucks the window away once another app comes to the front. `dock.tuckOnEscape` tucks it on Escape; leave it off for apps that use Escape, such as Terminal.
+- `dock.placement` hangs the window under the pill, or centers it under the bar with `center`. With the bar at the bottom of the screen, the window rises above it.
+
+Add one from **Add widget → Docked app** and choose the app under **Docked app** in its settings. Moving another app's window needs **Accessibility** access, as App menus do. With AeroSpace running, StableBar first asks it to float the docked window and move it to the workspace showing on the pill's display, so AeroSpace neither lays it back into its tile nor switches workspace as it comes to the front; the window stays floating once tucked away. The command line's [`--dock`](command-line.md) summons or tucks a docked app from a hotkey app, and a docked app tucks away when its display disconnects or the app quits.
+
 ## Quick toggles
 
 A click on the Quick toggles widget opens a panel in the theme's colors, in cards like the Sound details':
