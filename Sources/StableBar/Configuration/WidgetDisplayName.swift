@@ -19,6 +19,7 @@ enum WidgetDisplayName {
         case .script: type = "script"
         case .dockedApp: type = "dockedApp"
         case .contextualHUD: type = "contextualHUD"
+        case .dropShelf: type = "dropShelf"
         }
         return WidgetAddCatalog.builtIns.first { $0.id == type }?.name ?? "Custom widget"
     }

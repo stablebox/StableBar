@@ -80,6 +80,17 @@ extension BarStore {
             }
             return .object(["open": .bool(CommandPalette.shared.isOpen)])
         case .hud: return try hud(request)
+        case .shelf:
+            let zone = DropZone.shared
+            switch request.mode {
+            case "open": if !zone.isShelfOpen { zone.toggleShelf(anchor: nil) }
+            case "close": zone.closeShelf()
+            case "clear": zone.clearShelf()
+            default: break
+            }
+            let shelf = DropShelfStore.shared
+            return .object(["open": .bool(zone.isShelfOpen), "masked": .bool(shelf.isMasked),
+                            "items": .array(shelf.isMasked ? [] : shelf.items.map { .string($0.title) })])
         case .query: break
         // AppDelegate, which owns the bar's windows, hides or shows them before passing these on.
         case .hide, .show, .toggle: break

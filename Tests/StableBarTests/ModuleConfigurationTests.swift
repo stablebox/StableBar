@@ -487,7 +487,9 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
         "audio": AudioConfiguration.CodingKeys.allCases, "ducking": DuckingRule.CodingKeys.allCases,
         "rewind": RewindSettings.CodingKeys.allCases, "dock": DockedAppSettings.CodingKeys.allCases,
         "commandPalette": CommandPaletteConfiguration.CodingKeys.allCases, "contextualHUD": ContextualHUDConfiguration.CodingKeys.allCases,
-        "hudRule": ContextualHUDRule.CodingKeys.allCases, "hudItem": ContextualHUDItem.CodingKeys.allCases
+        "hudRule": ContextualHUDRule.CodingKeys.allCases, "hudItem": ContextualHUDItem.CodingKeys.allCases,
+        "dropZone": DropZoneConfiguration.CodingKeys.allCases, "dropScript": DropScript.CodingKeys.allCases,
+        "dropImage": DropImageSettings.CodingKeys.allCases
     ]
     for (name, keys) in decoders {
         #expect(try schemaProperties(definitions[name]) == Set(keys.map(\.stringValue) + (name == "widget" ? ["template"] : [])), "\(name)")
@@ -639,7 +641,7 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
     }
     let registry = DataSourceRegistry.builtIn
     #expect(typeNames("provider") == Set(registry.types.map(\.name)))
-    #expect(typeNames("widget") == Set(["aerospace", "workspaces", "activeApp", "appMenu", "appleMenu", "controlCenter", "stableBar", "menuBarItems", "quickToggles", "clock", "text", "script", "provider", "spacer", "dockedApp", "contextualHUD"]
+    #expect(typeNames("widget") == Set(["aerospace", "workspaces", "activeApp", "appMenu", "appleMenu", "controlCenter", "stableBar", "menuBarItems", "quickToggles", "clock", "text", "script", "provider", "spacer", "dockedApp", "contextualHUD", "dropShelf"]
         + registry.types.filter(\.isNative).map(\.name)))
     // Each optional setting has a value of its type, which sets it, and one of another type, which the decoder rejects.
     let samples: [ProviderConfiguration.CodingKeys: (valid: String, invalid: String)] = [

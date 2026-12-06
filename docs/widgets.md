@@ -115,6 +115,10 @@ Add the widget from **Add widget → Docked apps**. Its settings list the apps, 
 
 A **Contextual HUD** widget shows buttons for the app in front: mute, the meeting's countdown and replay in a call, a browser's volume and boost with a clean link and Picture in Picture, the project's branch and CI in an editor or a terminal, and strips of your own. It takes no room on the bar until a strip applies. See [Command palette and contextual HUD](command-palette.md#contextual-hud).
 
+## Shelf
+
+A **Shelf** widget holds files, links and text you drop on it, to drag out later, and shows how many wait there. Turn on the drop zone for more targets, such as converting images or AirDrop. See [Drop zone and shelf](drop-zone.md).
+
 ## Quick toggles
 
 A click on the Quick toggles widget opens a panel in the theme's colors, in cards like the Sound details':

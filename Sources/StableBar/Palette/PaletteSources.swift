@@ -82,6 +82,21 @@ enum PaletteSources {
                                                  symbol: "rectangle.and.pencil.and.ellipsis", keywords: ["edit bar", "arrange widgets"])) { [weak store] in
                 store?.barEditing.toggle()
             },
+        ] + shelf()
+    }
+
+    private static func shelf() -> [PaletteEntry] {
+        let shelf = DropShelfStore.shared
+        guard !shelf.isMasked, !shelf.items.isEmpty else { return [] }
+        return [
+            PaletteEntry(command: PaletteCommand(id: "stablebar:shelf", title: "Open Shelf", kind: .stableBar, subtitle: "\(shelf.items.count) items",
+                                                 symbol: "tray.full", keywords: ["drop zone", "files"])) {
+                if !DropZone.shared.isShelfOpen { DropZone.shared.toggleShelf(anchor: nil) }
+            },
+            PaletteEntry(command: PaletteCommand(id: "stablebar:clearShelf", title: "Clear Shelf", kind: .stableBar, symbol: "tray")) {
+                DropZone.shared.clearShelf()
+                FeedbackToast.shared.show("Shelf cleared", symbol: "tray", tone: .neutral)
+            },
         ]
     }
 

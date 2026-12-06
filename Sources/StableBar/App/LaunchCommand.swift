@@ -46,6 +46,7 @@ enum LaunchCommand {
            StableBar [--config PATH] --dock [ID] [--reveal | --tuck]
            StableBar [--config PATH] --palette [--open | --close]
            StableBar [--config PATH] --hud [RULE | --clear | --dismiss]
+           StableBar [--config PATH] --shelf [--open | --close | --clear]
            StableBar [--config PATH] --packages | --inspect-package PATH | --install-package PATH|ID [--source SOURCE]
            StableBar --build-source PACKAGES OUT [--previous FILE] [--url URL --name NAME]
            StableBar [--config PATH] --enable-package ID VERSION [--persist]
@@ -140,6 +141,10 @@ enum LaunchCommand {
             let mode = argument.flatMap { ["--clear": "clear", "--dismiss": "dismiss"][$0] }
             guard argument == nil || mode != nil || !argument!.hasPrefix("--") else { throw CommandFailure(message: Self.usage) }
             self = .control(url, RuntimeRequest(action: .hud, id: mode == nil ? argument : nil, mode: mode))
+        case "--shelf" where arguments.count <= 2:
+            let modes = ["--open": "open", "--close": "close", "--clear": "clear"]
+            guard arguments.count == 1 || modes[arguments[1]] != nil else { throw CommandFailure(message: Self.usage) }
+            self = .control(url, RuntimeRequest(action: .shelf, mode: arguments.dropFirst().first.flatMap { modes[$0] }))
         case "--packages" where arguments.count == 1:
             self = .packages(url, "list", nil)
         case "--inspect-package" where arguments.count == 2:

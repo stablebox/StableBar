@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Experimental features (Command palette & Contextual HUD, and Sound ducking).
+/// Experimental features (Command palette & Contextual HUD, Drop zone, and Sound ducking).
 struct LabsSettingsView: View {
     let editor: ConfigurationEditor
 
@@ -15,6 +15,10 @@ struct LabsSettingsView: View {
                         CommandPaletteSettings(editor: editor)
                     }
                     .id(SettingsSearchResult.commandPalette.id)
+                    SettingsGroup("Drop zone") {
+                        DropZoneSettings(editor: editor)
+                    }
+                    .id(SettingsSearchResult.dropZone.id)
                     SettingsGroup("Sound") {
                         SoundSettings(editor: editor)
                     }

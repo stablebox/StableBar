@@ -181,7 +181,7 @@ final class BarEditing {
                                                            appIcon: widget.content == .activeApp && store.appWatcher.activeApp?.icon != nil,
                                                            providerType: store.configuration?.providerType(of: widget))
         let drawsCells = switch widget.content {
-        case .workspaces, .appMenu, .appleMenu, .stableBar: true
+        case .workspaces, .appMenu, .appleMenu, .stableBar, .dropShelf: true
         default: false
         }
         if widget.content == .contextualHUD && widget.layout == nil { return ContextualHUD.shared.strip != nil }

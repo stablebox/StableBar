@@ -311,6 +311,9 @@
     "contextualHUD": {
       "$ref": "#/definitions/contextualHUD"
     },
+    "dropZone": {
+      "$ref": "#/definitions/dropZone"
+    },
     "tokens": {
       "type": "object",
       "description": "Values referenced as \"@token.name\"."
@@ -1679,6 +1682,7 @@
                 "quickToggles",
                 "dockedApp",
                 "contextualHUD",
+                "dropShelf",
                 "clock",
                 "text",
                 "script",
@@ -2295,6 +2299,7 @@
                 "quickToggles",
                 "dockedApp",
                 "contextualHUD",
+                "dropShelf",
                 "clock",
                 "text",
                 "script",
@@ -3070,6 +3075,113 @@
         },
         "menu": {
           "$ref": "#/definitions/string"
+        }
+      }
+    },
+    "dropZone": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Dragging files, images, links or text from another app to the bar opens an overlay of drop targets under it.",
+      "properties": {
+        "enabled": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether the overlay opens. Docked app and Shelf pills take drops either way. Off when omitted."
+        },
+        "targets": {
+          "type": "array",
+          "minItems": 1,
+          "description": "The overlay's slots in order: shelf, copy, image, share and airDrop, or scripts of your own. Omitted, the five built-in ones.",
+          "items": {
+            "anyOf": [
+              {
+                "enum": [
+                  "shelf",
+                  "copy",
+                  "image",
+                  "share",
+                  "airDrop"
+                ]
+              },
+              {
+                "$ref": "#/definitions/dropScript"
+              }
+            ]
+          }
+        },
+        "image": {
+          "$ref": "#/definitions/dropImage"
+        }
+      }
+    },
+    "dropScript": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "command"
+      ],
+      "description": "A drop target that runs command with the dropped files' paths as its arguments (\"$@\") and in STABLEBAR_DROP_FILES, and dropped text or links in STABLEBAR_DROP_TEXT.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/string"
+        },
+        "title": {
+          "$ref": "#/definitions/string"
+        },
+        "symbol": {
+          "$ref": "#/definitions/string"
+        },
+        "command": {
+          "$ref": "#/definitions/string"
+        },
+        "types": {
+          "$ref": "#/definitions/strings",
+          "description": "Uniform type identifiers the files conform to, such as public.image."
+        },
+        "extensions": {
+          "$ref": "#/definitions/strings",
+          "description": "File extensions it takes, such as pdf."
+        }
+      }
+    },
+    "dropImage": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "What the image target makes of a dropped image. It always leaves out the metadata, such as EXIF and GPS.",
+      "properties": {
+        "format": {
+          "enum": [
+            "png",
+            "jpeg",
+            "webp"
+          ],
+          "description": "jpeg when omitted. WebP needs a macOS that writes it."
+        },
+        "quality": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0.1,
+              "maximum": 1
+            },
+            {
+              "$ref": "#/definitions/reference"
+            }
+          ]
+        },
+        "maxSize": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 20000
+            },
+            {
+              "$ref": "#/definitions/reference"
+            }
+          ],
+          "description": "The longest side in pixels; larger images shrink to it."
         }
       }
     },

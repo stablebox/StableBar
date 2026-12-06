@@ -114,6 +114,9 @@ struct WidgetView: View {
                 .buttonStyle(.plain)
                 .onHover { if $0, appleClick == .menu { store.appMenu.refresh() } }
             pressable(button, click: click, popupOpen: appleClick == .menu ? isOpen : nil)
+        } else if widget.content == .dropShelf, !hasOwnClick {
+            let click = { if store.barEditing.allowsWidgetActions { DropZone.shared.toggleShelf(anchor: clickAnchor) } }
+            pressable(Button(action: click) { tile }.buttonStyle(.plain), click: click, popupOpen: isOpen)
         } else if widget.content == .controlCenter {
             let click = { if store.barEditing.allowsWidgetActions { store.appMenu.openControlCenter() } }
             pressable(Button(action: click) { tile }.buttonStyle(MouseDownButtonStyle()), click: click)
@@ -230,6 +233,7 @@ struct WidgetView: View {
         let tooltip = store.widgetScripts.scripts[widget.id]?.error ?? widget.tooltip ?? output?.tooltip
         let resolution = self.resolution
         let isOpen = store.barPresentation.presentations[widget.id]?.popupAnchor == ObjectIdentifier(popupAnchor)
+            || widget.content == .dropShelf && DropZone.shared.isShelfOpen
         let isStation = widget.dockedApps != nil && widget.layout == nil
         let style = stationStyle(resolution.style(hovered: hovered || barFocus?.wrappedValue == widget.id, open: isOpen))
         let appearance = WidgetAppearance(style, defaults: WidgetStyle())
@@ -245,7 +249,7 @@ struct WidgetView: View {
         let hasCells = switch widget.content {
         case .workspaces, .appMenu, .appleMenu: widget.layout == nil
         case .menuBarItems: widget.drawsMenuBarItems
-        case .dockedApp, .contextualHUD: widget.layout == nil
+        case .contextualHUD, .dropShelf, .dockedApp: widget.layout == nil
         default: false
         }
         let tile = Group {
@@ -340,6 +344,8 @@ struct WidgetView: View {
         // The Sound details list the apps as soon as they open.
         .onAppear {
             if isSound, widget.details { AudioMixer.shared.start() }
+            // So the command line and the palette can open the shelf under its pill.
+            if widget.content == .dropShelf { DropZone.shared.register(shelfAnchor: popupAnchor) }
         }
         .onChange(of: expanded) { _, expanded in if !expanded { hold.expansionRevoked() } }
         .onDisappear { hold.reset() }
@@ -494,6 +500,9 @@ struct WidgetView: View {
                             hovered: hold.held, motion: motion, runAction: blockAction)
         case .spacer where widget.layout == nil:
             Spacer(minLength: resolution.base.minWidth ?? 0)
+        case .dropShelf where widget.layout == nil:
+            DropShelfPillView(appearance: WidgetAppearance(resolution.style(hovered: hovered, open: open), defaults: WidgetStyle()),
+                              padding: EdgeInsets(top: padding.top, leading: 0, bottom: padding.bottom, trailing: 0))
         case let .dockedApp(apps) where widget.layout == nil:
             DockStationView(widget: widget, apps: apps, appearance: WidgetAppearance(resolution.style(hovered: false, open: open), defaults: WidgetStyle()),
                             barHeight: store.configuration?.bar(on: screenKind).height ?? 34, display: monitor, store: store) { inside, name, anchor in

@@ -1,0 +1,13 @@
+{
+  "$schema": "../scene.schema.json",
+  "appearances": ["dark"],
+  "draw": "bar",
+  "configuration": {
+    "bar": { "height": 34 },
+    "widgets": [
+      { "id": "apple", "type": "appleMenu", "position": "left" },
+      { "id": "shelf", "type": "dropShelf", "position": "right" },
+      { "id": "clock", "type": "clock", "format": "EEE MMM d  h:mm a", "position": "right" }
+    ]
+  }
+}

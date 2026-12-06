@@ -387,6 +387,8 @@ extension BarPanel: NSDraggingDestination {
     func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
 
     func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        // Files, links and text from other apps go to the drop zone; StableBar's own drags stay with their views.
+        if DropZone.takes(sender) { return DropZone.shared.barDragUpdated(sender, slot: dropSlot(at: sender.draggingLocation), bar: self) }
         let target = dropTarget(at: sender.draggingLocation)
         if target !== workspaceDropTarget { workspaceDropTarget?.draggingExited(sender) }
         workspaceDropTarget = target
@@ -396,15 +398,40 @@ extension BarPanel: NSDraggingDestination {
     func draggingExited(_ sender: (any NSDraggingInfo)?) {
         workspaceDropTarget?.draggingExited(sender)
         workspaceDropTarget = nil
+        DropZone.shared.dragExited()
+    }
+
+    func draggingEnded(_ sender: any NSDraggingInfo) {
+        DropZone.shared.dragEnded()
     }
 
     func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        dropTarget(at: sender.draggingLocation)?.prepareForDragOperation(sender) ?? false
+        if DropZone.takes(sender) { return dropSlot(at: sender.draggingLocation) != nil }
+        return dropTarget(at: sender.draggingLocation)?.prepareForDragOperation(sender) ?? false
     }
 
     func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        if DropZone.takes(sender) { return DropZone.shared.drop(sender, slot: dropSlot(at: sender.draggingLocation)) }
         workspaceDropTarget = nil
         return dropTarget(at: sender.draggingLocation)?.performDragOperation(sender) ?? false
+    }
+
+    /// The docked app's icon or shelf pill under a drag: views carry their ID, as the command line finds them by.
+    private func dropSlot(at location: NSPoint) -> DropSlot? {
+        guard let contentView, let widgets = DropZone.shared.store?.configuration?.widgets else { return nil }
+        let slots: [String: DropSlot] = Dictionary(widgets.flatMap { widget -> [(String, DropSlot)] in
+            // A docked app's icon carries its entry ID.
+            if let apps = widget.dockedApps {
+                return apps.map { DockedApps.entryID(station: widget.id, app: $0.app) }.map { ($0, .dockedApp($0)) }
+            }
+            return widget.content == .dropShelf ? [(widget.id, .target(DropTarget.BuiltIn.shelf.rawValue))] : []
+        }) { first, _ in first }
+        guard !slots.isEmpty else { return nil }
+        func find(in view: NSView) -> DropSlot? {
+            if let id = view.identifier?.rawValue, let slot = slots[id], view.convert(view.bounds, to: nil).contains(location) { return slot }
+            return view.subviews.lazy.compactMap(find).first
+        }
+        return find(in: contentView)
     }
 
     private func dropTarget(at location: NSPoint) -> WorkspaceWindowDropTargetView? {
