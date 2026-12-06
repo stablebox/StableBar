@@ -6,10 +6,8 @@ struct DockedAppPlacement: Equatable, Sendable {
     let frame: CGRect
 }
 
-/// Whether a docked app's real window is out under its icon or tucked away. A click on the icon, the command line or
-/// the command palette toggles it; it tucks once another app comes to the front when `autoTuck` is on, on Escape when
-/// `tuckOnEscape` is, when its display goes and when something such as Autopilot's screen-share shield forces it. Its
-/// owner, `DockedApps`, launches the app, moves its window and hides it.
+/// Whether a docked app's real window is out under its icon or tucked away. Its owner, `DockedApps`, launches the app,
+/// moves its window and hides it.
 struct DockedAppStateMachine: StateMachine, Equatable {
     enum Mode: Equatable, Sendable {
         case tucked
