@@ -517,6 +517,15 @@ private func allowedMixer(settings: [String: MixerState.Setting] = [:]) -> Mixer
     #expect(MixerSliderScale.percent(at: 1) == 300)
 }
 
+/// A boost between the slider's steps, such as 150%, is spoken as the label shows it, not as the nearest step.
+@Test func aBoostedVolumeIsSpokenAsItShows() {
+    let position = MixerSliderScale.position(volume: 1, boost: 1.5)
+    let slider = FilledSlider(title: "Music volume", value: position, minimum: 0, maximum: 1, step: 0.01, endStop: nil, icon: nil,
+                              height: 20, drawsTrack: false, appearance: WidgetAppearance(WidgetStyle(), defaults: WidgetStyle()),
+                              spokenValue: { "\(MixerSliderScale.percent(at: $0))%" }) { _ in }
+    #expect(slider.spoken(.value(position)) == "150%")
+}
+
 @Test func anAppPlaysOnItsChosenOutputWhileConnectedOtherwiseTheDefault() {
     var state = MixerState(settings: ["a": MixerState.Setting(output: "headphones")])
     _ = state.handle(.outputsChanged([.init(uid: "speakers", name: "Speakers"), .init(uid: "headphones", name: "Headphones")],

@@ -228,10 +228,11 @@ struct FilledSlider: View {
         .preference(key: ControlEditingPreference.self, value: editing)
     }
 
-    private func spoken(_ stop: FilledSliderTrack.Stop) -> String {
+    func spoken(_ stop: FilledSliderTrack.Stop) -> String {
         switch stop {
         case .end: endStop?.label ?? ""
-        case let .value(value): spokenValue?(steps.stepped(value)) ?? steps.stepped(value).formatted()
+        // A value set between steps, such as a boost, is spoken as it is, as the caller shows it.
+        case let .value(value): spokenValue?(value) ?? steps.stepped(value).formatted()
         }
     }
 
