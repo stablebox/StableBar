@@ -197,7 +197,7 @@ final class DockedApps {
         let mouse = NSEvent.mouseLocation
         guard let screen = icon?.1.screen ?? NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main,
               let display = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return nil }
-        let bar = icon?.1.frame ?? store?.barPanel(Int(display))?.frame
+        let bar = icon?.1.frame ?? store?.barPanel(BarDisplay(screen: screen).id)?.frame
         let visible = screen.visibleFrame
         let edge: DockedAppLayout.Edge = if let bar, bar.midY < screen.frame.midY { .above(max(bar.maxY, visible.minY)) }
             else { .below(min(bar?.minY ?? visible.maxY, visible.maxY)) }
