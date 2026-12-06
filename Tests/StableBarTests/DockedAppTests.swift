@@ -52,7 +52,7 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
     #expect(machine.mode == .revealing(there))
 }
 
-@Test func anAppOutOnTheSameDisplayThatTucksGivesWayToTheNextDockedApp() {
+@Test func anAppOutThatTucksGivesWayToTheNextDockedAppComingOutOverIt() {
     var machine = DockedAppStateMachine(settings: notes)
     #expect(!machine.givesWay(to: here))
     _ = machine.handle(.toggle(here))
@@ -60,6 +60,8 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
     _ = machine.handle(.revealFinished(succeeded: true))
     #expect(machine.givesWay(to: here))
     #expect(!machine.givesWay(to: there))
+    let aside = DockedAppPlacement(display: 1, frame: CGRect(x: 1_100, y: 200, width: 400, height: 600))
+    #expect(!machine.givesWay(to: aside), "A window that comes out beside it leaves it to slide back.")
     #expect(!revealed(DockedAppSettings(app: "com.apple.Notes", autoTuck: false)).givesWay(to: here))
 }
 

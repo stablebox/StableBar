@@ -607,13 +607,13 @@ final class DockedApps {
     }
 
     private func activated(_ pid: pid_t?) {
-        let incoming = machines.values.first { machine in
+        let incoming = machines.first { _, machine in
             guard case .revealing = machine.mode else { return false }
             return Self.running(machine.settings)?.processIdentifier == pid
-        }?.placement
+        }
         for (id, machine) in machines where machine.isOut {
-            if let pid, let incoming, machine.givesWay(to: incoming) {
-                swapOut(id, for: pid, at: incoming)
+            if let pid, let incoming, let placement = incoming.value.placement, machine.givesWay(to: placement) {
+                swapOut(id, for: pid, from: incoming.key, at: placement)
                 continue
             }
             let docked = Self.running(machine.settings)?.processIdentifier
@@ -623,18 +623,20 @@ final class DockedApps {
         }
     }
 
-    /// Hides `id` as soon as the docked app `pid`, coming out at `placement`, shows its window there, so one window
-    /// replaces the other without the desktop showing between them. A click on `id` meanwhile cancels it. An app that
-    /// shows no window there has nothing to cover `id`, which then slides back as it would for any other app.
-    private func swapOut(_ id: String, for pid: pid_t, at placement: DockedAppPlacement) {
+    /// Hides `id` as soon as the docked app `pid` of the station `incoming`, coming out at `placement`, shows its
+    /// window over `id`'s, so one window replaces the other without the desktop showing between them. A click on `id`
+    /// meanwhile cancels it. With nothing over its window, `id` slides back as it would for any other app.
+    private func swapOut(_ id: String, for pid: pid_t, from incoming: String, at placement: DockedAppPlacement) {
         tucks[id]?.cancel()
-        let area = DockedAppLayout.accessibilityFrame(placement.frame, mainHeight: NSScreen.screens.first?.frame.height ?? 0)
+        guard let spot = machines[id]?.placement else { return }
+        let area = DockedAppLayout.accessibilityFrame(spot.frame, mainHeight: NSScreen.screens.first?.frame.height ?? 0)
         tucks[id] = Task { [weak self] in
             let covered = await Self.showsWindow(pid: pid, over: area)
             guard !Task.isCancelled, let self else { return }
             self.tucks[id] = nil
             guard self.machines[id]?.givesWay(to: placement) == true else { return }
-            self.send(covered ? .forceTuck : .tuck, to: id)
+            // A reload may have tucked the incoming app while its window was looked for.
+            self.send(covered && self.machines[incoming]?.isOut == true ? .forceTuck : .tuck, to: id)
         }
     }
 
