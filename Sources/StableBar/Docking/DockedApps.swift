@@ -370,7 +370,7 @@ final class DockedApps {
             handedOver = await AeroSpaceDocking.isReady(pid: pid, title: title ?? nil, screen: screen)
         }
         // AeroSpace lets go of a window only once its app shows. Otherwise the app stays hidden until it comes forward.
-        if !handedOver { app.unhide() }
+        if !handedOver { await unlessCanceled { _ = app.unhide() } }
         let targetFrame = DockedAppLayout.accessibilityFrame(placement.frame, mainHeight: mainHeight)
         // A freshly launched app opens its window a moment later.
         for attempt in 0..<30 {
@@ -395,8 +395,8 @@ final class DockedApps {
             if let window = placed {
                 // A window unhidden before its app is in front shows behind the front app's windows, and a raise can't
                 // lift it past them, so the hidden app comes forward with its window already where the slide starts.
-                app.activate()
-                if await !showsWindow(pid: pid), !Task.isCancelled { app.unhide() }
+                await unlessCanceled { _ = app.activate() }
+                if await !showsWindow(pid: pid) { await unlessCanceled { _ = app.unhide() } }
                 _ = try? await BlockingWork.run { DockedWindow.raise(window) }
                 if slides {
                     await glide(window, x: targetFrame.minX, from: initialFrame.minY, to: targetFrame.minY, duration: 0.22,
@@ -407,13 +407,19 @@ final class DockedApps {
                 return RevealResult(succeeded: !Task.isCancelled)
             }
             // A hidden app without a window opens one only once it shows.
-            if attempt == 0 { app.unhide() }
+            if attempt == 0 { await unlessCanceled { _ = app.unhide() } }
             if attempt == 5 { await reopen(settings) }
             try? await Task.sleep(for: .milliseconds(100))
         }
         app.hide()
         return RevealResult(succeeded: false, failureReason: "Couldn’t position window",
                             failureDetail: "Open a standard window in the app first")
+    }
+
+    /// Runs `work` on the main actor unless the reveal is canceled. A tuck cancels the reveal and hides the app there
+    /// too, so it can't come between the check and `work`, and a canceled reveal never shows the app again.
+    nonisolated private static func unlessCanceled(_ work: @MainActor @Sendable () -> Void) async {
+        await MainActor.run { if !Task.isCancelled { work() } }
     }
 
     /// Asks a running app without a window to open one, as a click on its Dock icon does.
