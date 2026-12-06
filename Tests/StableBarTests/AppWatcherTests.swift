@@ -35,3 +35,26 @@ private final class Calls {
     await refresh.value
     #expect(calls.refreshes == 0)
 }
+
+@Test func theProfilesFollowTheFrontAppAtOnceOrOnceDockedAppsSettle() {
+    var machine = FrontAppRefreshStateMachine()
+    #expect(machine.handle(.activated("Notes", moving: false)) == [.refresh("Notes")])
+    #expect(machine.handle(.activated("Maps", moving: true)) == [.wait])
+    #expect(machine.handle(.activated("Notes", moving: true)) == [.cancelWait, .wait], "The newer front app replaces the wait.")
+    #expect(machine.handle(.settled(prompt: false)) == [.refresh("Notes")])
+    #expect(machine.handle(.settled(prompt: false)).isEmpty)
+    #expect(machine.handle(.returned(moving: false)).isEmpty, "Nothing was put off.")
+}
+
+@Test func aPermissionPromptPutsTheRefreshOffUntilTheAppComesBack() {
+    var machine = FrontAppRefreshStateMachine()
+    _ = machine.handle(.activated("Maps", moving: true))
+    #expect(machine.handle(.settled(prompt: true)).isEmpty, "The profiles would read the prompt as the front app.")
+    #expect(machine.mode == .behindPrompt("Maps"))
+    #expect(machine.handle(.returned(moving: true)) == [.wait], "Back from the prompt, it still waits for docked apps.")
+    #expect(machine.handle(.settled(prompt: false)) == [.refresh("Maps")])
+    _ = machine.handle(.activated("Maps", moving: true))
+    _ = machine.handle(.settled(prompt: true))
+    #expect(machine.handle(.activated("Notes", moving: false)) == [.refresh("Notes")], "Another app drops the one put off.")
+    #expect(machine.handle(.returned(moving: false)).isEmpty)
+}
