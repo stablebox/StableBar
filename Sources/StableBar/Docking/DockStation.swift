@@ -82,7 +82,7 @@ final class DockStation {
         guard let store, let apps = store.configuration?.widgets.first(where: { $0.id == station })?.dockedApps,
               let next = DockStationEdits.adding(app, to: apps) else { return false }
         // Saved before it returns, unlike a single edit's delayed save, so a file that can't be written fails here.
-        try store.customizationHistory.change([DockStationEdits.edit(station: station, apps: next, in: store.effectiveDocument)])
+        try DockStationEdits.save(next, of: station, in: store)
         return true
     }
 
@@ -90,8 +90,7 @@ final class DockStation {
     func undock(_ app: String, from station: String) -> Bool {
         guard let store, let apps = store.configuration?.widgets.first(where: { $0.id == station })?.dockedApps else { return false }
         do {
-            try store.customizationHistory.change([DockStationEdits.edit(station: station, apps: DockStationEdits.removing(app, from: apps),
-                                                                         in: store.effectiveDocument)])
+            try DockStationEdits.save(DockStationEdits.removing(app, from: apps), of: station, in: store)
             return true
         } catch {
             FeedbackToast.shared.show("Couldn’t undock the app", detail: errorMessage(error), symbol: "exclamationmark.triangle.fill", tone: .warning)
@@ -389,6 +388,20 @@ enum DockStationEdits {
         var properties: [String: ConfigurationValue] = ["apps": .array(apps.map(\.configurationValue))]
         if usesDock(station, in: document) { properties["dock"] = .null }
         return ConfigurationEdit(action: .set, id: station, properties: properties)
+    }
+
+    /// Saves `apps` as the apps of `station` where they come from: the station itself, or a profile of the main file
+    /// that sets them, which would outweigh an edit of the station.
+    @MainActor static func save(_ apps: [DockedAppSettings], of station: String, in store: BarStore) throws {
+        var edit = edit(station: station, apps: apps, in: store.effectiveDocument)
+        let origin = store.origins["widgets.\(station).apps"] ?? store.origins["widgets.\(station).dock"]
+        if let origin, let profile = origin.profile {
+            guard origin.file == store.configurationStore.configurationURL.standardizedFileURL.path else {
+                throw CommandFailure(message: "The profile “\(profile)” in \(URL(filePath: origin.file).lastPathComponent) sets these apps. Change them there.")
+            }
+            edit.profile = profile
+        }
+        try store.customizationHistory.change([edit])
     }
 
     static func usesDock(_ station: String, in document: [String: ConfigurationValue]) -> Bool {

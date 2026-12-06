@@ -367,7 +367,7 @@ final class DockedApps {
                   let settings = apps.first(where: { Self.entryID(station: widget.id, app: $0.app) == id }) else { continue }
             guard let resized = DockStationEdits.resizing(settings.app, to: size, in: apps) else { return }
             do {
-                try store.customizationHistory.change([DockStationEdits.edit(station: widget.id, apps: resized, in: store.effectiveDocument)])
+                try DockStationEdits.save(resized, of: widget.id, in: store)
             } catch {
                 FileHandle.standardError.write(Data("Couldn’t keep the size of \(settings.app): \(errorMessage(error))\n".utf8))
             }

@@ -201,6 +201,43 @@ private func docked(_ apps: String) throws -> Configuration {
     #expect(try !String(contentsOf: url, encoding: .utf8).contains("com.apple.Notes"))
 }
 
+@MainActor @Test func dockingSavesTheAppsInTheProfileThatSetsThem() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let url = directory.appending(path: "config.json")
+    try Data(#"""
+    {"widgets":[{"id":"dock","type":"dockedApp","position":"right","apps":[{"app":"com.apple.Notes"}]}],
+     "profiles":[{"name":"work","configuration":{"widgetOverrides":{"dock":{"apps":[{"app":"com.apple.Terminal"}]}}}}]}
+    """#.utf8).write(to: url)
+    let store = BarStore(configurationURL: url, themesDirectory: nil, customizationSaveDelay: .zero)
+    defer {
+        store.stop()
+        try? FileManager.default.removeItem(at: directory)
+    }
+    store.configurationStore.reloadConfiguration()
+    let station = DockStation()
+    station.store = store
+    #expect(try station.dock("com.apple.Maps", into: "dock"))
+    #expect(store.configuration?.widgets.first?.dockedApps?.map(\.app) == ["com.apple.Terminal", "com.apple.Maps"])
+    let saved = try JSONDecoder().decode(ConfigurationValue.self, from: Data(contentsOf: url))
+    let base = try saved.decoded(DockedFile.self)
+    #expect(base.widgets.first?.apps.map(\.app) == ["com.apple.Notes"], "The station itself keeps its apps.")
+    #expect(base.profiles.first?.configuration.widgetOverrides["dock"]?.apps.map(\.app) == ["com.apple.Terminal", "com.apple.Maps"])
+}
+
+private struct DockedFile: Decodable {
+    struct Station: Decodable {
+        struct App: Decodable { let app: String }
+        let apps: [App]
+    }
+    struct Profile: Decodable {
+        struct Configuration: Decodable { let widgetOverrides: [String: Station] }
+        let configuration: Configuration
+    }
+    let widgets: [Station]
+    let profiles: [Profile]
+}
+
 @Test func dockingIntoAStationThatUsesDockClearsIt() throws {
     func document(_ dock: ConfigurationValue) -> [String: ConfigurationValue] {
         ["widgets": .array([.object(["id": .string("dock"), "type": .string("dockedApp"), "dock": dock])])]
