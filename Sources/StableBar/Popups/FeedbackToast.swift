@@ -119,8 +119,7 @@ final class FeedbackToast {
         let size = CGSize(width: min(max(fitting.width, 140), 380).rounded(.up), height: max(fitting.height, 34).rounded(.up))
         let mouse = NSEvent.mouseLocation
         guard let screen = bar?.screen ?? NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main else { return }
-        let displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID).map(Int.init)
-        let resolvedBar: NSWindow? = bar ?? displayID.flatMap { store?.barPanel($0) }
+        let resolvedBar: NSWindow? = bar ?? store?.barPanel(BarDisplay(screen: screen).id)
         let barFrame = resolvedBar?.frame
         let atBottom = barFrame.map { $0.midY < screen.frame.midY } ?? false
         let x = (screen.visibleFrame.midX - size.width / 2).rounded()
@@ -198,7 +197,8 @@ private struct FeedbackToastView: View {
             .background(.regularMaterial, in: Capsule())
             .overlay(Capsule().pixelBorder(tint(message.tone).opacity(0.28)))
             .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOutCubic(duration: 0.2), value: message)
-            .fixedSize()
+            // Text wider than the toast's widest truncates rather than run past its edges.
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
