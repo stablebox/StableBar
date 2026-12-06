@@ -166,10 +166,36 @@ private struct MenuBarItemCell<Label: View>: View {
 
 struct MouseDownButtonStyle: PrimitiveButtonStyle {
     func makeBody(configuration: PrimitiveButtonStyleConfiguration) -> some View {
-        configuration.label.onLongPressGesture(minimumDuration: 0, perform: {}) { pressing in
-            if pressing { configuration.trigger() }
-        }
+        configuration.label.overlay { MouseDownCapture { configuration.trigger() } }
     }
+}
+
+/// Runs `action` when the mouse button goes down over the view. A SwiftUI gesture reports the press only with some SDKs.
+private struct MouseDownCapture: NSViewRepresentable {
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> MouseDownView { MouseDownView(action: action) }
+    func updateNSView(_ nsView: MouseDownView, context: Context) { nsView.action = action }
+}
+
+final class MouseDownView: NSView {
+    var action: () -> Void
+
+    init(action: @escaping () -> Void) {
+        self.action = action
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { fatalError("MouseDownView is created programmatically.") }
+
+    // Only a left mouse-down stops here; every other event goes on to the SwiftUI view beneath.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        NSApp?.currentEvent?.type == .leftMouseDown ? super.hitTest(point) : nil
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) { action() }
 }
 
 /// Runs `action` on a right-click over the view, in place of the menu around it.
