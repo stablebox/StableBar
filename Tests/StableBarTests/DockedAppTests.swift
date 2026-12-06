@@ -51,6 +51,17 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
     #expect(machine.mode == .revealing(there))
 }
 
+@Test func anAppOutOnTheSameDisplayThatTucksGivesWayToTheNextDockedApp() {
+    var machine = DockedAppStateMachine(settings: notes)
+    #expect(!machine.givesWay(to: here))
+    _ = machine.handle(.toggle(here))
+    #expect(!machine.givesWay(to: here))
+    _ = machine.handle(.revealFinished(succeeded: true))
+    #expect(machine.givesWay(to: here))
+    #expect(!machine.givesWay(to: there))
+    #expect(!revealed(DockedAppSettings(app: "com.apple.Notes", autoTuck: false)).givesWay(to: here))
+}
+
 @Test func anotherAppInFrontTucksTheAppUnlessAutoTuckIsOff() {
     var machine = revealed()
     #expect(machine.handle(.appActivated(isDockedApp: true)).isEmpty)

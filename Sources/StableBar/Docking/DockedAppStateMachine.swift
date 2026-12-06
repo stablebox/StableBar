@@ -65,6 +65,13 @@ struct DockedAppStateMachine: StateMachine, Equatable {
         }
     }
 
+    /// Whether a docked app coming out at `placement` swaps with this one: this app is out on the same display and
+    /// would tuck once the other comes forward, so the other appears in place and this one hides at once.
+    func givesWay(to placement: DockedAppPlacement) -> Bool {
+        guard settings.autoTuck, case let .revealed(out) = mode else { return false }
+        return out.display == placement.display
+    }
+
     mutating func handle(_ event: Event) -> [Effect] {
         switch event {
         case let .toggle(placement):

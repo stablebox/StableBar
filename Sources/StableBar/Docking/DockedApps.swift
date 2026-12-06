@@ -212,9 +212,10 @@ final class DockedApps {
                 }
                 let mainHeight = NSScreen.screens.first?.frame.height ?? 0
                 let frame = Self.frameDuration
+                let swaps = machines.contains { $0.key != id && $0.value.givesWay(to: placement) }
                 reveals[id] = Task { [weak self] in
-                    let result = await Self.reveal(settings, at: placement, screen: screen, atBottom: atBottom, reduceMotion: reduceMotion,
-                                                   mainHeight: mainHeight, frame: frame)
+                    let result = await Self.reveal(settings, at: placement, screen: screen, atBottom: atBottom,
+                                                   slides: !reduceMotion && !swaps, mainHeight: mainHeight, frame: frame)
                     guard !Task.isCancelled else { return }
                     self?.reveals[id] = nil
                     if !result.succeeded, let reason = result.failureReason {
@@ -320,11 +321,12 @@ final class DockedApps {
     }
 
     /// Launches the app if it isn't running, moves its front window to where the slide starts, brings the app forward
-    /// and glides the window to `placement`. If canceled mid-flight or if Accessibility cannot place the window, the app
-    /// is hidden so it never leaks onto screen. It runs off the main thread: an app coming forward makes StableBar
-    /// reload its configuration when profiles follow the front app, which would hold the window where the slide starts.
+    /// and glides the window to `placement`, or puts it there at once unless it `slides`. If canceled mid-flight or if
+    /// Accessibility cannot place the window, the app is hidden so it never leaks onto screen. It runs off the main
+    /// thread: an app coming forward makes StableBar reload its configuration when profiles follow the front app, which
+    /// would hold the window where the slide starts.
     nonisolated private static func reveal(_ settings: DockedAppSettings, at placement: DockedAppPlacement, screen: Int?,
-                                           atBottom: Bool, reduceMotion: Bool, mainHeight: CGFloat, frame: Double) async -> RevealResult {
+                                           atBottom: Bool, slides: Bool, mainHeight: CGFloat, frame: Double) async -> RevealResult {
         let trusted = AXIsProcessTrusted()
         guard trusted else {
             return RevealResult(succeeded: false, failureReason: "Allow Accessibility to dock apps",
@@ -361,7 +363,7 @@ final class DockedApps {
                 try? await Task.sleep(for: .milliseconds(100))
                 continue
             }
-            let startOffset: CGFloat = reduceMotion ? 0 : (atBottom ? slide : -slide)
+            let startOffset: CGFloat = slides ? (atBottom ? slide : -slide) : 0
             let initialFrame = CGRect(x: targetFrame.minX, y: targetFrame.minY + startOffset,
                                       width: targetFrame.width, height: targetFrame.height)
             let placed = (try? await BlockingWork.run { DockedWindow.place(pid: pid, frame: initialFrame) }) ?? false
@@ -375,7 +377,7 @@ final class DockedApps {
                 app.activate()
                 if await !showsWindow(pid: pid), !Task.isCancelled { app.unhide() }
                 _ = try? await BlockingWork.run { DockedWindow.raise(pid: pid) }
-                if !reduceMotion {
+                if slides {
                     await glide(pid: pid, x: targetFrame.minX, from: initialFrame.minY, to: targetFrame.minY, duration: 0.22,
                                 frame: frame) {
                         1 - pow(1 - $0, 3)
@@ -525,11 +527,31 @@ final class DockedApps {
     }
 
     private func activated(_ pid: pid_t?) {
+        let incoming = machines.values.first { machine in
+            guard case .revealing = machine.mode else { return false }
+            return Self.running(machine.settings)?.processIdentifier == pid
+        }?.placement
         for (id, machine) in machines where machine.isOut {
+            if let pid, let incoming, machine.givesWay(to: incoming) {
+                swapOut(id, for: pid, at: incoming)
+                continue
+            }
             let docked = Self.running(machine.settings)?.processIdentifier
             // StableBar's own windows, such as a popup, don't take the docked app away.
             let own = pid == ProcessInfo.processInfo.processIdentifier
             send(.appActivated(isDockedApp: own || (docked != nil && docked == pid)), to: id)
+        }
+    }
+
+    /// Hides `id` as soon as the docked app `pid`, coming out at `placement`, shows its window, so one window replaces
+    /// the other without the desktop showing between them. A click on `id` meanwhile cancels it.
+    private func swapOut(_ id: String, for pid: pid_t, at placement: DockedAppPlacement) {
+        tucks[id]?.cancel()
+        tucks[id] = Task { [weak self] in
+            _ = await Self.showsWindow(pid: pid)
+            guard !Task.isCancelled, let self, self.machines[id]?.givesWay(to: placement) == true else { return }
+            self.tucks[id] = nil
+            self.send(.forceTuck, to: id)
         }
     }
 
