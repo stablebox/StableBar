@@ -1,6 +1,7 @@
 import Foundation
 
-/// `commandPalette`: the shortcut that opens the palette anywhere, where its commands come from and how many it lists.
+/// `commandPalette`: the shortcut and the modifier pressed twice that open the palette anywhere, where its commands come
+/// from and how many it lists.
 struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
     enum Source: String, CaseIterable, Decodable, Sendable {
         case menus, menuBarItems, windows, apps, dockedApps, toggles, audio, popups, stableBar
@@ -8,11 +9,13 @@ struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
 
     /// Such as `cmd+shift+space`; nil leaves the palette to the command line, the StableBar menu and the HUD.
     var hotkey: HotKeyShortcut?
+    /// A modifier pressed twice, such as `right cmd`, which opens the palette too.
+    var doublePress: DoublePressKey?
     var sources: [Source] = Source.allCases
     var limit = 60
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case hotkey, sources, limit
+        case hotkey, doublePress, sources, limit
     }
 
     init() {}
@@ -26,6 +29,13 @@ struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
                     debugDescription: "A hotkey is modifiers and a key joined with +, such as cmd+shift+space or ctrl+opt+p.")
             }
             hotkey = shortcut
+        }
+        if let text = try values.decodeIfPresent(String.self, forKey: .doublePress) {
+            guard let key = DoublePressKey(text) else {
+                throw DecodingError.dataCorruptedError(forKey: .doublePress, in: values,
+                    debugDescription: "doublePress is a modifier key, cmd, opt, ctrl, shift or fn, with left or right before it for one side, such as right cmd.")
+            }
+            doublePress = key
         }
         sources = try values.decodeIfPresent([Source].self, forKey: .sources) ?? Source.allCases
         let limit = try values.decodeIfPresent(Int.self, forKey: .limit) ?? 60

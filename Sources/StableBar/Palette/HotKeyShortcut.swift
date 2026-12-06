@@ -45,6 +45,16 @@ struct HotKeyShortcut: Equatable, Sendable {
         display = symbols + (Self.names[key] ?? key.uppercased())
     }
 
+    /// The hotkey's text for the key with virtual key code `keyCode` and Carbon's `modifiers`, as a recorded shortcut is
+    /// written, such as `shift+cmd+space`; nil for a key without a name here or a shortcut `init` refuses.
+    static func text(keyCode: UInt32, modifiers: UInt32) -> String? {
+        // The longest name, so Escape is written `escape` rather than `esc`.
+        guard let key = keyCodes.filter({ $0.value == keyCode }).map(\.key).max(by: { $0.count < $1.count }) else { return nil }
+        let held = [(control, "ctrl"), (option, "opt"), (shift, "shift"), (command, "cmd")].filter { modifiers & $0.0 != 0 }.map(\.1)
+        let text = (held + [key]).joined(separator: "+")
+        return HotKeyShortcut(text) == nil ? nil : text
+    }
+
     private static let names = ["space": "Space", "return": "↩", "tab": "⇥", "escape": "⎋", "esc": "⎋"]
 
     /// The virtual key codes of an ANSI keyboard, which name the key's place rather than its character.

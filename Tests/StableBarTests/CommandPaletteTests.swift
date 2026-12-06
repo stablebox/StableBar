@@ -181,6 +181,75 @@ private let sample = [
     }
 }
 
+@Test func aRecordedKeyIsWrittenAsTheHotkeyReadsIt() throws {
+    let text = try #require(HotKeyShortcut.text(keyCode: 49, modifiers: HotKeyShortcut.command | HotKeyShortcut.shift))
+    #expect(text == "shift+cmd+space")
+    #expect(HotKeyShortcut(text)?.display == "⇧⌘Space")
+    #expect(HotKeyShortcut.text(keyCode: 53, modifiers: HotKeyShortcut.control) == "ctrl+escape")
+    #expect(HotKeyShortcut.text(keyCode: 96, modifiers: 0) == "f5")
+    // Delete has no name a hotkey reads, and a letter alone could be typed by accident.
+    #expect(HotKeyShortcut.text(keyCode: 51, modifiers: HotKeyShortcut.command) == nil)
+    #expect(HotKeyShortcut.text(keyCode: 0, modifiers: HotKeyShortcut.shift) == nil)
+}
+
+// MARK: Double press
+
+@Test func aDoublePressNamesAModifierAndOptionallyItsSide() throws {
+    let command = try #require(DoublePressKey("cmd"))
+    #expect(command == DoublePressKey(.command) && command.text == "cmd" && command.keyCodes == [54, 55])
+    let option = try #require(DoublePressKey(" Right Option "))
+    #expect(option == DoublePressKey(.option, side: .right) && option.text == "right opt" && option.keyCodes == [61])
+    #expect(DoublePressKey("left ⌃") == DoublePressKey(.control, side: .left))
+    #expect(DoublePressKey("fn")?.keyCodes == [63])
+    for text in ["", "a", "cmd+shift", "left fn", "right", "top cmd", "cmd cmd"] {
+        #expect(DoublePressKey(text) == nil, "\(text)")
+    }
+}
+
+/// `flags` as a `flagsChanged` event has them: the modifier's class and the side of each key held.
+private let commandFlag: UInt = 1 << 20, shiftFlag: UInt = 1 << 17, leftCommand: UInt = 0x08, rightCommand: UInt = 0x10
+
+@Test func aDoublePressHearsItsOwnKeyAlone() {
+    let command = DoublePressKey(.command)
+    #expect(command.event(keyCode: 55, flags: commandFlag | leftCommand, time: 1) == .pressed(1))
+    #expect(command.event(keyCode: 55, flags: 0, time: 2) == .released(2))
+    // Some events carry only the modifier's class, without the side.
+    #expect(command.event(keyCode: 54, flags: commandFlag, time: 3) == .pressed(3))
+    #expect(command.event(keyCode: 56, flags: shiftFlag, time: 4) == .interrupted)
+    #expect(command.event(keyCode: 55, flags: commandFlag | leftCommand | shiftFlag, time: 5) == .interrupted)
+    #expect(command.event(keyCode: 54, flags: commandFlag | leftCommand | rightCommand, time: 6) == .interrupted)
+    let right = DoublePressKey(.command, side: .right)
+    #expect(right.event(keyCode: 55, flags: commandFlag | leftCommand, time: 7) == .interrupted)
+    #expect(right.event(keyCode: 54, flags: commandFlag | rightCommand, time: 8) == .pressed(8))
+}
+
+private func presses(_ events: [DoublePressStateMachine.Event]) -> [DoublePressStateMachine.Effect] {
+    var machine = DoublePressStateMachine()
+    return events.flatMap { machine.handle($0) }
+}
+
+@Test func twoQuickPressesOfTheKeyOpenThePalette() {
+    #expect(presses([.pressed(0), .released(0.1), .pressed(0.3), .released(0.4)]) == [.trigger])
+    // A third press starts over rather than counting as a second double press.
+    #expect(presses([.pressed(0), .released(0.1), .pressed(0.3), .released(0.4), .pressed(0.5), .released(0.6)]) == [.trigger])
+    #expect(presses([.pressed(0), .released(0.1), .pressed(0.3), .released(0.4), .pressed(0.5), .released(0.6),
+                     .pressed(0.7), .released(0.8)]) == [.trigger, .trigger])
+}
+
+@Test func aHeldSlowOrInterruptedPressDoesntCount() {
+    // Held as for a shortcut.
+    #expect(presses([.pressed(0), .released(0.6), .pressed(0.7), .released(0.8)]).isEmpty)
+    #expect(presses([.pressed(0), .released(0.1), .pressed(0.2), .released(0.9)]).isEmpty)
+    // Too long a pause between the presses.
+    #expect(presses([.pressed(0), .released(0.1), .pressed(0.8), .released(0.9)]).isEmpty)
+    // Another key, modifier or click in between, as in ⌘C then ⌘V.
+    #expect(presses([.pressed(0), .interrupted, .released(0.1), .pressed(0.2), .released(0.3)]).isEmpty)
+    #expect(presses([.pressed(0), .released(0.1), .interrupted, .pressed(0.2), .released(0.3)]).isEmpty)
+    #expect(presses([.pressed(0), .released(0.1), .pressed(0.2), .interrupted, .released(0.3)]).isEmpty)
+    // After a slow pause, the late press can still start a double press.
+    #expect(presses([.pressed(0), .released(0.1), .pressed(0.8), .released(0.9), .pressed(1), .released(1.1)]) == [.trigger])
+}
+
 // MARK: Contextual HUD
 
 private let zoom = ContextualHUDApp(bundleID: "us.zoom.xos")
@@ -297,12 +366,13 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
 
 @Test func thePaletteAndHUDDecodeTheirSettings() throws {
     let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
-    {"commandPalette":{"hotkey":"cmd+shift+space","sources":["menus","apps"],"limit":20},
+    {"commandPalette":{"hotkey":"cmd+shift+space","doublePress":"right cmd","sources":["menus","apps"],"limit":20},
      "contextualHUD":{"presets":["call"],"settle":0,"rules":[{"id":"figma","title":"Figma","apps":["com.figma.Desktop"],
        "items":["appMute",{"title":"Export","symbol":"square.and.arrow.up","menu":"File › Export…"},{"title":"Sync","command":"echo sync"}]}]},
      "widgets":[{"id":"hud","type":"contextualHUD","position":"right"}]}
     """#.utf8))
     #expect(configuration.commandPalette.hotkey?.display == "⇧⌘Space")
+    #expect(configuration.commandPalette.doublePress == DoublePressKey(.command, side: .right))
     #expect(configuration.commandPalette.sources == [.menus, .apps])
     #expect(configuration.commandPalette.limit == 20)
     let hud = configuration.contextualHUD
@@ -318,7 +388,7 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
 
 @Test func thePaletteAndHUDRefuseWhatTheyCantUse() {
     let documents = [
-        #"{"commandPalette":{"hotkey":"shift+a"}}"#, #"{"commandPalette":{"limit":1}}"#, #"{"commandPalette":{"sources":["files"]}}"#,
+        #"{"commandPalette":{"hotkey":"shift+a"}}"#, #"{"commandPalette":{"doublePress":"space"}}"#, #"{"commandPalette":{"limit":1}}"#, #"{"commandPalette":{"sources":["files"]}}"#,
         #"{"commandPalette":{"color":"red"}}"#, #"{"contextualHUD":{"settle":9}}"#, #"{"contextualHUD":{"presets":["games"]}}"#,
         #"{"contextualHUD":{"rules":[{"id":"a","items":["palette"]}]}}"#,
         #"{"contextualHUD":{"rules":[{"id":"a","apps":["x"],"items":[]}]}}"#,

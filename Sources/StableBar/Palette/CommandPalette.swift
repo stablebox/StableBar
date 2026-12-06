@@ -27,6 +27,9 @@ final class CommandPalette {
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var keys: Any?
     @ObservationIgnored private let hotKey = PaletteHotKeyRegistration()
+    @ObservationIgnored let doublePress = PaletteDoublePress()
+    /// Whether Settings is recording a shortcut, which the palette's own shortcuts would otherwise take.
+    @ObservationIgnored private var shortcutsPaused = false
     /// The app in front when the palette opened, whose menus it lists.
     @ObservationIgnored private(set) var target: NSRunningApplication?
     /// The last app other than StableBar in front, whose menus the palette lists when it opens from StableBar's own
@@ -45,8 +48,22 @@ final class CommandPalette {
     func configure(_ configuration: CommandPaletteConfiguration) {
         self.configuration = configuration
         perform(machine.handle(.configure(limit: configuration.limit)))
-        let registered = hotKey.register(configuration.hotkey) { CommandPalette.shared.toggle() }
-        if let shortcut = configuration.hotkey, !registered {
+        registerShortcuts()
+    }
+
+    /// Lets go of the shortcut and the double press while Settings records a new shortcut, and takes them back after.
+    func pauseShortcuts(_ paused: Bool) {
+        guard paused != shortcutsPaused else { return }
+        shortcutsPaused = paused
+        registerShortcuts()
+    }
+
+    private func registerShortcuts() {
+        let shortcut = shortcutsPaused ? nil : configuration.hotkey
+        let registered = hotKey.register(shortcut) { CommandPalette.shared.toggle() }
+        doublePress.watch(shortcutsPaused ? nil : configuration.doublePress) { CommandPalette.shared.toggle() }
+        guard !shortcutsPaused else { return }
+        if let shortcut, !registered {
             hotkeyConflict = "“\(shortcut.display)” is already in use by another app or macOS."
         } else {
             hotkeyConflict = nil
@@ -250,4 +267,46 @@ final class PaletteHotKeyRegistration {
     }
 
     private var nextID: UInt32 = 1
+}
+
+/// Watches the modifier keys for the palette's double press, in other apps and in StableBar's own windows, so a double
+/// press closes the open palette too. macOS passes other apps' keys on only with Accessibility access.
+@MainActor
+final class PaletteDoublePress {
+    private var key: DoublePressKey?
+    private var machine = DoublePressStateMachine()
+    private var monitors: [Any] = []
+    private var action: (@MainActor () -> Void)?
+
+    func watch(_ key: DoublePressKey?, action: @escaping @MainActor () -> Void) {
+        self.action = action
+        guard key != self.key else { return }
+        self.key = key
+        machine = DoublePressStateMachine()
+        for monitor in monitors { NSEvent.removeMonitor(monitor) }
+        monitors = []
+        guard key != nil else { return }
+        let types: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: types, handler: { event in
+            let change = PaletteDoublePress.change(event)
+            MainActor.assumeIsolated { CommandPalette.shared.doublePress.handle(change) }
+        }) { monitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: types, handler: { event in
+            let change = PaletteDoublePress.change(event)
+            MainActor.assumeIsolated { CommandPalette.shared.doublePress.handle(change) }
+            return event
+        }) { monitors.append(local) }
+    }
+
+    /// A change of the modifier keys as its key code, flags and time, or nil for another key or a click. Only a key
+    /// event has a key code.
+    private nonisolated static func change(_ event: NSEvent) -> (keyCode: Int, flags: UInt, time: TimeInterval)? {
+        event.type == .flagsChanged ? (Int(event.keyCode), UInt(event.modifierFlags.rawValue), event.timestamp) : nil
+    }
+
+    private func handle(_ change: (keyCode: Int, flags: UInt, time: TimeInterval)?) {
+        guard let key else { return }
+        let event = change.map { key.event(keyCode: $0.keyCode, flags: $0.flags, time: $0.time) } ?? .interrupted
+        if machine.handle(event).contains(.trigger) { action?() }
+    }
 }

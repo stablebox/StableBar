@@ -4,18 +4,19 @@
 
 The command palette searches everything StableBar can do from the keyboard: the menus of the app in front, the menu bar's items, open windows, running apps, docked apps, quick toggles, sound actions and widget popups. Type a few letters of what you want, in order, such as `exp pdf` for **File › Export › PDF…**. Matches at the start of a word count most, and what you ran lately comes first. **↑** and **↓** (or **⌃N** and **⌃P**) move through the results, **Return** runs one, a click runs it too, and **Escape** or a click elsewhere closes the palette.
 
-Open it with the shortcut you set, **Command Palette…** in the menu-bar icon's menu, `StableBar --palette` from the [command line](command-line.md), or the contextual HUD's palette button. The palette takes the keyboard without bringing StableBar to the front, so the app you were in keeps its menus, and it closes before running a command, which goes to that app. Opened from StableBar's own windows, such as Settings, it lists the menus of the app you were in before, and a menu item chosen there brings that app to the front.
+Open it with the shortcut you set, a modifier key pressed twice, **Command Palette…** in the menu-bar icon's menu, `StableBar --palette` from the [command line](command-line.md), or the contextual HUD's palette button. The palette takes the keyboard without bringing StableBar to the front, so the app you were in keeps its menus, and it closes before running a command, which goes to that app. Opened from StableBar's own windows, such as Settings, it lists the menus of the app you were in before, and a menu item chosen there brings that app to the front.
 
 ```json
-{ "commandPalette": { "hotkey": "cmd+shift+space", "limit": 60,
+{ "commandPalette": { "hotkey": "cmd+shift+space", "doublePress": "right cmd", "limit": 60,
                       "sources": ["menus", "menuBarItems", "windows", "apps", "dockedApps", "toggles", "audio", "popups", "stableBar"] } }
 ```
 
 - `hotkey` is modifiers and a key joined with `+`, such as `cmd+shift+space` or `ctrl+opt+p`, or written as symbols, such as `⌥⌘K`. A key other than F1 to F12 needs `cmd`, `ctrl` or `opt`. macOS needs no permission for it; a shortcut another app already holds isn't registered.
+- `doublePress` opens the palette when a modifier key is pressed twice in quick succession on its own: `cmd`, `opt`, `ctrl`, `shift` or `fn`, with `left` or `right` before it for one side, such as `right cmd`. It counts once the second press lets go, and another key, modifier or click in between doesn't count, so shortcuts such as ⌘C then ⌘V never open it. It works alongside `hotkey` and needs **Accessibility** access, since macOS shows other apps' keys only to an app that has it.
 - `sources` chooses where commands come from, all of them when omitted. `menus` and `menuBarItems` need **Accessibility** access, as [App menus](widgets.md#app-menus) do; `windows` lists the windows of a connected [workspace manager](widgets.md#workspace-managers); `audio` mutes the app in front, ducks other sounds and replays the last seconds kept by [rewind](widgets.md#sound-boost-leveling-ducking-and-rewind); `toggles` turns the [Quick toggles](widgets.md#quick-toggles) on and off and runs their tools, except Empty Trash.
 - `limit` is the most results the palette lists, 5 to 500.
 
-Set the shortcut and the limit in **Settings → Labs → Command palette**.
+Set the shortcut, the double press and the limit in **Settings → Labs → Command palette**. Click the shortcut field and press the keys to record one; **Escape** stops recording and **Delete** removes the shortcut.
 
 ## Contextual HUD
 

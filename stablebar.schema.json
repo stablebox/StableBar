@@ -2914,6 +2914,10 @@
           "$ref": "#/definitions/string",
           "description": "A shortcut that opens the palette anywhere, such as cmd+shift+space or ctrl+opt+p. A key other than F1 to F12 needs cmd, ctrl or opt."
         },
+        "doublePress": {
+          "$ref": "#/definitions/string",
+          "description": "A modifier key pressed twice on its own that opens the palette too: cmd, opt, ctrl, shift or fn, with left or right before it for one side, such as right cmd. Needs Accessibility access."
+        },
         "sources": {
           "type": "array",
           "uniqueItems": true,
