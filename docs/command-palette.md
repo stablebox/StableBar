@@ -18,6 +18,26 @@ Open it with the shortcut you set, a modifier key pressed twice, **Command Palet
 
 Set the shortcut, the double press and the limit in **Settings → Labs → Command palette**. Click the shortcut field and press the keys to record one; **Escape** stops recording and **Delete** removes the shortcut.
 
+### Clipboard history
+
+The palette can keep the text you copy and paste it again. Open the history with its own shortcut or double press, **Clipboard History** in the palette, or `StableBar --palette --clipboard`. The newest copy comes first; type words found anywhere in a copy to narrow the list, and **Return** or a click pastes the copy into the app you were in. Pasting presses ⌘V for you, which needs **Accessibility** access; without it the copy is put on the clipboard for you to paste. **Clear Clipboard History** forgets every copy.
+
+```json
+{ "commandPalette": { "clipboard": { "enabled": true, "hotkey": "cmd+shift+v", "doublePress": "right opt",
+                                     "limit": 50, "hours": 24, "ignoreApps": ["com.tinyspeck.slackmacgap"] } } }
+```
+
+- `enabled` turns the history on; it's off when omitted.
+- `hotkey` and `doublePress` open the history, written as the palette's own are.
+- `limit` is the most copies it keeps, 5 to 500, and `hours` how long it keeps each, 1 to 168.
+- `ignoreApps` lists the bundle identifiers of apps whose copies it leaves out.
+
+The history keeps text only, in memory: quitting StableBar, locking the screen or putting the Mac to sleep forgets it, and nothing is written to disk. It leaves out what you copy from a password manager, such as Passwords, 1Password, Bitwarden or KeePassXC, what an app marks as secret or one-time, and what you copy while macOS's secure input is on, such as while you type a password. A terminal with **Secure Keyboard Entry** turned on keeps secure input on, so its copies aren't kept either. While you've told [Autopilot](autopilot.md) that your screen is shared, such as with `StableBar --sharing on`, the history shows nothing.
+
+macOS asks before an app reads what another app copied. When you turn the history on, macOS asks once; to keep the history working, choose **Always Allow** for StableBar in **System Settings → Privacy & Security → Paste from Other Apps**. Until you do, the history keeps nothing, and Settings and the history show a button that opens that pane.
+
+Turn the history on and set its shortcut, double press, limits and ignored apps in **Settings → Labs → Command palette**.
+
 ## Contextual HUD
 
 The **Contextual HUD** widget shows a strip of buttons for the app in front, once it has stayed in front a moment, and takes no room on the bar for other apps. Three strips come built in:

@@ -1,9 +1,10 @@
 import Foundation
 
-/// The command palette's search: whether it's open, what's typed, the commands its sources found, which result is
-/// selected and the commands run lately. A command chosen runs once the panel is gone and a moment has passed, so the
-/// app in front has the keyboard back; opening the palette again before then drops it. Its owner, `CommandPalette`,
-/// shows and hides the panel, gathers the commands, says when the panel is gone and runs the command.
+/// The command palette's search: whether it's open and on what, everything or the clipboard history, what's typed, the
+/// commands its sources found, which result is selected and the commands run lately. A command chosen runs once the
+/// panel is gone and a moment has passed, so the app in front has the keyboard back; opening the palette again before
+/// then drops it. Its owner, `CommandPalette`, shows and hides the panel, gathers the commands, says when the panel is
+/// gone and runs the command.
 struct CommandPaletteStateMachine: StateMachine, Equatable {
     enum Mode: Equatable, Sendable {
         case closed
@@ -14,10 +15,18 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case launching(PaletteCommand)
     }
 
+    /// What the palette searches: every command, or the clipboard history only, newest first.
+    enum Scope: Equatable, Sendable {
+        case everything
+        case clipboard
+    }
+
     enum Event: Equatable {
-        case open
+        /// Opens it on `scope`, or switches to `scope` while it's open on the other.
+        case open(Scope)
         case close
-        case toggle
+        /// Closes it while it's open on `scope`, else opens it there.
+        case toggle(Scope)
         /// Every command found so far; `finished` once every source has answered.
         case commandsLoaded([PaletteCommand], finished: Bool)
         case queryChanged(String)
@@ -46,6 +55,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     static let recentLimit = 20
 
     private(set) var mode = Mode.closed
+    private(set) var scope = Scope.everything
     private(set) var query = ""
     private(set) var commands: [PaletteCommand] = []
     private(set) var results: [RankedPaletteCommand] = []
@@ -67,19 +77,21 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
 
     mutating func handle(_ event: Event) -> [Effect] {
         switch event {
-        case .open:
-            guard mode != .open else { return [] }
+        case let .open(scope):
+            guard mode != .open || scope != self.scope else { return [] }
+            let opening = mode != .open
             mode = .open
+            self.scope = scope
             query = ""
             commands = []
             results = []
             selection = nil
             isLoading = true
-            return [.show, .loadCommands]
+            return opening ? [.show, .loadCommands] : [.loadCommands]
         case .close:
             return close()
-        case .toggle:
-            return handle(mode == .open ? .close : .open)
+        case let .toggle(scope):
+            return handle(mode == .open && scope == self.scope ? .close : .open(scope))
         case let .commandsLoaded(commands, finished):
             guard mode == .open else { return [] }
             let selectedID = selected?.id
@@ -131,13 +143,17 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case .launchDelayEnded:
             guard case let .launching(command) = mode else { return [] }
             mode = .closed
-            recents = Array(([command.id] + recents.filter { $0 != command.id }).prefix(Self.recentLimit))
+            if scope == .everything {
+                recents = Array(([command.id] + recents.filter { $0 != command.id }).prefix(Self.recentLimit))
+            }
             return [.run(command)]
         }
     }
 
     private mutating func rank() {
-        results = PaletteRanking.rank(commands, query: query, recents: recents, limit: limit)
+        results = scope == .clipboard
+            ? PaletteRanking.filter(commands, query: query, limit: limit)
+            : PaletteRanking.rank(commands, query: query, recents: recents, limit: limit)
     }
 
     private mutating func run(_ command: PaletteCommand) -> [Effect] {

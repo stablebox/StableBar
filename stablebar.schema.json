@@ -2957,6 +2957,62 @@
             }
           ],
           "description": "The most results the palette lists. 60 when omitted."
+        },
+        "clipboard": {
+          "$ref": "#/definitions/clipboardHistory"
+        }
+      }
+    },
+    "clipboardHistory": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The clipboard history, which the palette lists from its own shortcut or double press. It keeps text only, in memory, and leaves out what password managers copy or mark as secret and what is copied while macOS's secure input is on.",
+      "properties": {
+        "enabled": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether StableBar keeps what you copy. Off when omitted."
+        },
+        "hotkey": {
+          "$ref": "#/definitions/string",
+          "description": "A shortcut that opens the clipboard history anywhere, such as cmd+shift+v. A key other than F1 to F12 needs cmd, ctrl or opt."
+        },
+        "doublePress": {
+          "$ref": "#/definitions/string",
+          "description": "A modifier key pressed twice on its own that opens the clipboard history: cmd, opt, ctrl, shift or fn, with left or right before any but fn for one side, such as right opt. Needs Accessibility access."
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 500
+            },
+            {
+              "$ref": "#/definitions/reference"
+            }
+          ],
+          "description": "The most copies it keeps. 50 when omitted."
+        },
+        "hours": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 168
+            },
+            {
+              "$ref": "#/definitions/reference"
+            }
+          ],
+          "description": "How long it keeps a copy, in hours. 24 when omitted."
+        },
+        "ignoreApps": {
+          "type": "array",
+          "uniqueItems": true,
+          "description": "Bundle identifiers of apps whose copies it leaves out, besides the password managers it always leaves out.",
+          "items": {
+            "$ref": "#/definitions/string"
+          }
         }
       }
     },

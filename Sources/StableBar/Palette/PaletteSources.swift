@@ -82,7 +82,55 @@ enum PaletteSources {
                                                  symbol: "rectangle.and.pencil.and.ellipsis", keywords: ["edit bar", "arrange widgets"])) { [weak store] in
                 store?.barEditing.toggle()
             },
-        ] + shelf()
+        ] + shelf() + clipboardCommands()
+    }
+
+    private static func clipboardCommands() -> [PaletteEntry] {
+        let history = ClipboardHistory.shared
+        guard history.machine.mode != .off else { return [] }
+        var entries = [
+            PaletteEntry(command: PaletteCommand(id: "stablebar:clipboard", title: "Clipboard History", kind: .stableBar,
+                                                 subtitle: history.entries.isEmpty ? nil : "\(history.entries.count) copies", symbol: "doc.on.clipboard",
+                                                 keywords: ["paste", "copied"])) {
+                CommandPalette.shared.open(.clipboard)
+            },
+        ]
+        if !history.entries.isEmpty { entries.append(clearClipboard()) }
+        return entries
+    }
+
+    private static func clearClipboard() -> PaletteEntry {
+        PaletteEntry(command: PaletteCommand(id: "stablebar:clearClipboard", title: "Clear Clipboard History", kind: .stableBar,
+                                             symbol: "clear", keywords: ["forget", "copied"])) {
+            ClipboardHistory.shared.clear()
+            FeedbackToast.shared.show("Clipboard history cleared", symbol: "doc.on.clipboard", tone: .neutral)
+        }
+    }
+
+    /// The clipboard history, newest first, for the palette's clipboard scope; nothing while the screen is shared.
+    static func clipboard() -> [PaletteEntry] {
+        let history = ClipboardHistory.shared
+        history.expire()
+        guard history.machine.mode != .off, !Autopilot.shared.screenSharing else { return [] }
+        var entries: [PaletteEntry] = []
+        if history.machine.mode == .needsAccess {
+            entries.append(PaletteEntry(command: PaletteCommand(id: "clipboard:access", title: "Allow StableBar to Read What You Copy", kind: .stableBar,
+                                                                subtitle: "Privacy & Security › Paste from Other Apps", symbol: "hand.raised")) {
+                NSWorkspace.shared.open(ClipboardHistory.privacyPane)
+            })
+        }
+        entries += history.entries.map { entry in
+            let lines = entry.text.split(whereSeparator: \.isNewline).count
+            let details = [entry.appName, entry.date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)),
+                           lines > 1 ? "\(lines) lines" : nil].compactMap { $0 }
+            return PaletteEntry(command: PaletteCommand(id: "clipboard:\(entry.id)", title: ClipboardPreview.title(entry.text), kind: .clipboard,
+                                                        subtitle: details.joined(separator: " · "), keywords: [String(entry.text.prefix(20_000))],
+                                                        appIcon: entry.app)) {
+                ClipboardHistory.shared.paste(entry.id)
+            }
+        }
+        if !history.entries.isEmpty { entries.append(clearClipboard()) }
+        return entries
     }
 
     private static func shelf() -> [PaletteEntry] {

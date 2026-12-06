@@ -42,12 +42,14 @@ struct CommandPaletteView: View {
             .overlay {
                 if machine.results.isEmpty && !machine.isLoading {
                     VStack(spacing: 6) {
-                        Image(systemName: machine.query.isEmpty ? "command" : "magnifyingglass")
+                        Image(systemName: machine.query.isEmpty ? machine.scope == .clipboard ? "doc.on.clipboard" : "command" : "magnifyingglass")
                             .font(.system(size: 22, weight: .light))
                             .foregroundStyle(.tertiary)
-                        Text(machine.query.isEmpty ? "Nothing to show" : "No commands match “\(machine.query)”")
+                        Text(palette.emptyMessage)
                             .font(.system(size: 13))
                             .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 40)
                     }
                     .transition(.opacity)
                 }
@@ -72,7 +74,7 @@ struct CommandPaletteView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(.secondary)
-            TextField("Search menus, apps, windows and actions", text: Binding(get: { machine.query }, set: { palette.setQuery($0) }))
+            TextField(machine.scope == .clipboard ? "Search what you copied" : "Search menus, apps, windows and actions", text: Binding(get: { machine.query }, set: { palette.setQuery($0) }))
                 .textFieldStyle(.plain)
                 .font(.system(size: 18))
                 .focused($focused)
@@ -178,11 +180,12 @@ struct CommandPaletteView: View {
     private func footer(_ machine: CommandPaletteStateMachine) -> some View {
         HStack(spacing: 12) {
             hint("↑↓", "Move")
-            hint("↵", "Run")
+            hint("↵", machine.scope == .clipboard ? "Paste" : "Run")
             hint("Esc", "Close")
             Spacer()
             if !machine.results.isEmpty {
-                Text("\(machine.results.count) \(machine.results.count == 1 ? "command" : "commands")")
+                Text(machine.scope == .clipboard ? "\(machine.results.count) \(machine.results.count == 1 ? "item" : "items")"
+                     : "\(machine.results.count) \(machine.results.count == 1 ? "command" : "commands")")
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
                     .monospacedDigit()
@@ -219,6 +222,7 @@ struct CommandPaletteView: View {
         case .popup: "Popup"
         case .reflex: "Autopilot"
         case .stableBar: "StableBar"
+        case .clipboard: "Paste"
         }
     }
 

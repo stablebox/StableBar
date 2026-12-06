@@ -5,7 +5,7 @@ import Foundation
 /// it does, by `id`.
 struct PaletteCommand: Identifiable, Equatable, Sendable {
     enum Kind: String, CaseIterable, Sendable {
-        case menu, menuBarItem, window, app, dockedApp, toggle, audio, popup, reflex, stableBar
+        case menu, menuBarItem, window, app, dockedApp, toggle, audio, popup, reflex, stableBar, clipboard
 
         /// Shown beside a command that has no symbol of its own.
         var symbol: String {
@@ -20,6 +20,7 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
             case .popup: "rectangle.portrait.and.arrow.forward"
             case .reflex: "bolt.horizontal"
             case .stableBar: "menubar.dock.rectangle"
+            case .clipboard: "doc.on.clipboard"
             }
         }
     }
@@ -89,5 +90,27 @@ enum PaletteRanking {
             return lhs.1 < rhs.1
         }
         return ranked.prefix(limit).map(\.0)
+    }
+
+    /// The commands whose title or keywords contain every word of `query`, in their own order, at most `limit`: the
+    /// clipboard history's search, where the newest copy comes first and a long text would match any letters in order.
+    static func filter(_ commands: [PaletteCommand], query: String, limit: Int) -> [RankedPaletteCommand] {
+        let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        return commands.lazy.filter { command in
+            words.allSatisfy { word in
+                command.title.range(of: word, options: options) != nil
+                    || command.keywords.contains { $0.range(of: word, options: options) != nil }
+            }
+        }
+        .prefix(limit)
+        .map { command in
+            let matches = words.flatMap { word -> [Int] in
+                guard let range = command.title.range(of: word, options: options) else { return [] }
+                let start = command.title.distance(from: command.title.startIndex, to: range.lowerBound)
+                return Array(start..<(start + command.title[range].count))
+            }
+            return RankedPaletteCommand(command: command, score: 0, titleMatches: matches)
+        }
     }
 }

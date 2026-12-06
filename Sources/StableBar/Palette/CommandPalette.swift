@@ -10,7 +10,7 @@ struct PaletteEntry {
 
 /// Runs the command palette for all of StableBar: it opens the panel from its shortcut, the command line, the StableBar
 /// menu or the HUD, gathers the commands of its sources, has `CommandPaletteStateMachine` search them and runs the one
-/// chosen. Other features can add commands with `register(source:_:)`.
+/// chosen. Autopilot adds its reflexes with `register(source:_:)`.
 @MainActor @Observable
 final class CommandPalette {
     static var shared = CommandPalette()
@@ -18,6 +18,7 @@ final class CommandPalette {
 
     private(set) var machine: CommandPaletteStateMachine
     private(set) var hotkeyConflict: String?
+    private(set) var clipboardHotkeyConflict: String?
     @ObservationIgnored weak var store: BarStore?
     @ObservationIgnored private(set) var configuration = CommandPaletteConfiguration()
     @ObservationIgnored private var actions: [String: @MainActor () -> Void] = [:]
@@ -27,7 +28,8 @@ final class CommandPalette {
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var launchDelay: Task<Void, Never>?
     @ObservationIgnored private var keys: Any?
-    @ObservationIgnored private let hotKey = PaletteHotKeyRegistration()
+    @ObservationIgnored private let hotKey = PaletteHotKeyRegistration(id: 1)
+    @ObservationIgnored private let clipboardHotKey = PaletteHotKeyRegistration(id: 2)
     @ObservationIgnored let doublePress = PaletteDoublePress()
     /// Whether Settings is recording a shortcut, which the palette's own shortcuts would otherwise take.
     @ObservationIgnored private var shortcutsPaused = false
@@ -45,30 +47,23 @@ final class CommandPalette {
     }
 
     var isOpen: Bool { machine.mode == .open }
+    /// What the panel says when it lists nothing.
+    var emptyMessage: String {
+        let query = machine.query
+        guard machine.scope == .clipboard else { return query.isEmpty ? "Nothing to show" : "No commands match “\(query)”" }
+        if ClipboardHistory.shared.machine.mode == .off { return "Clipboard history is off. Turn it on in Settings › Labs › Command palette." }
+        if Autopilot.shared.screenSharing { return "Hidden while your screen is shared" }
+        return query.isEmpty ? "Nothing copied yet" : "Nothing you copied matches “\(query)”"
+    }
+
+    /// Whether the panel still has the keyboard, as it does until it has faded out.
+    var holdsKeyboard: Bool { panel?.isVisible == true }
 
     func configure(_ configuration: CommandPaletteConfiguration) {
         self.configuration = configuration
         perform(machine.handle(.configure(limit: configuration.limit)))
+        ClipboardHistory.shared.configure(configuration.clipboard)
         registerShortcuts()
-    }
-
-    /// Lets go of the shortcut and the double press while Settings records a new shortcut, and takes them back after.
-    func pauseShortcuts(_ paused: Bool) {
-        guard paused != shortcutsPaused else { return }
-        shortcutsPaused = paused
-        registerShortcuts()
-    }
-
-    private func registerShortcuts() {
-        let shortcut = shortcutsPaused ? nil : configuration.hotkey
-        let registered = hotKey.register(shortcut) { CommandPalette.shared.toggle() }
-        doublePress.watch(shortcutsPaused ? nil : configuration.doublePress) { CommandPalette.shared.toggle() }
-        guard !shortcutsPaused else { return }
-        if let shortcut, !registered {
-            hotkeyConflict = "“\(shortcut.display)” is already in use by another app or macOS."
-        } else {
-            hotkeyConflict = nil
-        }
         if activation == nil {
             noteFront(NSWorkspace.shared.frontmostApplication)
             activation = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
@@ -79,12 +74,37 @@ final class CommandPalette {
         }
     }
 
+    /// Lets go of the shortcut and the double press while Settings records a new shortcut, and takes them back after.
+    func pauseShortcuts(_ paused: Bool) {
+        guard paused != shortcutsPaused else { return }
+        shortcutsPaused = paused
+        registerShortcuts()
+    }
+
+    private func registerShortcuts() {
+        let clipboard = configuration.clipboard.enabled ? configuration.clipboard : ClipboardHistoryConfiguration()
+        let shortcut = shortcutsPaused ? nil : configuration.hotkey
+        let clipboardShortcut = shortcutsPaused ? nil : clipboard.hotkey
+        let registered = hotKey.register(shortcut) { CommandPalette.shared.toggle() }
+        let clipboardRegistered = clipboardHotKey.register(clipboardShortcut) { CommandPalette.shared.toggle(.clipboard) }
+        doublePress.watch(shortcutsPaused ? [] : [configuration.doublePress.map { ($0, .everything) },
+                                                   clipboard.doublePress.map { ($0, .clipboard) }].compactMap { $0 })
+        guard !shortcutsPaused else { return }
+        hotkeyConflict = conflict(shortcut, registered)
+        clipboardHotkeyConflict = conflict(clipboardShortcut, clipboardRegistered)
+    }
+
+    private func conflict(_ shortcut: HotKeyShortcut?, _ registered: Bool) -> String? {
+        guard let shortcut, !registered else { return nil }
+        return "“\(shortcut.display)” is already in use by another app or macOS."
+    }
+
     private func noteFront(_ app: NSRunningApplication?) {
         guard let app, app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
         lastApp = app
     }
 
-    /// Adds commands from elsewhere in StableBar, read each time the palette opens.
+    /// Adds commands from elsewhere in StableBar, such as Autopilot's reflexes, read each time the palette opens.
     func register(source id: String, _ entries: @escaping @MainActor () -> [PaletteEntry]) {
         sources[id] = entries
     }
@@ -93,9 +113,9 @@ final class CommandPalette {
         sources[id] = nil
     }
 
-    func open() { perform(machine.handle(.open)) }
+    func open(_ scope: CommandPaletteStateMachine.Scope = .everything) { perform(machine.handle(.open(scope))) }
     func close() { perform(machine.handle(.close)) }
-    func toggle() { perform(machine.handle(.toggle)) }
+    func toggle(_ scope: CommandPaletteStateMachine.Scope = .everything) { perform(machine.handle(.toggle(scope))) }
     func setQuery(_ query: String) { perform(machine.handle(.queryChanged(query))) }
     func move(_ rows: Int) { perform(machine.handle(.move(rows))) }
     func submit() { perform(machine.handle(.submit)) }
@@ -208,6 +228,12 @@ final class CommandPalette {
     }
 
     private func load() {
+        loading?.cancel()
+        loading = nil
+        guard machine.scope == .everything else {
+            publish(PaletteSources.clipboard(), finished: true)
+            return
+        }
         var entries = PaletteSources.immediate(Set(configuration.sources), store: store, target: target)
         if configuration.sources.contains(.reflexes) { entries += sources.values.flatMap { $0() } }
         publish(entries, finished: false)
@@ -317,13 +343,19 @@ final class CommandPalettePanel: NSPanel {
     }
 }
 
-/// Registers the palette's system-wide shortcut with Carbon, which needs no permission, unlike watching every key.
+/// Registers one of the palette's system-wide shortcuts with Carbon, which needs no permission, unlike watching every key.
+/// Each registration hears every shortcut StableBar registers and answers only its own, known by `id`.
 @MainActor
 final class PaletteHotKeyRegistration {
+    private let id: UInt32
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?
     private var registered: HotKeyShortcut?
     private var action: (@MainActor () -> Void)?
+
+    init(id: UInt32) {
+        self.id = id
+    }
 
     /// Registers `shortcut` without discarding a working previous binding if the new one conflicts with another app.
     @discardableResult
@@ -338,16 +370,21 @@ final class PaletteHotKeyRegistration {
         }
         if handler == nil {
             var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { _, _, data in
-                guard let data else { return noErr }
+            InstallEventHandler(GetApplicationEventTarget(), { _, event, data in
+                guard let data, let event else { return OSStatus(eventNotHandledErr) }
+                var pressed = EventHotKeyID()
+                guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                                        MemoryLayout<EventHotKeyID>.size, nil, &pressed) == noErr else { return OSStatus(eventNotHandledErr) }
                 let registration = Unmanaged<PaletteHotKeyRegistration>.fromOpaque(data).takeUnretainedValue()
-                MainActor.assumeIsolated { registration.action?() }
-                return noErr
+                return MainActor.assumeIsolated {
+                    guard pressed.signature == PaletteHotKeyRegistration.signature, pressed.id == registration.id else { return OSStatus(eventNotHandledErr) }
+                    registration.action?()
+                    return noErr
+                }
             }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &handler)
         }
-        // "SBCP": StableBar's command palette. Try registering the new binding before letting go of the previous one.
-        let id = EventHotKeyID(signature: 0x5342_4350, id: nextID)
-        nextID &+= 1
+        // Try registering the new binding before letting go of the previous one.
+        let id = EventHotKeyID(signature: Self.signature, id: id)
         var candidate: EventHotKeyRef?
         guard RegisterEventHotKey(shortcut.keyCode, shortcut.modifiers, id, GetApplicationEventTarget(), 0, &candidate) == noErr else {
             return false
@@ -358,26 +395,26 @@ final class PaletteHotKeyRegistration {
         return true
     }
 
-    private var nextID: UInt32 = 1
+    /// "SBCP": StableBar's command palette.
+    private nonisolated static let signature: OSType = 0x5342_4350
 }
 
-/// Watches the modifier keys for the palette's double press, in other apps and in StableBar's own windows, so a double
-/// press closes the open palette too. macOS passes other apps' keys on only with Accessibility access.
+/// Watches the modifier keys for the palette's double presses, one for each scope, in other apps and in StableBar's own
+/// windows, so a double press closes the open palette too. macOS passes other apps' keys on only with Accessibility
+/// access.
 @MainActor
 final class PaletteDoublePress {
-    private var key: DoublePressKey?
-    private var machine = DoublePressStateMachine()
+    private var keys: [(key: DoublePressKey, scope: CommandPaletteStateMachine.Scope)] = []
+    private var machines: [DoublePressStateMachine] = []
     private var monitors: [Any] = []
-    private var action: (@MainActor () -> Void)?
 
-    func watch(_ key: DoublePressKey?, action: @escaping @MainActor () -> Void) {
-        self.action = action
-        guard key != self.key else { return }
-        self.key = key
-        machine = DoublePressStateMachine()
+    func watch(_ keys: [(DoublePressKey, CommandPaletteStateMachine.Scope)]) {
+        guard keys.map(\.0) != self.keys.map(\.key) || keys.map(\.1) != self.keys.map(\.scope) else { return }
+        self.keys = keys.map { (key: $0.0, scope: $0.1) }
+        machines = keys.map { _ in DoublePressStateMachine() }
         for monitor in monitors { NSEvent.removeMonitor(monitor) }
         monitors = []
-        guard key != nil else { return }
+        guard !keys.isEmpty else { return }
         let types: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
         if let global = NSEvent.addGlobalMonitorForEvents(matching: types, handler: { event in
             let change = PaletteDoublePress.change(event)
@@ -397,8 +434,9 @@ final class PaletteDoublePress {
     }
 
     private func handle(_ change: (keyCode: Int, flags: UInt, time: TimeInterval)?) {
-        guard let key else { return }
-        let event = change.map { key.event(keyCode: $0.keyCode, flags: $0.flags, time: $0.time) } ?? .interrupted
-        if machine.handle(event).contains(.trigger) { action?() }
+        for (index, watched) in keys.enumerated() {
+            let event = change.map { watched.key.event(keyCode: $0.keyCode, flags: $0.flags, time: $0.time) } ?? .interrupted
+            if machines[index].handle(event).contains(.trigger) { CommandPalette.shared.toggle(watched.scope) }
+        }
     }
 }

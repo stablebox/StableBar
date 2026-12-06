@@ -44,7 +44,7 @@ enum LaunchCommand {
            StableBar [--config PATH] --status | --quit
            StableBar [--config PATH] --hide | --show | --toggle
            StableBar [--config PATH] --dock [ID] [--reveal | --tuck]
-           StableBar [--config PATH] --palette [--open | --close]
+           StableBar [--config PATH] --palette [--open | --close | --clipboard]
            StableBar [--config PATH] --hud [RULE | --clear | --dismiss]
            StableBar [--config PATH] --shelf [--open | --close | --clear]
            StableBar [--config PATH] --reflex [--status] | --reflex ID [--on | --off | --auto | --toggle]
@@ -135,7 +135,7 @@ enum LaunchCommand {
             }
             self = .control(url, RuntimeRequest(action: .dock, id: rest.first, mode: mode))
         case "--palette" where arguments.count <= 2:
-            let modes = ["--open": "open", "--close": "close"]
+            let modes = ["--open": "open", "--close": "close", "--clipboard": "clipboard"]
             guard arguments.count == 1 || modes[arguments[1]] != nil else { throw CommandFailure(message: Self.usage) }
             self = .control(url, RuntimeRequest(action: .palette, mode: arguments.dropFirst().first.flatMap { modes[$0] }))
         case "--hud" where arguments.count <= 2:

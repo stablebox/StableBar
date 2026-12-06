@@ -101,13 +101,13 @@ private let sample = [
 
 @Test func openingShowsThePanelAndLoadsCommandsOnce() {
     var palette = CommandPaletteStateMachine()
-    #expect(palette.handle(.open) == [.show, .loadCommands])
+    #expect(palette.handle(.open(.everything)) == [.show, .loadCommands])
     #expect(palette.mode == .open && palette.isLoading)
-    #expect(palette.handle(.open).isEmpty)
-    #expect(palette.handle(.toggle) == [.hide])
+    #expect(palette.handle(.open(.everything)).isEmpty)
+    #expect(palette.handle(.toggle(.everything)) == [.hide])
     #expect(palette.mode == .closed)
     #expect(palette.handle(.close).isEmpty)
-    #expect(palette.handle(.toggle) == [.show, .loadCommands])
+    #expect(palette.handle(.toggle(.everything)) == [.show, .loadCommands])
 }
 
 @Test func commandsArrivingWhileClosedAreIgnored() {
@@ -118,7 +118,7 @@ private let sample = [
 
 @Test func typingRanksTheCommandsAndSelectsTheFirst() {
     var palette = CommandPaletteStateMachine()
-    _ = palette.handle(.open)
+    _ = palette.handle(.open(.everything))
     _ = palette.handle(.commandsLoaded(sample, finished: false))
     #expect(palette.results.count == sample.count)
     _ = palette.handle(.move(2))
@@ -129,7 +129,7 @@ private let sample = [
 
 @Test func theSelectionWrapsAndFollowsItsCommandWhenMoreArrive() {
     var palette = CommandPaletteStateMachine()
-    _ = palette.handle(.open)
+    _ = palette.handle(.open(.everything))
     _ = palette.handle(.commandsLoaded(Array(sample.prefix(3)), finished: false))
     _ = palette.handle(.move(-1))
     #expect(palette.selected?.id == "dark")
@@ -150,7 +150,7 @@ private let sample = [
 
 @Test func aLateSourceThatPushesTheSelectionOutLeavesNothingSelected() {
     var palette = CommandPaletteStateMachine(recents: ["quit", "dark"], limit: 2)
-    _ = palette.handle(.open)
+    _ = palette.handle(.open(.everything))
     _ = palette.handle(.commandsLoaded([command("settings", "Settings")], finished: false))
     #expect(palette.selected?.id == "settings")
     _ = palette.handle(.commandsLoaded([command("settings", "Settings")] + sample, finished: false))
@@ -164,7 +164,7 @@ private let sample = [
 
 @Test func returnRunsTheSelectedCommandAfterClosingAndRemembersIt() throws {
     var palette = CommandPaletteStateMachine()
-    _ = palette.handle(.open)
+    _ = palette.handle(.open(.everything))
     _ = palette.handle(.commandsLoaded(sample, finished: true))
     _ = palette.handle(.queryChanged("quit"))
     let quit = try #require(palette.selected)
@@ -179,22 +179,22 @@ private let sample = [
 
 @Test func openingThePaletteAgainBeforeACommandRunsDropsIt() {
     var palette = CommandPaletteStateMachine()
-    _ = palette.handle(.open)
+    _ = palette.handle(.open(.everything))
     _ = palette.handle(.commandsLoaded(sample, finished: true))
     _ = palette.handle(.submit)
-    #expect(palette.handle(.open) == [.show, .loadCommands])
+    #expect(palette.handle(.open(.everything)) == [.show, .loadCommands])
     #expect(palette.handle(.hidden).isEmpty)
     _ = palette.handle(.commandsLoaded(sample, finished: true))
     _ = palette.handle(.submit)
     _ = palette.handle(.hidden)
-    #expect(palette.handle(.toggle) == [.show, .loadCommands])
+    #expect(palette.handle(.toggle(.everything)) == [.show, .loadCommands])
     #expect(palette.handle(.launchDelayEnded).isEmpty)
     #expect(palette.mode == .open && palette.recents.isEmpty)
 }
 
 @Test func aDisabledCommandDoesntRun() {
     var palette = CommandPaletteStateMachine(recents: ["export"])
-    _ = palette.handle(.open)
+    _ = palette.handle(.open(.everything))
     _ = palette.handle(.commandsLoaded(sample, finished: true))
     #expect(palette.handle(.choose("print")).isEmpty)
     #expect(palette.mode == .open)
@@ -208,7 +208,7 @@ private let sample = [
 @Test func recentCommandsAreKeptToTheirLimit() {
     var palette = CommandPaletteStateMachine(recents: (0..<30).map(String.init))
     #expect(palette.recents.count == CommandPaletteStateMachine.recentLimit)
-    _ = palette.handle(.open)
+    _ = palette.handle(.open(.everything))
     _ = palette.handle(.commandsLoaded([command("5", "Five")], finished: true))
     _ = palette.handle(.submit)
     _ = palette.handle(.hidden)
@@ -219,7 +219,7 @@ private let sample = [
 
 @Test func aSmallerLimitShortensTheOpenList() {
     var palette = CommandPaletteStateMachine()
-    _ = palette.handle(.open)
+    _ = palette.handle(.open(.everything))
     _ = palette.handle(.commandsLoaded(sample, finished: true))
     _ = palette.handle(.move(4))
     _ = palette.handle(.configure(limit: 2))
@@ -233,21 +233,30 @@ private let sample = [
 @Test func theShortcutRecorderSavesRefusesAndStops() {
     var recorder = ShortcutRecorderStateMachine()
     #expect(recorder.handle(.keyDown(keyCode: 49, modifiers: HotKeyShortcut.command)).isEmpty)
-    #expect(recorder.handle(.toggle) == [.listen])
+    #expect(recorder.handle(.toggle(.palette)) == [.listen])
     #expect(recorder.handle(.keyDown(keyCode: 0, modifiers: 0)) == [.beep])
-    #expect(recorder.mode == .recording(refused: true))
+    #expect(recorder.mode == .recording(.palette, refused: true))
     #expect(recorder.handle(.keyDown(keyCode: 49, modifiers: HotKeyShortcut.command | HotKeyShortcut.shift))
-        == [.stopListening, .save("shift+cmd+space")])
+        == [.stopListening, .save("shift+cmd+space", .palette)])
     #expect(recorder.mode == .idle)
-    _ = recorder.handle(.toggle)
-    #expect(recorder.handle(.keyDown(keyCode: 51, modifiers: 0)) == [.stopListening, .save(nil)])
-    _ = recorder.handle(.toggle)
+    _ = recorder.handle(.toggle(.palette))
+    #expect(recorder.handle(.keyDown(keyCode: 51, modifiers: 0)) == [.stopListening, .save(nil, .palette)])
+    _ = recorder.handle(.toggle(.palette))
     #expect(recorder.handle(.keyDown(keyCode: 53, modifiers: 0)) == [.stopListening])
-    _ = recorder.handle(.toggle)
-    #expect(recorder.handle(.toggle) == [.stopListening])
-    _ = recorder.handle(.toggle)
+    _ = recorder.handle(.toggle(.palette))
+    #expect(recorder.handle(.toggle(.palette)) == [.stopListening])
+    _ = recorder.handle(.toggle(.palette))
     #expect(recorder.handle(.stop) == [.stopListening])
     #expect(recorder.handle(.stop).isEmpty)
+}
+
+@Test func anotherShortcutFieldTakesOverRecording() {
+    var recorder = ShortcutRecorderStateMachine()
+    _ = recorder.handle(.toggle(.palette))
+    #expect(recorder.handle(.toggle(.clipboard)).isEmpty)
+    #expect(recorder.isRecording(.clipboard) && !recorder.isRecording(.palette))
+    #expect(recorder.handle(.keyDown(keyCode: 9, modifiers: HotKeyShortcut.command | HotKeyShortcut.shift))
+        == [.stopListening, .save("shift+cmd+v", .clipboard)])
 }
 
 @Test func aHotkeyParsesModifiersAndAKey() throws {
@@ -589,6 +598,7 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
     #expect(try request(["--palette"]).map { $0.action == .palette && $0.mode == nil } == true)
     #expect(try request(["--palette", "--open"])?.mode == "open")
     #expect(try request(["--palette", "--close"])?.mode == "close")
+    #expect(try request(["--palette", "--clipboard"])?.mode == "clipboard")
     #expect(try request(["--hud", "call"]).map { $0.action == .hud && $0.id == "call" && $0.mode == nil } == true)
     #expect(try request(["--hud", "--clear"]).map { $0.id == nil && $0.mode == "clear" } == true)
     #expect(try request(["--hud", "--dismiss"])?.mode == "dismiss")

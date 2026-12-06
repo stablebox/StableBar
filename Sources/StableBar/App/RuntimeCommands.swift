@@ -76,6 +76,7 @@ extension BarStore {
             switch request.mode {
             case "open": CommandPalette.shared.open()
             case "close": CommandPalette.shared.close()
+            case "clipboard": CommandPalette.shared.toggle(.clipboard)
             default: CommandPalette.shared.toggle()
             }
             return .object(["open": .bool(CommandPalette.shared.isOpen)])

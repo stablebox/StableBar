@@ -1,7 +1,7 @@
 import Foundation
 
 /// `commandPalette`: the shortcut and the modifier pressed twice that open the palette anywhere, where its commands come
-/// from and how many it lists.
+/// from, how many it lists and its clipboard history.
 struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
     enum Source: String, CaseIterable, Decodable, Sendable {
         case menus, menuBarItems, windows, apps, dockedApps, toggles, audio, popups, reflexes, stableBar
@@ -13,9 +13,10 @@ struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
     var doublePress: DoublePressKey?
     var sources: [Source] = Source.allCases
     var limit = 60
+    var clipboard = ClipboardHistoryConfiguration()
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case hotkey, doublePress, sources, limit
+        case hotkey, doublePress, sources, limit, clipboard
     }
 
     init() {}
@@ -23,26 +24,72 @@ struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        if let text = try values.decodeIfPresent(String.self, forKey: .hotkey) {
-            guard let shortcut = HotKeyShortcut(text) else {
-                throw DecodingError.dataCorruptedError(forKey: .hotkey, in: values,
-                    debugDescription: "A hotkey is modifiers and a key joined with +, such as cmd+shift+space or ctrl+opt+p.")
-            }
-            hotkey = shortcut
-        }
-        if let text = try values.decodeIfPresent(String.self, forKey: .doublePress) {
-            guard let key = DoublePressKey(text) else {
-                throw DecodingError.dataCorruptedError(forKey: .doublePress, in: values,
-                    debugDescription: "doublePress is a modifier key, cmd, opt, ctrl, shift or fn, with left or right before any but fn for one side, such as right cmd.")
-            }
-            doublePress = key
-        }
+        hotkey = try values.decodeHotkey(forKey: .hotkey)
+        doublePress = try values.decodeDoublePress(forKey: .doublePress)
         sources = try values.decodeIfPresent([Source].self, forKey: .sources) ?? Source.allCases
         let limit = try values.decodeIfPresent(Int.self, forKey: .limit) ?? 60
         guard (5...500).contains(limit) else {
             throw DecodingError.dataCorruptedError(forKey: .limit, in: values, debugDescription: "The palette lists 5 to 500 commands.")
         }
         self.limit = limit
+        clipboard = try values.decodeIfPresent(ClipboardHistoryConfiguration.self, forKey: .clipboard) ?? ClipboardHistoryConfiguration()
+    }
+}
+
+/// `commandPalette.clipboard`: the clipboard history, which the palette lists from its own shortcut or double press. It
+/// keeps text only, in memory, for `hours`, and leaves out what `ignoreApps` copy, besides the password managers.
+struct ClipboardHistoryConfiguration: Decodable, Equatable, Sendable {
+    var enabled = false
+    var hotkey: HotKeyShortcut?
+    var doublePress: DoublePressKey?
+    var limit = 50
+    var hours = 24
+    /// Bundle identifiers of apps whose copies it leaves out.
+    var ignoreApps: [String] = []
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case enabled, hotkey, doublePress, limit, hours, ignoreApps
+    }
+
+    init(enabled: Bool = false) {
+        self.enabled = enabled
+    }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        hotkey = try values.decodeHotkey(forKey: .hotkey)
+        doublePress = try values.decodeDoublePress(forKey: .doublePress)
+        limit = try values.decodeIfPresent(Int.self, forKey: .limit) ?? 50
+        guard (5...500).contains(limit) else {
+            throw DecodingError.dataCorruptedError(forKey: .limit, in: values, debugDescription: "The clipboard history keeps 5 to 500 copies.")
+        }
+        hours = try values.decodeIfPresent(Int.self, forKey: .hours) ?? 24
+        guard (1...168).contains(hours) else {
+            throw DecodingError.dataCorruptedError(forKey: .hours, in: values, debugDescription: "The clipboard history keeps copies 1 to 168 hours.")
+        }
+        ignoreApps = try values.decodeIfPresent([String].self, forKey: .ignoreApps) ?? []
+    }
+}
+
+private extension KeyedDecodingContainer {
+    func decodeHotkey(forKey key: Key) throws -> HotKeyShortcut? {
+        guard let text = try decodeIfPresent(String.self, forKey: key) else { return nil }
+        guard let shortcut = HotKeyShortcut(text) else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: self,
+                debugDescription: "A hotkey is modifiers and a key joined with +, such as cmd+shift+space or ctrl+opt+p.")
+        }
+        return shortcut
+    }
+
+    func decodeDoublePress(forKey key: Key) throws -> DoublePressKey? {
+        guard let text = try decodeIfPresent(String.self, forKey: key) else { return nil }
+        guard let double = DoublePressKey(text) else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: self,
+                debugDescription: "doublePress is a modifier key, cmd, opt, ctrl, shift or fn, with left or right before any but fn for one side, such as right cmd.")
+        }
+        return double
     }
 }
 
