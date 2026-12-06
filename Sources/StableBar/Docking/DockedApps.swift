@@ -230,7 +230,10 @@ final class DockedApps {
                 let frame = Self.frameDuration
                 // One process has one window to show, so another station with the same app lets go of it.
                 let app = Self.identity(settings)
+                var sizesKept: [Task<Void, Never>] = []
                 for (other, machine) in machines where other != id && machine.mode != .tucked && Self.identity(machine.settings) == app {
+                    // The other station's resize is read before this reveal sizes the window for its own.
+                    if let pending = sizeSaves[other] { sizesKept.append(saveSize(of: pending.window, for: other, after: .zero)) }
                     reveals.removeValue(forKey: other)?.cancel()
                     tucks.removeValue(forKey: other)?.cancel()
                     send(.shownElsewhere, to: other)
@@ -238,6 +241,7 @@ final class DockedApps {
                 for (other, machine) in machines where other != id && machine.isOvertaken(by: placement) { send(.tuck, to: other) }
                 let swaps = machines.contains { $0.key != id && $0.value.givesWay(to: placement) }
                 reveals[id] = Task { [weak self] in
+                    for kept in sizesKept { await kept.value }
                     let result = await Self.reveal(settings, at: placement, screen: screen, atBottom: atBottom,
                                                    slides: !reduceMotion && !swaps, mainHeight: mainHeight, frame: frame)
                     guard !Task.isCancelled else {
@@ -335,9 +339,10 @@ final class DockedApps {
     }
 
     /// Keeps the size of `window`, out for `id`, once `delay` passes without another resize.
-    private func saveSize(of window: DockedWindowElement, for id: String, after delay: Duration) {
+    @discardableResult
+    private func saveSize(of window: DockedWindowElement, for id: String, after delay: Duration) -> Task<Void, Never> {
         sizeSaves[id]?.task.cancel()
-        sizeSaves[id] = (window, Task { [weak self] in
+        let task = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
             // Asking the app waits on it, so the size is read off the main thread.
@@ -345,7 +350,9 @@ final class DockedApps {
             guard !Task.isCancelled, let self else { return }
             self.sizeSaves[id] = nil
             if let size { self.save(size, of: id) }
-        })
+        }
+        sizeSaves[id] = (window, task)
+        return task
     }
 
     private func save(_ size: CGSize, of id: String) {
