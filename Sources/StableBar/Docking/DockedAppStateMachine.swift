@@ -16,7 +16,8 @@ struct DockedAppStateMachine: StateMachine, Equatable {
         /// Launching the app and moving its window to the placement.
         case revealing(DockedAppPlacement)
         case revealed(DockedAppPlacement)
-        case tucking
+        /// Sliding back to hide this app, which new settings may have replaced since.
+        case tucking(DockedAppSettings)
     }
 
     enum Event: Equatable {
@@ -92,19 +93,21 @@ struct DockedAppStateMachine: StateMachine, Equatable {
         case .tuck:
             return tuck(immediate: false)
         case .forceTuck:
+            // A tuck still sliding back hides at once, such as for a screen share.
+            if case let .tucking(target) = mode { return [.tuck(target, immediate: true)] }
             return tuck(immediate: true)
         case let .revealFinished(succeeded):
             guard case let .revealing(placement) = mode else { return [] }
             mode = succeeded ? .revealed(placement) : .tucked
             return []
         case .tuckFinished:
-            if mode == .tucking { mode = .tucked }
+            if case .tucking = mode { mode = .tucked }
             return []
         case let .appActivated(isDockedApp):
             guard !isDockedApp, settings.autoTuck, case .revealed = mode else { return [] }
             return tuck()
         case .escape:
-            guard settings.tuckOnEscape, case .revealed = mode else { return [] }
+            guard settings.tuckOnEscape, isOut else { return [] }
             return tuck()
         case let .displaysChanged(displays):
             guard let placement, !displays.contains(placement.display) else { return [] }
@@ -117,7 +120,7 @@ struct DockedAppStateMachine: StateMachine, Equatable {
             let previous = self.settings
             self.settings = settings
             if retargeted {
-                mode = .tucking
+                mode = .tucking(previous)
                 return [.tuck(previous, immediate: true)]
             }
             return []
@@ -131,7 +134,7 @@ struct DockedAppStateMachine: StateMachine, Equatable {
 
     private mutating func tuck(immediate: Bool = false) -> [Effect] {
         guard isOut else { return [] }
-        mode = .tucking
+        mode = .tucking(settings)
         return [.tuck(settings, immediate: immediate)]
     }
 }

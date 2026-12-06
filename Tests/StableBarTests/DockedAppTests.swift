@@ -21,7 +21,7 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
     #expect(machine.handle(.revealFinished(succeeded: true)).isEmpty)
     #expect(machine.mode == .revealed(here))
     #expect(machine.handle(.toggle(here)) == [.tuck(notes, immediate: false)])
-    #expect(machine.mode == .tucking)
+    #expect(machine.mode == .tucking(notes))
     #expect(!machine.isOut)
     #expect(machine.handle(.tuckFinished).isEmpty)
     #expect(machine.mode == .tucked)
@@ -32,7 +32,7 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
     _ = machine.handle(.toggle(here))
     #expect(machine.handle(.toggle(here)) == [.tuck(notes, immediate: false)])
     #expect(machine.handle(.revealFinished(succeeded: true)).isEmpty)
-    #expect(machine.mode == .tucking)
+    #expect(machine.mode == .tucking(notes))
     #expect(machine.handle(.toggle(here)) == [.reveal(here)])
 }
 
@@ -92,6 +92,19 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
     let escapeSettings = DockedAppSettings(app: "com.apple.Notes", tuckOnEscape: true)
     var escaping = revealed(escapeSettings)
     #expect(escaping.handle(.escape) == [.tuck(escapeSettings, immediate: false)])
+    var sliding = DockedAppStateMachine(settings: escapeSettings)
+    _ = sliding.handle(.toggle(here))
+    #expect(sliding.handle(.escape) == [.tuck(escapeSettings, immediate: false)], "Escape also sends back an app still coming out.")
+}
+
+@Test func aForcedTuckHidesAnAppStillSlidingBackAtOnce() {
+    var machine = revealed()
+    #expect(machine.handle(.tuck) == [.tuck(notes, immediate: false)])
+    let terminal = DockedAppSettings(app: "com.apple.Terminal")
+    #expect(machine.handle(.configure(terminal)).isEmpty)
+    #expect(machine.handle(.forceTuck) == [.tuck(notes, immediate: true)], "The app sliding back, not the one configured since.")
+    #expect(machine.handle(.tuckFinished).isEmpty)
+    #expect(machine.handle(.forceTuck).isEmpty)
 }
 
 @Test func theAppTucksWhenItsDisplayGoes() {
@@ -118,7 +131,7 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
     var machine = revealed(notes)
     let terminal = DockedAppSettings(app: "com.apple.Terminal")
     #expect(machine.handle(.configure(terminal)) == [.tuck(notes, immediate: true)])
-    #expect(machine.mode == .tucking)
+    #expect(machine.mode == .tucking(notes))
     #expect(machine.settings == terminal)
 }
 

@@ -221,7 +221,13 @@ final class DockedApps {
                 reveals[id] = Task { [weak self] in
                     let result = await Self.reveal(settings, at: placement, screen: screen, atBottom: atBottom,
                                                    slides: !reduceMotion && !swaps, mainHeight: mainHeight, frame: frame)
-                    guard !Task.isCancelled else { return }
+                    guard !Task.isCancelled else {
+                        // A reveal started since then shows the same app, so it isn't hidden from under it.
+                        if let shown = result.shown, self?.machines[id]?.isOut != true {
+                            NSRunningApplication(processIdentifier: shown)?.hide()
+                        }
+                        return
+                    }
                     self?.reveals[id] = nil
                     if !result.succeeded, let reason = result.failureReason {
                         self?.lastNotice = reason
@@ -325,13 +331,15 @@ final class DockedApps {
         let succeeded: Bool
         var failureReason: String?
         var failureDetail: String?
+        /// The app a canceled reveal leaves showing, for its owner to hide.
+        var shown: pid_t?
     }
 
     /// Launches the app if it isn't running, moves its front window to where the slide starts, brings the app forward
-    /// and glides the window to `placement`, or puts it there at once unless it `slides`. If canceled mid-flight or if
-    /// Accessibility cannot place the window, the app is hidden so it never leaks onto screen. It runs off the main
-    /// thread: an app coming forward makes StableBar reload its configuration when profiles follow the front app, which
-    /// would hold the window where the slide starts.
+    /// and glides the window to `placement`, or puts it there at once unless it `slides`. If Accessibility cannot place
+    /// the window, the app is hidden so it never leaks onto screen, and if canceled mid-flight, its owner hides it. It
+    /// runs off the main thread: an app coming forward makes StableBar reload its configuration when profiles follow
+    /// the front app, which would hold the window where the slide starts.
     nonisolated private static func reveal(_ settings: DockedAppSettings, at placement: DockedAppPlacement, screen: Int?,
                                            atBottom: Bool, slides: Bool, mainHeight: CGFloat, frame: Double) async -> RevealResult {
         let trusted = AXIsProcessTrusted()
@@ -343,10 +351,7 @@ final class DockedApps {
         guard let app = await launch(settings) else {
             return RevealResult(succeeded: false, failureReason: "Couldn’t open app", failureDetail: settings.app)
         }
-        if Task.isCancelled {
-            if !wasRunning { app.hide() }
-            return RevealResult(succeeded: false)
-        }
+        if Task.isCancelled { return RevealResult(succeeded: false, shown: wasRunning ? nil : app.processIdentifier) }
         let pid = app.processIdentifier
         // AeroSpace lets go of the window before Accessibility moves it; after 20 attempts the reveal goes on without it.
         var handedOver = screen == nil
@@ -359,12 +364,11 @@ final class DockedApps {
         let targetFrame = DockedAppLayout.accessibilityFrame(placement.frame, mainHeight: mainHeight)
         // A freshly launched app opens its window a moment later.
         for attempt in 0..<30 {
-            if Task.isCancelled {
-                app.hide()
-                return RevealResult(succeeded: false)
-            }
+            if Task.isCancelled { return RevealResult(succeeded: false, shown: pid) }
             if !handedOver, let screen {
                 handedOver = await handOver(pid: pid, screen: screen) || attempt >= 20
+                // AeroSpace's commands end early once the reveal is canceled, and the window must not move after that.
+                if Task.isCancelled { return RevealResult(succeeded: false, shown: pid) }
             }
             guard handedOver else {
                 // AeroSpace waits for a window that an app without one opens only when asked.
@@ -557,8 +561,9 @@ final class DockedApps {
         tucks[id]?.cancel()
         tucks[id] = Task { [weak self] in
             let covered = await Self.showsWindow(pid: pid)
-            guard !Task.isCancelled, let self, self.machines[id]?.givesWay(to: placement) == true else { return }
+            guard !Task.isCancelled, let self else { return }
             self.tucks[id] = nil
+            guard self.machines[id]?.givesWay(to: placement) == true else { return }
             self.send(covered ? .forceTuck : .tuck, to: id)
         }
     }
