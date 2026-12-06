@@ -15,8 +15,8 @@ CONTRIBUTING.md explains how commit types decide releases.
 
 <!-- The tests and manual checks you ran, and what you saw. Say what you could not check.
 For visible changes, the screens bot comments with before/after images; when none shows your change,
-extend a scene in scenes/. For a drag, a hover or a change of state, add a short recording, since scenes
-are still: upload it here, don't commit it. -->
+extend a scene in scenes/. When motion changes, such as a drag, a hover, a change of state or an
+animation, add a short recording, since scenes are still images: upload it here, don't commit it. -->
 
 ## Merging
 

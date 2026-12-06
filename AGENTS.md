@@ -68,7 +68,7 @@ Sources are grouped by area, one folder each ([CONTRIBUTING.md](CONTRIBUTING.md#
 
 ## Make it feel physical
 
-StableBar should feel like the Dock: what the user touches responds at once, moves continuously and settles naturally. In every drag, hover and change of state:
+StableBar should feel like the Dock: what the user touches responds at once, moves continuously and settles naturally. New interactions start this way; existing ones move over when they're next changed. In every drag, hover and change of state:
 
 - **React before the pointer arrives.** Hover and drop targets respond as the pointer nears, not only once it's exactly on them: neighbors start making room while a dragged item is still on its way, and a widget answers hover before the click.
 - **Pick up, carry, set down.** A dragged item lifts, as a slightly larger image (`BarEditDragSourceView.lift`), and follows the pointer without lag. On drop it glides into its slot from where it was let go; on cancel it goes back to where it came from. Nothing teleports or pops in.
