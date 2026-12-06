@@ -4,7 +4,7 @@ import CryptoKit
 struct RuntimeRequest: Codable {
     enum Action: String, Codable {
         case query, batch, reset, refresh, popup, openPopup, closePopup, focus, trigger, reload, customize, uninstallPackage, report, status, quit, hide, show, toggle
-        case dock
+        case dock, palette, hud
     }
     let action: Action
     var id: String?
@@ -14,7 +14,8 @@ struct RuntimeRequest: Codable {
     var environment: [String: String]?
     /// Seconds an `openPopup` stays open.
     var duration: Double?
-    /// What a `dock` request does: `reveal`, `tuck`, or toggle without one.
+    /// What a `dock` request does: `reveal`, `tuck`, or toggle without one; `open` or `close` for `palette`, toggle
+    /// without one; `clear` or `dismiss` for `hud`.
     var mode: String?
 }
 

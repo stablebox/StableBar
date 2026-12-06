@@ -305,6 +305,12 @@
     "audio": {
       "$ref": "#/definitions/audio"
     },
+    "commandPalette": {
+      "$ref": "#/definitions/commandPalette"
+    },
+    "contextualHUD": {
+      "$ref": "#/definitions/contextualHUD"
+    },
     "tokens": {
       "type": "object",
       "description": "Values referenced as \"@token.name\"."
@@ -1672,6 +1678,7 @@
                 "menuBarItems",
                 "quickToggles",
                 "dockedApp",
+                "contextualHUD",
                 "clock",
                 "text",
                 "script",
@@ -2287,6 +2294,7 @@
                 "menuBarItems",
                 "quickToggles",
                 "dockedApp",
+                "contextualHUD",
                 "clock",
                 "text",
                 "script",
@@ -2894,6 +2902,157 @@
             }
           ],
           "description": "Under the app's icon (pill), or centered under the bar. Defaults to pill."
+        }
+      }
+    },
+    "commandPalette": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The command palette, which searches the menus of the app in front, apps, windows, docked apps, toggles, sound actions and popups.",
+      "properties": {
+        "hotkey": {
+          "$ref": "#/definitions/string",
+          "description": "A shortcut that opens the palette anywhere, such as cmd+shift+space or ctrl+opt+p. A key other than F1 to F12 needs cmd, ctrl or opt."
+        },
+        "sources": {
+          "type": "array",
+          "uniqueItems": true,
+          "description": "Where the palette's commands come from. Omitted, all of them.",
+          "items": {
+            "enum": [
+              "menus",
+              "menuBarItems",
+              "windows",
+              "apps",
+              "dockedApps",
+              "toggles",
+              "audio",
+              "popups",
+              "stableBar"
+            ]
+          }
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 5,
+              "maximum": 500
+            },
+            {
+              "$ref": "#/definitions/reference"
+            }
+          ],
+          "description": "The most results the palette lists. 60 when omitted."
+        }
+      }
+    },
+    "contextualHUD": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The strips the contextual HUD widget shows for the app in front: your rules first, then the presets'.",
+      "properties": {
+        "presets": {
+          "type": "array",
+          "uniqueItems": true,
+          "description": "Built-in strips: call for call apps, browser for browsers, editor for editors and developer tools. Omitted, all three.",
+          "items": {
+            "enum": [
+              "call",
+              "browser",
+              "editor"
+            ]
+          }
+        },
+        "settle": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 5
+            },
+            {
+              "$ref": "#/definitions/reference"
+            }
+          ],
+          "description": "Seconds an app stays in front before its strip shows. 0.3 when omitted."
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/hudRule"
+          }
+        }
+      }
+    },
+    "hudRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "items"
+      ],
+      "description": "A strip for apps by bundle identifier, with * at the end for any that begins so, or by App Store category, such as developer-tools.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/string"
+        },
+        "title": {
+          "$ref": "#/definitions/string"
+        },
+        "apps": {
+          "$ref": "#/definitions/strings"
+        },
+        "categories": {
+          "$ref": "#/definitions/strings"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "anyOf": [
+              {
+                "enum": [
+                  "privacy",
+                  "onAir",
+                  "micMute",
+                  "cameraMirror",
+                  "replay",
+                  "appMute",
+                  "appVolume",
+                  "appBoost",
+                  "duck",
+                  "palette",
+                  "tuckDocked"
+                ]
+              },
+              {
+                "$ref": "#/definitions/hudItem"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "hudItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title"
+      ],
+      "description": "A button of your own: it runs command, or presses menu, a menu item of the app in front such as File › Export….",
+      "properties": {
+        "title": {
+          "$ref": "#/definitions/string"
+        },
+        "symbol": {
+          "$ref": "#/definitions/string"
+        },
+        "command": {
+          "$ref": "#/definitions/string"
+        },
+        "menu": {
+          "$ref": "#/definitions/string"
         }
       }
     },

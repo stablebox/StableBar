@@ -1,0 +1,208 @@
+import Foundation
+
+/// `commandPalette`: the shortcut that opens the palette anywhere, where its commands come from and how many it lists.
+struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
+    enum Source: String, CaseIterable, Decodable, Sendable {
+        case menus, menuBarItems, windows, apps, dockedApps, toggles, audio, popups, stableBar
+    }
+
+    /// Such as `cmd+shift+space`; nil leaves the palette to the command line, the StableBar menu and the HUD.
+    var hotkey: HotKeyShortcut?
+    var sources: [Source] = Source.allCases
+    var limit = 60
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case hotkey, sources, limit
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        if let text = try values.decodeIfPresent(String.self, forKey: .hotkey) {
+            guard let shortcut = HotKeyShortcut(text) else {
+                throw DecodingError.dataCorruptedError(forKey: .hotkey, in: values,
+                    debugDescription: "A hotkey is modifiers and a key joined with +, such as cmd+shift+space or ctrl+opt+p.")
+            }
+            hotkey = shortcut
+        }
+        sources = try values.decodeIfPresent([Source].self, forKey: .sources) ?? Source.allCases
+        let limit = try values.decodeIfPresent(Int.self, forKey: .limit) ?? 60
+        guard (5...500).contains(limit) else {
+            throw DecodingError.dataCorruptedError(forKey: .limit, in: values, debugDescription: "The palette lists 5 to 500 commands.")
+        }
+        self.limit = limit
+    }
+}
+
+/// `contextualHUD`: the strips the contextual HUD widget shows for the app in front, from its built-in presets and
+/// the person's own rules, which come first.
+struct ContextualHUDConfiguration: Decodable, Equatable, Sendable {
+    enum Preset: String, CaseIterable, Decodable, Sendable {
+        /// Call apps: what the camera and microphone do, a mute, the camera mirror and a replay.
+        case call
+        /// Browsers: the tab's sound, its volume and its boost.
+        case browser
+        /// Editors and developer tools: the palette and the docked apps.
+        case editor
+
+        var rule: ContextualHUDRule {
+            switch self {
+            case .call:
+                ContextualHUDRule(id: "call", title: "Call", apps: DuckingRule.callApps,
+                                  items: [.builtIn(.privacy), .builtIn(.micMute), .builtIn(.cameraMirror), .builtIn(.replay)])
+            case .browser:
+                ContextualHUDRule(id: "browser", title: "Browser",
+                                  apps: ["com.apple.Safari", "com.apple.SafariTechnologyPreview", "com.google.Chrome", "com.google.Chrome.canary",
+                                         "org.mozilla.firefox", "com.microsoft.edgemac", "company.thebrowser.Browser", "company.thebrowser.dia",
+                                         "com.brave.Browser", "com.operasoftware.Opera", "com.vivaldi.Vivaldi", "app.zen-browser.zen",
+                                         "com.kagi.kagimacOS", "org.chromium.Chromium"],
+                                  items: [.builtIn(.appMute), .builtIn(.appVolume), .builtIn(.appBoost)])
+            case .editor:
+                ContextualHUDRule(id: "editor", title: "Editor",
+                                  apps: ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders", "com.apple.dt.Xcode", "dev.zed.Zed",
+                                         "com.todesktop.230313mzl4w4u92", "com.sublimetext.4", "com.jetbrains.*", "com.google.android.studio",
+                                         "com.panic.Nova", "com.exafunction.windsurf"],
+                                  categories: ["developer-tools"],
+                                  items: [.builtIn(.palette), .builtIn(.tuckDocked)])
+            }
+        }
+    }
+
+    var presets: [Preset] = Preset.allCases
+    /// Seconds an app stays in front before its strip shows, so switching through apps doesn't flash strips.
+    var settle = 0.3
+    var rules: [ContextualHUDRule] = []
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case presets, settle, rules
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        presets = try values.decodeIfPresent([Preset].self, forKey: .presets) ?? Preset.allCases
+        let settle = try values.decodeIfPresent(Double.self, forKey: .settle) ?? 0.3
+        guard (0...5).contains(settle) else {
+            throw DecodingError.dataCorruptedError(forKey: .settle, in: values, debugDescription: "settle is 0 to 5 seconds.")
+        }
+        self.settle = settle
+        rules = try values.decodeIfPresent([ContextualHUDRule].self, forKey: .rules) ?? []
+        let ids = rules.map(\.id)
+        if Set(ids).count != ids.count {
+            throw DecodingError.dataCorruptedError(forKey: .rules, in: values, debugDescription: "Each contextual HUD rule needs its own id.")
+        }
+    }
+
+    /// The person's rules, then the presets', in the order they're checked.
+    var allRules: [ContextualHUDRule] { rules + presets.map(\.rule) }
+}
+
+/// A strip of the contextual HUD and the apps it shows for: by bundle identifier, with `*` at the end for any that
+/// begins so, or by the App Store category the app declares, such as `developer-tools`.
+struct ContextualHUDRule: Decodable, Equatable, Sendable {
+    let id: String
+    var title: String?
+    var apps: [String] = []
+    var categories: [String] = []
+    var items: [ContextualHUDItem]
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case id, title, apps, categories, items
+    }
+
+    init(id: String, title: String? = nil, apps: [String] = [], categories: [String] = [], items: [ContextualHUDItem]) {
+        self.id = id
+        self.title = title
+        self.apps = apps
+        self.categories = categories
+        self.items = items
+    }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        title = try values.decodeIfPresent(String.self, forKey: .title)
+        apps = try values.decodeIfPresent([String].self, forKey: .apps) ?? []
+        categories = try values.decodeIfPresent([String].self, forKey: .categories) ?? []
+        items = try values.decode([ContextualHUDItem].self, forKey: .items)
+        guard !id.trimmingCharacters(in: .whitespaces).isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .id, in: values, debugDescription: "A contextual HUD rule needs an id.")
+        }
+        guard !apps.isEmpty || !categories.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .apps, in: values, debugDescription: "A contextual HUD rule needs apps or categories.")
+        }
+        guard !items.isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .items, in: values, debugDescription: "A contextual HUD rule needs items.")
+        }
+    }
+
+    /// Whether the rule covers the app with this bundle identifier and App Store category, such as
+    /// `public.app-category.developer-tools`.
+    func matches(bundleID: String, category: String?) -> Bool {
+        let app = bundleID.lowercased()
+        if apps.contains(where: { pattern in
+            let pattern = pattern.lowercased()
+            return pattern.hasSuffix("*") ? app.hasPrefix(String(pattern.dropLast())) : app == pattern
+        }) { return true }
+        guard let category = category?.lowercased() else { return false }
+        return categories.contains { $0.lowercased() == category || "public.app-category." + $0.lowercased() == category }
+    }
+}
+
+/// A button of a contextual HUD strip: one StableBar knows, by name, or the person's own, which runs a command or
+/// presses a menu item of the app in front, such as `File › Export…`.
+enum ContextualHUDItem: Decodable, Equatable, Sendable {
+    enum BuiltIn: String, CaseIterable, Decodable, Sendable {
+        /// Lights while the microphone or camera is in use.
+        case privacy
+        /// Shows ON AIR while the microphone or camera is in use.
+        case onAir
+        case micMute, cameraMirror
+        /// Plays the app's last 15 seconds again from its rewind buffer.
+        case replay
+        case appMute, appVolume, appBoost
+        /// Ducks other sounds, or stops.
+        case duck
+        case palette
+        /// Tucks every docked app away.
+        case tuckDocked
+    }
+
+    case builtIn(BuiltIn)
+    case custom(title: String, symbol: String?, command: String?, menu: String?)
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case title, symbol, command, menu
+    }
+
+    init(from decoder: Decoder) throws {
+        if let name = try? decoder.singleValueContainer().decode(String.self) {
+            guard let builtIn = BuiltIn(rawValue: name) else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath,
+                    debugDescription: "Unknown HUD item \(name). Use one of \(BuiltIn.allCases.map(\.rawValue).joined(separator: ", ")), or an object."))
+            }
+            self = .builtIn(builtIn)
+            return
+        }
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        let command = try values.decodeIfPresent(String.self, forKey: .command)
+        let menu = try values.decodeIfPresent(String.self, forKey: .menu)
+        guard (command == nil) != (menu == nil) else {
+            throw DecodingError.dataCorruptedError(forKey: .command, in: values, debugDescription: "A HUD item runs a command or presses a menu item, one of the two.")
+        }
+        self = .custom(title: try values.decode(String.self, forKey: .title), symbol: try values.decodeIfPresent(String.self, forKey: .symbol),
+                       command: command, menu: menu)
+    }
+
+    /// A menu item's path as written, such as `File › Export…` or `File > Export...`, split into its titles.
+    static func menuPath(_ text: String) -> [String] {
+        text.replacingOccurrences(of: "›", with: ">").split(separator: ">")
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+}

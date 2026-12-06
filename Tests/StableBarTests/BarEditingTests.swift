@@ -503,7 +503,7 @@ final class BarEditingTests: XCTestCase {
                 store.configurationError = error
                 delegate.menuWillOpen(menu)
                 var expected = ["StableBar", "separator"]
-                if hasBar { expected += ["Edit Bar in Place", "Try Themes…", "Get Widgets…"] }
+                if hasBar { expected += ["Edit Bar in Place", "Try Themes…", "Get Widgets…", "Command Palette…"] }
                 expected += ["Hide Bar", "separator", "Getting Started…", "Help…"]
                 if hasBar { expected += ["Share My Bar…"] }
                 expected += ["Send Feedback…"]

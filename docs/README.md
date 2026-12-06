@@ -14,6 +14,7 @@ StableBar reads one JSON configuration, by default `~/.config/stablebar/config.j
 | [Create a widget](create-a-widget.md) | Script output, events, widget layouts, animation and controls on hover |
 | [Shared providers and native data](providers.md) | Data sources shared by several widgets, system data, the calendar and merged providers |
 | [Custom popups](popups.md) | Popup layouts, blocks and controls |
+| [Command palette and contextual HUD](command-palette.md) | Searching menus, windows and actions from the keyboard, and buttons for the app in front |
 | [Displays and layout](layout.md) | Notch placement, screen setups, overflow and groups |
 | [Packages and the store](packages.md) | Installing, reviewing, writing and publishing packages |
 | [Settings](settings.md) | Each section of the Settings window |

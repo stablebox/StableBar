@@ -103,6 +103,9 @@ final class QuickToggles {
         }
     }
 
+    /// Reads each toggle's state now, for the command palette, which lists them while the panel is closed.
+    func readStates() { read() }
+
     private func read() {
         var states: [QuickTile: Bool] = [
             .darkMode: Self.preference("AppleInterfaceStyle", in: kCFPreferencesAnyApplication as String) == "Dark",

@@ -1,0 +1,238 @@
+import AppKit
+import SwiftUI
+
+/// The command palette's search field, ranked results and keyboard legend.
+struct CommandPaletteView: View {
+    let palette: CommandPalette
+    @FocusState private var focused: Bool
+    /// Drawn from each app's large artwork, since some apps ship broken small images.
+    @State private var icons = WorkspaceAppIcons()
+    @State private var hoveredID: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        let machine = palette.machine
+        VStack(spacing: 0) {
+            searchHeader(machine)
+            Divider().opacity(0.45)
+            ScrollViewReader { scroll in
+                ScrollView {
+                    LazyVStack(spacing: 2) {
+                        ForEach(Array(machine.results.enumerated()), id: \.element.command.id) { index, result in
+                            row(result, selected: index == machine.selection, hovered: hoveredID == result.command.id)
+                                .id(result.command.id)
+                                .onHover { hovering in
+                                    hoveredID = hovering ? result.command.id : (hoveredID == result.command.id ? nil : hoveredID)
+                                }
+                                .onTapGesture { palette.choose(result.command.id) }
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                }
+                .onChange(of: machine.selection) { _, selection in
+                    if machine.results.indices.contains(selection) {
+                        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.16)) {
+                            scroll.scrollTo(machine.results[selection].command.id)
+                        }
+                    }
+                }
+            }
+            .overlay {
+                if machine.results.isEmpty && !machine.isLoading {
+                    VStack(spacing: 6) {
+                        Image(systemName: machine.query.isEmpty ? "command" : "magnifyingglass")
+                            .font(.system(size: 22, weight: .light))
+                            .foregroundStyle(.tertiary)
+                        Text(machine.query.isEmpty ? "Nothing to show" : "No commands match “\(machine.query)”")
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
+                    }
+                    .transition(.opacity)
+                }
+            }
+            Divider().opacity(0.4)
+            footer(machine)
+        }
+        .frame(width: CommandPalettePanel.size.width, height: CommandPalettePanel.size.height)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).pixelBorder(Color.primary.opacity(0.14)))
+        .onAppear { focused = true }
+        .onChange(of: machine.mode) { _, mode in
+            if mode == .open {
+                focused = true
+                hoveredID = nil
+            }
+        }
+    }
+
+    private func searchHeader(_ machine: CommandPaletteStateMachine) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(.secondary)
+            TextField("Search menus, apps, windows and actions", text: Binding(get: { machine.query }, set: { palette.setQuery($0) }))
+                .textFieldStyle(.plain)
+                .font(.system(size: 18))
+                .focused($focused)
+            if !machine.query.isEmpty {
+                Button {
+                    palette.setQuery("")
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 14))
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain)
+                .help("Clear search")
+                .transition(.opacity.combined(with: .scale(scale: 0.85)))
+            }
+            if machine.isLoading {
+                ProgressView().controlSize(.small)
+                    .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 52)
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOutCubic(duration: 0.18), value: machine.query.isEmpty)
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOutCubic(duration: 0.18), value: machine.isLoading)
+    }
+
+    private func row(_ result: RankedPaletteCommand, selected: Bool, hovered: Bool) -> some View {
+        let command = result.command
+        let detail = command.path.isEmpty ? command.subtitle : ([command.subtitle].compactMap { $0 } + command.path).joined(separator: " › ")
+        return HStack(spacing: 11) {
+            ZStack {
+                if let bundle = command.appIcon, let icon = icons.image(for: bundle, size: NSSize(width: 24, height: 24), scale: displayScale) {
+                    Image(nsImage: icon).resizable().interpolation(.high).scaledToFit()
+                } else {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(selected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.06))
+                    Image(systemName: command.symbol ?? command.kind.symbol)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(selected ? Color.accentColor : .secondary)
+                }
+            }
+            .frame(width: 24, height: 24)
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text(highlighted(command.title, result.titleMatches))
+                    .lineLimit(1)
+                if let detail {
+                    Text(detail)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            if let shortcut = command.shortcut, !shortcut.isEmpty {
+                shortcutBadges(shortcut)
+            } else if selected {
+                Text(Self.kindLabel(command.kind))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2.5)
+                    .background(Capsule().fill(Color.primary.opacity(0.08)))
+                    .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 44)
+        .background(rowBackground(selected: selected, hovered: hovered))
+        .overlay {
+            if selected {
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .pixelBorder(Color.accentColor.opacity(0.32))
+            }
+        }
+        .opacity(command.isEnabled ? 1 : 0.42)
+        .contentShape(Rectangle())
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.15), value: selected)
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.14), value: hovered)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func rowBackground(selected: Bool, hovered: Bool) -> some View {
+        let color: Color = selected ? Color.accentColor.opacity(0.2) : hovered ? Color.primary.opacity(0.065) : .clear
+        return RoundedRectangle(cornerRadius: 9, style: .continuous).fill(color)
+    }
+
+    private func shortcutBadges(_ shortcut: String) -> some View {
+        let parts = shortcut.map(String.init)
+        return HStack(spacing: 3) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { _, glyph in
+                Text(glyph)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(minWidth: 19, minHeight: 19)
+                    .padding(.horizontal, 3)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.primary.opacity(0.08)))
+                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).pixelBorder(Color.primary.opacity(0.1)))
+            }
+        }
+    }
+
+    private func footer(_ machine: CommandPaletteStateMachine) -> some View {
+        HStack(spacing: 12) {
+            hint("↑↓", "Move")
+            hint("↵", "Run")
+            hint("Esc", "Close")
+            Spacer()
+            if !machine.results.isEmpty {
+                Text("\(machine.results.count) \(machine.results.count == 1 ? "command" : "commands")")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 30)
+    }
+
+    private func hint(_ key: String, _ label: String) -> some View {
+        HStack(spacing: 4) {
+            Text(key)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1.5)
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(0.08)))
+            Text(label)
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+        }
+    }
+
+    private static func kindLabel(_ kind: PaletteCommand.Kind) -> String {
+        switch kind {
+        case .menu: "Menu"
+        case .menuBarItem: "Menu bar"
+        case .window: "Window"
+        case .app: "App"
+        case .dockedApp: "Docked"
+        case .toggle: "Toggle"
+        case .audio: "Sound"
+        case .popup: "Popup"
+        case .stableBar: "StableBar"
+        }
+    }
+
+    private func highlighted(_ title: String, _ matches: [Int]) -> AttributedString {
+        var text = AttributedString()
+        let matched = Set(matches)
+        for (index, character) in title.enumerated() {
+            var part = AttributedString(String(character))
+            if matched.contains(index) {
+                part.font = .system(size: 13.5, weight: .bold)
+            } else {
+                part.font = .system(size: 13.5, weight: .regular)
+            }
+            text += part
+        }
+        return text
+    }
+}

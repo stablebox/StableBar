@@ -1,7 +1,7 @@
 import Foundation
 
 enum SettingsSearchResult: String, CaseIterable, Identifiable {
-    case login, menuBar, windows, hover, sound, workspaces, access, configuration, commandLine, updates, help, feedback, uninstall
+    case login, menuBar, windows, hover, commandPalette, sound, workspaces, access, configuration, commandLine, updates, help, feedback, uninstall
     case barSize, barLook, barPlacement, screenSetups, everyWidget, everyGroup, widgetContent, widgetStyle, widgetBehavior, addWidget
     case theme, colors, glass, popups, animation, roles, workspaceStyle, modeAliases
     case profiles, library, store, packageSources, status
@@ -17,6 +17,8 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
         case .menuBar: ("Native menu bar auto-hide and reveal delay", .general, "General › Native menu bar", "macOS automatically hide show hover throttle wait seconds milliseconds accessibility always invisible")
         case .windows: ("Keep windows clear of the bar", .general, "General", "windows notifications overlap clearance accessibility")
         case .hover: ("Hover delay and controls", .general, "General › Hover", "tooltip wait milliseconds popup inline slider volume")
+        case .commandPalette: ("Command palette and contextual HUD", .labs, "Labs › Command palette",
+                               "labs experimental fuzzy search menus commands shortcut hotkey keyboard launcher hud strip call browser editor")
         case .sound: ("Sound ducking", .labs, "Labs › Sound", "labs experimental audio duck music lower call microphone volume mixer")
         case .workspaces: ("Workspace manager", .general, "General", "aerospace yabai omniwm rift kiwidesk spaces mission control desktops source rescan reconnect connection")
         case .access: ("Permissions and setup", .general, "General › Access", "access accessibility calendar location automation denied desktop shortcuts keyboard spaces setup onboarding getting started run again")

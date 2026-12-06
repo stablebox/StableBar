@@ -512,6 +512,8 @@ enum WidgetContent: Equatable, Sendable {
     /// Real apps, each drawn as its icon in a station set into the bar, whose windows slide out under their icon. The
     /// station takes windows dragged onto it.
     case dockedApp(apps: [DockedAppSettings])
+    /// The contextual HUD's strip for the app in front.
+    case contextualHUD
 }
 
 enum AppMenuDisplayMode: String, Decodable, Sendable {
@@ -526,7 +528,7 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
     /// The types besides those of native providers, such as `battery`.
     private static let fixedTypeNames: Set<String> = ["spacer", "provider", "aerospace", "workspaces", "activeApp", "appMenu", "appleMenu",
                                                       "controlCenter", "stableBar", "menuBarItems", "quickToggles", "clock", "text", "script",
-                                                      "dockedApp"]
+                                                      "dockedApp", "contextualHUD"]
 
     let id: String
     /// The `type` the widget declares, with `aerospace` as `workspaces`.
@@ -681,6 +683,7 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
                 throw DecodingError.dataCorruptedError(forKey: .apps, in: values, debugDescription: "Dock each app once.")
             }
             content = .dockedApp(apps: apps)
+        case "contextualHUD": content = .contextualHUD
         case let type: content = .provider(type)
         }
         if !rules.isEmpty {
@@ -957,6 +960,8 @@ struct Configuration: Decodable, Sendable {
     var providers: [String: ProviderConfiguration]
     let groups: [String: WidgetGroupConfiguration]
     let audio: AudioConfiguration
+    let commandPalette: CommandPaletteConfiguration
+    let contextualHUD: ContextualHUDConfiguration
     /// Events that enabled widgets, and the providers they show, subscribe to.
     let subscribedEvents: Set<String>
     /// The providers to run: those enabled widgets show, with the inputs of a merge among them, and,
@@ -969,7 +974,7 @@ struct Configuration: Decodable, Sendable {
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case workspaceSource, modeAliases, bar, defaults, popupDefaults, groupDefaults, roles, workspaceDefaults, widgets, screens, popups, templates
-        case widgetOverrides, environment, providers, groups, audio
+        case widgetOverrides, environment, providers, groups, audio, commandPalette, contextualHUD
     }
 
     init(from decoder: Decoder) throws {
@@ -1033,6 +1038,8 @@ struct Configuration: Decodable, Sendable {
         screensWithOwnLook = ScreenKind.allCases.filter { screens[$0.rawValue]?.hasLook == true }
         environment = try values.decodeIfPresent([String: String].self, forKey: .environment) ?? [:]
         audio = try values.decodeIfPresent(AudioConfiguration.self, forKey: .audio) ?? AudioConfiguration()
+        commandPalette = try values.decodeIfPresent(CommandPaletteConfiguration.self, forKey: .commandPalette) ?? CommandPaletteConfiguration()
+        contextualHUD = try values.decodeIfPresent(ContextualHUDConfiguration.self, forKey: .contextualHUD) ?? ContextualHUDConfiguration()
         popups = try values.decodeIfPresent([String: PopupConfiguration].self, forKey: .popups) ?? [:]
         var providers = try values.decodeIfPresent([String: ProviderConfiguration].self, forKey: .providers) ?? [:]
         for (name, provider) in providers.sorted(by: { $0.key < $1.key }) {

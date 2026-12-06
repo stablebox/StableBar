@@ -339,6 +339,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             DockedApps.shared.configure(store.configuration?.widgets ?? [])
             DockStation.shared.store = store
             DockStation.shared.configure(store.configuration?.widgets ?? [])
+            CommandPalette.shared.store = store
+            CommandPalette.shared.configure(store.configuration?.commandPalette ?? CommandPaletteConfiguration())
+            ContextualHUD.shared.store = store
+            ContextualHUD.shared.configure(store.configuration?.contextualHUD ?? ContextualHUDConfiguration(),
+                                           active: store.configuration?.widgets.contains { $0.enabled && $0.content == .contextualHUD } == true)
         }
         store.onWindowRequest = { [weak self] request in
             switch request {
@@ -594,6 +599,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             addItem("Try Themes…", icon: .themes, action: #selector(tryThemes), to: menu)
             addItem("Get Widgets…", icon: .store, action: #selector(getWidgets), to: menu)
+            addItem("Command Palette…", icon: .palette, action: #selector(openPalette), to: menu)
         }
         addItem(hidesBar ? "Show Bar" : "Hide Bar", icon: hidesBar ? .showBar : .hideBar, action: #selector(toggleBar), to: menu)
         menu.addItem(.separator())
@@ -639,6 +645,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         customization.editor?.showSetting(.store)
     }
     @objc private func editBar() { store.barEditing.toggle() }
+    @objc private func openPalette() { CommandPalette.shared.open() }
     @objc private func toggleBar() { hidesBar.toggle() }
     @objc private func tryThemes() {
         if let screen = barScreenUnderPointer() { showThemeTrial(on: screen) }

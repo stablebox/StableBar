@@ -1,0 +1,207 @@
+import AppKit
+
+/// The command palette's sources: what each offers now, for the app that was in front when it opened.
+@MainActor
+enum PaletteSources {
+    /// The commands at hand right away: StableBar's own, apps, windows, docked apps, toggles, sound and popups.
+    static func immediate(_ sources: Set<CommandPaletteConfiguration.Source>, store: BarStore?,
+                          target: NSRunningApplication?) -> [PaletteEntry] {
+        var entries: [PaletteEntry] = []
+        if sources.contains(.stableBar), let store { entries += stableBar(store) }
+        if sources.contains(.dockedApps) { entries += dockedApps() }
+        if sources.contains(.windows), let store { entries += windows(store) }
+        if sources.contains(.apps) { entries += apps() }
+        if sources.contains(.audio) { entries += audio(target) }
+        if sources.contains(.toggles) { entries += toggles() }
+        if sources.contains(.popups), let store { entries += popups(store) }
+        return entries
+    }
+
+    /// The menu items of `app`, read through Accessibility. An item chosen while the app is behind, such as from
+    /// Settings, brings the app forward first, so what it opens is in front.
+    static func menus(of app: NSRunningApplication) async -> [PaletteEntry] {
+        let name = app.localizedName ?? "App"
+        let bundle = app.bundleIdentifier ?? String(app.processIdentifier)
+        return await MenuCommands.read(pid: app.processIdentifier).map { item in
+            let element = item.element
+            return PaletteEntry(command: PaletteCommand(id: "menu:\(bundle):\((item.path + [item.title]).joined(separator: "›"))", title: item.title,
+                                                        kind: .menu, path: item.path, subtitle: name, shortcut: item.shortcut,
+                                                        isEnabled: item.isEnabled)) {
+                if !app.isActive {
+                    app.unhide()
+                    app.activate()
+                }
+                MenuCommands.press(element)
+            }
+        }
+    }
+
+    /// The menu bar's items, as the Menu bar items widget lists them.
+    static func menuBarItems(store: BarStore) async -> [PaletteEntry] {
+        guard await store.appMenu.readMenuBarItems(requestingAccess: false) else { return [] }
+        let appMenu = store.appMenu
+        return appMenu.menuBarItems.map { item in
+            let entry = item.entry
+            let title = entry.title.isEmpty || entry.title == item.appName ? item.appName : "\(item.appName): \(entry.title)"
+            return PaletteEntry(command: PaletteCommand(id: "menubar:\(item.key)", title: title, kind: .menuBarItem, subtitle: "Menu bar item",
+                                                        appIcon: item.bundleID)) {
+                appMenu.press(entry)
+            }
+        }
+    }
+
+    private static func stableBar(_ store: BarStore) -> [PaletteEntry] {
+        [
+            PaletteEntry(command: PaletteCommand(id: "stablebar:settings", title: "StableBar Settings", kind: .stableBar,
+                                                 keywords: ["customize", "preferences"])) { [weak store] in
+                store?.onWindowRequest?(.customize)
+            },
+            PaletteEntry(command: PaletteCommand(id: "stablebar:reload", title: "Reload StableBar Configuration", kind: .stableBar,
+                                                 symbol: "arrow.clockwise")) { [weak store] in
+                store?.configurationStore.reloadConfiguration()
+            },
+            PaletteEntry(command: PaletteCommand(id: "stablebar:edit", title: store.barEditing.menuTitle, kind: .stableBar,
+                                                 symbol: "rectangle.and.pencil.and.ellipsis", keywords: ["edit bar", "arrange widgets"])) { [weak store] in
+                store?.barEditing.toggle()
+            },
+        ]
+    }
+
+    private static func dockedApps() -> [PaletteEntry] {
+        let docked = DockedApps.shared
+        return docked.listDockedApps().sorted { $0.name < $1.name }.map { app in
+            let bundleID: String? = if let settings = docked.machines[app.id]?.settings {
+                if !settings.isPath {
+                    settings.app
+                } else {
+                    DockedApps.applicationURL(settings).flatMap { Bundle(url: $0)?.bundleIdentifier }
+                }
+            } else {
+                nil
+            }
+            return PaletteEntry(command: PaletteCommand(id: "dock:\(app.id)", title: "\(app.revealed ? "Tuck" : "Reveal") \(app.name)", kind: .dockedApp,
+                                                        subtitle: "Docked app", keywords: ["dock", app.name], appIcon: bundleID)) {
+                docked.toggle(app.id)
+            }
+        }
+    }
+
+    private static func windows(_ store: BarStore) -> [PaletteEntry] {
+        let workspaces = store.workspaceStore
+        return workspaces.workspaces.flatMap { workspace in
+            workspace.windows.map { window in
+                PaletteEntry(command: PaletteCommand(id: "window:\(window.id)", title: window.title.isEmpty ? window.app.name : window.title,
+                                                     kind: .window, subtitle: "\(window.app.name) · \(workspace.label)",
+                                                     keywords: [window.app.name], appIcon: window.app.bundleID)) {
+                    workspaces.focus(window)
+                }
+            }
+        }
+    }
+
+    private static func apps() -> [PaletteEntry] {
+        let own = ProcessInfo.processInfo.processIdentifier
+        return NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0.processIdentifier != own && $0.localizedName != nil }
+            .map { app in
+                PaletteEntry(command: PaletteCommand(id: "app:\(app.bundleIdentifier ?? String(app.processIdentifier))", title: app.localizedName!,
+                                                     kind: .app, subtitle: "Switch to app", keywords: ["switch"], appIcon: app.bundleIdentifier)) {
+                    app.unhide()
+                    app.activate()
+                }
+            }
+    }
+
+    private static func audio(_ target: NSRunningApplication?) -> [PaletteEntry] {
+        var entries: [PaletteEntry] = []
+        let microphoneMuted = (try? AudioMonitor(input: true).read().fields?["muted"]) == "true"
+        entries.append(PaletteEntry(command: PaletteCommand(id: "audio:mic", title: microphoneMuted ? "Unmute Microphone" : "Mute Microphone",
+                                                            kind: .audio, symbol: microphoneMuted ? "mic" : "mic.slash", keywords: ["input"])) {
+            try? AudioMonitor.setMuted(!microphoneMuted, input: true)
+        })
+        guard AudioMixer.isAvailable else { return entries }
+        let mixer = AudioMixer.shared
+        if let app = target?.bundleIdentifier, let name = target?.localizedName {
+            let setting = mixer.state.setting(app)
+            entries.append(PaletteEntry(command: PaletteCommand(id: "audio:mute", title: "\(setting.muted ? "Unmute" : "Mute") \(name)", kind: .audio,
+                                                                symbol: setting.muted ? "speaker.wave.2" : "speaker.slash", keywords: ["sound", "silence"])) {
+                mixer.start()
+                mixer.setMuted(!setting.muted, of: app)
+            })
+            if setting.boost != 1 {
+                entries.append(PaletteEntry(command: PaletteCommand(id: "audio:boost", title: "Reset \(name)’s Boost", kind: .audio,
+                                                                    symbol: "speaker.minus", keywords: ["volume", "loud"])) {
+                    mixer.setBoost(1, of: app)
+                })
+            }
+        }
+        let ducking = mixer.ducking.override == .duck
+        entries.append(PaletteEntry(command: PaletteCommand(id: "audio:duck", title: ducking ? "Stop Ducking" : "Duck Other Sounds", kind: .audio,
+                                                            symbol: "waveform.badge.minus", keywords: ["music", "quiet", "lower"])) {
+            mixer.setDuckingOverride(ducking ? nil : .duck)
+            FeedbackToast.shared.show(ducking ? "Ducking stopped" : "Ducking other sounds", symbol: "waveform.badge.minus", tone: .neutral)
+        })
+        if mixer.replay.mode != .idle {
+            entries.append(PaletteEntry(command: PaletteCommand(id: "audio:stopReplay", title: "Stop Replay", kind: .audio, symbol: "stop.fill")) {
+                mixer.stopReplay()
+                FeedbackToast.shared.show("Replay stopped", symbol: "stop.fill", tone: .neutral)
+            })
+        } else if let app = mixer.longestRewindApp {
+            let name = NSRunningApplication.runningApplications(withBundleIdentifier: app).first?.localizedName ?? app
+            for seconds in [15, 30] {
+                entries.append(PaletteEntry(command: PaletteCommand(id: "audio:replay\(seconds)", title: "Replay Last \(seconds) Seconds", kind: .audio,
+                                                                    subtitle: name, symbol: seconds == 15 ? "gobackward.15" : "gobackward.30",
+                                                                    keywords: ["rewind", "again"], appIcon: app)) {
+                    mixer.replayRecentAudio(of: app, seconds: Double(seconds))
+                    FeedbackToast.shared.show("Replaying last \(seconds)s", detail: name, symbol: seconds == 15 ? "gobackward.15" : "gobackward.30", tone: .positive)
+                })
+            }
+            entries.append(PaletteEntry(command: PaletteCommand(id: "audio:clearRewind", title: "Forget Rewind Audio", kind: .audio,
+                                                                symbol: "trash", keywords: ["clear", "rewind", "buffer"])) {
+                mixer.clearRewindBuffer()
+                FeedbackToast.shared.show("Rewind audio cleared", symbol: "trash", tone: .neutral)
+            })
+        }
+        return entries
+    }
+
+    private static func toggles() -> [PaletteEntry] {
+        let toggles = QuickToggles.shared
+        toggles.readStates()
+        var entries: [PaletteEntry] = []
+        for tile in QuickTile.allCases {
+            if let on = toggles.states[tile] {
+                entries.append(PaletteEntry(command: PaletteCommand(id: "toggle:\(tile.rawValue)", title: "Toggle \(tile.title)", kind: .toggle,
+                                                                    subtitle: on ? "On" : "Off", keywords: [tile.help])) {
+                    toggles.toggle(tile, from: on)
+                })
+            }
+        }
+        // Tools run at once; Empty Trash stays out, since a mistyped search shouldn't delete files.
+        let tools: [QuickTile] = [.lockScreen, .sleepDisplay, .screenSaver, .screenshot, .colorPicker, .cameraMirror, .clearClipboard, .hideApps, .ejectDisks]
+        for tile in tools {
+            entries.append(PaletteEntry(command: PaletteCommand(id: "tool:\(tile.rawValue)", title: tile == .cameraMirror ? "Camera Mirror" : tile.title,
+                                                                kind: .toggle, symbol: tile.symbol, keywords: [tile.help])) {
+                toggles.press(tile)
+            })
+        }
+        let keepAwake = toggles.keepAwake
+        let awake = keepAwake.state.mode != .off
+        entries.append(PaletteEntry(command: PaletteCommand(id: "toggle:keepAwake", title: awake ? "Stop Keeping Awake" : "Keep Awake",
+                                                            kind: .toggle, symbol: "cup.and.saucer", keywords: ["caffeinate", "sleep"])) {
+            if awake { keepAwake.turnOff() } else { keepAwake.turnOn(.turnedOff) }
+        })
+        return entries
+    }
+
+    private static func popups(_ store: BarStore) -> [PaletteEntry] {
+        guard let configuration = store.configuration else { return [] }
+        return configuration.widgets.filter { $0.enabled && widgetPopup($0, store: store) != nil }.map { widget in
+            let name = WidgetDisplayName.name(for: widget, providers: configuration.providers)
+            return PaletteEntry(command: PaletteCommand(id: "popup:\(widget.id)", title: "Open \(name)", kind: .popup, subtitle: "Widget popup")) {
+                [weak store] in
+                _ = try? store?.handle(RuntimeRequest(action: .openPopup, id: widget.id))
+            }
+        }
+    }
+}

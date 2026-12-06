@@ -32,7 +32,13 @@ final class WidgetAddPopoverModel {
         if isOn { checked.insert(kind) } else if checked.count > 1 { checked.remove(kind) }
     }
 
-    var choices: [WidgetAddChoice] { setup.choices.filter { $0.matches(search) } }
+    /// The choices that match the search, those whose name begins with it first, so `text` finds Text before Contextual HUD.
+    var choices: [WidgetAddChoice] {
+        let search = search
+        let matching = setup.choices.filter { $0.matches(search) }
+        let starts = { (choice: WidgetAddChoice) in choice.name.range(of: search, options: [.caseInsensitive, .anchored]) != nil }
+        return search.isEmpty ? matching : matching.filter(starts) + matching.filter { !starts($0) }
+    }
     let columns = 2
     var rowCount: Int { min(10, (choices.count + columns - 1) / columns) }
 

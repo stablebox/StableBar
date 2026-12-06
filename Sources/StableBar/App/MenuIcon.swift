@@ -9,6 +9,7 @@ enum MenuIcon: String {
     case themes = "paintpalette"
     case share = "square.and.arrow.up"
     case store = "bag"
+    case palette = "command"
     case hideBar = "eye.slash"
     case showBar = "eye"
     case setup = "sparkles"

@@ -74,6 +74,8 @@ final class BarPresentation {
                 || widget.overlay?.usesModeStates(roles: configuration.roles) == true
             let hidesWhenEmpty = switch widget.content {
             case .script: true
+            // The HUD takes no room until a strip for the app in front shows.
+            case .contextualHUD: true
             case let .provider(name): configuration.providers[name]?.whenVisible != true
             default: false
             }

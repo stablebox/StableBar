@@ -1,0 +1,253 @@
+import AppKit
+import Carbon
+import SwiftUI
+
+/// What a palette source offers: a command and what running it does.
+struct PaletteEntry {
+    let command: PaletteCommand
+    let run: @MainActor () -> Void
+}
+
+/// Runs the command palette for all of StableBar: it opens the panel from its shortcut, the command line, the StableBar
+/// menu or the HUD, gathers the commands of its sources, has `CommandPaletteStateMachine` search them and runs the one
+/// chosen. Other features can add commands with `register(source:_:)`.
+@MainActor @Observable
+final class CommandPalette {
+    static var shared = CommandPalette()
+    static let recentsKey = "commandPaletteRecents"
+
+    private(set) var machine: CommandPaletteStateMachine
+    private(set) var hotkeyConflict: String?
+    @ObservationIgnored weak var store: BarStore?
+    @ObservationIgnored private(set) var configuration = CommandPaletteConfiguration()
+    @ObservationIgnored private var actions: [String: @MainActor () -> Void] = [:]
+    @ObservationIgnored private var sources: [String: @MainActor () -> [PaletteEntry]] = [:]
+    @ObservationIgnored private var panel: CommandPalettePanel?
+    @ObservationIgnored private let panelMotion = PanelMotion()
+    @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var keys: Any?
+    @ObservationIgnored private let hotKey = PaletteHotKeyRegistration()
+    /// The app in front when the palette opened, whose menus it lists.
+    @ObservationIgnored private(set) var target: NSRunningApplication?
+    /// The last app other than StableBar in front, whose menus the palette lists when it opens from StableBar's own
+    /// windows, such as Settings.
+    @ObservationIgnored private var lastApp: NSRunningApplication?
+    @ObservationIgnored private var activation: NSObjectProtocol?
+    @ObservationIgnored private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        machine = CommandPaletteStateMachine(recents: defaults.stringArray(forKey: Self.recentsKey) ?? [])
+    }
+
+    var isOpen: Bool { machine.mode == .open }
+
+    func configure(_ configuration: CommandPaletteConfiguration) {
+        self.configuration = configuration
+        perform(machine.handle(.configure(limit: configuration.limit)))
+        let registered = hotKey.register(configuration.hotkey) { CommandPalette.shared.toggle() }
+        if let shortcut = configuration.hotkey, !registered {
+            hotkeyConflict = "“\(shortcut.display)” is already in use by another app or macOS."
+        } else {
+            hotkeyConflict = nil
+        }
+        if activation == nil {
+            noteFront(NSWorkspace.shared.frontmostApplication)
+            activation = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                                                                           object: nil, queue: .main) { note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                MainActor.assumeIsolated { CommandPalette.shared.noteFront(app) }
+            }
+        }
+    }
+
+    private func noteFront(_ app: NSRunningApplication?) {
+        guard let app, app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
+        lastApp = app
+    }
+
+    /// Adds commands from elsewhere in StableBar, read each time the palette opens.
+    func register(source id: String, _ entries: @escaping @MainActor () -> [PaletteEntry]) {
+        sources[id] = entries
+    }
+
+    func unregister(source id: String) {
+        sources[id] = nil
+    }
+
+    func open() { perform(machine.handle(.open)) }
+    func close() { perform(machine.handle(.close)) }
+    func toggle() { perform(machine.handle(.toggle)) }
+    func setQuery(_ query: String) { perform(machine.handle(.queryChanged(query))) }
+    func move(_ rows: Int) { perform(machine.handle(.move(rows))) }
+    func submit() { perform(machine.handle(.submit)) }
+    func choose(_ id: String) { perform(machine.handle(.choose(id))) }
+
+    private func perform(_ effects: [CommandPaletteStateMachine.Effect]) {
+        for effect in effects {
+            switch effect {
+            case .show: show()
+            case .hide: hide()
+            case .loadCommands: load()
+            case let .run(command):
+                defaults.set(machine.recents, forKey: Self.recentsKey)
+                guard let action = actions[command.id] else { continue }
+                actions = [:]
+                // Some apps, such as VS Code, ignore a menu item pressed before their window has the keyboard back.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(60))
+                    action()
+                }
+            }
+        }
+    }
+
+    private func show() {
+        let front = NSWorkspace.shared.frontmostApplication
+        target = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+            ? lastApp.flatMap { $0.isTerminated ? nil : $0 }
+            : front
+        let panel = panel ?? CommandPalettePanel(rootView: CommandPaletteView(palette: self))
+        self.panel = panel
+        panel.onResignKey = { CommandPalette.shared.close() }
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+        if let visible = screen?.visibleFrame {
+            let size = CommandPalettePanel.size
+            let targetFrame = NSRect(x: (visible.midX - size.width / 2).rounded(), y: (visible.maxY - visible.height * 0.18 - size.height).rounded(),
+                                     width: size.width, height: size.height)
+            panelMotion.show(panel, frame: targetFrame, travel: 10, duration: 0.19, makeKey: true)
+        } else {
+            panel.makeKeyAndOrderFront(nil)
+        }
+        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            MainActor.assumeIsolated { CommandPalette.shared.handleKey(event) } ? nil : event
+        }
+    }
+
+    private func hide() {
+        loading?.cancel()
+        loading = nil
+        if let keys { NSEvent.removeMonitor(keys) }
+        keys = nil
+        panel?.onResignKey = nil
+        if let panel { panelMotion.hide(panel, travel: 8, duration: 0.14) }
+    }
+
+    /// Arrows, Return and Escape go to the list, except while an input method holds uncommitted marked text.
+    private func handleKey(_ event: NSEvent) -> Bool {
+        guard isOpen, event.window === panel else { return false }
+        if (panel?.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
+        let control = event.modifierFlags.contains(.control)
+        switch event.keyCode {
+        case 125: move(1)
+        case 126: move(-1)
+        case 36, 76: submit()
+        case 53: close()
+        case 45 where control: move(1)
+        case 35 where control: move(-1)
+        default: return false
+        }
+        return true
+    }
+
+    private func load() {
+        var entries = PaletteSources.immediate(Set(configuration.sources), store: store, target: target)
+        entries += sources.values.flatMap { $0() }
+        publish(entries, finished: false)
+        let wanted = Set(configuration.sources), target = target, store = store
+        loading = Task { [weak self] in
+            var more: [PaletteEntry] = []
+            if wanted.contains(.menus), let target {
+                more += await PaletteSources.menus(of: target)
+                // The app's menus show as soon as they're read, without waiting for every app's menu bar items.
+                guard !Task.isCancelled else { return }
+                self?.publish(entries + more, finished: !wanted.contains(.menuBarItems))
+            }
+            if wanted.contains(.menuBarItems), let store { more += await PaletteSources.menuBarItems(store: store) }
+            guard !Task.isCancelled, let self else { return }
+            publish(entries + more, finished: true)
+        }
+    }
+
+    private func publish(_ entries: [PaletteEntry], finished: Bool) {
+        var seen = Set<String>()
+        let unique = entries.filter { seen.insert($0.command.id).inserted }
+        actions = Dictionary(unique.map { ($0.command.id, $0.run) }) { first, _ in first }
+        perform(machine.handle(.commandsLoaded(unique.map(\.command), finished: finished)))
+    }
+}
+
+/// The palette's window: it takes the keyboard without bringing StableBar to the front, so the app in front keeps its
+/// menus and gets the keyboard back when it closes.
+final class CommandPalettePanel: NSPanel {
+    static let size = CGSize(width: 640, height: 392)
+    var onResignKey: (() -> Void)?
+
+    init(rootView: some View) {
+        super.init(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
+                   backing: .buffered, defer: true)
+        isFloatingPanel = true
+        level = .popUpMenu
+        backgroundColor = .clear
+        isOpaque = false
+        hasShadow = true
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        contentView = NSHostingView(rootView: rootView)
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func resignKey() {
+        super.resignKey()
+        onResignKey?()
+    }
+}
+
+/// Registers the palette's system-wide shortcut with Carbon, which needs no permission, unlike watching every key.
+@MainActor
+final class PaletteHotKeyRegistration {
+    private var hotKey: EventHotKeyRef?
+    private var handler: EventHandlerRef?
+    private var registered: HotKeyShortcut?
+    private var action: (@MainActor () -> Void)?
+
+    /// Registers `shortcut` without discarding a working previous binding if the new one conflicts with another app.
+    @discardableResult
+    func register(_ shortcut: HotKeyShortcut?, action: @escaping @MainActor () -> Void) -> Bool {
+        self.action = action
+        guard shortcut != registered else { return true }
+        guard let shortcut else {
+            if let hotKey { UnregisterEventHotKey(hotKey) }
+            hotKey = nil
+            registered = nil
+            return true
+        }
+        if handler == nil {
+            var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            InstallEventHandler(GetApplicationEventTarget(), { _, _, data in
+                guard let data else { return noErr }
+                let registration = Unmanaged<PaletteHotKeyRegistration>.fromOpaque(data).takeUnretainedValue()
+                MainActor.assumeIsolated { registration.action?() }
+                return noErr
+            }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &handler)
+        }
+        // "SBCP": StableBar's command palette. Try registering the new binding before letting go of the previous one.
+        let id = EventHotKeyID(signature: 0x5342_4350, id: nextID)
+        nextID &+= 1
+        var candidate: EventHotKeyRef?
+        guard RegisterEventHotKey(shortcut.keyCode, shortcut.modifiers, id, GetApplicationEventTarget(), 0, &candidate) == noErr else {
+            return false
+        }
+        if let hotKey { UnregisterEventHotKey(hotKey) }
+        hotKey = candidate
+        registered = shortcut
+        return true
+    }
+
+    private var nextID: UInt32 = 1
+}

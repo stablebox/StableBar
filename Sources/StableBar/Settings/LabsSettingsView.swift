@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Experimental features (Sound ducking).
+/// Experimental features (Command palette & Contextual HUD, and Sound ducking).
 struct LabsSettingsView: View {
     let editor: ConfigurationEditor
 
@@ -11,6 +11,10 @@ struct LabsSettingsView: View {
                     banner
                         .padding(.top, 16)
                         .padding(.bottom, 4)
+                    SettingsGroup("Command palette") {
+                        CommandPaletteSettings(editor: editor)
+                    }
+                    .id(SettingsSearchResult.commandPalette.id)
                     SettingsGroup("Sound") {
                         SoundSettings(editor: editor)
                     }

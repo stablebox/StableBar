@@ -111,6 +111,10 @@ To dock an app, drag one of its windows by its title bar onto the widget: the wi
 
 Add the widget from **Add widget → Docked apps**. Its settings list the apps, to reorder, undock or add them, and the gear beside an app sets how its window slides out. Moving another app's window needs **Accessibility** access, as App menus do; watching for a window dragged onto the widget needs nothing more. With AeroSpace running, StableBar first asks it to float the docked window and move it to the workspace showing on the icon's display, so AeroSpace neither lays it back into its tile nor switches workspace as it comes to the front; the window stays floating once tucked away. A full-screen window, or one AeroSpace doesn't take, is placed by Accessibility alone. The command line's [`--dock`](command-line.md) summons or tucks a docked app from a hotkey app, and a docked app tucks away when its display disconnects or the app quits.
 
+## Contextual HUD
+
+A **Contextual HUD** widget shows buttons for the app in front: mute and replay in a call, a browser's volume and boost, the command palette in an editor, and strips of your own. It takes no room on the bar until a strip applies. See [Command palette and contextual HUD](command-palette.md#contextual-hud).
+
 ## Quick toggles
 
 A click on the Quick toggles widget opens a panel in the theme's colors, in cards like the Sound details':

@@ -33,6 +33,7 @@ extension WidgetContent {
         case .text: "textformat"
         case .script: "terminal"
         case .dockedApp: "menubar.dock.rectangle"
+        case .contextualHUD: "rectangle.split.3x1"
         }
     }
 }

@@ -1,0 +1,44 @@
+# Command palette and contextual HUD
+
+## Command palette
+
+The command palette searches everything StableBar can do from the keyboard: the menus of the app in front, the menu bar's items, open windows, running apps, docked apps, quick toggles, sound actions and widget popups. Type a few letters of what you want, in order, such as `exp pdf` for **File › Export › PDF…**. Matches at the start of a word count most, and what you ran lately comes first. **↑** and **↓** (or **⌃N** and **⌃P**) move through the results, **Return** runs one, a click runs it too, and **Escape** or a click elsewhere closes the palette.
+
+Open it with the shortcut you set, **Command Palette…** in the menu-bar icon's menu, `StableBar --palette` from the [command line](command-line.md), or the contextual HUD's palette button. The palette takes the keyboard without bringing StableBar to the front, so the app you were in keeps its menus, and it closes before running a command, which goes to that app. Opened from StableBar's own windows, such as Settings, it lists the menus of the app you were in before, and a menu item chosen there brings that app to the front.
+
+```json
+{ "commandPalette": { "hotkey": "cmd+shift+space", "limit": 60,
+                      "sources": ["menus", "menuBarItems", "windows", "apps", "dockedApps", "toggles", "audio", "popups", "stableBar"] } }
+```
+
+- `hotkey` is modifiers and a key joined with `+`, such as `cmd+shift+space` or `ctrl+opt+p`, or written as symbols, such as `⌥⌘K`. A key other than F1 to F12 needs `cmd`, `ctrl` or `opt`. macOS needs no permission for it; a shortcut another app already holds isn't registered.
+- `sources` chooses where commands come from, all of them when omitted. `menus` and `menuBarItems` need **Accessibility** access, as [App menus](widgets.md#app-menus) do; `windows` lists the windows of a connected [workspace manager](widgets.md#workspace-managers); `audio` mutes the app in front, ducks other sounds and replays the last seconds kept by [rewind](widgets.md#sound-boost-leveling-ducking-and-rewind); `toggles` turns the [Quick toggles](widgets.md#quick-toggles) on and off and runs their tools, except Empty Trash.
+- `limit` is the most results the palette lists, 5 to 500.
+
+Set the shortcut and the limit in **Settings → Labs → Command palette**.
+
+## Contextual HUD
+
+The **Contextual HUD** widget shows a strip of buttons for the app in front, once it has stayed in front a moment, and takes no room on the bar for other apps. Three strips come built in:
+
+| Preset | Apps | Buttons |
+| --- | --- | --- |
+| `call` | Zoom, Teams, FaceTime, Slack, Discord and Webex | Microphone and camera in use, mute the microphone, the camera mirror, replay the last 15 seconds |
+| `browser` | Safari, Chrome, Firefox, Edge, Arc, Brave, Opera, Vivaldi and Zen | Mute the browser, step its volume, step its boost |
+| `editor` | VS Code, Xcode, Zed, Cursor, Sublime Text, JetBrains IDEs and other developer tools | Open the command palette, tuck the docked apps away |
+
+Your own rules come first. Each matches apps by bundle ID, with `*` at the end for any that begins so, or by the App Store category the app declares, such as `developer-tools`, and lists its buttons:
+
+```json
+{ "contextualHUD": { "presets": ["call", "browser"], "settle": 0.3,
+    "rules": [{ "id": "figma", "apps": ["com.figma.Desktop"],
+                "items": ["appMute", { "title": "Export", "symbol": "square.and.arrow.up", "menu": "File › Export…" },
+                          { "title": "Sync", "symbol": "arrow.triangle.2.circlepath", "command": "~/bin/sync-designs" }] }] },
+  "widgets": [{ "id": "hud", "type": "contextualHUD", "position": "right" }] }
+```
+
+- A button StableBar knows is named: `privacy`, `onAir`, `micMute`, `cameraMirror`, `replay`, `appMute`, `appVolume`, `appBoost`, `duck`, `palette` or `tuckDocked`. `appVolume` steps the app's volume through 100%, 75%, 50% and 25%, and `appBoost` its boost through 100%, 150%, 200% and 300%; both need **System Audio Recording**, as the [mixer](widgets.md#sound-boost-leveling-ducking-and-rewind) does.
+- A button of your own has a `title`, an optional SF Symbol `symbol`, and either a `command`, which runs with `HUD_APP` set to the app's bundle ID, or a `menu`, the path of a menu item of the app in front, written with `›` or `>`.
+- `presets` chooses the built-in strips, all three when omitted, and `settle` is how many seconds an app stays in front before its strip shows, 0 to 5.
+
+`StableBar --hud RULE` shows a rule's strip whatever app is in front, `--hud --clear` goes back to the rules, and `--hud --dismiss` hides the strip until another app comes to the front. Choose the presets and the settle delay in **Settings → Labs → Command palette**.

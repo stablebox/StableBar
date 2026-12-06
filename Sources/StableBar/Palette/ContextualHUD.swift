@@ -1,0 +1,313 @@
+import AppKit
+import SwiftUI
+
+/// Runs the contextual HUD widget for all of StableBar: it follows the app in front and the microphone and camera while
+/// a strip that shows them is out, has `ContextualHUDStateMachine` decide which strip shows, and runs its buttons.
+/// Callers can put an override strip over the rules' with `setOverride`.
+@MainActor @Observable
+final class ContextualHUD {
+    static var shared = ContextualHUD()
+
+    private(set) var machine = ContextualHUDStateMachine()
+    /// The app the strip is for.
+    private(set) var frontApp: NSRunningApplication?
+    private(set) var microphoneInUse = false
+    private(set) var cameraInUse = false
+    private(set) var inputMuted = false
+    @ObservationIgnored weak var store: BarStore?
+    @ObservationIgnored private var activation: NSObjectProtocol?
+    @ObservationIgnored private var settleTimer: Task<Void, Never>?
+    @ObservationIgnored private var categories: [String: String] = [:]
+    @ObservationIgnored private var microphone: AudioMonitor?
+    @ObservationIgnored private var camera: CameraMonitor?
+
+    var strip: ContextualHUDStrip? { machine.strip }
+
+    /// Follows the app in front while a contextual HUD widget is on the bar.
+    func configure(_ configuration: ContextualHUDConfiguration, active: Bool) {
+        if active, activation == nil {
+            activation = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                                                                           object: nil, queue: .main) { note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                MainActor.assumeIsolated { ContextualHUD.shared.frontChanged(app) }
+            }
+            frontChanged(NSWorkspace.shared.frontmostApplication)
+        } else if !active, let activation {
+            NSWorkspace.shared.notificationCenter.removeObserver(activation)
+            self.activation = nil
+        }
+        perform(machine.handle(.configure(rules: active ? configuration.allRules : [], settle: configuration.settle)))
+    }
+
+    /// Shows `strip` whatever app is in front, or the rules' again with nil.
+    func setOverride(_ strip: ContextualHUDStrip?) {
+        perform(machine.handle(.override(strip)))
+    }
+
+    /// Hides the strip until another app comes to the front.
+    func dismiss() {
+        perform(machine.handle(.dismiss))
+    }
+
+    private func frontChanged(_ app: NSRunningApplication?) {
+        // StableBar's own windows, such as Settings, keep the strip of the app behind them.
+        if app?.processIdentifier == ProcessInfo.processInfo.processIdentifier { return }
+        frontApp = app
+        perform(machine.handle(.frontAppChanged(app.flatMap(hudApp))))
+    }
+
+    private func hudApp(_ app: NSRunningApplication) -> ContextualHUDApp? {
+        guard let bundleID = app.bundleIdentifier else { return nil }
+        if categories[bundleID] == nil {
+            categories[bundleID] = app.bundleURL.flatMap { Bundle(url: $0)?.infoDictionary?["LSApplicationCategoryType"] as? String } ?? ""
+        }
+        return ContextualHUDApp(bundleID: bundleID, category: categories[bundleID].flatMap { $0.isEmpty ? nil : $0 })
+    }
+
+    private func perform(_ effects: [ContextualHUDStateMachine.Effect]) {
+        for effect in effects {
+            switch effect {
+            case let .startSettleTimer(seconds, timer):
+                settleTimer?.cancel()
+                settleTimer = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(seconds))
+                    guard !Task.isCancelled, let self else { return }
+                    perform(machine.handle(.settled(timer)))
+                }
+            case .show, .hide:
+                watchPrivacy(strip?.items.contains { [.builtIn(.privacy), .builtIn(.onAir), .builtIn(.micMute)].contains($0) } == true)
+                store?.barPresentation.updatePresentations()
+            }
+        }
+    }
+
+    private func watchPrivacy(_ watches: Bool) {
+        guard watches != (microphone != nil) else {
+            if watches { readPrivacy() }
+            return
+        }
+        microphone?.stop()
+        camera?.stop()
+        microphone = nil
+        camera = nil
+        guard watches else { return }
+        let microphone = AudioMonitor(input: true), camera = CameraMonitor()
+        try? microphone.start { MainActor.assumeIsolated { ContextualHUD.shared.readPrivacy() } }
+        try? camera.start { MainActor.assumeIsolated { ContextualHUD.shared.readPrivacy() } }
+        self.microphone = microphone
+        self.camera = camera
+        readPrivacy()
+    }
+
+    private func readPrivacy() {
+        let fields = (try? microphone?.read())?.fields
+        let inUse = fields?["inUse"] == "true", muted = fields?["muted"] == "true"
+        let camera = (try? camera?.inUse()) ?? false
+        if inUse != microphoneInUse { microphoneInUse = inUse }
+        if muted != inputMuted { inputMuted = muted }
+        if camera != cameraInUse { cameraInUse = camera }
+    }
+
+    // MARK: Buttons
+
+    /// The app's mixer id, its bundle identifier.
+    private var appID: String? { frontApp?.bundleIdentifier }
+
+    func run(_ item: ContextualHUDItem, widget: WidgetConfiguration) {
+        let mixer = AudioMixer.shared
+        switch item {
+        case .builtIn(.privacy), .builtIn(.onAir): break
+        case .builtIn(.micMute):
+            try? AudioMonitor.setMuted(!inputMuted, input: true)
+            readPrivacy()
+        case .builtIn(.cameraMirror): QuickToggles.shared.press(.cameraMirror)
+        case .builtIn(.replay):
+            let app = appID.flatMap { mixer.rewindSeconds(of: $0) > 0 ? $0 : nil }
+            if mixer.replay.mode == .idle {
+                let target = app ?? mixer.longestRewindApp
+                if let target, mixer.rewindSeconds(of: target) > 0 {
+                    mixer.replayRecentAudio(of: target, seconds: 15)
+                    let name = NSRunningApplication.runningApplications(withBundleIdentifier: target).first?.localizedName ?? target
+                    FeedbackToast.shared.show("Replaying last 15s", detail: name, symbol: "gobackward.15", tone: .positive)
+                } else {
+                    FeedbackToast.shared.show("No rewind audio yet", detail: "Enable Keep Last 30 Seconds in Sound", symbol: "gobackward.15", tone: .warning)
+                }
+            } else {
+                mixer.stopReplay()
+                FeedbackToast.shared.show("Replay stopped", symbol: "stop.fill", tone: .neutral)
+            }
+        case .builtIn(.appMute):
+            guard let appID, AudioMixer.isAvailable else { return }
+            mixer.start()
+            mixer.setMuted(!mixer.state.setting(appID).muted, of: appID)
+        case .builtIn(.appVolume):
+            guard let appID, AudioMixer.isAvailable else { return }
+            mixer.start()
+            mixer.setVolume(Self.next(after: mixer.state.setting(appID).volume, in: Self.volumes), of: appID)
+        case .builtIn(.appBoost):
+            guard let appID, AudioMixer.isAvailable else { return }
+            mixer.start()
+            mixer.setBoost(Self.next(after: mixer.state.setting(appID).boost, in: Self.boosts), of: appID)
+        case .builtIn(.duck):
+            let next: AudioDucking.Override? = mixer.ducking.override == .duck ? nil : .duck
+            mixer.setDuckingOverride(next)
+            FeedbackToast.shared.show(next == .duck ? "Ducking other sounds" : "Ducking stopped", symbol: "waveform.badge.minus", tone: .neutral)
+        case .builtIn(.palette): CommandPalette.shared.toggle()
+        case .builtIn(.tuckDocked):
+            DockedApps.shared.tuckAll()
+            FeedbackToast.shared.show("Docked apps tucked", symbol: "dock.arrow.down.rectangle", tone: .neutral)
+        case let .custom(_, _, command?, _):
+            store?.widgetScripts.runAction(.command(command), widget: widget,
+                                           event: ScriptEvent(sender: "hud.clicked", environment: ["HUD_APP": appID ?? ""]))
+        case let .custom(_, _, _, menu?):
+            guard let pid = frontApp?.processIdentifier else { return }
+            let path = ContextualHUDItem.menuPath(menu)
+            Task {
+                if let found = MenuCommands.find(path, in: await MenuCommands.read(pid: pid)), found.isEnabled { MenuCommands.press(found.element) }
+            }
+        case .custom: break
+        }
+    }
+
+    nonisolated static let volumes = [1.0, 0.75, 0.5, 0.25]
+    nonisolated static let boosts = [1.0, 1.5, 2.0, 3.0]
+
+    /// The step after `value` in `steps`, round to the first: the HUD's volume and boost buttons go through these.
+    nonisolated static func next(after value: Double, in steps: [Double]) -> Double {
+        guard let index = steps.firstIndex(where: { abs($0 - value) < 0.01 }) else {
+            return steps.first { $0 < value } ?? steps[0]
+        }
+        return steps[(index + 1) % steps.count]
+    }
+
+    /// How a button looks now: its symbol, its name for its tooltip and VoiceOver, its text if it shows one and whether it
+    /// lights up.
+    func look(of item: ContextualHUDItem) -> (symbol: String, title: String, text: String?, lit: Bool) {
+        let mixer = AudioMixer.shared
+        let setting = appID.map(mixer.state.setting)
+        switch item {
+        case .builtIn(.privacy):
+            // Show distinct live dot indicator rather than duplicating micMute's microphone glyph.
+            let symbol = cameraInUse ? "video.circle.fill" : microphoneInUse ? "record.circle.fill" : "circle.dotted"
+            return (symbol, cameraInUse || microphoneInUse ? "Camera or microphone in use" : "Camera and microphone off", nil,
+                    cameraInUse || microphoneInUse)
+        case .builtIn(.onAir):
+            let live = cameraInUse || microphoneInUse
+            return ("dot.radiowaves.left.and.right", live ? "On air" : "Standby (mic & camera off)", live ? "ON AIR" : "STANDBY", live)
+        case .builtIn(.micMute): return (inputMuted ? "mic.slash.fill" : "mic.fill", inputMuted ? "Unmute Microphone" : "Mute Microphone", nil, inputMuted)
+        case .builtIn(.cameraMirror): return ("person.crop.rectangle", "Camera Mirror", nil, false)
+        case .builtIn(.replay):
+            let playing = mixer.replay.mode != .idle
+            return (playing ? "stop.fill" : "gobackward.15", playing ? "Stop Replay" : "Replay Last 15 Seconds", nil, playing)
+        case .builtIn(.appMute):
+            let muted = setting?.muted == true
+            return (muted ? "speaker.slash.fill" : "speaker.wave.2.fill", muted ? "Unmute App" : "Mute App", nil, muted)
+        case .builtIn(.appVolume):
+            let volume = setting?.volume ?? 1
+            return ("speaker.wave.1", "App Volume", "\(Int((volume * 100).rounded()))%", volume < 1)
+        case .builtIn(.appBoost):
+            let boost = setting?.boost ?? 1
+            return ("speaker.plus", "App Boost", boost > 1 ? "\(Int((boost * 100).rounded()))%" : nil, boost > 1)
+        case .builtIn(.duck):
+            let ducking = mixer.ducking.override == .duck
+            return ("waveform.badge.minus", ducking ? "Stop Ducking" : "Duck Other Sounds", nil, ducking)
+        case .builtIn(.palette): return ("command", "Command Palette", nil, false)
+        case .builtIn(.tuckDocked): return ("dock.arrow.down.rectangle", "Tuck Docked Apps", nil, false)
+        case let .custom(title, symbol, _, _): return (symbol ?? "circle", title, symbol == nil ? title : nil, false)
+        }
+    }
+}
+
+/// The contextual HUD widget's buttons in the bar, sized to match neighboring pills with ease-in-out cubic transitions.
+struct ContextualHUDStripView: View {
+    let widget: WidgetConfiguration
+    let appearance: WidgetAppearance
+    let padding: EdgeInsets
+    private var hud: ContextualHUD { .shared }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if let strip = hud.strip {
+            HStack(spacing: max(appearance.spacing, 3)) {
+                ForEach(Array(strip.items.enumerated()), id: \.offset) { _, item in
+                    ContextualHUDButton(item: item, widget: widget, appearance: appearance)
+                }
+            }
+            .id(strip.id)
+            .padding(padding)
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.94)))
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOutCubic(duration: 0.24), value: strip.id)
+        }
+    }
+}
+
+private struct ContextualHUDButton: View {
+    let item: ContextualHUDItem
+    let widget: WidgetConfiguration
+    let appearance: WidgetAppearance
+    private var hud: ContextualHUD { .shared }
+    @State private var hovered = false
+    @State private var pulsing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let look = hud.look(of: item)
+        let isPrivacy = item == .builtIn(.privacy)
+        let isOnAir = item == .builtIn(.onAir)
+        let interactive = !isPrivacy && !isOnAir
+        let color: Color = if isPrivacy && look.lit {
+            hud.cameraInUse ? .green : .orange
+        } else if isOnAir && look.lit {
+            .red
+        } else if look.lit {
+            appearance.accent
+        } else {
+            appearance.foreground.opacity(isOnAir ? 0.55 : 1)
+        }
+        Button {
+            if interactive { hud.run(item, widget: widget) }
+        } label: {
+            HStack(spacing: 3.5) {
+                if isOnAir && look.lit {
+                    Circle()
+                        .fill(Color.red)
+                        .frame(width: 6, height: 6)
+                        .opacity(pulsing ? 0.4 : 1)
+                        .onAppear {
+                            guard !reduceMotion else { return }
+                            withAnimation(.easeInOutCubic(duration: 0.95).repeatForever(autoreverses: true)) {
+                                pulsing = true
+                            }
+                        }
+                        .onDisappear { pulsing = false }
+                } else {
+                    Image(systemName: look.symbol)
+                        .font(.system(size: appearance.iconSize))
+                        .contentTransition(.symbolEffect(.replace))
+                }
+                if let text = look.text {
+                    Text(text)
+                        .font(isOnAir ? .system(size: 10, weight: .bold) : appearance.font)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                }
+            }
+            .foregroundStyle(color)
+            .padding(.horizontal, isOnAir ? 6 : 4)
+            .padding(.vertical, 2)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isOnAir && look.lit ? Color.red.opacity(0.16)
+                          : (hovered && interactive ? appearance.foreground.opacity(0.12) : .clear))
+            )
+            .scaleEffect(hovered && interactive && !reduceMotion ? 1.04 : 1)
+            .contentShape(Rectangle())
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.16), value: hovered)
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2), value: look.lit)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help(look.title)
+        .accessibilityLabel(look.title)
+    }
+}

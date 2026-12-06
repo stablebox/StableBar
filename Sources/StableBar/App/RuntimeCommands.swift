@@ -72,6 +72,14 @@ extension BarStore {
             guard let event = request.id else { throw CommandFailure(message: "Trigger requires an event name.") }
             widgetScripts.refreshScripts(for: event, environment: withoutShellVariables(request.environment ?? [:]))
         case .dock: return try dock(request)
+        case .palette:
+            switch request.mode {
+            case "open": CommandPalette.shared.open()
+            case "close": CommandPalette.shared.close()
+            default: CommandPalette.shared.toggle()
+            }
+            return .object(["open": .bool(CommandPalette.shared.isOpen)])
+        case .hud: return try hud(request)
         case .query: break
         // AppDelegate, which owns the bar's windows, hides or shows them before passing these on.
         case .hide, .show, .toggle: break
@@ -95,6 +103,23 @@ extension BarStore {
         return .object(["dockedApps": .array(docked.listDockedApps().map { app in
             .object(["id": .string(app.id), "name": .string(app.name), "app": .string(app.app), "revealed": .bool(app.revealed)])
         })])
+    }
+
+    /// Puts a rule's strip over the one for the app in front, goes back to the rules, or hides the strip for this app,
+    /// and reports the strip shown.
+    private func hud(_ request: RuntimeRequest) throws -> ConfigurationValue {
+        let hud = ContextualHUD.shared
+        if let id = request.id {
+            guard let rule = configuration?.contextualHUD.allRules.first(where: { $0.id == id }) else {
+                throw CommandFailure(message: "Unknown contextual HUD rule: \(id).")
+            }
+            hud.setOverride(ContextualHUDStrip(rule))
+        } else if request.mode == "clear" {
+            hud.setOverride(nil)
+        } else if request.mode == "dismiss" {
+            hud.dismiss()
+        }
+        return .object(["strip": hud.strip.map { .string($0.id) } ?? .null, "override": hud.machine.override.map { .string($0.id) } ?? .null])
     }
 
     func snapshot(id: String? = nil) throws -> ConfigurationValue {

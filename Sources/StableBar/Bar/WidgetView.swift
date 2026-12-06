@@ -245,7 +245,7 @@ struct WidgetView: View {
         let hasCells = switch widget.content {
         case .workspaces, .appMenu, .appleMenu: widget.layout == nil
         case .menuBarItems: widget.drawsMenuBarItems
-        case .dockedApp: widget.layout == nil
+        case .dockedApp, .contextualHUD: widget.layout == nil
         default: false
         }
         let tile = Group {
@@ -501,6 +501,9 @@ struct WidgetView: View {
                     store.popup.showTooltip(name, widget: widget, defaults: popupDefaults.popupStyle(over: defaults), store: store, anchor: anchor)
                 }
             }
+        case .contextualHUD where widget.layout == nil:
+            ContextualHUDStripView(widget: widget, appearance: WidgetAppearance(resolution.style(hovered: false, open: open), defaults: WidgetStyle()),
+                                   padding: padding)
         default:
             if store.widgetScripts.scripts[widget.id]?.error != nil && !store.barEditing.hasContent(widget) {
                 Image(systemName: store.label(for: widget).icon ?? "exclamationmark.triangle")

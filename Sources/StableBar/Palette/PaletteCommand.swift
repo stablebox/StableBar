@@ -1,0 +1,90 @@
+import Foundation
+
+/// Something the command palette can do: a menu item of the app in front, a menu bar item, a window or app to switch to,
+/// a docked app, a quick toggle, a sound action or a widget's popup. Its owner keeps what running
+/// it does, by `id`.
+struct PaletteCommand: Identifiable, Equatable, Sendable {
+    enum Kind: String, CaseIterable, Sendable {
+        case menu, menuBarItem, window, app, dockedApp, toggle, audio, popup, stableBar
+
+        /// Shown beside a command that has no symbol of its own.
+        var symbol: String {
+            switch self {
+            case .menu: "filemenu.and.selection"
+            case .menuBarItem: "menubar.rectangle"
+            case .window: "macwindow"
+            case .app: "app"
+            case .dockedApp: "dock.rectangle"
+            case .toggle: "switch.2"
+            case .audio: "speaker.wave.2"
+            case .popup: "rectangle.portrait.and.arrow.forward"
+            case .stableBar: "menubar.dock.rectangle"
+            }
+        }
+    }
+
+    let id: String
+    let title: String
+    let kind: Kind
+    /// The menus above a menu item, such as File and Export for File › Export › PDF….
+    var path: [String] = []
+    /// Where it comes from or its state, such as the window's app or On.
+    var subtitle: String?
+    /// Its key equivalent as a menu shows it, such as ⇧⌘E.
+    var shortcut: String?
+    var symbol: String?
+    /// More words it's found by, such as "mute" for a microphone toggle.
+    var keywords: [String] = []
+    var isEnabled = true
+    /// The bundle identifier of an app whose icon it shows, such as for a window or a menu bar item.
+    var appIcon: String?
+
+    /// The menu path and title, as the palette shows a menu item: File › Export….
+    var pathTitle: String { (path + [title]).joined(separator: " › ") }
+}
+
+/// A command the palette lists for a query, with where its title matched.
+struct RankedPaletteCommand: Equatable, Sendable {
+    let command: PaletteCommand
+    let score: Int
+    let titleMatches: [Int]
+}
+
+enum PaletteRanking {
+    /// The commands that match `query`, best first, at most `limit`: a match in the title counts most, then in the
+    /// menu path, keywords and subtitle; recently run commands rise and disabled ones sink. Without a query, the recent
+    /// ones come first and the rest keep their order.
+    static func rank(_ commands: [PaletteCommand], query: String, recents: [String], limit: Int) -> [RankedPaletteCommand] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let recency = Dictionary(recents.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+        guard !trimmed.isEmpty else {
+            let recent = commands.filter { recency[$0.id] != nil }.sorted { recency[$0.id]! < recency[$1.id]! }
+            let rest = commands.filter { recency[$0.id] == nil }
+            return (recent + rest).prefix(limit).map { RankedPaletteCommand(command: $0, score: 0, titleMatches: []) }
+        }
+        var ranked: [(RankedPaletteCommand, Int)] = []
+        for (order, command) in commands.enumerated() {
+            let title = FuzzyMatcher.match(trimmed, in: command.title)
+            var score = title?.score
+            if !command.path.isEmpty, let path = FuzzyMatcher.match(trimmed, in: command.pathTitle) {
+                score = max(score ?? .min, path.score - 4)
+            }
+            for keyword in command.keywords {
+                if let match = FuzzyMatcher.match(trimmed, in: keyword) { score = max(score ?? .min, match.score - 8) }
+            }
+            if let subtitle = command.subtitle, let match = FuzzyMatcher.match(trimmed, in: subtitle) {
+                score = max(score ?? .min, match.score - 14)
+            }
+            guard var total = score else { continue }
+            if let recent = recency[command.id] { total += max(0, 24 - 3 * recent) }
+            if !command.isEnabled { total -= 40 }
+            ranked.append((RankedPaletteCommand(command: command, score: total, titleMatches: title?.indices ?? []), order))
+        }
+        ranked.sort { lhs, rhs in
+            if lhs.0.score != rhs.0.score { return lhs.0.score > rhs.0.score }
+            if lhs.0.command.title.count != rhs.0.command.title.count { return lhs.0.command.title.count < rhs.0.command.title.count }
+            return lhs.1 < rhs.1
+        }
+        return ranked.prefix(limit).map(\.0)
+    }
+}
