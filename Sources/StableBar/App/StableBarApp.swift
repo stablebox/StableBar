@@ -337,6 +337,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             FeedbackToast.shared.store = store
             DockedApps.shared.store = store
             DockedApps.shared.configure(store.configuration?.widgets ?? [])
+            DockStation.shared.store = store
+            DockStation.shared.configure(store.configuration?.widgets ?? [])
         }
         store.onWindowRequest = { [weak self] request in
             switch request {

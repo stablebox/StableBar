@@ -1,0 +1,29 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      {
+        "id": "apple",
+        "type": "appleMenu",
+        "position": "left"
+      },
+      {
+        "id": "docked",
+        "type": "dockedApp",
+        "position": "center",
+        "apps": []
+      },
+      {
+        "id": "clock",
+        "type": "clock",
+        "position": "right",
+        "format": "EEE d MMM  HH:mm"
+      }
+    ]
+  },
+  "appearances": [
+    "dark"
+  ],
+  "draw": "bar",
+  "width": 520
+}

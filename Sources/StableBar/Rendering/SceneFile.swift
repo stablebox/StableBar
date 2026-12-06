@@ -72,6 +72,8 @@ struct SceneFile: Decodable {
     var menu: [MenuItem]?
     /// The Sound details' mixer, as on a Mac where its apps play.
     var mixer: Mixer?
+    /// The docked apps open and out, and a window dragged onto them.
+    var dock: Dock?
     /// The Quick toggles' panel, as on a Mac with these settings.
     var quickToggles: QuickToggles?
     var draw: Draw
@@ -122,7 +124,7 @@ struct SceneFile: Decodable {
     var height: Double?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, desktopShortcuts, activeApp, menu, mixer, quickToggles, draw, widget, group, view, section, tab, package, uninstall,
+        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, desktopShortcuts, activeApp, menu, mixer, dock, quickToggles, draw, widget, group, view, section, tab, package, uninstall,
              themeLink, barLink, untickedWidgets, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, shareScreen, sharePreset, macOSMajorVersion, appearances,
              accessibilityDisplay, wallpaper, width, height
     }
@@ -151,6 +153,16 @@ struct SceneFile: Decodable {
         var suggested: [PackageIndex.Entry] = []
         /// The Store's widgets presets can add, as if the Store listed them; without them, the Store can't be reached.
         var storeWidgets: [PackageIndex.Entry]?
+    }
+
+    /// The docked apps, by bundle ID, that are open and whose window is out, and a window dragged toward them: over the
+    /// `dockedApp` widget `hovered`, when given. `justDocked`, an app's entry ID, shows the greeting of an app just docked.
+    struct Dock: Equatable {
+        var open: [String] = []
+        var revealed: [String] = []
+        var dragging = false
+        var hovered: String?
+        var justDocked: String?
     }
 
     /// Regular apps that talk to CoreAudio, each with its own choice and whether it plays, and the output devices, the
@@ -294,6 +306,7 @@ struct SceneFile: Decodable {
         activeApp = try values.decodeIfPresent(String.self, forKey: .activeApp)
         menu = try values.decodeIfPresent([MenuItem].self, forKey: .menu)
         mixer = try values.decodeIfPresent(Mixer.self, forKey: .mixer)
+        dock = try values.decodeIfPresent(Dock.self, forKey: .dock)
         quickToggles = try values.decodeIfPresent(QuickToggles.self, forKey: .quickToggles)
         draw = try values.decode(Draw.self, forKey: .draw)
         widget = try values.decodeIfPresent(String.self, forKey: .widget)
@@ -457,6 +470,20 @@ extension SceneFile.Setup: Decodable {
         inApplications = try values.decodeIfPresent(Bool.self, forKey: .inApplications) ?? true
         suggested = try values.decodeIfPresent([PackageIndex.Entry].self, forKey: .suggested) ?? []
         storeWidgets = try values.decodeIfPresent([PackageIndex.Entry].self, forKey: .storeWidgets)
+    }
+}
+
+extension SceneFile.Dock: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case open, revealed, dragging, hovered, justDocked }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        open = try values.decodeIfPresent([String].self, forKey: .open) ?? []
+        revealed = try values.decodeIfPresent([String].self, forKey: .revealed) ?? []
+        dragging = try values.decodeIfPresent(Bool.self, forKey: .dragging) ?? false
+        hovered = try values.decodeIfPresent(String.self, forKey: .hovered)
+        justDocked = try values.decodeIfPresent(String.self, forKey: .justDocked)
     }
 }
 

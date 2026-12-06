@@ -1,0 +1,139 @@
+import CoreGraphics
+import Foundation
+@testable import StableBar
+import Testing
+
+private let slack = WindowDockStateMachine.Window(id: 42, pid: 900, frame: CGRect(x: 300, y: 200, width: 800, height: 600))
+
+private func docked(_ apps: String) throws -> Configuration {
+    try JSONDecoder().decode(Configuration.self, from: Data(#"{"widgets":[{"id":"dock","type":"dockedApp","position":"notchLeft"\#(apps)}]}"#.utf8))
+}
+
+@Test func aDockedAppsWidgetDecodesItsAppsInOrderAndStartsEmpty() throws {
+    let apps = try #require(try docked(#","apps":[{"app":"com.apple.Notes"},{"app":"com.apple.Terminal","tuckOnEscape":true}]"#)
+        .widgets[0].dockedApps)
+    #expect(apps.map(\.app) == ["com.apple.Notes", "com.apple.Terminal"])
+    #expect(!apps[0].tuckOnEscape && apps[1].tuckOnEscape)
+    #expect(try docked("").widgets[0].dockedApps == [])
+    #expect(try docked(#","apps":[]"#).widgets[0].dockedApps == [])
+    // `dock`, the earlier form, docks one app.
+    #expect(try docked(#","dock":{"app":"com.apple.Notes","width":800}"#).widgets[0].dockedApps == [DockedAppSettings(app: "com.apple.Notes", width: 800)])
+}
+
+@Test func aDockedAppsWidgetDocksEachAppOnce() {
+    for apps in [#","dock":{"app":"com.apple.Notes"},"apps":[{"app":"com.apple.Terminal"}]"#, #","apps":[{"app":"com.apple.Notes"},{"app":"com.apple.Notes","width":800}]"#, #","apps":[{}]"#, #","apps":["com.apple.Notes"]"#] {
+        #expect(throws: (any Error).self, "\(apps)") { try docked(apps) }
+    }
+}
+
+@MainActor @Test func eachDockedAppRunsOnItsOwnUnderTheWidgetsID() throws {
+    let widgets = try docked(#","apps":[{"app":"com.apple.Notes"},{"app":"com.apple.Terminal"}]"#).widgets
+    let docked = DockedApps(sample: widgets, open: ["com.apple.Notes"], revealed: ["com.apple.Terminal"])
+    #expect(docked.listDockedApps().map(\.id).sorted() == ["dock/com.apple.Notes", "dock/com.apple.Terminal"])
+    #expect(docked.isRevealed("dock/com.apple.Terminal") && !docked.isRevealed("dock/com.apple.Notes"))
+    #expect(docked.isOpen(DockedAppSettings(app: "com.apple.Notes")) && docked.isOpen(DockedAppSettings(app: "com.apple.Terminal")))
+    #expect(!docked.isOpen(DockedAppSettings(app: "com.apple.iCal")))
+}
+
+@Test func aWindowDraggedOntoTheDockedAppsDocksItsApp() {
+    var machine = WindowDockStateMachine()
+    #expect(machine.handle(.pressed).isEmpty)
+    #expect(machine.handle(.dragStarted(slack)).isEmpty)
+    #expect(machine.watchesWindow)
+    #expect(machine.handle(.windowFrame(slack.frame)).isEmpty)
+    #expect(machine.handle(.windowFrame(slack.frame.offsetBy(dx: 12, dy: -30))) == [.show(over: nil)])
+    #expect(!machine.watchesWindow)
+    #expect(machine.handle(.pointer(over: nil)).isEmpty)
+    #expect(machine.handle(.pointer(over: "dock")) == [.show(over: "dock")])
+    #expect(machine.handle(.pointer(over: "dock")).isEmpty)
+    #expect(machine.handle(.released) == [.hide, .dock(slack, into: "dock")])
+    #expect(machine.mode == .idle)
+}
+
+@Test func aWindowReleasedAwayFromTheDockedAppsStaysWhereItIs() {
+    var machine = WindowDockStateMachine()
+    _ = machine.handle(.pressed)
+    _ = machine.handle(.dragStarted(slack))
+    _ = machine.handle(.windowFrame(slack.frame.offsetBy(dx: 0, dy: -40)))
+    _ = machine.handle(.pointer(over: "dock"))
+    #expect(machine.handle(.pointer(over: nil)) == [.show(over: nil)])
+    #expect(machine.handle(.released) == [.hide])
+}
+
+@Test func aResizeADragInsideAWindowOrOneOverNoWindowNeverDocksAnything() {
+    var resizing = WindowDockStateMachine()
+    _ = resizing.handle(.pressed)
+    _ = resizing.handle(.dragStarted(slack))
+    let wider = CGRect(x: 280, y: 200, width: 820, height: 600)
+    #expect(resizing.handle(.windowFrame(wider)).isEmpty)
+    #expect(resizing.mode == .ignoring)
+    #expect(resizing.handle(.windowFrame(slack.frame.offsetBy(dx: 0, dy: -40))).isEmpty)
+    #expect(resizing.handle(.pointer(over: "dock")).isEmpty)
+    #expect(resizing.handle(.released).isEmpty)
+
+    var selecting = WindowDockStateMachine()
+    _ = selecting.handle(.pressed)
+    _ = selecting.handle(.dragStarted(slack))
+    _ = selecting.handle(.windowFrame(slack.frame))
+    _ = selecting.handle(.pointer(over: "dock"))
+    #expect(selecting.handle(.released).isEmpty)
+
+    var desktop = WindowDockStateMachine()
+    _ = desktop.handle(.pressed)
+    #expect(desktop.handle(.dragStarted(nil)).isEmpty)
+    #expect(desktop.mode == .ignoring)
+    #expect(desktop.handle(.released).isEmpty)
+
+    var closed = WindowDockStateMachine()
+    _ = closed.handle(.pressed)
+    _ = closed.handle(.dragStarted(slack))
+    #expect(closed.handle(.windowFrame(nil)).isEmpty)
+    #expect(closed.mode == .ignoring)
+}
+
+@Test func aNewPressHidesADragThatNeverSawTheMouseComeUp() {
+    var machine = WindowDockStateMachine()
+    _ = machine.handle(.pressed)
+    _ = machine.handle(.dragStarted(slack))
+    _ = machine.handle(.windowFrame(slack.frame.offsetBy(dx: 0, dy: -40)))
+    #expect(machine.handle(.pressed) == [.hide])
+    #expect(machine.handle(.dragStarted(slack)).isEmpty)
+    #expect(machine.handle(.dragStarted(nil)).isEmpty)
+    #expect(machine.mode == .watching(slack))
+}
+
+@Test func theWindowUnderThePointerIsTheFrontmostOrdinaryOneOfAnotherApp() {
+    func window(_ id: Int, pid: Int32, layer: Int = 0, alpha: Double = 1, frame: CGRect) -> [String: Any] {
+        [kCGWindowNumber as String: id, kCGWindowOwnerPID as String: pid, kCGWindowLayer as String: layer,
+         kCGWindowAlpha as String: alpha, kCGWindowBounds as String: frame.dictionaryRepresentation]
+    }
+    let list = [
+        window(1, pid: 10, layer: 25, frame: CGRect(x: 0, y: 0, width: 1512, height: 34)),
+        window(2, pid: 11, alpha: 0, frame: CGRect(x: 0, y: 0, width: 1512, height: 982)),
+        window(3, pid: 12, frame: CGRect(x: 100, y: 100, width: 400, height: 300)),
+        window(4, pid: 13, frame: CGRect(x: 0, y: 0, width: 1000, height: 900)),
+    ]
+    #expect(DockStation.window(at: CGPoint(x: 200, y: 150), in: list, excluding: 99)
+        == WindowDockStateMachine.Window(id: 3, pid: 12, frame: CGRect(x: 100, y: 100, width: 400, height: 300)))
+    #expect(DockStation.window(at: CGPoint(x: 800, y: 600), in: list, excluding: 99)?.id == 4)
+    #expect(DockStation.window(at: CGPoint(x: 200, y: 150), in: list, excluding: 12) == nil)
+    #expect(DockStation.window(at: CGPoint(x: 1200, y: 950), in: list, excluding: 99) == nil)
+}
+
+@Test func dockingAddsAnAppAtTheEndOnceAndUndockingRemovesIt() throws {
+    let apps = [DockedAppSettings(app: "com.apple.Notes", width: 800, tuckOnEscape: true, placement: .center)]
+    let added = try #require(DockStationEdits.adding("com.tinyspeck.slackmacgap", to: apps))
+    #expect(added.map(\.app) == ["com.apple.Notes", "com.tinyspeck.slackmacgap"])
+    #expect(DockStationEdits.adding("com.apple.Notes", to: apps) == nil)
+    #expect(DockStationEdits.removing("com.apple.Notes", from: added).map(\.app) == ["com.tinyspeck.slackmacgap"])
+    let edit = DockStationEdits.edit(station: "dock", apps: added)
+    #expect(edit.action == .set && edit.id == "dock")
+    #expect(edit.properties == ["apps": .array([
+        .object(["app": .string("com.apple.Notes"), "width": .number(800), "tuckOnEscape": .bool(true), "placement": .string("center")]),
+        .object(["app": .string("com.tinyspeck.slackmacgap")]),
+    ])])
+    // What the edit writes reads back as the same apps.
+    let written = try JSONEncoder().encode(edit.properties!["apps"]!)
+    let readBack = try docked(#","apps":"# + String(decoding: written, as: UTF8.self)).widgets[0].dockedApps
+    #expect(readBack == added)
+}

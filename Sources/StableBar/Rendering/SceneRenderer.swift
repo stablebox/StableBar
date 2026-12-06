@@ -64,6 +64,9 @@ enum SceneRenderer {
         AudioMixer.shared = AudioMixer(sample: scene.mixer?.state ?? MixerState(), rewind: scene.mixer?.rewind ?? [:],
                                        replay: scene.mixer?.replay.map { ($0.app, $0.seconds, $0.elapsed) })
         QuickToggles.shared = quickToggles(scene.quickToggles)
+        DockedApps.shared = DockedApps(sample: configuration.widgets, open: Set(scene.dock?.open ?? []), revealed: Set(scene.dock?.revealed ?? []))
+        DockStation.shared = DockStation(sampleDragging: scene.dock?.dragging ?? false, hovered: scene.dock?.hovered,
+                                         justDocked: scene.dock?.justDocked)
         // The Sound details read their providers by name, and a provider no widget shows, such as the microphone behind
         // them, takes its sample by name.
         store.widgetScripts.providers = providers

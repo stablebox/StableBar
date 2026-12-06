@@ -509,8 +509,9 @@ enum WidgetContent: Equatable, Sendable {
     case clock(format: String)
     case text(String)
     case script(command: String, interval: Double?)
-    /// A real app whose window slides out under the widget's pill.
-    case dockedApp(DockedAppSettings)
+    /// Real apps, each drawn as its icon in a station set into the bar, whose windows slide out under their icon. The
+    /// station takes windows dragged onto it.
+    case dockedApp(apps: [DockedAppSettings])
 }
 
 enum AppMenuDisplayMode: String, Decodable, Sendable {
@@ -570,7 +571,7 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
         case id, role, position, type, icon, tooltip, onClick, open, menu, popup, popupName, style, format, text, command, interval
         case display, layout, hoverLayout, overlay, animation, workspace, events, environment, timeout, actions, enabled, provider, group, priority, overflow, rules, transition
         case expandOnHover, displayMode, openOnHover, rightClickInMenuBar, shown, hidden, tiles, details, hideWhenIdle, timeZone, click, background, popupBackground, tooltipBackground
-        case dock
+        case dock, apps
     }
 
     var group: String? { ownGroup ?? joinedGroup }
@@ -667,9 +668,16 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
             }
             content = .script(command: try values.decode(String.self, forKey: .command), interval: interval)
         case "dockedApp":
-            var settings = try values.decode(DockedAppSettings.self, forKey: .dock)
-            settings.label = try values.decodeIfPresent(String.self, forKey: .text)
-            content = .dockedApp(settings)
+            if values.contains(.dock), values.contains(.apps) {
+                throw DecodingError.dataCorruptedError(forKey: .dock, in: values, debugDescription: "List the apps in apps, without dock.")
+            }
+            // `dock`, the earlier form, names one app.
+            let apps = try values.decodeIfPresent(DockedAppSettings.self, forKey: .dock).map { [$0] }
+                ?? values.decodeIfPresent([DockedAppSettings].self, forKey: .apps) ?? []
+            if Set(apps.map(\.app)).count != apps.count {
+                throw DecodingError.dataCorruptedError(forKey: .apps, in: values, debugDescription: "Dock each app once.")
+            }
+            content = .dockedApp(apps: apps)
         case let type: content = .provider(type)
         }
         if !rules.isEmpty {

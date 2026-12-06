@@ -31,6 +31,18 @@
       "type": "object",
       "additionalProperties": { "type": "array", "items": { "type": "number" } }
     },
+    "dock": {
+      "description": "The docked apps that are open and whose window is out, by bundle ID, and a window dragged toward them.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "open": {"type": "array", "items": {"type": "string"}, "description": "Docked apps that are open, with their window tucked away."},
+        "revealed": {"type": "array", "items": {"type": "string"}, "description": "Docked apps whose window is out."},
+        "dragging": {"type": "boolean", "description": "Another app's window is being dragged toward the docked apps."},
+        "hovered": {"type": "string", "description": "The dockedApp widget under the dragged window's pointer, by widget ID."},
+        "justDocked": {"type": "string", "description": "The entry ID, widget/app, of an app just docked, which its icon greets."}
+      }
+    },
     "mixer": {
       "description": "The Sound details' mixer, as on a Mac where these regular apps talk to CoreAudio, with System Audio Recording allowed.",
       "type": "object",

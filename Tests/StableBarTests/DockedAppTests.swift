@@ -103,16 +103,16 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
 private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)
 
 @Test func theWindowHangsUnderItsPillWithinTheScreen() {
-    let frame = DockedAppLayout.frame(for: notes, pill: CGRect(x: 700, y: 912, width: 40, height: 32), edge: .below(912), visible: screen)
+    let frame = DockedAppLayout.frame(for: notes, icon: CGRect(x: 700, y: 912, width: 40, height: 32), edge: .below(912), visible: screen)
     #expect(frame == CGRect(x: 270, y: 340, width: 900, height: 566))
-    let atEdge = DockedAppLayout.frame(for: notes, pill: CGRect(x: 1_480, y: 912, width: 30, height: 32), edge: .below(912), visible: screen)
+    let atEdge = DockedAppLayout.frame(for: notes, icon: CGRect(x: 1_480, y: 912, width: 30, height: 32), edge: .below(912), visible: screen)
     #expect(atEdge.maxX == screen.maxX - DockedAppLayout.gap)
     #expect(atEdge.maxY == 912 - DockedAppLayout.gap)
 }
 
 @Test func aCenteredWindowIgnoresItsPillAndASizeTooLargeShrinks() {
     let settings = DockedAppSettings(app: "com.apple.Notes", width: 3_000, height: 3_000, placement: .center)
-    let frame = DockedAppLayout.frame(for: settings, pill: CGRect(x: 10, y: 912, width: 30, height: 32), edge: .below(912), visible: screen)
+    let frame = DockedAppLayout.frame(for: settings, icon: CGRect(x: 10, y: 912, width: 30, height: 32), edge: .below(912), visible: screen)
     #expect(frame.width == screen.width - 2 * DockedAppLayout.gap)
     #expect(frame.minY == screen.minY + DockedAppLayout.gap)
     #expect(frame.maxY == 912 - DockedAppLayout.gap)
@@ -120,7 +120,7 @@ private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)
 
 @Test func aBarAtTheBottomPutsTheWindowAboveIt() {
     let settings = DockedAppSettings(app: "com.apple.Notes", width: 600, height: 400)
-    let frame = DockedAppLayout.frame(for: settings, pill: CGRect(x: 700, y: 0, width: 40, height: 32), edge: .above(32), visible: screen)
+    let frame = DockedAppLayout.frame(for: settings, icon: CGRect(x: 700, y: 0, width: 40, height: 32), edge: .above(32), visible: screen)
     #expect(frame == CGRect(x: 420, y: 38, width: 600, height: 400))
 }
 
@@ -131,26 +131,23 @@ private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)
 
 // MARK: Configuration
 
-@Test func aDockedAppWidgetDecodesItsAppAndLabel() throws {
+@Test func aDockedAppDecodesHowItsWindowSlidesOut() throws {
     let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
-    {"widgets":[{"id":"notes","type":"dockedApp","position":"right","text":"Scratch",
-                 "dock":{"app":"com.apple.Notes","width":800,"autoTuck":false,"placement":"center"}}]}
+    {"widgets":[{"id":"notes","type":"dockedApp","position":"right",
+                 "apps":[{"app":"com.apple.Notes","width":800,"autoTuck":false,"placement":"center"}]}]}
     """#.utf8))
-    let settings = try #require(configuration.widgets[0].dockedApp)
+    let settings = try #require(configuration.widgets[0].dockedApps?.first)
     #expect(settings.app == "com.apple.Notes")
     #expect(settings.width == 800 && settings.height == nil)
     #expect(!settings.autoTuck && !settings.tuckOnEscape)
     #expect(settings.placement == .center)
-    #expect(settings.label == "Scratch")
-    #expect(configuration.widgets[0].dockedAppLabel == "Scratch")
-    #expect(configuration.widgets[0].label(output: nil, activeApp: nil, date: .now).text == "Scratch")
 }
 
 @Test func aDockedAppNeedsAnAppAndASensibleSize() {
     for dock in [#"{}"#, #"{"app":"  "}"#, #"{"app":"com.apple.Notes","width":50}"#, #"{"app":"com.apple.Notes","color":"red"}"#,
                  #"{"app":"com.apple.Notes","placement":"left"}"#] {
         #expect(throws: (any Error).self, "\(dock)") {
-            try JSONDecoder().decode(Configuration.self, from: Data(#"{"widgets":[{"id":"d","type":"dockedApp","position":"right","dock":\#(dock)}]}"#.utf8))
+            try JSONDecoder().decode(Configuration.self, from: Data(#"{"widgets":[{"id":"d","type":"dockedApp","position":"right","apps":[\#(dock)]}]}"#.utf8))
         }
     }
 }
@@ -168,7 +165,7 @@ private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)
     properties["position"] = .string("right")
     let document = ConfigurationValue.object(["widgets": .array([.object(properties)])])
     let configuration = try JSONDecoder().decode(Configuration.self, from: JSONEncoder().encode(document))
-    #expect(configuration.widgets[0].dockedApp?.app == "com.apple.Notes")
+    #expect(configuration.widgets[0].dockedApps == [])
 }
 
 @Test func theCommandLineTogglesRevealsAndTucksDockedApps() throws {
@@ -196,18 +193,21 @@ private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)
     try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
     try Data(#"{"id":"notes","name":"Notes","version":"1.0.0","entry":"config.json"}"#.utf8).write(to: source.appending(path: "package.json"))
     try Data(#"""
-    {"widgets":[{"id":"notes","type":"dockedApp","position":"right","dock":{"app":"/Applications/Tool.app"}}]}
+    {"widgets":[{"id":"notes","type":"dockedApp","position":"right","apps":[{"app":"/Applications/Tool.app"},{"app":"com.apple.Notes"}]},
+                {"id":"old","type":"dockedApp","position":"right","dock":{"app":"/Applications/Old.app"}}]}
     """#.utf8).write(to: source.appending(path: "config.json"))
     let store = WidgetPackageStore(directory: directory.appending(path: "packages"))
-    #expect(try store.inspect(source).commands == ["Opens app /Applications/Tool.app"])
+    #expect(try store.inspect(source).commands == ["Opens app /Applications/Old.app", "Opens app /Applications/Tool.app", "Opens app com.apple.Notes"])
 }
 
 @Test func aWidgetsPackageCannotDockAnApp() {
-    let document: [String: ConfigurationValue] = ["widgets": .array([.object([
-        "id": .string("notes"), "type": .string("dockedApp"), "position": .string("right"),
-        "dock": .object(["app": .string("com.apple.Notes")]),
-    ])])]
-    #expect(throws: WidgetPackageError.self) { try validateWidgetsDocument(document) }
+    for apps in ["dock": ConfigurationValue.object(["app": .string("com.apple.Notes")]),
+                 "apps": .array([.object(["app": .string("com.apple.Notes")])])] {
+        let document: [String: ConfigurationValue] = ["widgets": .array([.object([
+            "id": .string("notes"), "type": .string("dockedApp"), "position": .string("right"), apps.key: apps.value,
+        ])])]
+        #expect(throws: WidgetPackageError.self, "\(apps.key)") { try validateWidgetsDocument(document) }
+    }
 }
 
 @Test func aeroSpaceHandsOverTheWindowAccessibilityDocksFloatingOnTheScreensWorkspace() {

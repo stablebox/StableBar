@@ -1,0 +1,21 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      {
+        "id": "docked",
+        "type": "dockedApp",
+        "position": "notchLeft",
+        "apps": [
+          { "app": "com.apple.Notes" },
+          { "app": "com.apple.Terminal" },
+          { "app": "com.apple.iCal" }
+        ]
+      }
+    ]
+  },
+  "appearances": ["dark"],
+  "draw": "settings",
+  "widget": "docked",
+  "tab": "content"
+}

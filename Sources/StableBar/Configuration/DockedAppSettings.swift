@@ -1,9 +1,9 @@
 import Foundation
 
-/// A `dockedApp` widget's `dock`: the real app it docks under its pill, and how its window slides out.
+/// An app in a `dockedApp` widget's `apps`: the real app it docks, and how its window slides out under its icon.
 struct DockedAppSettings: Decodable, Equatable, Sendable {
     enum Placement: String, Decodable, Sendable, CaseIterable {
-        /// Under the pill, kept on its screen.
+        /// Under the app's icon, kept on its screen.
         case pill
         /// Centered under the bar.
         case center
@@ -19,8 +19,6 @@ struct DockedAppSettings: Decodable, Equatable, Sendable {
     /// Whether Escape tucks the window. Off by default, since apps such as Terminal use Escape.
     var tuckOnEscape = false
     var placement = Placement.pill
-    /// The pill's text, from the widget's `text`; without it, the app's name.
-    var label: String?
 
     enum CodingKeys: String, CodingKey, CaseIterable { case app, width, height, autoTuck, tuckOnEscape, placement }
 
@@ -55,4 +53,15 @@ struct DockedAppSettings: Decodable, Equatable, Sendable {
 
     /// Whether `app` is a path rather than a bundle ID.
     var isPath: Bool { app.contains("/") || app.hasSuffix(".app") }
+
+    /// The settings as a configuration file writes them, leaving out the defaults.
+    var configurationValue: ConfigurationValue {
+        var object: [String: ConfigurationValue] = [CodingKeys.app.stringValue: .string(app)]
+        if let width { object[CodingKeys.width.stringValue] = .number(width) }
+        if let height { object[CodingKeys.height.stringValue] = .number(height) }
+        if !autoTuck { object[CodingKeys.autoTuck.stringValue] = .bool(false) }
+        if tuckOnEscape { object[CodingKeys.tuckOnEscape.stringValue] = .bool(true) }
+        if placement != .pill { object[CodingKeys.placement.stringValue] = .string(placement.rawValue) }
+        return .object(object)
+    }
 }
