@@ -177,6 +177,32 @@ private func codeProfile(height: Int) -> String {
     #expect(store.configuration?.bar.height == 40)
 }
 
+/// A widget move finishes only for the profiles it was prepared for, even when the switch read the same files.
+@Test @MainActor func aWidgetMovePreparedForOtherProfilesDoesNotWrite() async throws {
+    let fixture = try ThemeGalleryFixture(#"""
+    {"widgets":[{"id":"a","type":"text","position":"left","text":"A"}],
+     "profiles":[{"name":"Code","when":{"app":"com.example.code"},"configuration":{"bar":{"margin":3}}}]}
+    """#)
+    defer { fixture.close() }
+    let store = BarStore(configurationURL: fixture.url, themesDirectory: fixture.themes, customizationSaveDelay: .zero)
+    defer { store.stop() }
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.mail"))
+    store.configurationStore.reloadConfiguration()
+    let setup = WidgetSetup(store: store)
+    let right = try #require(try await store.configurationStore.prepareWidgetMove("a", edits: setup.editsMoving("a", to: .right)))
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.notes"))
+    try store.configurationStore.writeWidgetMove(right)
+    #expect(store.configuration?.widgets.first?.position == .right)
+
+    let left = try #require(try await store.configurationStore.prepareWidgetMove("a", edits: setup.editsMoving("a", to: .left)))
+    store.configurationStore.refreshContext(ConfigurationContext(app: "com.example.code"))
+    let saved = try Data(contentsOf: fixture.url)
+    #expect(throws: CommandFailure.self) { try store.configurationStore.writeWidgetMove(left) }
+    #expect(try Data(contentsOf: fixture.url) == saved)
+    #expect(store.activeProfiles == ["Code"])
+    #expect(store.configuration?.widgets.first?.position == .right)
+}
+
 private let mailProfile = #"{"profiles":[{"name":"Mail","when":{"app":"com.example.mail"},"configuration":{"bar":{"height":32}}}]}"#
 
 /// A screen's own theme can bring a profile for an app that no shared profile names.

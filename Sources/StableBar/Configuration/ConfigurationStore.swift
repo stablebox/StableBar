@@ -201,6 +201,7 @@ final class ConfigurationStore {
         let configuration: Configuration
         let loader: ConfigurationLoader
         let generation: Int
+        let context: ConfigurationContext
     }
 
     func prepareWidgetMove(_ id: String, edits: [ConfigurationEdit]) async throws -> PreparedWidgetMove? {
@@ -208,18 +209,22 @@ final class ConfigurationStore {
         let editing = configurationEditing
         let widgets = store.configuration!.widgets
         let generation = configurationWatcher.generation
+        let context = context
         return try await Task.detached(priority: .userInitiated) { () throws -> PreparedWidgetMove? in
             try editing.requireSavedWidget(id, widgets: widgets)
             guard !edits.isEmpty else { return nil }
             let before = try Data(contentsOf: editing.configurationURL)
             let after = try editing.customizationData(edits, editing: before)
             let (configuration, loader) = try editing.configurationReplayingSession(over: after)
-            return PreparedWidgetMove(before: before, after: after, configuration: configuration, loader: loader, generation: generation)
+            return PreparedWidgetMove(before: before, after: after, configuration: configuration, loader: loader, generation: generation,
+                                      context: context)
         }.value
     }
 
     func writeWidgetMove(_ prepared: PreparedWidgetMove) throws {
-        guard configurationWatcher.generation == prepared.generation else {
+        // A switch to other profiles that reads the same files keeps the watcher, so check the profiles too.
+        guard configurationWatcher.generation == prepared.generation,
+              !prepared.loader.profilesMayChange(from: prepared.context, to: context) else {
             throw CommandFailure(message: "The configuration changed. Try your move again.")
         }
         try writeCustomization(prepared.after, replacing: prepared.before, configuration: prepared.configuration, loader: prepared.loader)
