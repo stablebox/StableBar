@@ -62,14 +62,18 @@ final class AppWatcher: NSObject {
         let returning = behindPrompt != nil && front == behindPrompt
         behindPrompt = nil
         activeApp = front
-        if returning, let name = refreshAfterPrompt { refreshContext(announcing: name) }
+        if returning, let name = refreshAfterPrompt { scheduleRefresh(announcing: name) }
         guard !returning else { return }
         if let screen = NSScreen.main { activeDisplayID = BarDisplay(screen: screen).id }
         store.popup.close()
+        scheduleRefresh(announcing: activeApp?.localizedName ?? "Desktop")
+    }
+
+    /// Refreshes the context for the front app `name` once no docked app is moving, in place of any refresh waiting.
+    private func scheduleRefresh(announcing name: String) {
         contextRefresh?.cancel()
         contextRefresh = nil
         refreshAfterPrompt = nil
-        let name = activeApp?.localizedName ?? "Desktop"
         if DockedApps.shared.isMoving {
             contextRefresh = Self.whenStill(moving: { DockedApps.shared.isMoving }) { [weak self] in self?.refreshContext(announcing: name) }
         } else {
