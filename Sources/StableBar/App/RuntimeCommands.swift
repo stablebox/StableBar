@@ -71,11 +71,30 @@ extension BarStore {
         case .trigger:
             guard let event = request.id else { throw CommandFailure(message: "Trigger requires an event name.") }
             widgetScripts.refreshScripts(for: event, environment: withoutShellVariables(request.environment ?? [:]))
+        case .dock: return try dock(request)
         case .query: break
         // AppDelegate, which owns the bar's windows, hides or shows them before passing these on.
         case .hide, .show, .toggle: break
         }
         return try snapshot(id: request.action == .query ? request.id : nil)
+    }
+
+    /// Toggles, reveals or tucks a docked app, or tucks them all, and lists the docked apps.
+    private func dock(_ request: RuntimeRequest) throws -> ConfigurationValue {
+        let docked = DockedApps.shared
+        if let id = request.id {
+            guard docked.machines[id] != nil else { throw CommandFailure(message: "Unknown docked app: \(id).") }
+            switch request.mode {
+            case "reveal": docked.reveal(id)
+            case "tuck": docked.tuck(id)
+            default: docked.toggle(id)
+            }
+        } else if request.mode == "tuck" {
+            docked.tuckAll()
+        }
+        return .object(["dockedApps": .array(docked.listDockedApps().map { app in
+            .object(["id": .string(app.id), "name": .string(app.name), "app": .string(app.app), "revealed": .bool(app.revealed)])
+        })])
     }
 
     func snapshot(id: String? = nil) throws -> ConfigurationValue {

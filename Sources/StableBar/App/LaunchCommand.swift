@@ -43,6 +43,7 @@ enum LaunchCommand {
            StableBar [--config PATH] --popup ID --open [--duration SECONDS] | --popup [ID] --close
            StableBar [--config PATH] --status | --quit
            StableBar [--config PATH] --hide | --show | --toggle
+           StableBar [--config PATH] --dock [ID] [--reveal | --tuck]
            StableBar [--config PATH] --packages | --inspect-package PATH | --install-package PATH|ID [--source SOURCE]
            StableBar --build-source PACKAGES OUT [--previous FILE] [--url URL --name NAME]
            StableBar [--config PATH] --enable-package ID VERSION [--persist]
@@ -120,6 +121,14 @@ enum LaunchCommand {
             self = .control(url, RuntimeRequest(action: .show))
         case "--toggle" where arguments.count == 1:
             self = .control(url, RuntimeRequest(action: .toggle))
+        case "--dock" where arguments.count <= 3:
+            var rest = Array(arguments.dropFirst())
+            let mode = rest.last.flatMap { ["--reveal": "reveal", "--tuck": "tuck"][$0] }
+            if mode != nil { rest.removeLast() }
+            guard rest.count <= 1, !(rest.first?.hasPrefix("--") ?? false), mode != "reveal" || !rest.isEmpty else {
+                throw CommandFailure(message: Self.usage)
+            }
+            self = .control(url, RuntimeRequest(action: .dock, id: rest.first, mode: mode))
         case "--packages" where arguments.count == 1:
             self = .packages(url, "list", nil)
         case "--inspect-package" where arguments.count == 2:

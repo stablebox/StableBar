@@ -334,6 +334,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             updatePanels()
             systemContext?.watch(store.profiles.filter(\.enabled))
             AudioMixer.shared.configure(store.configuration?.audio ?? AudioConfiguration())
+            FeedbackToast.shared.store = store
+            DockedApps.shared.store = store
+            DockedApps.shared.configure(store.configuration?.widgets ?? [])
         }
         store.onWindowRequest = { [weak self] request in
             switch request {

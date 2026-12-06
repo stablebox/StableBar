@@ -2,7 +2,10 @@ import Foundation
 import CryptoKit
 
 struct RuntimeRequest: Codable {
-    enum Action: String, Codable { case query, batch, reset, refresh, popup, openPopup, closePopup, focus, trigger, reload, customize, uninstallPackage, report, status, quit, hide, show, toggle }
+    enum Action: String, Codable {
+        case query, batch, reset, refresh, popup, openPopup, closePopup, focus, trigger, reload, customize, uninstallPackage, report, status, quit, hide, show, toggle
+        case dock
+    }
     let action: Action
     var id: String?
     var version: String?
@@ -11,6 +14,8 @@ struct RuntimeRequest: Codable {
     var environment: [String: String]?
     /// Seconds an `openPopup` stays open.
     var duration: Double?
+    /// What a `dock` request does: `reveal`, `tuck`, or toggle without one.
+    var mode: String?
 }
 
 /// The command line exits with status 3 for it, so a script can tell it from a refused command.

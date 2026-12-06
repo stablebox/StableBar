@@ -1,0 +1,162 @@
+import Foundation
+
+/// Where a docked app's window slides out: the display, and its frame there in AppKit's coordinates.
+struct DockedAppPlacement: Equatable, Sendable {
+    let display: Int
+    let frame: CGRect
+}
+
+/// Whether a docked app's real window is out under its pill or tucked away. A click on the pill, the command line or
+/// the command palette toggles it; it tucks once another app comes to the front when `autoTuck` is on, on Escape when
+/// `tuckOnEscape` is, when its display goes and when something such as Autopilot's screen-share shield forces it. Its
+/// owner, `DockedApps`, launches the app, moves its window and hides it.
+struct DockedAppStateMachine: StateMachine, Equatable {
+    enum Mode: Equatable, Sendable {
+        case tucked
+        /// Launching the app and moving its window to the placement.
+        case revealing(DockedAppPlacement)
+        case revealed(DockedAppPlacement)
+        case tucking
+    }
+
+    enum Event: Equatable {
+        case toggle(DockedAppPlacement)
+        case reveal(DockedAppPlacement)
+        case tuck
+        /// Tucks whatever `autoTuck` says, such as for a screen share.
+        case forceTuck
+        case revealFinished(succeeded: Bool)
+        case tuckFinished
+        /// An app came to the front: the docked app itself, or another.
+        case appActivated(isDockedApp: Bool)
+        case escape
+        /// The displays connected now.
+        case displaysChanged(Set<Int>)
+        /// The app quit, which took its window.
+        case appTerminated
+        case configure(DockedAppSettings)
+    }
+
+    enum Effect: Equatable {
+        /// Launches the app if needed, moves its window to the placement and brings it to the front.
+        case reveal(DockedAppPlacement)
+        /// Hides `settings`'s app; `immediate` skips any tuck glide, such as for a screen share or retargeting.
+        case tuck(DockedAppSettings, immediate: Bool)
+    }
+
+    private(set) var mode = Mode.tucked
+    private(set) var settings: DockedAppSettings
+
+    init(settings: DockedAppSettings) {
+        self.settings = settings
+    }
+
+    var isOut: Bool {
+        switch mode {
+        case .revealing, .revealed: true
+        case .tucked, .tucking: false
+        }
+    }
+
+    var placement: DockedAppPlacement? {
+        switch mode {
+        case let .revealing(placement), let .revealed(placement): placement
+        case .tucked, .tucking: nil
+        }
+    }
+
+    mutating func handle(_ event: Event) -> [Effect] {
+        switch event {
+        case let .toggle(placement):
+            return isOut ? tuck() : reveal(placement)
+        case let .reveal(placement):
+            switch mode {
+            case .revealing: return []
+            case let .revealed(current) where current == placement: return []
+            default: return reveal(placement)
+            }
+        case .tuck:
+            return tuck(immediate: false)
+        case .forceTuck:
+            return tuck(immediate: true)
+        case let .revealFinished(succeeded):
+            guard case let .revealing(placement) = mode else { return [] }
+            mode = succeeded ? .revealed(placement) : .tucked
+            return []
+        case .tuckFinished:
+            if mode == .tucking { mode = .tucked }
+            return []
+        case let .appActivated(isDockedApp):
+            guard !isDockedApp, settings.autoTuck, case .revealed = mode else { return [] }
+            return tuck()
+        case .escape:
+            guard settings.tuckOnEscape, case .revealed = mode else { return [] }
+            return tuck()
+        case let .displaysChanged(displays):
+            guard let placement, !displays.contains(placement.display) else { return [] }
+            return tuck()
+        case .appTerminated:
+            mode = .tucked
+            return []
+        case let .configure(settings):
+            let retargeted = isOut && (settings.app != self.settings.app || settings.isPath != self.settings.isPath)
+            let previous = self.settings
+            self.settings = settings
+            if retargeted {
+                mode = .tucking
+                return [.tuck(previous, immediate: true)]
+            }
+            return []
+        }
+    }
+
+    private mutating func reveal(_ placement: DockedAppPlacement) -> [Effect] {
+        mode = .revealing(placement)
+        return [.reveal(placement)]
+    }
+
+    private mutating func tuck(immediate: Bool = false) -> [Effect] {
+        guard isOut else { return [] }
+        mode = .tucking
+        return [.tuck(settings, immediate: immediate)]
+    }
+}
+
+/// Where a docked window goes, in AppKit's coordinates, with the origin at the bottom left.
+enum DockedAppLayout {
+    /// The gap between the bar and the window, and between the window and the screen's edges.
+    static let gap: CGFloat = 6
+    static let defaultWidth: CGFloat = 900
+
+    /// The bar's edge the window hangs from: below a bar at the top, above one at the bottom.
+    enum Edge: Equatable, Sendable {
+        /// A bar at the top, whose bottom is at this height.
+        case below(CGFloat)
+        /// A bar at the bottom, whose top is at this height.
+        case above(CGFloat)
+    }
+
+    /// The window's frame for `settings`, under `pill` when it's known and placed there, on a screen whose visible area
+    /// is `visible`.
+    static func frame(for settings: DockedAppSettings, pill: CGRect?, edge: Edge, visible: CGRect) -> CGRect {
+        let room: CGFloat = switch edge {
+        case let .below(barBottom): barBottom - gap - (visible.minY + gap)
+        case let .above(barTop): visible.maxY - gap - (barTop + gap)
+        }
+        let width = min(settings.width.map { CGFloat($0) } ?? defaultWidth, visible.width - 2 * gap)
+        let height = max(min(settings.height.map { CGFloat($0) } ?? (visible.height * 0.6).rounded(), room), 1)
+        let center = settings.placement == .pill ? pill?.midX ?? visible.midX : visible.midX
+        let x = min(max(center - width / 2, visible.minX + gap), visible.maxX - gap - width)
+        let y: CGFloat = switch edge {
+        case let .below(barBottom): barBottom - gap - height
+        case let .above(barTop): barTop + gap
+        }
+        return CGRect(x: x.rounded(), y: y.rounded(), width: width.rounded(), height: height.rounded())
+    }
+
+    /// `frame` in the coordinates Accessibility moves windows in, with the origin at the top left of the main screen,
+    /// whose height is `mainHeight`.
+    static func accessibilityFrame(_ frame: CGRect, mainHeight: CGFloat) -> CGRect {
+        CGRect(x: frame.minX, y: mainHeight - frame.maxY, width: frame.width, height: frame.height)
+    }
+}

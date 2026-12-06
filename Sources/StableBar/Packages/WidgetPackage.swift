@@ -768,7 +768,8 @@ private func rejectCommandKeys(_ value: ConfigurationValue) throws {
     switch value {
     case let .object(object):
         for key in object.keys.sorted() {
-            guard !(commandKeys + ["onClickField", "environment"]).contains(key) else { throw WidgetPackageError.widgetsCommand(key) }
+            // A docked app launches a program, so like a command it needs a package whose install asks first.
+            guard !(commandKeys + ["onClickField", "environment", "dock"]).contains(key) else { throw WidgetPackageError.widgetsCommand(key) }
             try rejectCommandKeys(object[key]!)
         }
     case let .array(array): try array.forEach(rejectCommandKeys)
@@ -885,6 +886,8 @@ private func packageCommands(_ value: ConfigurationValue) -> [String] {
             if commandKeys.contains(key),
                case let .string(command) = value { return [command] }
             if key == "onClickField", case let .string(field) = value { return ["Command from field \"\(field)\""] }
+            // A docked app's pill launches the app it names, which can be any program on disk.
+            if key == "dock", case let .object(dock) = value, case let .string(app) = dock["app"] { return ["Opens app \(app)"] }
             return packageCommands(value)
         }
     case let .array(array): return array.flatMap(packageCommands)

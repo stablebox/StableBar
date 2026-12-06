@@ -1,0 +1,233 @@
+import Foundation
+@testable import StableBar
+import Testing
+
+private let notes = DockedAppSettings(app: "com.apple.Notes")
+private let here = DockedAppPlacement(display: 1, frame: CGRect(x: 100, y: 200, width: 900, height: 600))
+private let there = DockedAppPlacement(display: 2, frame: CGRect(x: 2_000, y: 200, width: 900, height: 600))
+
+private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMachine {
+    var machine = DockedAppStateMachine(settings: settings)
+    _ = machine.handle(.toggle(here))
+    _ = machine.handle(.revealFinished(succeeded: true))
+    return machine
+}
+
+@Test func aClickSlidesTheAppOutAndAnotherTucksItAway() {
+    var machine = DockedAppStateMachine(settings: notes)
+    #expect(machine.handle(.toggle(here)) == [.reveal(here)])
+    #expect(machine.mode == .revealing(here))
+    #expect(machine.isOut)
+    #expect(machine.handle(.revealFinished(succeeded: true)).isEmpty)
+    #expect(machine.mode == .revealed(here))
+    #expect(machine.handle(.toggle(here)) == [.tuck(notes, immediate: false)])
+    #expect(machine.mode == .tucking)
+    #expect(!machine.isOut)
+    #expect(machine.handle(.tuckFinished).isEmpty)
+    #expect(machine.mode == .tucked)
+}
+
+@Test func aClickWhileItSlidesOutTucksItAndOneWhileItTucksSlidesItOut() {
+    var machine = DockedAppStateMachine(settings: notes)
+    _ = machine.handle(.toggle(here))
+    #expect(machine.handle(.toggle(here)) == [.tuck(notes, immediate: false)])
+    #expect(machine.handle(.revealFinished(succeeded: true)).isEmpty)
+    #expect(machine.mode == .tucking)
+    #expect(machine.handle(.toggle(here)) == [.reveal(here)])
+}
+
+@Test func aRevealThatFailsLeavesTheAppTucked() {
+    var machine = DockedAppStateMachine(settings: notes)
+    _ = machine.handle(.reveal(here))
+    #expect(machine.handle(.revealFinished(succeeded: false)).isEmpty)
+    #expect(machine.mode == .tucked)
+}
+
+@Test func revealingAgainMovesTheWindowOnlyWhenItGoesElsewhere() {
+    var machine = revealed()
+    #expect(machine.handle(.reveal(here)).isEmpty)
+    #expect(machine.handle(.reveal(there)) == [.reveal(there)])
+    #expect(machine.handle(.reveal(here)).isEmpty)
+    #expect(machine.mode == .revealing(there))
+}
+
+@Test func anotherAppInFrontTucksTheAppUnlessAutoTuckIsOff() {
+    var machine = revealed()
+    #expect(machine.handle(.appActivated(isDockedApp: true)).isEmpty)
+    #expect(machine.handle(.appActivated(isDockedApp: false)) == [.tuck(notes, immediate: false)])
+    let keptSettings = DockedAppSettings(app: "com.apple.Notes", autoTuck: false)
+    var kept = revealed(keptSettings)
+    #expect(kept.handle(.appActivated(isDockedApp: false)).isEmpty)
+    #expect(kept.mode == .revealed(here))
+    #expect(kept.handle(.forceTuck) == [.tuck(keptSettings, immediate: true)])
+}
+
+@Test func escapeTucksOnlyWhenAsked() {
+    var machine = revealed()
+    #expect(machine.handle(.escape).isEmpty)
+    let escapeSettings = DockedAppSettings(app: "com.apple.Notes", tuckOnEscape: true)
+    var escaping = revealed(escapeSettings)
+    #expect(escaping.handle(.escape) == [.tuck(escapeSettings, immediate: false)])
+}
+
+@Test func theAppTucksWhenItsDisplayGoes() {
+    var machine = revealed()
+    #expect(machine.handle(.displaysChanged([1, 2])).isEmpty)
+    #expect(machine.handle(.displaysChanged([2])) == [.tuck(notes, immediate: false)])
+}
+
+@Test func anAppThatQuitsIsTuckedWithoutHidingIt() {
+    var machine = revealed()
+    #expect(machine.handle(.appTerminated).isEmpty)
+    #expect(machine.mode == .tucked)
+    #expect(machine.handle(.tuck).isEmpty)
+    #expect(machine.handle(.forceTuck).isEmpty)
+}
+
+@Test func newSettingsApplyToTheNextFocusChange() {
+    var machine = revealed()
+    #expect(machine.handle(.configure(DockedAppSettings(app: "com.apple.Notes", autoTuck: false))).isEmpty)
+    #expect(machine.handle(.appActivated(isDockedApp: false)).isEmpty)
+}
+
+@Test func retargetingARevealedWidgetTucksTheOldAppImmediately() {
+    var machine = revealed(notes)
+    let terminal = DockedAppSettings(app: "com.apple.Terminal")
+    #expect(machine.handle(.configure(terminal)) == [.tuck(notes, immediate: true)])
+    #expect(machine.mode == .tucking)
+    #expect(machine.settings == terminal)
+}
+
+// MARK: Layout
+
+private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)
+
+@Test func theWindowHangsUnderItsPillWithinTheScreen() {
+    let frame = DockedAppLayout.frame(for: notes, pill: CGRect(x: 700, y: 912, width: 40, height: 32), edge: .below(912), visible: screen)
+    #expect(frame == CGRect(x: 270, y: 340, width: 900, height: 566))
+    let atEdge = DockedAppLayout.frame(for: notes, pill: CGRect(x: 1_480, y: 912, width: 30, height: 32), edge: .below(912), visible: screen)
+    #expect(atEdge.maxX == screen.maxX - DockedAppLayout.gap)
+    #expect(atEdge.maxY == 912 - DockedAppLayout.gap)
+}
+
+@Test func aCenteredWindowIgnoresItsPillAndASizeTooLargeShrinks() {
+    let settings = DockedAppSettings(app: "com.apple.Notes", width: 3_000, height: 3_000, placement: .center)
+    let frame = DockedAppLayout.frame(for: settings, pill: CGRect(x: 10, y: 912, width: 30, height: 32), edge: .below(912), visible: screen)
+    #expect(frame.width == screen.width - 2 * DockedAppLayout.gap)
+    #expect(frame.minY == screen.minY + DockedAppLayout.gap)
+    #expect(frame.maxY == 912 - DockedAppLayout.gap)
+}
+
+@Test func aBarAtTheBottomPutsTheWindowAboveIt() {
+    let settings = DockedAppSettings(app: "com.apple.Notes", width: 600, height: 400)
+    let frame = DockedAppLayout.frame(for: settings, pill: CGRect(x: 700, y: 0, width: 40, height: 32), edge: .above(32), visible: screen)
+    #expect(frame == CGRect(x: 420, y: 38, width: 600, height: 400))
+}
+
+@Test func accessibilityCountsFromTheTopOfTheMainScreen() {
+    #expect(DockedAppLayout.accessibilityFrame(CGRect(x: 10, y: 100, width: 300, height: 200), mainHeight: 944)
+            == CGRect(x: 10, y: 644, width: 300, height: 200))
+}
+
+// MARK: Configuration
+
+@Test func aDockedAppWidgetDecodesItsAppAndLabel() throws {
+    let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
+    {"widgets":[{"id":"notes","type":"dockedApp","position":"right","text":"Scratch",
+                 "dock":{"app":"com.apple.Notes","width":800,"autoTuck":false,"placement":"center"}}]}
+    """#.utf8))
+    let settings = try #require(configuration.widgets[0].dockedApp)
+    #expect(settings.app == "com.apple.Notes")
+    #expect(settings.width == 800 && settings.height == nil)
+    #expect(!settings.autoTuck && !settings.tuckOnEscape)
+    #expect(settings.placement == .center)
+    #expect(settings.label == "Scratch")
+    #expect(configuration.widgets[0].dockedAppLabel == "Scratch")
+    #expect(configuration.widgets[0].label(output: nil, activeApp: nil, date: .now).text == "Scratch")
+}
+
+@Test func aDockedAppNeedsAnAppAndASensibleSize() {
+    for dock in [#"{}"#, #"{"app":"  "}"#, #"{"app":"com.apple.Notes","width":50}"#, #"{"app":"com.apple.Notes","color":"red"}"#,
+                 #"{"app":"com.apple.Notes","placement":"left"}"#] {
+        #expect(throws: (any Error).self, "\(dock)") {
+            try JSONDecoder().decode(Configuration.self, from: Data(#"{"widgets":[{"id":"d","type":"dockedApp","position":"right","dock":\#(dock)}]}"#.utf8))
+        }
+    }
+}
+
+@Test func aPathNamesAnAppByItsFile() {
+    #expect(DockedAppSettings(app: "/Applications/Obsidian.app").isPath)
+    #expect(DockedAppSettings(app: "~/Applications/Linear.app").isPath)
+    #expect(!DockedAppSettings(app: "com.apple.Terminal").isPath)
+}
+
+@Test func theAddMenuMakesAValidDockedApp() throws {
+    let choice = try #require(WidgetAddCatalog.builtIns.first { $0.id == "dockedApp" })
+    var properties = try #require(choice.properties)
+    properties["id"] = .string("notes")
+    properties["position"] = .string("right")
+    let document = ConfigurationValue.object(["widgets": .array([.object(properties)])])
+    let configuration = try JSONDecoder().decode(Configuration.self, from: JSONEncoder().encode(document))
+    #expect(configuration.widgets[0].dockedApp?.app == "com.apple.Notes")
+}
+
+@Test func theCommandLineTogglesRevealsAndTucksDockedApps() throws {
+    func request(_ arguments: [String]) throws -> RuntimeRequest? {
+        guard case let .control(_, request) = try LaunchCommand(arguments: arguments) else { return nil }
+        return request
+    }
+    let toggle = try #require(try request(["--dock", "notes"]))
+    #expect(toggle.action == .dock && toggle.id == "notes" && toggle.mode == nil)
+    #expect(try request(["--dock", "notes", "--reveal"])?.mode == "reveal")
+    #expect(try request(["--dock", "notes", "--tuck"])?.mode == "tuck")
+    let all = try #require(try request(["--dock", "--tuck"]))
+    #expect(all.id == nil && all.mode == "tuck")
+    let list = try #require(try request(["--dock"]))
+    #expect(list.id == nil && list.mode == nil)
+    for arguments in [["--dock", "--reveal"], ["--dock", "a", "b"], ["--dock", "a", "--open"], ["--dock", "--list"]] {
+        #expect(throws: CommandFailure.self, "\(arguments)") { try LaunchCommand(arguments: arguments) }
+    }
+}
+
+@Test func aPackageListsTheAppsItsDockedAppsOpenBeforeItInstalls() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let source = directory.appending(path: "source")
+    try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+    try Data(#"{"id":"notes","name":"Notes","version":"1.0.0","entry":"config.json"}"#.utf8).write(to: source.appending(path: "package.json"))
+    try Data(#"""
+    {"widgets":[{"id":"notes","type":"dockedApp","position":"right","dock":{"app":"/Applications/Tool.app"}}]}
+    """#.utf8).write(to: source.appending(path: "config.json"))
+    let store = WidgetPackageStore(directory: directory.appending(path: "packages"))
+    #expect(try store.inspect(source).commands == ["Opens app /Applications/Tool.app"])
+}
+
+@Test func aWidgetsPackageCannotDockAnApp() {
+    let document: [String: ConfigurationValue] = ["widgets": .array([.object([
+        "id": .string("notes"), "type": .string("dockedApp"), "position": .string("right"),
+        "dock": .object(["app": .string("com.apple.Notes")]),
+    ])])]
+    #expect(throws: WidgetPackageError.self) { try validateWidgetsDocument(document) }
+}
+
+@Test func aeroSpaceHandsOverTheWindowAccessibilityDocksFloatingOnTheScreensWorkspace() {
+    let list = "14325\t8\th_tiles\tNotes – 27 notes\n14326\t3\tfloating\tNote Preview"
+    #expect(AeroSpaceDocking.Window.pick(in: list, title: "Note Preview") == .init(id: 14326, workspace: "3", layout: "floating", title: "Note Preview"))
+    #expect(AeroSpaceDocking.Window.pick(in: list, title: "Gone")?.id == 14325, "An unknown title falls back to the first window.")
+    #expect(AeroSpaceDocking.Window.pick(in: "", title: nil) == nil)
+    let hidden = AeroSpaceDocking.Window(id: 1, workspace: "8", layout: "macos_native_window_of_hidden_app", title: "")
+    #expect(hidden.isOfHiddenApp && !hidden.canFloat)
+    #expect(!AeroSpaceDocking.Window(id: 1, workspace: "8", layout: "macos_native_fullscreen", title: "").canFloat)
+    #expect(AeroSpaceDocking.Window(id: 1, workspace: "8", layout: "v_accordion", title: "").canFloat)
+
+    let visible = "3\t1\n8\t2"
+    #expect(AeroSpaceDocking.workspace(in: visible, screen: 0) == "3")
+    #expect(AeroSpaceDocking.workspace(in: visible, screen: 1) == "8")
+    #expect(AeroSpaceDocking.workspace(in: visible, screen: 2) == nil)
+
+    #expect(AeroSpaceDocking.commands(window: 14325, workspace: "3") == [
+        ["layout", "--window-id", "14325", "floating"],
+        ["move-node-to-workspace", "--window-id", "14325", "--", "3"],
+    ])
+    #expect(AeroSpaceDocking.commands(window: 14325, workspace: nil) == [["layout", "--window-id", "14325", "floating"]])
+}

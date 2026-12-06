@@ -114,6 +114,9 @@ struct WidgetView: View {
                 .buttonStyle(.plain)
                 .onHover { if $0, appleClick == .menu { store.appMenu.refresh() } }
             pressable(button, click: click, popupOpen: appleClick == .menu ? isOpen : nil)
+        } else if widget.dockedApp != nil, !hasOwnClick {
+            let click = { if store.barEditing.allowsWidgetActions { DockedApps.shared.toggle(widget.id, anchor: clickAnchor) } }
+            pressable(Button(action: click) { tile }.buttonStyle(.plain), click: click, popupOpen: isOpen)
         } else if widget.content == .controlCenter {
             let click = { if store.barEditing.allowsWidgetActions { store.appMenu.openControlCenter() } }
             pressable(Button(action: click) { tile }.buttonStyle(MouseDownButtonStyle()), click: click)
@@ -229,7 +232,9 @@ struct WidgetView: View {
         let output = store.widgetScripts.scripts[widget.id]?.output
         let tooltip = store.widgetScripts.scripts[widget.id]?.error ?? widget.tooltip ?? output?.tooltip
         let resolution = self.resolution
+        // A docked app's pill looks open while its window is out.
         let isOpen = store.barPresentation.presentations[widget.id]?.popupAnchor == ObjectIdentifier(popupAnchor)
+            || widget.dockedApp != nil && DockedApps.shared.isRevealed(widget.id)
         let style = resolution.style(hovered: hovered || barFocus?.wrappedValue == widget.id, open: isOpen)
         let appearance = WidgetAppearance(style, defaults: WidgetStyle())
         let animation = output?.animation ?? widget.animation ?? defaultAnimation
@@ -335,7 +340,11 @@ struct WidgetView: View {
         .accessibilityIdentifier(widget.id)
         .contextMenu { WidgetContextMenu(widget: widget, store: store, display: monitor) }
         // The Sound details list the apps as soon as they open.
-        .onAppear { if isSound, widget.details { AudioMixer.shared.start() } }
+        .onAppear {
+            if isSound, widget.details { AudioMixer.shared.start() }
+            // So the command line and the palette can slide the app out under its pill.
+            if widget.dockedApp != nil { DockedApps.shared.register(anchor: popupAnchor, for: widget.id) }
+        }
         .onChange(of: expanded) { _, expanded in if !expanded { hold.expansionRevoked() } }
         .onDisappear { hold.reset() }
     }
@@ -570,7 +579,7 @@ struct WidgetBlocks: View {
     var body: some View {
         let script = store.widgetScripts.scripts[widget.id]
         let label = store.label(for: widget, date: date).overlaid(by: store.barPresentation.presentations[widget.id]?.temporaryFields)
-        let appIcon = widget.content == .activeApp ? store.appWatcher.activeApp?.icon : nil
+        let appIcon = widget.content == .activeApp ? store.appWatcher.activeApp?.icon : widget.dockedApp.map(DockedApps.icon)
         let providerType = store.configuration?.providerType(of: widget)
         if let layout = block ?? widget.layout ?? widget.defaultLayout(label, output: script?.output, appIcon: appIcon != nil, providerType: providerType) {
             PopupBlockView(block: layout, inheritedStyle: style.inherited, fields: label.fields,
