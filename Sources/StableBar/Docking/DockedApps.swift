@@ -115,8 +115,7 @@ final class DockedApps {
     func isOpen(_ settings: DockedAppSettings) -> Bool { openApps.contains(settings.app) }
 
     private func refreshOpenApps() {
-        // An app that just quit can still be listed as it goes.
-        let open = Set(machines.values.map(\.settings).filter { Self.running($0)?.isTerminated == false }.map(\.app))
+        let open = Set(machines.values.map(\.settings).filter { Self.running($0) != nil }.map(\.app))
         if open != openApps { openApps = open }
         // An app docked by its path has a bundle ID only once it's installed.
         let ids = Self.bundleIDs(machines.values.map(\.settings))
@@ -564,12 +563,13 @@ final class DockedApps {
         return try? await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
     }
 
+    /// The app running now: one that just quit can still be listed as it goes.
     nonisolated static func running(_ settings: DockedAppSettings) -> NSRunningApplication? {
         if settings.isPath {
             let path = URL(filePath: (settings.app as NSString).expandingTildeInPath).standardizedFileURL
-            return NSWorkspace.shared.runningApplications.first { $0.bundleURL?.standardizedFileURL == path }
+            return NSWorkspace.shared.runningApplications.first { !$0.isTerminated && $0.bundleURL?.standardizedFileURL == path }
         }
-        return NSRunningApplication.runningApplications(withBundleIdentifier: settings.app).first
+        return NSRunningApplication.runningApplications(withBundleIdentifier: settings.app).first { !$0.isTerminated }
     }
 
     nonisolated static func applicationURL(_ settings: DockedAppSettings) -> URL? {
