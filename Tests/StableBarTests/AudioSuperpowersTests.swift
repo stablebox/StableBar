@@ -415,3 +415,66 @@ private func allowedMixer(settings: [String: MixerState.Setting] = [:]) -> Mixer
     _ = replay.handle(.stop)
     #expect(replay.lowering([:]).isEmpty)
 }
+
+@Test func levelingTurnedOnAgainStartsFromUnity() {
+    var dsp = AudioDSP(sampleRate: 48_000, gain: 1)
+    _ = process(&dsp, sine(0.02, frames: 96_000), gain: 1, normalize: true)
+    #expect(dsp.levelerGain > 2)
+    _ = process(&dsp, sine(0.02, frames: 10), gain: 1)
+    #expect(dsp.levelerGain == 1)
+    #expect(dsp.levelerEnvelope == 0)
+}
+
+@Test func appendingNoFramesKeepsTheBufferAsItWas() {
+    let buffer = AudioRewindBuffer(seconds: 1, sampleRate: 10)
+    buffer.append(stereo: numbered(0, 3))
+    #expect(buffer.append(stereo: []))
+    #expect(buffer.recent(seconds: 1) == numbered(0, 3))
+}
+
+@MainActor @Test func changingTheDuckedAppsWhileDuckingAppliesThemAtOnce() {
+    let mixer = AudioMixer(sample: MixerState())
+    var audio = AudioConfiguration()
+    audio.ducking.apps = ["com.spotify.client"]
+    mixer.configure(audio)
+    mixer.setDuckingOverride(.duck)
+    #expect(mixer.state.ducked == ["com.spotify.client": 0.15])
+    audio.ducking.apps = ["com.apple.Music"]
+    mixer.configure(audio)
+    #expect(mixer.state.ducked == ["com.apple.Music": 0.15])
+}
+
+@MainActor @Test func aReplayWhoseBufferIsGoneEndsAtOnce() {
+    let mixer = AudioMixer(sample: MixerState(), rewind: ["us.zoom.xos": 20])
+    mixer.replayRecentAudio(of: "us.zoom.xos", seconds: 15)
+    #expect(mixer.replay.mode == .idle)
+    #expect(mixer.state.ducked.isEmpty)
+}
+
+@MainActor @Test func aBurstOfSoundEditsSavesOnceAsOneUndoStep() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let url = directory.appending(path: "config.json")
+    try Data(#"{"widgets":[{"id":"a","type":"text","position":"left","text":"A"}]}"#.utf8).write(to: url)
+    let store = BarStore(configurationURL: url, themesDirectory: nil, customizationSaveDelay: .zero)
+    defer {
+        store.stop()
+        try? FileManager.default.removeItem(at: directory)
+    }
+    store.configurationStore.reloadConfiguration()
+    let history = store.customizationHistory
+    for level in [0.2, 0.3, 0.4] {
+        try history.change(ConfigurationEdit(action: .audio, properties: ["ducking": .object(["level": .number(level)])]))
+        #expect(history.undoSteps.isEmpty)
+    }
+    await history.writeTask?.value
+    #expect(history.undoSteps.count == 1)
+    let saved = try JSONDecoder().decode([String: ConfigurationValue].self, from: Data(contentsOf: url))
+    #expect(saved["audio"] == .object(["ducking": .object(["level": .number(0.4)])]))
+}
+
+@Test func aSceneMixerAppCanLevelItsLoudness() throws {
+    let app = try JSONDecoder().decode(SceneFile.Mixer.App.self, from: Data(#"{"id":"a","name":"A","normalize":true}"#.utf8))
+    let mixer = SceneFile.Mixer(apps: [app], outputs: [.init(uid: "speakers", name: "Speakers")], replay: nil)
+    #expect(mixer.state.setting("a").normalize)
+}

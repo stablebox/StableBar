@@ -69,11 +69,17 @@ struct SoundSettings: View {
         let audio = (try? store.effectiveDocument["audio"]?.decoded([String: ConfigurationValue].self)) ?? [:]
         let ducking = StyleFields(store: store, path: "audio.ducking",
                                   values: (try? audio["ducking"]?.decoded([String: ConfigurationValue].self)) ?? [:],
-                                  set: { editor.change(ConfigurationEdit(action: .audio, properties: ["ducking": .object($0)])) },
+                                  set: { values in
+                                      editor.change(ConfigurationEdit(action: .audio, properties: ["ducking": .object(values)]))
+                                      // A configuration file never asks for the permission, so turning ducking on here does.
+                                      if values["enabled"] == .bool(true) { AudioMixer.shared.requestPermission() }
+                                  },
                                   unset: { editor.change(ConfigurationEdit(action: .unset, properties: ["audio": .object(["ducking": .object($0)])])) })
         ducking.toggle("Duck music", "enabled", default: false,
                        hint: "Lowers music apps while a call app plays or an app uses the microphone. It needs System Audio Recording.")
         ducking.percentage("Ducked volume", "level", default: 0.15)
+        ducking.number("Fade", "fade", default: 0.4, in: 0...10, step: 0.1, unit: "s",
+                       hint: "How long the music takes to go down and to come back.")
         ducking.toggle("Duck for the microphone", "microphone", default: true)
         ducking.number("Wait before coming back", "hold", default: 1.5, in: 0...60, step: 0.5, unit: "s",
                        hint: "So a pause in a conversation doesn’t bring the music back.")

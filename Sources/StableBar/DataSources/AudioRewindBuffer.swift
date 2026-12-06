@@ -60,7 +60,10 @@ final class AudioRewindBuffer: @unchecked Sendable {
     /// Appends interleaved stereo frames from an array, for tests and samples.
     @discardableResult
     func append(stereo frames: [Float]) -> Bool {
-        frames.withUnsafeBufferPointer { append($0.baseAddress!, frames: frames.count / 2, channels: 2) }
+        frames.withUnsafeBufferPointer { samples in
+            guard let base = samples.baseAddress else { return true }
+            return append(base, frames: frames.count / 2, channels: 2)
+        }
     }
 
     /// How many seconds it holds now.

@@ -124,6 +124,8 @@ final class AudioMixer {
         if audio.ducking.enabled || !audio.rewind.apps.isEmpty { start() }
         performDucking(ducking.handle(.configure(audio.ducking)))
         updateTriggers()
+        // The rule's apps may have changed while they're ducked or fading back.
+        if duckTarget != nil { applyDucking() }
     }
 
     // MARK: Ducking
@@ -261,7 +263,10 @@ final class AudioMixer {
         for effect in effects {
             switch effect {
             case let .play(app, seconds, number):
-                guard let buffer = rewindBuffers.existing(app) else { continue }
+                guard let buffer = rewindBuffers.existing(app) else {
+                    performReplay(replay.handle(.finished(number)))
+                    continue
+                }
                 do {
                     try replayPlayer.play(buffer.recent(seconds: seconds), sampleRate: buffer.sampleRate,
                                           output: state.taps[app]?.output) { [weak self] in

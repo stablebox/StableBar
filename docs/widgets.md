@@ -69,9 +69,9 @@ The Sound details' **Apps** card plays each app through StableBar, so it can do 
 The output button's menu of an app also holds:
 
 - **Level Loudness:** evens out the app's loudness: quiet passages come up, by at most four times, and sudden loud ones come down. Silence isn't lifted.
-- **Keep Last 30 Seconds for Replay:** keeps the app's last 30 seconds of sound in memory, never on disk, for when you miss something in a call. While it's on, the app's row asks **Missed something?** with buttons that play the last 15 or 30 seconds again on the app's own output, with a progress bar and a stop button. Meanwhile the app's live sound fades to 20% and its row says **Lowered**; it comes back when the replay ends. Turning it off, or quitting StableBar, overwrites and forgets them.
+- **Keep Last 30 Seconds for Replay:** keeps the app's last 30 seconds of sound in memory, never on disk, for when you miss something in a call. While it's on, the app's row asks **Missed something?** with buttons that play the last 15 or 30 seconds again on the app's own output, with a progress bar and a stop button. Meanwhile the app's live sound fades to 20% and its row says **Lowered**; it comes back when the replay ends. Turning it off overwrites and forgets them unless something else still keeps the app's sound, such as the configuration's `audio`; quitting StableBar always does.
 
-**Ducking** lowers apps such as music players while something more important plays: while an app uses the microphone, or while a call app plays, the ducked apps fade to 15% of their volume, and after a short hold once the reason ends they fade back. The **Apps** card says **Ducking** meanwhile. It's off until the configuration's `audio` turns it on:
+**Ducking** lowers apps such as music players while something more important plays: while an app uses the microphone, or while a call app plays, the ducked apps fade to the configured level, 15% of their volume by default, and after a short hold once the reason ends they fade back. The **Apps** card says **Ducking** meanwhile. It's off until the configuration's `audio` turns it on:
 
 ```json
 {
@@ -87,7 +87,7 @@ The output button's menu of an app also holds:
 - `ducking.microphone` ducks while any app uses the microphone. `ducking.priorityApps` lists the apps whose sound ducks the others, by default common call apps, and `ducking.apps` the apps it lowers, by default common music apps. A priority app is never ducked itself.
 - `rewind.apps` keeps the last `rewind.seconds`, at most 30, of those apps' sound, besides the apps whose menu turns it on.
 
-Boost, leveling, ducking and rewind play the app through a tap, so they need **System Audio Recording** and macOS 14.2 or later, as the volume does. The mixer asks for it the first time an app changes; ducking and rewind from the configuration wait until it's allowed. The configuration's `audio` can go in a profile, like the rest of the configuration. Turn ducking on and set its level in **Settings → Labs → Sound**.
+Boost, leveling, ducking and rewind play the app through a tap, so they need **System Audio Recording** and macOS 14.2 or later, as the volume does. The mixer asks for it the first time an app changes or you turn on ducking in Settings; ducking and rewind from the configuration file wait until it's allowed. The configuration's `audio` can go in a profile, like the rest of the configuration. Turn ducking on and set its level, fade and hold in **Settings → Labs → Sound**.
 
 ## Quick toggles
 

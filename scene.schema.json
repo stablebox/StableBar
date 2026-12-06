@@ -38,7 +38,7 @@
       "additionalProperties": false,
       "properties": {
         "apps": {
-          "description": "The apps, each with its own volume, mute and output device UID when it has one, and whether it plays now.",
+          "description": "The apps, each with its own volume, boost, leveling, mute and output device UID when it has one, and whether it plays now.",
           "type": "array",
           "items": {
             "type": "object",
@@ -51,6 +51,7 @@
               "muted": { "type": "boolean" },
               "output": { "type": "string" },
               "boost": { "type": "number", "minimum": 1, "maximum": 3 },
+              "normalize": { "description": "Whether it levels its loudness.", "type": "boolean" },
               "playing": { "type": "boolean" },
               "rewind": { "description": "The seconds its rewind buffer holds, which turns rewind on for it.", "type": "number", "minimum": 0, "maximum": 30 }
             }

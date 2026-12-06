@@ -163,6 +163,8 @@ struct SceneFile: Decodable {
             var muted: Bool?
             var output: String?
             var boost: Double?
+            /// Whether it levels its loudness.
+            var normalize: Bool?
             var playing: Bool?
             /// The seconds its rewind buffer holds, which turns rewind on for it.
             var rewind: Double?
@@ -190,7 +192,7 @@ struct SceneFile: Decodable {
         var state: MixerState {
             var state = MixerState(settings: Dictionary(uniqueKeysWithValues: apps.compactMap { app in
                 let setting = MixerState.Setting(volume: app.volume ?? 1, muted: app.muted ?? false, output: app.output, boost: app.boost ?? 1,
-                                                 rewind: app.rewind != nil)
+                                                 normalize: app.normalize ?? false, rewind: app.rewind != nil)
                 return setting.isDefault ? nil : (app.id, setting)
             }))
             _ = state.handle(.outputsChanged(outputs.map { MixerState.Output(uid: $0.uid, name: $0.name) }, defaultOutput: outputs.first?.uid))
@@ -571,7 +573,7 @@ extension WiFiNetwork: Decodable {
 }
 
 extension SceneFile.Mixer.App: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, name, volume, muted, output, boost, playing, rewind }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, name, volume, muted, output, boost, normalize, playing, rewind }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
@@ -582,6 +584,7 @@ extension SceneFile.Mixer.App: Decodable {
         muted = try values.decodeIfPresent(Bool.self, forKey: .muted)
         output = try values.decodeIfPresent(String.self, forKey: .output)
         boost = try values.decodeIfPresent(Double.self, forKey: .boost)
+        normalize = try values.decodeIfPresent(Bool.self, forKey: .normalize)
         playing = try values.decodeIfPresent(Bool.self, forKey: .playing)
         rewind = try values.decodeIfPresent(Double.self, forKey: .rewind)
     }

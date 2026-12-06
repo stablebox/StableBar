@@ -77,6 +77,10 @@ struct AudioDSP: Equatable, Sendable {
                 levelerEnvelope += (power - levelerEnvelope) * (power > levelerEnvelope ? envelopeAttack : envelopeRelease)
                 levelerGain += (Self.levelerGain(envelope: levelerEnvelope, current: levelerGain) - levelerGain) * levelerSmoothing
                 applied *= levelerGain
+            } else {
+                // Leveling turned on again starts from unity, not from the gain it last had.
+                levelerEnvelope = 0
+                levelerGain = 1
             }
             left *= applied
             right *= applied

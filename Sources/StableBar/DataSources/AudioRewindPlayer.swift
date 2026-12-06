@@ -25,8 +25,10 @@ final class AudioRewindPlayer {
         let engine = AVAudioEngine()
         // The device must be set before the engine connects its nodes, which fixes the output's format.
         if let output, var device = Self.device(uid: output), let unit = engine.outputNode.audioUnit {
-            AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device,
-                                 UInt32(MemoryLayout<AudioDeviceID>.size))
+            guard AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device,
+                                       UInt32(MemoryLayout<AudioDeviceID>.size)) == noErr else {
+                throw CommandFailure(message: "Could not play the replay on the app’s output.")
+            }
         }
         let player = AVAudioPlayerNode()
         engine.attach(player)
