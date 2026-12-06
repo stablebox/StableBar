@@ -14,6 +14,8 @@ final class AppWatcher: NSObject {
     }
     private var menuBarAppObservation: AnyObject?
     @ObservationIgnored private var contextRefresh: Task<Void, Never>?
+    /// The front app's name for a refresh that a permission prompt put off until the app comes back.
+    @ObservationIgnored private var refreshAfterPrompt: String?
 
     func start() {
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -60,23 +62,32 @@ final class AppWatcher: NSObject {
         let returning = behindPrompt != nil && front == behindPrompt
         behindPrompt = nil
         activeApp = front
+        if returning, let name = refreshAfterPrompt { refreshContext(announcing: name) }
         guard !returning else { return }
         if let screen = NSScreen.main { activeDisplayID = BarDisplay(screen: screen).id }
         store.popup.close()
         contextRefresh?.cancel()
         contextRefresh = nil
+        refreshAfterPrompt = nil
         let name = activeApp?.localizedName ?? "Desktop"
-        // After the profiles follow the front app, so a script that its profile turns on hears it too.
-        let refresh = { @MainActor [weak self] in
-            guard let store = self?.store else { return }
-            store.configurationStore.refreshContext()
-            store.widgetScripts.send(.frontApp, ["INFO": name])
-        }
         if DockedApps.shared.isMoving {
-            contextRefresh = Self.whenStill(moving: { DockedApps.shared.isMoving }, then: refresh)
+            contextRefresh = Self.whenStill(moving: { DockedApps.shared.isMoving }) { [weak self] in self?.refreshContext(announcing: name) }
         } else {
-            refresh()
+            refreshContext(announcing: name)
         }
+    }
+
+    /// Lets the profiles follow the front app, then tells scripts about it, so a script its profile turns on hears it
+    /// too. The profiles read the app in front, so while a permission prompt is, this waits for the app to come back.
+    private func refreshContext(announcing name: String) {
+        guard let store else { return }
+        if let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier, Self.permissionPrompts.contains(id) {
+            refreshAfterPrompt = name
+            return
+        }
+        refreshAfterPrompt = nil
+        store.configurationStore.refreshContext()
+        store.widgetScripts.send(.frontApp, ["INFO": name])
     }
 
     /// Runs `work` once `moving` turns false, checking it `polls` times at most, `interval` apart, and not when
