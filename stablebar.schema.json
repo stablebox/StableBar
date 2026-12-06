@@ -2816,7 +2816,7 @@
       "properties": {
         "enabled": {
           "$ref": "#/definitions/boolean",
-          "description": "Duck automatically. Off by default."
+          "description": "Duck automatically. Off by default; the palette and the contextual HUD can still duck on demand."
         },
         "level": {
           "anyOf": [{"type": "number", "minimum": 0, "maximum": 1}, {"$ref": "#/definitions/reference"}, {"type": "null"}],
