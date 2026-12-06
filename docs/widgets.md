@@ -113,7 +113,7 @@ Add the widget from **Add widget → Docked apps**. Its settings list the apps, 
 
 ## Contextual HUD
 
-A **Contextual HUD** widget shows buttons for the app in front: mute and replay in a call, a browser's volume and boost, the command palette in an editor, and strips of your own. It takes no room on the bar until a strip applies. See [Command palette and contextual HUD](command-palette.md#contextual-hud).
+A **Contextual HUD** widget shows buttons for the app in front: mute and replay in a call, a browser's volume and boost, the project's branch and CI in an editor or a terminal, and strips of your own. It takes no room on the bar until a strip applies. See [Command palette and contextual HUD](command-palette.md#contextual-hud).
 
 ## Quick toggles
 

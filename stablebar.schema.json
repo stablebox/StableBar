@@ -3031,7 +3031,9 @@
                   "appBoost",
                   "duck",
                   "palette",
-                  "tuckDocked"
+                  "tuckDocked",
+                  "git",
+                  "ci"
                 ]
               },
               {

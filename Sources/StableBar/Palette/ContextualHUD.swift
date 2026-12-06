@@ -14,6 +14,8 @@ final class ContextualHUD {
     private(set) var microphoneInUse = false
     private(set) var cameraInUse = false
     private(set) var inputMuted = false
+    /// The branch and CI of the project in the front window, for `git` and `ci`.
+    let project = HUDProject()
     @ObservationIgnored weak var store: BarStore?
     @ObservationIgnored private var activation: NSObjectProtocol?
     @ObservationIgnored private var settleTimer: Task<Void, Never>?
@@ -56,6 +58,7 @@ final class ContextualHUD {
         if app?.processIdentifier == ProcessInfo.processInfo.processIdentifier { return }
         frontApp = app
         perform(machine.handle(.frontAppChanged(app.flatMap(hudApp))))
+        followStrip()
     }
 
     private func hudApp(_ app: NSRunningApplication) -> ContextualHUDApp? {
@@ -78,6 +81,7 @@ final class ContextualHUD {
                 }
             case .show, .hide:
                 watchPrivacy(strip?.items.contains { [.builtIn(.privacy), .builtIn(.onAir), .builtIn(.micMute)].contains($0) } == true)
+                followStrip()
                 store?.barPresentation.updatePresentations()
             }
         }
@@ -119,6 +123,22 @@ final class ContextualHUD {
         if let camera = try? camera?.inUse(), camera != cameraInUse { cameraInUse = camera }
     }
 
+    /// Starts what the strip's buttons show, for the app in front, and stops the rest.
+    private func followStrip() {
+        let items = strip?.items ?? []
+        func has(_ item: ContextualHUDItem.BuiltIn) -> Bool { items.contains(.builtIn(item)) }
+        project.watch(pid: has(.git) || has(.ci) ? frontApp?.processIdentifier : nil, ci: has(.ci))
+    }
+
+    /// Whether a button has something to show now: a branch for `git` and a run for `ci`.
+    func shows(_ item: ContextualHUDItem) -> Bool {
+        switch item {
+        case .builtIn(.git): project.git != nil
+        case .builtIn(.ci): project.ci != nil
+        default: true
+        }
+    }
+
     // MARK: Buttons
 
     /// The app's mixer id, its bundle identifier.
@@ -132,6 +152,18 @@ final class ContextualHUD {
         let mixer = AudioMixer.shared
         switch item {
         case .builtIn(.privacy), .builtIn(.onAir): break
+        case .builtIn(.git):
+            guard let branch = project.git?.branch else { return }
+            guard GitStatus.isPlainName(branch) else {
+                FeedbackToast.shared.show("Branch not copied", detail: "Its name has characters a shell would run",
+                                          symbol: "exclamationmark.triangle.fill", tone: .warning)
+                return
+            }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(branch, forType: .string)
+            FeedbackToast.shared.show("Copied branch", detail: branch, symbol: "arrow.triangle.branch", tone: .positive)
+        case .builtIn(.ci):
+            if let url = project.ci?.url { NSWorkspace.shared.open(url) }
         case .builtIn(.micMute):
             try? AudioMonitor.setMuted(!inputMuted, input: true)
             readPrivacy()
@@ -229,6 +261,21 @@ final class ContextualHUD {
             return ("waveform.badge.minus", ducking ? "Stop Ducking" : "Duck Other Sounds", nil, ducking)
         case .builtIn(.palette): return ("command", "Command Palette", nil, false)
         case .builtIn(.tuckDocked): return ("dock.arrow.down.rectangle", "Tuck Docked Apps", nil, false)
+        case .builtIn(.git):
+            guard let git = project.git else { return ("arrow.triangle.branch", "No git repository", nil, false) }
+            let changes = git.changes == 1 ? "1 file changed" : "\(git.changes) files changed"
+            let sync = [git.ahead > 0 ? "\(git.ahead) to push" : nil, git.behind > 0 ? "\(git.behind) to pull" : nil].compactMap(\.self)
+            let name = project.root?.lastPathComponent.appending(" · ") ?? ""
+            return ("arrow.triangle.branch", ([name + git.branch, changes] + sync).joined(separator: " · ") + ". Click to copy the branch.",
+                    git.branch, git.changes > 0)
+        case .builtIn(.ci):
+            let workflows = project.ci?.workflows.joined(separator: ", ") ?? ""
+            return switch project.ci?.state {
+            case .running: ("arrow.triangle.2.circlepath", "CI running: \(workflows)", nil, true)
+            case .failed: ("xmark.circle.fill", "CI failing: \(workflows)", nil, true)
+            case .passed: ("checkmark.circle.fill", "CI passing: \(workflows)", nil, false)
+            case nil: ("circle.dashed", "No CI run for this commit", nil, false)
+            }
         case let .custom(title, symbol, _, _): return (symbol ?? "circle", title, symbol == nil ? title : nil, false)
         }
     }
@@ -245,7 +292,7 @@ struct ContextualHUDStripView: View {
     var body: some View {
         if let strip = hud.strip {
             HStack(spacing: max(appearance.spacing, 3)) {
-                ForEach(Array(strip.items.enumerated()), id: \.offset) { _, item in
+                ForEach(Array(strip.items.filter(hud.shows).enumerated()), id: \.offset) { _, item in
                     ContextualHUDButton(item: item, widget: widget, appearance: appearance)
                 }
             }
@@ -270,11 +317,19 @@ private struct ContextualHUDButton: View {
         let look = hud.look(of: item)
         let isPrivacy = item == .builtIn(.privacy)
         let isOnAir = item == .builtIn(.onAir)
+        let ci = item == .builtIn(.ci) ? hud.project.ci?.state : nil
+        let changes = item == .builtIn(.git) ? hud.project.git?.changes ?? 0 : 0
         let interactive = !isPrivacy && !isOnAir
         let color: Color = if isPrivacy && look.lit {
             hud.cameraInUse ? .green : .orange
         } else if isOnAir && look.lit {
             .red
+        } else if ci == .passed {
+            .green
+        } else if ci == .failed {
+            .red
+        } else if item == .builtIn(.git) {
+            appearance.foreground
         } else if look.lit {
             appearance.accent
         } else {
@@ -300,12 +355,22 @@ private struct ContextualHUDButton: View {
                     Image(systemName: look.symbol)
                         .font(.system(size: appearance.iconSize))
                         .contentTransition(.symbolEffect(.replace))
+                        .symbolEffect(.pulse, isActive: ci == .running && !reduceMotion)
                 }
                 if let text = look.text {
-                    Text(text)
+                    // A long branch keeps its start and its end.
+                    Text(text.count > 26 ? text.prefix(12) + "…" + text.suffix(13) : text)
                         .font(isOnAir ? .system(size: 10, weight: .bold) : appearance.font)
                         .monospacedDigit()
+                        .lineLimit(1)
                         .contentTransition(.numericText())
+                }
+                if changes > 0 {
+                    HStack(spacing: 2) {
+                        Circle().frame(width: 4, height: 4)
+                        Text("\(changes)").font(appearance.font).monospacedDigit().contentTransition(.numericText())
+                    }
+                    .foregroundStyle(appearance.accent)
                 }
             }
             .foregroundStyle(color)
