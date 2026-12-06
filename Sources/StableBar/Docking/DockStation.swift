@@ -368,7 +368,13 @@ enum DockStationEdits {
 extension WidgetConfiguration {
     /// A `dockedApp` widget's apps, or nil for another widget.
     var dockedApps: [DockedAppSettings]? {
-        guard case let .dockedApp(apps) = content else { return nil }
+        guard case let .dockedApp(apps, _) = content else { return nil }
         return apps
+    }
+
+    /// How a `dockedApp` widget plays a switch between its apps, or nil for another widget.
+    var dockedAppMorph: DockedAppMorph? {
+        guard case let .dockedApp(_, morph) = content else { return nil }
+        return morph
     }
 }

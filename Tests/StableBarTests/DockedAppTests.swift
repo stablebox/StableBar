@@ -98,6 +98,21 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
     #expect(machine.settings == terminal)
 }
 
+@Test func aSwitchTakesTheAppOutAndHandsItOffWithoutWorkOfItsOwn() {
+    var machine = DockedAppStateMachine(settings: notes)
+    #expect(machine.handle(.takeOver(here)).isEmpty)
+    #expect(machine.mode == .revealing(here))
+    #expect(machine.handle(.takeOver(there)).isEmpty)
+    #expect(machine.mode == .revealing(here))
+    #expect(machine.handle(.handOff).isEmpty)
+    #expect(machine.mode == .tucking)
+    #expect(machine.handle(.takeOver(there)).isEmpty)
+    #expect(machine.mode == .revealing(there))
+    var tucked = DockedAppStateMachine(settings: notes)
+    #expect(tucked.handle(.handOff).isEmpty)
+    #expect(tucked.mode == .tucked)
+}
+
 // MARK: Layout
 
 private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)

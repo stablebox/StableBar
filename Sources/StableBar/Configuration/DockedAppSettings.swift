@@ -1,5 +1,13 @@
 import Foundation
 
+/// How a `dockedApp` widget plays a switch from one of its docked apps' windows to another's.
+enum DockedAppMorph: String, Decodable, Sendable, CaseIterable {
+    /// The new app's real window takes the old one's frame and reshapes to its own.
+    case frame
+    /// StableBar morphs pictures of both windows, which needs Screen Recording.
+    case picture
+}
+
 /// An app in a `dockedApp` widget's `apps`: the real app it docks, and how its window slides out under its icon.
 struct DockedAppSettings: Decodable, Equatable, Sendable {
     enum Placement: String, Decodable, Sendable, CaseIterable {

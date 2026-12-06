@@ -211,3 +211,28 @@ private func docked(_ apps: String) throws -> Configuration {
     // An app docked by a path that isn't there has no bundle ID to leave out.
     #expect(DockedApps(sample: widgets, open: [], revealed: []).bundleIDs == ["com.apple.Notes", "com.apple.Terminal"])
 }
+
+@Test func aDockedAppsWidgetMorphsFramesUnlessItAsksForPictures() throws {
+    #expect(try docked("").widgets[0].dockedAppMorph == .frame)
+    #expect(try docked(#","morph":null"#).widgets[0].dockedAppMorph == .frame)
+    #expect(try docked(#","morph":"picture""#).widgets[0].dockedAppMorph == .picture)
+    #expect(throws: (any Error).self) { try docked(#","morph":"bounce""#) }
+}
+
+@Test func picturesNeedScreenRecording() throws {
+    #expect(try docked("").widgets[0].content.permissions == [])
+    #expect(try docked(#","morph":"picture""#).widgets[0].content.permissions == [.accessibility, .screenRecording])
+}
+
+@Test func anEditTurnsPicturesOnAndOff() throws {
+    var ids: [String] = []
+    let widget: [String: ConfigurationValue] = ["id": .string("dock"), "type": .string("dockedApp"), "position": .string("notchLeft")]
+    let document: [String: ConfigurationValue] = ["widgets": .array([.object(widget)])]
+    func morph(_ document: [String: ConfigurationValue]) throws -> DockedAppMorph? {
+        try JSONDecoder().decode(Configuration.self, from: JSONEncoder().encode(ConfigurationValue.object(document))).widgets[0].dockedAppMorph
+    }
+    let on = try ConfigurationEdit(action: .set, id: "dock", properties: ["morph": .string("picture")]).applying(to: document, widgetIDs: &ids)
+    #expect(try morph(on) == .picture)
+    let off = try ConfigurationEdit(action: .set, id: "dock", properties: ["morph": .null]).applying(to: on, widgetIDs: &ids)
+    #expect(try morph(off) == .frame)
+}

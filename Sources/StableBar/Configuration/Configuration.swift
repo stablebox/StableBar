@@ -511,7 +511,7 @@ enum WidgetContent: Equatable, Sendable {
     case script(command: String, interval: Double?)
     /// Real apps, each drawn as its icon in a station set into the bar, whose windows slide out under their icon. The
     /// station takes windows dragged onto it.
-    case dockedApp(apps: [DockedAppSettings])
+    case dockedApp(apps: [DockedAppSettings], morph: DockedAppMorph)
 }
 
 enum AppMenuDisplayMode: String, Decodable, Sendable {
@@ -571,7 +571,7 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
         case id, role, position, type, icon, tooltip, onClick, open, menu, popup, popupName, style, format, text, command, interval
         case display, layout, hoverLayout, overlay, animation, workspace, events, environment, timeout, actions, enabled, provider, group, priority, overflow, rules, transition
         case expandOnHover, displayMode, openOnHover, rightClickInMenuBar, shown, hidden, tiles, details, hideWhenIdle, timeZone, click, background, popupBackground, tooltipBackground
-        case dock, apps
+        case dock, apps, morph
     }
 
     var group: String? { ownGroup ?? joinedGroup }
@@ -677,7 +677,7 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
             if Set(apps.map(\.app)).count != apps.count {
                 throw DecodingError.dataCorruptedError(forKey: .apps, in: values, debugDescription: "Dock each app once.")
             }
-            content = .dockedApp(apps: apps)
+            content = .dockedApp(apps: apps, morph: try values.decodeIfPresent(DockedAppMorph.self, forKey: .morph) ?? .frame)
         case let type: content = .provider(type)
         }
         if !rules.isEmpty {

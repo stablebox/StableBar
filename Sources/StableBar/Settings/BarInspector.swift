@@ -470,8 +470,8 @@ struct BarInspector: View {
             case let .provider(name):
                 NativeWidgetSettings(editor: editor, widget: widget, provider: store.configuration!.providers[name]!)
                 iconGroup(widget)
-            case let .dockedApp(apps):
-                dockedAppsGroup(widget, apps: apps)
+            case let .dockedApp(apps, morph):
+                dockedAppsGroup(widget, apps: apps, morph: morph)
             case .text:
                 SettingsGroup("Text") {
                     TextDraft(text: string("text", for: widget)) { text in
@@ -591,7 +591,7 @@ struct BarInspector: View {
 
     /// The apps a docked apps widget holds, in order, with buttons to move, undock and add them, and each app's window
     /// settings.
-    private func dockedAppsGroup(_ widget: WidgetConfiguration, apps: [DockedAppSettings]) -> some View {
+    private func dockedAppsGroup(_ widget: WidgetConfiguration, apps: [DockedAppSettings], morph: DockedAppMorph) -> some View {
         func set(_ apps: [DockedAppSettings]) {
             editor.set(DockStationEdits.edit(station: widget.id, apps: apps).properties!, for: widget.id)
         }
@@ -674,6 +674,13 @@ struct BarInspector: View {
                           let next = DockStationEdits.adding(Bundle(url: url)?.bundleIdentifier ?? url.path, to: apps) else { return }
                     set(next)
                 }
+            }
+            SettingRow(title: "Morph with window pictures", hint: "Needs Screen Recording; macOS shows its recording dot as apps switch") {
+                Toggle("Morph with window pictures", isOn: Binding(get: { morph == .picture }, set: { on in
+                    editor.set(["morph": on ? .string(DockedAppMorph.picture.rawValue) : .null], for: widget.id)
+                    if on, !CGPreflightScreenCaptureAccess() { requestScreenRecording() }
+                }))
+                .toggleStyle(.switch).labelsHidden().controlSize(.small)
             }
         }
     }

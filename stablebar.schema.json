@@ -1628,6 +1628,10 @@
           "$ref": "#/definitions/dock",
           "description": "For a dockedApp widget, the earlier form of apps with a single app. Use apps instead; a widget can't have both."
         },
+        "morph": {
+          "anyOf": [{ "enum": ["frame", "picture"] }, { "type": "null" }],
+          "description": "For a dockedApp widget: how switching from another docked app to one of its apps plays. frame (default) reshapes the real window; picture morphs pictures of both windows, which needs Screen Recording and shows macOS's recording indicator as the apps switch."
+        },
         "details": {
           "default": false,
           "description": "Show the built-in details popup for Clock, Battery, System monitor, Network or Calendar. Custom popups and click actions take precedence.",

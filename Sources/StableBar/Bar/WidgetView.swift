@@ -494,7 +494,7 @@ struct WidgetView: View {
                             hovered: hold.held, motion: motion, runAction: blockAction)
         case .spacer where widget.layout == nil:
             Spacer(minLength: resolution.base.minWidth ?? 0)
-        case let .dockedApp(apps) where widget.layout == nil:
+        case let .dockedApp(apps, _) where widget.layout == nil:
             DockStationView(widget: widget, apps: apps, appearance: WidgetAppearance(resolution.style(hovered: false, open: open), defaults: WidgetStyle()),
                             barHeight: store.configuration?.bar(on: screenKind).height ?? 34, display: monitor, store: store) { inside, name, anchor in
                 store.popup.hover(inside, store: store, anchor: anchor) {

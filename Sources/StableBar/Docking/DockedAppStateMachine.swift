@@ -35,6 +35,10 @@ struct DockedAppStateMachine: StateMachine, Equatable {
         /// The app quit, which took its window.
         case appTerminated
         case configure(DockedAppSettings)
+        /// A switch from another docked app brings this one out; the switch moves its window.
+        case takeOver(DockedAppPlacement)
+        /// A switch to another docked app takes this one away; the switch hides it.
+        case handOff
     }
 
     enum Effect: Equatable {
@@ -97,6 +101,13 @@ struct DockedAppStateMachine: StateMachine, Equatable {
             return tuck()
         case .appTerminated:
             mode = .tucked
+            return []
+        case let .takeOver(placement):
+            guard !isOut else { return [] }
+            mode = .revealing(placement)
+            return []
+        case .handOff:
+            if isOut { mode = .tucking }
             return []
         case let .configure(settings):
             let retargeted = isOut && (settings.app != self.settings.app || settings.isPath != self.settings.isPath)

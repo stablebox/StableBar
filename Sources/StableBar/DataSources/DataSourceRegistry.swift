@@ -59,7 +59,7 @@ extension SourcePermission {
                                                 detail: "App menus and the Apple menu read the frontmost app's menus and open them. Control Center and Menu bar items open items in the macOS menu bar. Workspaces switches macOS desktops and reads Dock badges.",
                                                 symbol: "accessibility", privacyPane: "Privacy_Accessibility")
     static let screenRecording = SourcePermission(title: "Screen Recording",
-                                                  detail: "Menu bar items shown as in the menu bar are copied from it. StableBar records nothing else.",
+                                                  detail: "Menu bar items shown as in the menu bar are copied from it, and Docked apps that morph pictures capture the two windows as they switch. StableBar records nothing else.",
                                                   symbol: "rectangle.dashed.badge.record", privacyPane: "Privacy_ScreenCapture")
     static let location = SourcePermission(title: "Location",
                                            detail: "Wi-Fi widgets and the Quick toggles' Wi-Fi list show your network's name, which macOS shares only with apps allowed to use Location Services. macOS asks for access the first time one shows a network.",
@@ -70,6 +70,7 @@ extension WidgetContent {
     var permissions: [SourcePermission] {
         switch self {
         case let .menuBarItems(_, _, shown, _) where shown.references.contains { $0.display == .live }: [.accessibility, .screenRecording]
+        case .dockedApp(_, .picture): [.accessibility, .screenRecording]
         case .appMenu, .appleMenu(click: .menu), .controlCenter, .menuBarItems: [.accessibility]
         default: []
         }
