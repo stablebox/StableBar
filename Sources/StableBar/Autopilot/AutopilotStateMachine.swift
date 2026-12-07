@@ -79,7 +79,10 @@ struct AutopilotStateMachine: StateMachine, Equatable {
         /// The profiles the running reflexes use, which the bar applies on top of those whose conditions match.
         case setProfiles([String])
         case setHiddenWidgets([String])
+        /// Runs a starting reflex's `command`, which quitting StableBar stops if it hasn't ended.
         case run(String, reflex: String)
+        /// Runs a stopping reflex's `revertCommand`, which quitting StableBar waits for.
+        case revert(String, reflex: String)
         case reflexesChanged(started: [String], stopped: [String])
         /// Plays the music app Autopilot paused again, unless other music plays by then.
         case play(String)
@@ -203,7 +206,7 @@ struct AutopilotStateMachine: StateMachine, Equatable {
             applied[actuator] = nil
             snapshots[actuator] = nil
         }
-        effects += stopped.compactMap { reflex in reflex.actions.revertCommand.map { .run($0, reflex: reflex.id) } }
+        effects += stopped.compactMap { reflex in reflex.actions.revertCommand.map { .revert($0, reflex: reflex.id) } }
         for (actuator, value) in wanted.sorted(by: { $0.key < $1.key }) where applied[actuator] != value && !yielded.contains(actuator) {
             let previous = applied[actuator]
             effects.append(.apply(actuator, value, captures: previous == nil, previous: previous))

@@ -1,6 +1,6 @@
 # Autopilot
 
-Autopilot runs **reflexes**: while something holds, such as a call, a reflex changes your Mac, and once it stops holding, Autopilot puts everything back as it was. Before a reflex first changes something, Autopilot notes how it is; after, it restores it only if it's still as Autopilot left it. Unmute an app yourself during a call, and it stays unmuted after. When StableBar quits, it puts back what its reflexes changed first, waiting up to 30 seconds for their commands.
+Autopilot runs **reflexes**: while something holds, such as a call, a reflex changes your Mac, and once it stops holding, Autopilot puts everything back as it was. Before a reflex first changes something, Autopilot notes how it is; after, it restores it only if it's still as Autopilot left it. Unmute an app yourself during a call, and it stays unmuted after. When StableBar quits, it stops any reflex's `command` still running, then puts back what its reflexes changed, `revertCommand` included, waiting up to 30 seconds for that.
 
 ## Presets
 

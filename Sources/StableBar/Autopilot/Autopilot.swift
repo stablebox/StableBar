@@ -77,6 +77,8 @@ final class Autopilot {
     func stop() async {
         profileRefreshTask?.cancel()
         profileRefreshTask = nil
+        // The reflexes stop for good, so their reverts needn't wait for the commands that started them.
+        commands.cancel()
         perform(machine.handle(.stop), announce: false)
         for work in [commands, desktopIcons, media] { await work.finish() }
     }
@@ -186,7 +188,9 @@ final class Autopilot {
             case .setHiddenWidgets:
                 store?.barPresentation.updatePresentations()
             case let .run(command, reflex):
-                run(command, reflex: reflex)
+                run(command, reflex: reflex, reverts: false)
+            case let .revert(command, reflex):
+                run(command, reflex: reflex, reverts: true)
             case let .play(app):
                 media.enqueue { [weak self] in await self?.play(app) }
             case let .reflexesChanged(started, stopped):
@@ -367,8 +371,8 @@ final class Autopilot {
         return devices.first { $0["name"]?.localizedCaseInsensitiveCompare(name) == .orderedSame }?["id"]
     }
 
-    private func run(_ command: String, reflex: String) {
-        commands.enqueue {
+    private func run(_ command: String, reflex: String, reverts: Bool) {
+        commands.enqueue(cancellable: !reverts) {
             _ = try? await runCommand("/bin/sh", arguments: ["-c", command], timeout: 60, environment: ["STABLEBAR_REFLEX": reflex])
         }
     }
@@ -379,17 +383,31 @@ final class Autopilot {
 final class AutopilotWork {
     private var tail: Task<Void, Never>?
     private var pending = 0
+    /// The cancellable work that hasn't ended, by its place in the queue.
+    private var cancellable: [Int: Task<Void, Never>] = [:]
+    private var queued = 0
 
     var isIdle: Bool { pending == 0 }
 
-    func enqueue(_ work: @escaping @MainActor () async -> Void) {
+    /// Queues `work` after the work queued before it. Cancellable work, such as a reflex's start command, is skipped
+    /// once cancelled, or cancelled while it runs.
+    func enqueue(cancellable: Bool = false, _ work: @escaping @MainActor () async -> Void) {
         let previous = tail
+        let number = queued
+        queued += 1
         pending += 1
         tail = Task { @MainActor [weak self] in
             await previous?.value
-            await work()
+            if !(cancellable && Task.isCancelled) { await work() }
             self?.pending -= 1
+            self?.cancellable[number] = nil
         }
+        if cancellable { self.cancellable[number] = tail }
+    }
+
+    /// Stops the cancellable work, under way or queued, and lets the rest run in turn.
+    func cancel() {
+        for task in cancellable.values { task.cancel() }
     }
 
     /// Waits for the work queued so far, and for any queued meanwhile.

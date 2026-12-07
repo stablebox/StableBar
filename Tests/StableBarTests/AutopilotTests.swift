@@ -34,7 +34,7 @@ private func decode(_ json: String) throws -> AutopilotConfiguration {
     #expect(autopilot.handle(.captured(.keepAwake, .on)).isEmpty)
     #expect(autopilot.handle(.factsChanged(inCall)).isEmpty)
     #expect(autopilot.handle(.factsChanged(idle)) == [
-        .restore(.ducking, snapshot: nil, applied: .on), .restore(.keepAwake, snapshot: .on, applied: .on), .run("stop", reflex: "call"),
+        .restore(.ducking, snapshot: nil, applied: .on), .restore(.keepAwake, snapshot: .on, applied: .on), .revert("stop", reflex: "call"),
         .reflexesChanged(started: [], stopped: ["call"]),
     ])
     #expect(autopilot.runningIDs.isEmpty)
@@ -212,7 +212,7 @@ private func decode(_ json: String) throws -> AutopilotConfiguration {
     let call = reflex("call", actions: AutopilotActions(keepAwake: true, profile: "call", revertCommand: "stop"))
     var autopilot = machine([call], facts: inCall)
     #expect(autopilot.handle(.stop) == [
-        .restore(.keepAwake, snapshot: nil, applied: .on), .run("stop", reflex: "call"), .setProfiles([]),
+        .restore(.keepAwake, snapshot: nil, applied: .on), .revert("stop", reflex: "call"), .setProfiles([]),
         .reflexesChanged(started: [], stopped: ["call"]),
     ])
     #expect(autopilot.mode == .stopped)
@@ -228,12 +228,12 @@ private func decode(_ json: String) throws -> AutopilotConfiguration {
     var autopilot = machine([call], facts: inCall)
     #expect(autopilot.runningIDs == ["call"])
     #expect(autopilot.handle(.configure([call], enabled: false)) == [
-        .restore(.keepAwake, snapshot: nil, applied: .on), .run("stop", reflex: "call"), .reflexesChanged(started: [], stopped: ["call"]),
+        .restore(.keepAwake, snapshot: nil, applied: .on), .revert("stop", reflex: "call"), .reflexesChanged(started: [], stopped: ["call"]),
     ])
     #expect(autopilot.mode == .off)
     _ = autopilot.handle(.configure([call], enabled: true))
     #expect(autopilot.runningIDs == ["call"])
-    #expect(autopilot.handle(.configure([], enabled: true)).contains(.run("stop", reflex: "call")))
+    #expect(autopilot.handle(.configure([], enabled: true)).contains(.revert("stop", reflex: "call")))
     #expect(autopilot.mode == .off)
 }
 
@@ -542,6 +542,57 @@ private final class Log {
     autopilot.commands.enqueue { for await _ in release.stream {} }
     #expect(autopilot.stopBeforeQuitting(timeout: .zero) { log.entries.append("quit") })
     try await awaitCondition { log.entries == ["quit"] }
+}
+
+@MainActor @Test func cancellingStopsTheStartWorkButRunsEveryRestore() async throws {
+    let work = AutopilotWork()
+    let log = Log()
+    let starting = AsyncStream.makeStream(of: Void.self)
+    let restoring = AsyncStream.makeStream(of: Void.self)
+    defer {
+        starting.continuation.finish()
+        restoring.continuation.finish()
+    }
+    work.enqueue(cancellable: true) {
+        log.entries.append("start")
+        for await _ in starting.stream {}
+        log.entries.append(Task.isCancelled ? "start stopped" : "start ended")
+    }
+    work.enqueue {
+        for await _ in restoring.stream {}
+        log.entries.append(Task.isCancelled ? "restore stopped" : "restore")
+    }
+    work.enqueue(cancellable: true) { log.entries.append("queued start") }
+    work.enqueue { log.entries.append("last restore") }
+    try await awaitCondition { log.entries == ["start"] }
+    work.cancel()
+    try await awaitCondition { log.entries == ["start", "start stopped"] }
+    for _ in 0..<20 { await Task.yield() }
+    #expect(log.entries == ["start", "start stopped"])
+    restoring.continuation.finish()
+    try await awaitCondition { work.isIdle }
+    #expect(log.entries == ["start", "start stopped", "restore", "last restore"])
+}
+
+@MainActor @Test func quittingStopsAReflexsCommandSoItsRevertRunsInTime() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let reverted = folder.appendingPathComponent("reverted")
+    let sharing = reflex("sharing", when: AutopilotTriggers(screenSharing: true),
+                         actions: AutopilotActions(command: "sleep 3600", revertCommand: "touch '\(reverted.path)'"))
+    let autopilot = Autopilot()
+    defer { CommandPalette.shared.unregister(source: "reflexes") }
+    autopilot.configure(AutopilotConfiguration(reflexes: [sharing]), audio: AudioConfiguration())
+    autopilot.setOverride("sharing", .on)
+    #expect(autopilot.isRunning("sharing"))
+    let log = Log()
+    Task {
+        await autopilot.stop()
+        log.entries.append("stopped")
+    }
+    try await awaitCondition { log.entries == ["stopped"] }
+    #expect(FileManager.default.fileExists(atPath: reverted.path))
 }
 
 @MainActor @Test func aSceneShowsTheReflexesWithoutRunningThem() {
