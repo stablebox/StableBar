@@ -38,6 +38,8 @@ final class DropShelfStore {
     @ObservationIgnored let folder: URL
     /// Files created by StableBar itself this session, so cleanup never touches user-owned files.
     @ObservationIgnored private var ownedFiles: Set<URL> = []
+    /// Called after `items` changes, with whether the shelf now holds any items.
+    @ObservationIgnored var onItemsChange: (@MainActor (Bool) -> Void)?
 
     init(folder: URL = FileManager.default.temporaryDirectory
         .appending(path: "StableBar Shelf", directoryHint: .isDirectory)
@@ -78,18 +80,21 @@ final class DropShelfStore {
         let evicted = combined.dropFirst(Self.limit)
         items = kept
         for item in evicted { deleteOwnFile(of: item) }
+        onItemsChange?(!items.isEmpty)
     }
 
     func remove(_ id: UUID) {
         guard let item = items.first(where: { $0.id == id }) else { return }
         items.removeAll { $0.id == id }
         deleteOwnFile(of: item)
+        onItemsChange?(!items.isEmpty)
     }
 
     func clear() {
         let removed = items
         items = []
         removed.forEach(deleteOwnFile)
+        onItemsChange?(false)
     }
 
     func setMasked(_ masked: Bool) {

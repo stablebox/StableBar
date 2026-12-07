@@ -14,21 +14,42 @@ final class DropZone {
     private(set) var configuration = DropZoneConfiguration()
     /// What the drag over the zone carries.
     private(set) var payload = DropPayload()
+    /// How the bar-edge shelf tab attaches to the bar or notch.
+    private(set) var edgeTabStyle = DropShelfEdgeTabPlacement.Style.topAttached
+    /// Top inset reserved for the hardware notch when `edgeTabStyle == .underNotch`.
+    private(set) var edgeTabTopInset: CGFloat = 0
+    /// Whether an external drag is hovering the tucked bar-edge shelf tab.
+    private(set) var edgeTabTargeted = false
+    /// Whether the shelf panel currently opens above a bottom bar.
+    private(set) var shelfAtBottom = false
     @ObservationIgnored weak var store: BarStore?
     @ObservationIgnored private var overlay: DropZoneOverlayPanel?
     @ObservationIgnored private var shelf: DropShelfPanel?
+    @ObservationIgnored private var edgeTab: DropShelfEdgeTabPanel?
     @ObservationIgnored private let overlayMotion = PanelMotion()
     @ObservationIgnored private let shelfMotion = PanelMotion()
+    @ObservationIgnored private let edgeTabMotion = PanelMotion()
     @ObservationIgnored private var overlayAtBottom = false
-    @ObservationIgnored private var shelfAtBottom = false
+    @ObservationIgnored private var edgeTabAtBottom = false
+    /// Horizontal screen coordinate of the most recent drop overlay or edge tab, so the shelf stays aligned with it.
+    @ObservationIgnored private var lastDropX: CGFloat?
     @ObservationIgnored private weak var bar: NSWindow?
     @ObservationIgnored private weak var shelfAnchor: NSView?
     @ObservationIgnored private var graceTimer: Task<Void, Never>?
     @ObservationIgnored private var outsideClicks: [Any] = []
 
-    func configure(_ configuration: DropZoneConfiguration) {
+    init() {
+        watchShelfStore()
+    }
+
+    func configure(_ configuration: DropZoneConfiguration, hasShelfWidget: Bool? = nil) {
         self.configuration = configuration
+        watchShelfStore()
+        let widgetPresent = hasShelfWidget ?? hasShelfWidgetOnScreen(bar?.screen)
         perform(machine.handle(.configure(overlay: configuration.enabled)))
+        perform(machine.handle(.shelfWidgetChanged(widgetPresent)))
+        perform(machine.handle(.shelfItemsChanged(!DropShelfStore.shared.items.isEmpty)))
+        if machine.edgeTabOut { showEdgeTab() }
     }
 
     /// Registers the Shelf pill's view so CLI (`--shelf --open`) and palette open directly under the pill.
@@ -49,9 +70,40 @@ final class DropZone {
         perform(machine.handle(.toggleShelf))
     }
 
+    func openShelfFromEdgeTab() {
+        if let edgeTab { lastDropX = edgeTab.frame.midX }
+        perform(machine.handle(.openShelf))
+    }
+
     func closeShelf() { perform(machine.handle(.closeShelf)) }
 
     var isShelfOpen: Bool { machine.mode == .shelfOpen }
+
+    /// Shows the Tuck control in the shelf header when closing the shelf will rest it on the bar-edge tab.
+    var showsTuckButton: Bool { !machine.hasShelfWidget && !DropShelfStore.shared.items.isEmpty }
+
+    private func watchShelfStore() {
+        DropShelfStore.shared.onItemsChange = { [weak self] hasItems in
+            self?.shelfItemsChanged(hasItems)
+        }
+    }
+
+    private func shelfItemsChanged(_ hasItems: Bool) {
+        perform(machine.handle(.shelfItemsChanged(hasItems)))
+        if machine.edgeTabOut { showEdgeTab() }
+        if machine.mode == .shelfOpen { resizeShelfIfNeeded() }
+    }
+
+    private func hasShelfWidgetOnScreen(_ screen: NSScreen?) -> Bool {
+        guard let configuration = store?.configuration else { return false }
+        if let screen {
+            let display = BarDisplay(screen: screen)
+            return configuration.onScreen(ScreenKind(display)).widgets.contains {
+                $0.enabled && $0.content == .dropShelf && $0.display.includes(display, activeID: display.id)
+            }
+        }
+        return configuration.widgets.contains { $0.enabled && $0.content == .dropShelf }
+    }
 
     // MARK: Drags
 
@@ -100,6 +152,41 @@ final class DropZone {
         let effects = machine.handle(.dropped(accepted))
         perform(effects)
         return effects.contains { if case .run = $0 { true } else { false } }
+    }
+
+    func edgeTabDragUpdated(_ info: any NSDraggingInfo) -> NSDragOperation {
+        guard !DropShelfStore.shared.isMasked, Self.takes(info) else {
+            edgeTabTargeted = false
+            return []
+        }
+        edgeTabTargeted = true
+        return .copy
+    }
+
+    func edgeTabDragExited() {
+        edgeTabTargeted = false
+    }
+
+    func dropOnEdgeTab(_ info: any NSDraggingInfo) -> Bool {
+        edgeTabTargeted = false
+        guard !DropShelfStore.shared.isMasked else { return false }
+        let payload = Self.payload(from: info.draggingPasteboard)
+        guard !payload.isEmpty else { return false }
+        if let edgeTab { lastDropX = edgeTab.frame.midX }
+        let bar = bar
+        Task { [weak self] in
+            do {
+                try await DropShelfStore.shared.add(payload)
+                guard let self else { return }
+                if !isShelfOpen { perform(machine.handle(.openShelf)) }
+            } catch {
+                NSSound.beep()
+                let message = errorMessage(error)
+                FileHandle.standardError.write(Data("Drop zone: \(message)\n".utf8))
+                FeedbackToast.shared.show("Drop failed", detail: message, symbol: "exclamationmark.triangle.fill", tone: .warning, duration: 2.8, bar: bar)
+            }
+        }
+        return true
     }
 
     private var canAcceptDrop: Bool {
@@ -154,34 +241,40 @@ final class DropZone {
                 // The target that took the drop, even if a configuration loads before it runs.
                 let target: DropTarget? = if case let .target(id) = slot { target(id) } else { nil }
                 Task { [weak self] in
-                    await self?.run(slot, target: target, payload: payload, bar: bar)
+                    let opensShelf = await self?.run(slot, target: target, payload: payload, bar: bar) ?? false
                     guard let self else { return }
-                    perform(machine.handle(.processingFinished))
+                    perform(machine.handle(opensShelf ? .shelfDropFinished : .processingFinished))
                 }
-            case .showShelf: showShelf()
+            case .showShelf: showShelf(morphFromOverlay: false)
+            case .morphOverlayToShelf: showShelf(morphFromOverlay: true)
             case .hideShelf: hideShelf()
+            case .showEdgeTab: showEdgeTab()
+            case .hideEdgeTab: hideEdgeTab()
             }
         }
     }
 
-    private func run(_ slot: DropSlot, target: DropTarget?, payload: DropPayload, bar: NSWindow?) async {
+    /// Runs the dropped target; returns whether new items went onto the shelf so it should open right away.
+    private func run(_ slot: DropSlot, target: DropTarget?, payload: DropPayload, bar: NSWindow?) async -> Bool {
         do {
             switch slot {
             case let .dockedApp(id):
                 try await DockedApps.shared.openURLs(payload.files + payload.links, inDockedApp: id)
                 let name = DockedApps.shared.listDockedApps().first { $0.id == id }?.name ?? "Docked App"
                 FeedbackToast.shared.show("Opened in \(name)", symbol: "dock.rectangle", tone: .positive, bar: bar)
+                return false
             case let .target(id):
-                guard let target else { return }
+                guard let target else { return false }
                 switch target {
                 case .builtIn(.shelf):
                     try await DropShelfStore.shared.add(payload)
-                    FeedbackToast.shared.show("Added to Shelf", detail: "\(DropShelfStore.shared.items.count) on shelf",
-                                              symbol: "tray.and.arrow.down.fill", tone: .positive, bar: bar)
+                    perform(machine.handle(.shelfWidgetChanged(hasShelfWidgetOnScreen(bar?.screen))))
+                    return true
                 case .builtIn(.copy):
                     DropPipes.copy(payload)
                     let label = !payload.files.isEmpty ? "Copied path" : payload.imageData != nil ? "Copied image" : "Copied text"
                     FeedbackToast.shared.show(label, symbol: "doc.on.clipboard.fill", tone: .positive, bar: bar)
+                    return false
                 case .builtIn(.image):
                     let (outputs, failures) = try await DropPipes.convertImages(payload, settings: configuration.image,
                                                                                  folder: DropShelfStore.shared.folder)
@@ -195,12 +288,12 @@ final class DropZone {
                         NSSound.beep()
                         FeedbackToast.shared.show("\(saved), \(failures.count) failed", detail: errorMessage(failure),
                                                   symbol: "exclamationmark.triangle.fill", tone: .warning, duration: 2.8, bar: bar)
-                    } else {
-                        FeedbackToast.shared.show(saved, detail: "Metadata stripped · Added to Shelf", symbol: "photo.badge.checkmark",
-                                                  tone: .positive, bar: bar)
                     }
+                    perform(machine.handle(.shelfWidgetChanged(hasShelfWidgetOnScreen(bar?.screen))))
+                    return !outputs.isEmpty
                 case .builtIn(.share):
                     await share(payload, from: id)
+                    return false
                 case .builtIn(.airDrop):
                     if DropPipes.airDrop(payload) {
                         FeedbackToast.shared.show("Opened AirDrop", symbol: "dot.radiowaves.up.forward", tone: .positive, bar: bar)
@@ -208,9 +301,11 @@ final class DropZone {
                         NSSound.beep()
                         FeedbackToast.shared.show("AirDrop unavailable", symbol: "exclamationmark.triangle.fill", tone: .warning, bar: bar)
                     }
+                    return false
                 case let .script(script):
                     try await DropPipes.run(script, payload: payload)
                     FeedbackToast.shared.show("Ran \(script.title)", symbol: script.symbol ?? "terminal.fill", tone: .positive, bar: bar)
+                    return false
                 }
             }
         } catch {
@@ -218,6 +313,7 @@ final class DropZone {
             let message = errorMessage(error)
             FileHandle.standardError.write(Data("Drop zone: \(message)\n".utf8))
             FeedbackToast.shared.show("Drop failed", detail: message, symbol: "exclamationmark.triangle.fill", tone: .warning, duration: 2.8, bar: bar)
+            return false
         }
     }
 
@@ -235,6 +331,7 @@ final class DropZone {
     }
 
     private func showOverlay() {
+        guard NSApp != nil, !NSScreen.screens.isEmpty else { return }
         let overlay = overlay ?? DropZoneOverlayPanel()
         self.overlay = overlay
         let mouse = NSEvent.mouseLocation
@@ -247,27 +344,39 @@ final class DropZone {
         let y = atBottom ? barFrame.maxY + 6 : barFrame.minY - 6 - size.height
         overlay.level = (bar?.level).map { NSWindow.Level($0.rawValue + 1) } ?? .statusBar
         let frame = NSRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height)
+        lastDropX = frame.midX
         overlayMotion.show(overlay, frame: frame, travel: atBottom ? -10 : 10, duration: 0.2)
     }
 
-    private func showShelf() {
+    private func showShelf(morphFromOverlay: Bool) {
+        guard NSApp != nil, !NSScreen.screens.isEmpty else { return }
+        if morphFromOverlay, let overlay {
+            lastDropX = overlay.frame.midX
+            overlayMotion.hide(overlay, travel: 0, duration: 0.14)
+        }
         let shelf = shelf ?? DropShelfPanel()
         self.shelf = shelf
-        let size = DropShelfPanel.size
+        let size = DropShelfPanel.size(itemCount: DropShelfStore.shared.items.count)
         let mouse = NSEvent.mouseLocation
-        let anchorWindow = shelfAnchor?.window?.isVisible == true ? shelfAnchor?.window : nil
-        let screen = anchorWindow?.screen ?? NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main
+        let widgetAnchor = !morphFromOverlay && machine.hasShelfWidget && shelfAnchor?.window?.isVisible == true ? shelfAnchor : nil
+        let anchorWindow = widgetAnchor?.window
+        let dropBar = bar?.isVisible == true ? bar : nil
+        let screen = anchorWindow?.screen
+            ?? (morphFromOverlay ? dropBar?.screen : nil)
+            ?? edgeTab?.screen
+            ?? NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
+            ?? dropBar?.screen
+            ?? NSScreen.main
         guard let screen else { return }
-        let displayID = (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID).map(Int.init)
-        let fallbackBar = displayID.flatMap { store?.barPanel($0) }
-        let barWindow = anchorWindow ?? fallbackBar
+        let fallbackBar = store?.barPanel(BarDisplay(screen: screen).id)
+        let barWindow = anchorWindow ?? (dropBar?.screen === screen ? dropBar : nil) ?? fallbackBar
         let anchor = anchorWindow.flatMap { window in
-            shelfAnchor.map { window.convertToScreen($0.convert($0.bounds, to: nil)) }
+            widgetAnchor.map { window.convertToScreen($0.convert($0.bounds, to: nil)) }
         }
         let barFrame = barWindow?.frame
         let atBottom = (barFrame?.midY ?? anchor?.midY).map { $0 < screen.frame.midY } ?? false
         shelfAtBottom = atBottom
-        let midX = anchor?.midX ?? mouse.x
+        let midX = anchor?.midX ?? lastDropX ?? mouse.x
         let x = min(max(midX - size.width / 2, screen.visibleFrame.minX + 8), screen.visibleFrame.maxX - size.width - 8)
         let rawY: CGFloat = if atBottom {
             (anchor?.maxY ?? barFrame?.maxY ?? screen.visibleFrame.minY) + 6
@@ -277,7 +386,8 @@ final class DropZone {
         let y = min(max(rawY, screen.visibleFrame.minY + 8), screen.visibleFrame.maxY - size.height - 8)
         shelf.level = (barWindow?.level).map { NSWindow.Level($0.rawValue + 1) } ?? .statusBar
         let frame = NSRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height)
-        shelfMotion.show(shelf, frame: frame, travel: atBottom ? -10 : 10, duration: 0.2)
+        let travel: CGFloat = morphFromOverlay ? (atBottom ? -6 : 6) : (atBottom ? -10 : 10)
+        shelfMotion.show(shelf, frame: frame, travel: travel, duration: morphFromOverlay ? 0.22 : 0.2)
         // A click anywhere else closes the shelf, as a popup closes.
         outsideClicks.forEach(NSEvent.removeMonitor)
         outsideClicks = [
@@ -288,11 +398,73 @@ final class DropZone {
             NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
                 MainActor.assumeIsolated {
                     let zone = DropZone.shared
-                    if event.window !== zone.shelf, event.window !== zone.shelfAnchor?.window { zone.closeShelf() }
+                    if event.window !== zone.shelf, event.window !== zone.shelfAnchor?.window, event.window !== zone.edgeTab {
+                        zone.closeShelf()
+                    }
                 }
                 return event
             },
         ].compactMap { $0 }
+    }
+
+    private func resizeShelfIfNeeded() {
+        guard let shelf, shelf.isVisible else { return }
+        let targetSize = DropShelfPanel.size(itemCount: DropShelfStore.shared.items.count)
+        guard abs(shelf.frame.height - targetSize.height) > 0.5 || abs(shelf.frame.width - targetSize.width) > 0.5 else { return }
+        var frame = shelf.frame
+        // Keep the edge closest to the bar anchored while items are added or removed.
+        if !shelfAtBottom {
+            frame.origin.y = frame.maxY - targetSize.height
+        }
+        frame.size = targetSize
+        if let screen = shelf.screen {
+            frame.origin.y = min(max(frame.origin.y, screen.visibleFrame.minY + 8), screen.visibleFrame.maxY - targetSize.height - 8)
+        }
+        shelfMotion.move(shelf, to: frame.integral, duration: 0.18)
+    }
+
+    private func showEdgeTab() {
+        guard NSApp != nil, !NSScreen.screens.isEmpty else { return }
+        let mouse = NSEvent.mouseLocation
+        let dropBar = bar?.isVisible == true ? bar : nil
+        guard let screen = dropBar?.screen ?? NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main else { return }
+        let display = BarDisplay(screen: screen)
+        let barWindow = (dropBar?.screen === screen ? dropBar : nil) ?? store?.barPanel(display.id)
+        let barSettings = store?.configuration?.onScreen(ScreenKind(display)).bar
+        let notch = barSettings?.belowMenuBar == true ? nil : (barSettings?.notch(on: display) ?? display.notch)
+        let barIsFloating = barSettings.map { settings in
+            settings.verticalMargin > 0 || settings.offset > 0 || settings.belowMenuBar
+                || !(settings.glass.enabled && settings.glass.bar) && !settings.background.hasVisibleFill
+        } ?? false
+
+        // Set the tab's style before measuring so its label matches what will be drawn.
+        edgeTabStyle = DropShelfEdgeTabLayout.style(screenFrame: screen.frame, barFrame: barWindow?.frame,
+                                                    notch: notch, barIsFloating: barIsFloating)
+        edgeTabTopInset = 0
+        let tab = edgeTab ?? DropShelfEdgeTabPanel()
+        self.edgeTab = tab
+        let host = tab.contentView?.subviews.first
+        host?.layoutSubtreeIfNeeded()
+        let measured = host?.fittingSize ?? CGSize(width: 96, height: DropShelfEdgeTabLayout.height)
+        let placement = DropShelfEdgeTabLayout.place(
+            size: measured, screenFrame: screen.frame, visibleFrame: screen.visibleFrame,
+            barFrame: barWindow?.frame, notch: notch, notchHeight: display.notchHeight,
+            barIsFloating: barIsFloating
+        )
+        edgeTabTopInset = placement.topInset
+        edgeTabAtBottom = placement.atBottom
+        tab.hasShadow = placement.style != .underNotch
+        tab.level = (barWindow?.level).map { NSWindow.Level($0.rawValue + 1) } ?? .statusBar
+        if tab.isVisible {
+            edgeTabMotion.move(tab, to: placement.frame, duration: 0.18)
+        } else {
+            edgeTabMotion.show(tab, frame: placement.frame, travel: placement.atBottom ? -8 : 8, duration: 0.2)
+        }
+    }
+
+    private func hideEdgeTab() {
+        edgeTabTargeted = false
+        if let edgeTab { edgeTabMotion.hide(edgeTab, travel: edgeTabAtBottom ? -6 : 6, duration: 0.15) }
     }
 
     private func clickedOutside(_ type: NSEvent.EventType, at location: CGPoint) {
@@ -336,6 +508,9 @@ final class DropZoneOverlayPanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    // Allow the panel to reach the top edge of the screen so it fuses seamlessly with the notch.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 /// Finds the slot under a drag by the overlay's layout and passes the drag to the drop zone.
@@ -433,12 +608,19 @@ private struct DropZoneOverlayContent: View {
     }
 }
 
-/// The shelf's window, under its widget's pill.
+/// The shelf's window, under its widget's pill or morphed in place from the drop zone.
 final class DropShelfPanel: NSPanel {
-    static let size = CGSize(width: 320, height: 360)
+    static let width: CGFloat = 320
+    static let emptyHeight: CGFloat = 184
+    static let maxHeight: CGFloat = 360
+
+    static func size(itemCount: Int) -> CGSize {
+        let height: CGFloat = itemCount == 0 ? emptyHeight : min(max(43 + 16 + CGFloat(itemCount) * 39, 118), maxHeight)
+        return CGSize(width: width, height: height)
+    }
 
     init() {
-        super.init(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.nonactivatingPanel, .borderless],
+        super.init(contentRect: NSRect(origin: .zero, size: Self.size(itemCount: 0)), styleMask: [.nonactivatingPanel, .borderless],
                    backing: .buffered, defer: true)
         backgroundColor = .clear
         isOpaque = false
@@ -452,17 +634,22 @@ final class DropShelfPanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    // Allow the panel to reach the top edge of the screen so it fuses seamlessly with the notch.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 /// The shelf's items, to drag out, copy or remove, and a drop area for more.
 private struct DropShelfView: View {
     private var shelf: DropShelfStore { .shared }
+    private var zone: DropZone { .shared }
     @State private var targeted = false
     @State private var hoveredID: UUID?
     @State private var copiedID: UUID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let size = DropShelfPanel.size(itemCount: shelf.items.count)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 Text("Shelf").font(.headline)
@@ -478,6 +665,19 @@ private struct DropShelfView: View {
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.85)))
                 }
                 Spacer()
+                if zone.showsTuckButton {
+                    Button {
+                        zone.closeShelf()
+                    } label: {
+                        Image(systemName: zone.shelfAtBottom ? "chevron.down" : "chevron.up")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 24, height: 22)
+                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.06)))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Tuck to bar edge")
+                }
                 Button("Clear") {
                     withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.22)) {
                         shelf.clear()
@@ -499,7 +699,7 @@ private struct DropShelfView: View {
                         .foregroundStyle(targeted ? .primary : .secondary)
                         .multilineTextAlignment(.center)
                 }
-                .padding(24)
+                .padding(20)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -525,7 +725,7 @@ private struct DropShelfView: View {
                 .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.22), value: shelf.items)
             }
         }
-        .frame(width: DropShelfPanel.size.width, height: DropShelfPanel.size.height)
+        .frame(width: size.width, height: size.height)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -630,6 +830,163 @@ struct DropShelfPillView: View {
             .padding(padding)
             .animation(reduceMotion ? nil : .easeInOutCubic(duration: 0.22), value: shelf.items.count)
             .accessibilityLabel(shelf.items.isEmpty ? "Shelf" : "Shelf, \(shelf.items.count) items")
+        }
+    }
+}
+
+/// Compact resting tab attached to the bar's edge or notch when the shelf holds items without a Shelf widget.
+final class DropShelfEdgeTabPanel: NSPanel {
+    init() {
+        super.init(contentRect: NSRect(x: 0, y: 0, width: 96, height: DropShelfEdgeTabLayout.height),
+                   styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: true)
+        backgroundColor = .clear
+        isOpaque = false
+        hasShadow = true
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        animationBehavior = .none
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        contentView = DropShelfEdgeTabView()
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+
+    // Allow the panel to reach the top edge of the screen so it fuses seamlessly with the notch.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+
+private final class DropShelfEdgeTabView: NSView {
+    init() {
+        super.init(frame: .zero)
+        registerForDraggedTypes(DropZone.pasteboardTypes)
+        let host = NSHostingView(rootView: DropShelfEdgeTabContent())
+        host.autoresizingMask = [.width, .height]
+        addSubview(host)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layout() {
+        super.layout()
+        subviews.first?.frame = bounds
+    }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { DropZone.shared.edgeTabDragUpdated(sender) }
+    override func draggingExited(_ sender: (any NSDraggingInfo)?) { DropZone.shared.edgeTabDragExited() }
+    override func draggingEnded(_ sender: any NSDraggingInfo) { DropZone.shared.edgeTabDragExited() }
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { DropZone.shared.dropOnEdgeTab(sender) }
+}
+
+private struct DropShelfEdgeTabContent: View {
+    private var shelf: DropShelfStore { .shared }
+    private var zone: DropZone { .shared }
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let active = hovered || zone.edgeTabTargeted
+        let underNotch = zone.edgeTabStyle == .underNotch
+        Button {
+            zone.openShelfFromEdgeTab()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: zone.edgeTabTargeted ? "tray.and.arrow.down.fill" : "tray.full")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(zone.edgeTabTargeted ? Color.accentColor : (underNotch ? Color.white.opacity(0.92) : Color.primary))
+                    .contentTransition(.symbolEffect(.replace))
+                Text("Shelf")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .lineLimit(1)
+                    .foregroundStyle(underNotch ? Color.white.opacity(0.92) : Color.primary)
+                Text("\(shelf.items.count)")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 4.5)
+                    .frame(minWidth: 16, minHeight: 16)
+                    .background(Capsule().fill(Color.accentColor))
+                    .contentTransition(.numericText())
+            }
+            .padding(.horizontal, 11)
+            .frame(minWidth: DropShelfEdgeTabLayout.minWidth,
+                   maxWidth: underNotch ? .infinity : DropShelfEdgeTabLayout.maxWidth,
+                   minHeight: DropShelfEdgeTabLayout.height,
+                   maxHeight: DropShelfEdgeTabLayout.height)
+            .padding(.top, zone.edgeTabTopInset)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .background { background(underNotch: underNotch, active: active) }
+            .overlay { border(underNotch: underNotch, active: active) }
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18), value: active)
+        }
+        .buttonStyle(.plain)
+        .help("Shelf (\(shelf.items.count) \(shelf.items.count == 1 ? "item" : "items"))")
+        .onHover { hovered = $0 }
+        .contextMenu {
+            Button("Open Shelf") { zone.openShelfFromEdgeTab() }
+            Button("Clear Shelf") { zone.clearShelf() }
+        }
+        .accessibilityLabel("Shelf, \(shelf.items.count) items")
+    }
+
+    @ViewBuilder
+    private func background(underNotch: Bool, active: Bool) -> some View {
+        switch zone.edgeTabStyle {
+        case .underNotch:
+            UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 11, bottomTrailingRadius: 11, topTrailingRadius: 0, style: .continuous)
+                .fill(Color.black)
+                .overlay(alignment: .bottom) {
+                    if active {
+                        UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 11, bottomTrailingRadius: 11, topTrailingRadius: 0, style: .continuous)
+                            .fill(zone.edgeTabTargeted ? Color.accentColor.opacity(0.2) : Color.white.opacity(0.08))
+                            .frame(height: DropShelfEdgeTabLayout.height)
+                    }
+                }
+        case .topAttached:
+            UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 11, bottomTrailingRadius: 11, topTrailingRadius: 0, style: .continuous)
+                .fill(.regularMaterial)
+                .overlay(
+                    UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 11, bottomTrailingRadius: 11, topTrailingRadius: 0, style: .continuous)
+                        .fill(zone.edgeTabTargeted ? Color.accentColor.opacity(0.16) : (active ? Color.primary.opacity(0.06) : .clear))
+                )
+        case .bottomAttached:
+            UnevenRoundedRectangle(topLeadingRadius: 11, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 11, style: .continuous)
+                .fill(.regularMaterial)
+                .overlay(
+                    UnevenRoundedRectangle(topLeadingRadius: 11, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 11, style: .continuous)
+                        .fill(zone.edgeTabTargeted ? Color.accentColor.opacity(0.16) : (active ? Color.primary.opacity(0.06) : .clear))
+                )
+        case .floating:
+            Capsule()
+                .fill(.regularMaterial)
+                .overlay(Capsule().fill(zone.edgeTabTargeted ? Color.accentColor.opacity(0.16) : (active ? Color.primary.opacity(0.06) : .clear)))
+        }
+    }
+
+    @ViewBuilder
+    private func border(underNotch: Bool, active: Bool) -> some View {
+        let color = zone.edgeTabTargeted ? Color.accentColor.opacity(0.8) : (active ? Color.accentColor.opacity(0.55) : Color.primary.opacity(0.16))
+        switch zone.edgeTabStyle {
+        case .underNotch:
+            EmptyView()
+        case .topAttached:
+            UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 11, bottomTrailingRadius: 11, topTrailingRadius: 0, style: .continuous)
+                .pixelBorder(color)
+        case .bottomAttached:
+            UnevenRoundedRectangle(topLeadingRadius: 11, bottomLeadingRadius: 0, bottomTrailingRadius: 0, topTrailingRadius: 11, style: .continuous)
+                .pixelBorder(color)
+        case .floating:
+            Capsule().pixelBorder(color)
+        }
+    }
+}
+
+private extension BackgroundFill {
+    var hasVisibleFill: Bool {
+        switch self {
+        case let .color(color): (color.light & 0xff) > 0 || (color.dark & 0xff) > 0
+        case .gradient: true
         }
     }
 }

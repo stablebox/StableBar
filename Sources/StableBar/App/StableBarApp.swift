@@ -342,7 +342,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             CommandPalette.shared.store = store
             CommandPalette.shared.configure(store.configuration?.commandPalette ?? CommandPaletteConfiguration())
             DropZone.shared.store = store
-            DropZone.shared.configure(store.configuration?.dropZone ?? DropZoneConfiguration())
+            DropZone.shared.configure(store.configuration?.dropZone ?? DropZoneConfiguration(),
+                                      hasShelfWidget: store.configuration?.widgets.contains { $0.enabled && $0.content == .dropShelf } == true)
             ContextualHUD.shared.store = store
             ContextualHUD.shared.configure(store.configuration?.contextualHUD ?? ContextualHUDConfiguration(),
                                            active: store.configuration?.widgets.contains { $0.enabled && $0.content == .contextualHUD } == true)

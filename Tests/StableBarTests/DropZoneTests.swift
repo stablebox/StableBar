@@ -171,6 +171,140 @@ private func armed(overlay: Bool = true) -> DropZoneStateMachine {
     #expect(DropZoneLayout.slot(at: CGPoint(x: 120, y: 40), slots: 1) == nil)
 }
 
+@Test func aShelfDropMorphsTheOverlayIntoTheOpenShelfAndTucksIntoAnEdgeTabWithoutAWidget() {
+    var zone = armed()
+    _ = zone.handle(.dragMoved(shelf))
+    #expect(zone.handle(.dropped(shelf)) == [.run(shelf)])
+    #expect(zone.handle(.shelfItemsChanged(true)).isEmpty)
+    #expect(zone.handle(.shelfDropFinished) == [.morphOverlayToShelf])
+    #expect(zone.mode == .shelfOpen && !zone.edgeTabOut)
+
+    // Clicking outside tucks the shelf into the bar-edge tab while items remain.
+    _ = zone.handle(.pressedOutside(CGPoint(x: 20, y: 20)))
+    #expect(zone.handle(.releasedOutside(CGPoint(x: 21, y: 20))) == [.hideShelf, .showEdgeTab])
+    #expect(zone.mode == .idle && zone.edgeTabOut)
+
+    // Clicking the edge tab reopens the shelf and hides the tab.
+    #expect(zone.handle(.openShelf) == [.showShelf, .hideEdgeTab])
+    #expect(zone.mode == .shelfOpen && !zone.edgeTabOut)
+    #expect(zone.handle(.closeShelf) == [.hideShelf, .showEdgeTab])
+
+    // Starting another drag over the bar replaces the edge tab with the overlay, and cancelling brings the tab back.
+    #expect(zone.handle(.dragEntered) == [.showOverlay, .hideEdgeTab])
+    #expect(!zone.edgeTabOut)
+    let exitEffects = zone.handle(.dragExited)
+    guard case let .startGraceTimer(_, timer)? = exitEffects.last else { Issue.record("Missing grace timer"); return }
+    #expect(zone.handle(.graceEnded(timer)) == [.hideOverlay, .showEdgeTab])
+    #expect(zone.edgeTabOut)
+
+    // Clearing the shelf removes the edge tab.
+    #expect(zone.handle(.shelfItemsChanged(false)) == [.hideEdgeTab])
+    #expect(!zone.edgeTabOut)
+}
+
+@Test func aShelfWidgetSuppressesTheEdgeTabAndRemovingItBringsItBack() {
+    var zone = armed(overlay: false)
+    _ = zone.handle(.shelfWidgetChanged(true))
+    _ = zone.handle(.dragMoved(shelf))
+    _ = zone.handle(.dropped(shelf))
+    _ = zone.handle(.shelfItemsChanged(true))
+    #expect(zone.handle(.shelfDropFinished) == [.showShelf])
+    #expect(zone.handle(.closeShelf) == [.hideShelf])
+    #expect(!zone.edgeTabOut)
+
+    // Removing the Shelf widget while items wait reveals the edge tab; adding it back hides the tab.
+    #expect(zone.handle(.shelfWidgetChanged(false)) == [.showEdgeTab])
+    #expect(zone.edgeTabOut)
+    #expect(zone.handle(.shelfWidgetChanged(true)) == [.hideEdgeTab])
+    #expect(!zone.edgeTabOut)
+}
+
+@Test func maskingHidesTheEdgeTabAndUnmaskingRestoresIt() {
+    var zone = DropZoneStateMachine()
+    #expect(zone.handle(.shelfItemsChanged(true)) == [.showEdgeTab])
+    #expect(zone.handle(.mask(true)) == [.hideEdgeTab])
+    #expect(zone.mode == .masked && !zone.edgeTabOut)
+    #expect(zone.handle(.mask(false)) == [.showEdgeTab])
+    #expect(zone.mode == .idle && zone.edgeTabOut)
+
+    // A shelf drop that finishes while masked doesn't pop open the shelf; unmasking quietly shows the tab.
+    var maskedDrop = armed()
+    _ = maskedDrop.handle(.dragMoved(shelf))
+    _ = maskedDrop.handle(.dropped(shelf))
+    _ = maskedDrop.handle(.shelfItemsChanged(true))
+    #expect(maskedDrop.handle(.mask(true)) == [.hideOverlay])
+    #expect(maskedDrop.handle(.shelfDropFinished).isEmpty)
+    #expect(maskedDrop.handle(.mask(false)) == [.showEdgeTab])
+    #expect(maskedDrop.mode == .idle && maskedDrop.edgeTabOut)
+}
+
+@Test func theEdgeTabAdaptsToNotchedFlatFloatingAndBottomBars() {
+    let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+    let visible = CGRect(x: 0, y: 0, width: 1512, height: 945)
+
+    // Notched top bar: matches the hardware notch width and starts at screen top so it fuses with the notch.
+    let notchedBar = CGRect(x: 0, y: 942, width: 1512, height: 40)
+    let notched = DropShelfEdgeTabLayout.place(
+        size: CGSize(width: 54, height: 26), screenFrame: screen, visibleFrame: visible,
+        barFrame: notchedBar, notch: 663.5...848.5, notchHeight: 32, barIsFloating: false
+    )
+    #expect(notched.style == .underNotch && !notched.atBottom)
+    #expect(notched.frame.width == 185)
+    #expect(abs(notched.frame.midX - 756) <= 1)
+    #expect(notched.frame.maxY == screen.maxY)
+    #expect(notched.frame.height == 32 + DropShelfEdgeTabLayout.height)
+    #expect(notched.topInset == 32)
+
+    // Flat top bar: flush against bar bottom and centered horizontally.
+    let flatBar = CGRect(x: 0, y: 948, width: 1512, height: 34)
+    let flat = DropShelfEdgeTabLayout.place(
+        size: CGSize(width: 96, height: 26), screenFrame: screen, visibleFrame: visible,
+        barFrame: flatBar, notch: nil, notchHeight: 0, barIsFloating: false
+    )
+    #expect(flat.style == .topAttached && !flat.atBottom)
+    #expect(flat.frame.width == 96)
+    #expect(abs(flat.frame.midX - screen.midX) <= 1)
+    #expect(flat.frame.maxY == flatBar.minY)
+
+    // Floating / island top bar: detached pill centered with floatingGap below bar.
+    let islandBar = CGRect(x: 0, y: 942, width: 1512, height: 34)
+    let floating = DropShelfEdgeTabLayout.place(
+        size: CGSize(width: 54, height: 26), screenFrame: screen, visibleFrame: visible,
+        barFrame: islandBar, notch: nil, notchHeight: 0, barIsFloating: true
+    )
+    #expect(floating.style == .floating && !floating.atBottom)
+    #expect(abs(floating.frame.midX - screen.midX) <= 1)
+    #expect(floating.frame.maxY == islandBar.minY - DropShelfEdgeTabLayout.floatingGap)
+
+    // Bottom bar: flush above the bar, centered.
+    let bottomBar = CGRect(x: 0, y: 0, width: 1512, height: 34)
+    let bottom = DropShelfEdgeTabLayout.place(
+        size: CGSize(width: 54, height: 26), screenFrame: screen, visibleFrame: visible,
+        barFrame: bottomBar, notch: nil, notchHeight: 0, barIsFloating: false
+    )
+    #expect(bottom.style == .bottomAttached && bottom.atBottom)
+    #expect(abs(bottom.frame.midX - screen.midX) <= 1)
+    #expect(bottom.frame.minY == bottomBar.maxY)
+
+    // Floating bottom bar: detached pill above the bar, centered.
+    let floatingBottom = DropShelfEdgeTabLayout.place(
+        size: CGSize(width: 54, height: 26), screenFrame: screen, visibleFrame: visible,
+        barFrame: CGRect(x: 0, y: 6, width: 1512, height: 34), notch: nil, notchHeight: 0, barIsFloating: true
+    )
+    #expect(floatingBottom.style == .floating && floatingBottom.atBottom)
+    #expect(abs(floatingBottom.frame.midX - screen.midX) <= 1)
+    #expect(floatingBottom.frame.minY == 40 + DropShelfEdgeTabLayout.floatingGap)
+}
+
+@MainActor @Test func theShelfPanelHeightGrowsWithItemsUpToItsCap() {
+    #expect(DropShelfPanel.size(itemCount: 0).height == DropShelfPanel.emptyHeight)
+    let one = DropShelfPanel.size(itemCount: 1).height
+    let three = DropShelfPanel.size(itemCount: 3).height
+    let many = DropShelfPanel.size(itemCount: 20).height
+    #expect(one < three && three < many)
+    #expect(many == DropShelfPanel.maxHeight)
+}
+
 // MARK: Payloads and targets
 
 private let photo = URL(filePath: "/tmp/a photo.JPG")
@@ -288,6 +422,18 @@ private let report = URL(filePath: "/tmp/report.pdf")
     #expect(store.isMasked)
     store.clear()
     #expect(store.items.isEmpty)
+}
+
+@MainActor @Test func theShelfStoreReportsWhenItsEmptinessChanges() {
+    let store = DropShelfStore(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    var updates: [Bool] = []
+    store.onItemsChange = { updates.append($0) }
+    store.add([ShelfItem(.text("first"))])
+    let id = store.items[0].id
+    store.remove(id)
+    store.add([ShelfItem(.text("second"))])
+    store.clear()
+    #expect(updates == [true, false, true, false])
 }
 
 @MainActor @Test func anImageWithoutAFileGetsOneThatClearingDeletes() async throws {

@@ -4,9 +4,9 @@
 
 Drag files, images, links or text from another app to the bar, and the drop zone opens a row of targets under it. Move onto a target and let go:
 
-- **Shelf** keeps what you dropped on the [shelf](#shelf), to drag out later.
+- **Shelf** keeps what you dropped on the [shelf](#shelf) and opens it right away, ready to drag out.
 - **Copy Path** puts the files' paths on the clipboard, one per line, or **Copy Text** the text or link.
-- **Save as JPEG** (or PNG or WebP) converts each image and writes it beside the original as *name optimized.jpg*, shrunk to the longest side you choose and without its metadata, such as the camera, the date or where a photo was taken. An image with no file, such as one dragged from a browser, or one in a folder StableBar can't write to, is written to the shelf's folder. If some images can't be converted, the others still are. The new files go on the shelf.
+- **Save as JPEG** (or PNG or WebP) converts each image and writes it beside the original as *name optimized.jpg*, shrunk to the longest side you choose and without its metadata, such as the camera, the date or where a photo was taken. An image with no file, such as one dragged from a browser, or one in a folder StableBar can't write to, is written to the shelf's folder. If some images can't be converted, the others still are. The new files go on the shelf and open it.
 - **Share…** opens the macOS share menu, and **AirDrop** sends the files or links with AirDrop.
 - Scripts of your own, below.
 
@@ -25,6 +25,10 @@ A target that can't take what you're dragging is dimmed. Dragging back off the b
 
 ## Shelf
 
-The **Shelf** widget shows a tray with how many items wait on the shelf. Click it to see them: drag one out to any app, copy it, or remove it, and **Clear** empties the shelf. Drop files or links on the tray or on its list to add them. The shelf keeps the last 50 items until you clear it or quit StableBar; an item that would make 51 pushes out the oldest. Removing an item deletes only a file the shelf made itself, such as an image dragged from a browser. Dragging over the bar while the shelf is open closes it.
+Dropping on **Shelf** (or converting an image) opens the shelf directly where you dropped, so you can drag items out to any app, copy them, or remove them; **Clear** empties the shelf.
+
+Without a **Shelf** widget on the bar, clicking away or pressing the tuck button folds the shelf into a compact tab at the bar's edge (or under the notch on a notched display) while items wait there—leaving the bar's own layout untouched. Click the tab to reopen the shelf, right-click it to clear, or drop more files directly onto it; once empty, the tab disappears.
+
+If you prefer a permanent spot in the bar, add the **Shelf** widget: it shows a tray with how many items wait on the shelf, and clicking away closes the shelf back into it. Drop files or links on the tray or on its list to add them. The shelf keeps the last 50 items until you clear it or quit StableBar; an item that would make 51 pushes out the oldest. Removing an item deletes only a file the shelf made itself, such as an image dragged from a browser. Dragging over the bar while the shelf is open closes it.
 
 `StableBar --shelf` lists the items, `--shelf --open` and `--shelf --close` show or hide the list, and `--shelf --clear` empties it. The [command palette](command-palette.md) offers **Open Shelf** and **Clear Shelf** while it holds items. During a screen share, [Autopilot](autopilot.md) can mask the shelf, which hides it and keeps the drop zone closed.
