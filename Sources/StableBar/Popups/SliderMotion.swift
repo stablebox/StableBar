@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// What the popup sliders share: a spring that carries what the pointer let go of, and a squash that follows its speed.
-/// While the pointer drags, the spring jumps to it; it moves only for transitions the pointer doesn't drive directly.
+/// While the pointer drags, the spring jumps to it, except for a short glide after the first press or a transition.
 @Observable @MainActor
 final class SliderMotion {
     let spring: Spring
@@ -12,8 +12,11 @@ final class SliderMotion {
     @ObservationIgnored private(set) var pointerX = 0.0
     @ObservationIgnored private var placed = false
     @ObservationIgnored private var rest = 0.0
-    /// Set from a transition until the spring settles: drag events retarget it instead of jumping to the pointer.
+    /// Set from a transition until the spring is near its target or `glideTime` passes: drag events retarget it instead of
+    /// jumping to the pointer.
     @ObservationIgnored private var gliding = false
+    @ObservationIgnored private var glideTimer: Int?
+    private static let glideTime = 0.15
     @ObservationIgnored private var pointer: PointerVelocity
     @ObservationIgnored private let clock: SpringClock
     @ObservationIgnored private var idle: Int?
@@ -54,8 +57,9 @@ final class SliderMotion {
             pointer.push(x)
         }
         pointerX = x
+        if gliding, !starting, !transition, abs(spring.value - target) <= 1 { endGlide() }
         if starting || transition || gliding {
-            gliding = true
+            if starting || transition || glideTimer == nil { startGlide() }
             spring.role = .quick
             spring.to(target)
         } else {
@@ -66,9 +70,23 @@ final class SliderMotion {
         idle = clock.after(0.07) { [weak self] in self?.squash.to(0) }
     }
 
+    private func startGlide() {
+        gliding = true
+        clock.cancel(glideTimer)
+        glideTimer = clock.after(Self.glideTime) { [weak self] in self?.endGlide() }
+    }
+
+    private func endGlide() {
+        gliding = false
+        clock.cancel(glideTimer)
+        glideTimer = nil
+        spring.role = .snap
+    }
+
     /// The pointer lets go: returns its velocity in points per second.
     func end() -> Double {
         dragging = false
+        endGlide()
         clock.cancel(idle)
         idle = nil
         squash.to(0)
@@ -78,6 +96,7 @@ final class SliderMotion {
     /// A drag that was cancelled: the spring goes back to where the thing rests, even from a stretch past an end.
     func cancel() {
         _ = end()
+        endGlide()
         spring.role = .snap
         spring.to(rest)
     }
@@ -107,7 +126,7 @@ final class SliderMotion {
     }
 
     private func settle() {
-        gliding = false
+        endGlide()
         guard !dragging else { return }
         wall = nil
         if squash.value != 0 { squash.jump(0) }

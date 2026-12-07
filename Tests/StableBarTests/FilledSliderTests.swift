@@ -283,3 +283,46 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
     model.drag(x: 250, target: 270, transition: false)
     #expect(model.fill.value == 270, "Ordinary dragging doesn't lag")
 }
+
+@Test @MainActor func aGlideEndsAfterAMomentEvenWhileThePointerKeepsMoving() {
+    let clock = SpringClock(manual: true)
+    let model = FilledSliderModel(clock: clock)
+    model.place(164)
+    model.drag(x: 144, target: 164, transition: false)
+    clock.advance(0.5)
+    for i in 0..<24 {
+        let target = 200 + 6 * Double(i)
+        model.drag(x: target - 20, target: target, transition: i == 0)
+        if i >= 13 { #expect(model.fill.value == target, "By 0.2 s the fill is on the pointer (event \(i))") }
+        clock.advance(1.0 / 60)
+    }
+}
+
+@Test @MainActor func aFlickAfterAGlideRunsOnTheSnapRole() {
+    let clock = SpringClock(manual: true)
+    let model = FilledSliderModel(clock: clock)
+    model.place(164)
+    model.drag(x: 144, target: 164, transition: false)
+    clock.advance(0.5)
+    model.drag(x: 150, target: 200, transition: true)
+    #expect(model.fill.role == .quick)
+    clock.advance(0.02)
+    model.drag(x: 160, target: 210, transition: false)
+    _ = model.release(track: bar, from: .value(0.7), flick: false)
+    #expect(model.fill.role == .snap)
+}
+
+@Test @MainActor func cancellingAGlideReturnsToRestAndStopsItsTimer() {
+    let clock = SpringClock(manual: true)
+    let model = FilledSliderModel(clock: clock)
+    model.place(164)
+    model.drag(x: 144, target: 164, transition: false)
+    clock.advance(0.5)
+    model.drag(x: 150, target: 220, transition: true)
+    clock.advance(0.02)
+    model.cancel()
+    #expect(model.fill.role == .snap)
+    clock.advance(2)
+    #expect(model.fill.value == 164)
+    #expect(!clock.isRunning)
+}
