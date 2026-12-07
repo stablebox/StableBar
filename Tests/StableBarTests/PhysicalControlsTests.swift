@@ -14,10 +14,19 @@ private let track = PopupStepTrack(width: 200, steps: SliderSteps(range: 0...10,
     #expect(abs(track.magnet(halfway) - halfway) < 1e-9)
 }
 
-@Test func theMagnetResistsPastTheEnds() {
-    #expect(track.magnet(track.x(of: 10) + 40) > track.x(of: 10))
-    #expect(track.magnet(track.x(of: 10) + 40) < track.x(of: 10) + 40)
-    #expect(track.magnet(track.x(of: 0) - 40) < track.x(of: 0))
+@Test(arguments: [Double.leastNonzeroMagnitude, 0.001])
+func stepsTooCloseToTellApartPullTheKnobNowhere(step: Double) {
+    let dense = PopupStepTrack(width: 200, steps: SliderSteps(range: 0...1, step: step))
+    for x in [10.0, 47.3, 160, 190] { #expect(dense.magnet(x) == x) }
+    #expect(dense.drawn(dense.magnet(dense.x(of: 1) + 40)) < dense.x(of: 1) + 40, "It still resists past an end")
+}
+
+@Test func theKnobResistsPastTheEnds() {
+    let past = track.drawn(track.magnet(track.x(of: 10) + 40))
+    #expect(past > track.x(of: 10) && past <= track.x(of: 10) + PopupStepTrack.overdragLimit)
+    let before = track.drawn(track.magnet(track.x(of: 0) - 40))
+    #expect(before < track.x(of: 0) && before >= track.x(of: 0) - PopupStepTrack.overdragLimit)
+    #expect(track.drawn(track.x(of: 4)) == track.x(of: 4))
 }
 
 @Test func aPointerPicksTheStepUnderIt() {
@@ -312,6 +321,29 @@ private func segmentModel(_ clock: SpringClock, selected: Int = 0) -> PhysicalSe
     #expect(model.selected == 0)
     #expect(model.pill == segments.frames[0])
     #expect(!clock.isRunning)
+}
+
+@MainActor @Test func aHardFlickPastTheEndStretchesTheKnobOnlySoFar() {
+    let clock = SpringClock(manual: true)
+    let model = steppedModel(clock)
+    model.drag(x: track.x(of: 6))
+    clock.advance(0.3)
+    for step in 0...6 {
+        model.drag(x: track.x(of: 6) + Double(step) * 14)
+        clock.advance(0.016)
+    }
+    #expect(model.release() == 10)
+    var furthest = 0.0, carried = 0.0
+    for _ in 0..<120 {
+        clock.advance(1.0 / 60)
+        furthest = max(furthest, model.knobX)
+        carried = max(carried, model.motion.spring.value)
+    }
+    #expect(carried > track.x(of: 10), "The flick carries the knob on past the end")
+    #expect(furthest > track.x(of: 10) && furthest < carried, "where it gives with resistance")
+    #expect(furthest <= track.x(of: 10) + PopupStepTrack.overdragLimit)
+    clock.advance(3)
+    #expect(model.knobX == track.x(of: 10))
 }
 
 @MainActor @Test func placingTheKnobAtWhereAFlickIsHeadedLeavesTheFlickAlone() {

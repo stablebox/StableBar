@@ -31,16 +31,26 @@ struct PopupStepTrack: Equatable {
     func stepIndex(at x: Double) -> Int { Int(min(max(position(x).rounded(), 0), lastIndex)) }
 
     /// Where the knob is for a pointer at `x`: it lags the pointer near each step and catches up between them, and
-    /// past an end it resists. Always a function of the pointer, so it needs no spring of its own.
+    /// past an end it follows, for `drawn` to resist. Always a function of the pointer, so it needs no spring of its own.
     func magnet(_ x: Double) -> Double {
         guard span > 0 else { return self.x(of: steps.range.lowerBound) }
         let start = knob / 2, end = start + travel
-        if x < start { return start + rubberBand(x - start, limit: Self.overdragLimit) }
-        if x > end { return end + rubberBand(x - end, limit: Self.overdragLimit) }
+        if x < start || x > end { return x }
+        // Steps closer than a point pull toward nothing the eye can see, and so many can overflow the count.
+        guard travel / count >= 1 else { return x }
         let p = position(x)
         let near = min(p.rounded(), count), d = p - near
         let pulled = min(near + (d < 0 ? -1 : 1) * 0.5 * pow(abs(d) * 2, 2.4), count)
         return start + pulled / count * travel
+    }
+
+    /// Where the knob is drawn for a knob at `center`: past either end, dragged or flung there, it gives with growing
+    /// resistance up to a limit.
+    func drawn(_ center: Double) -> Double {
+        let start = knob / 2, end = start + travel
+        if center < start { return start + rubberBand(center - start, limit: Self.overdragLimit) }
+        if center > end { return end + rubberBand(center - end, limit: Self.overdragLimit) }
+        return center
     }
 
     /// The step nearest a pointer at `x`.
@@ -119,7 +129,7 @@ final class PhysicalStepModel {
         motion.onMove = { [weak self] in self?.crossed() }
     }
 
-    var knobX: Double { motion.spring.value }
+    var knobX: Double { track.drawn(motion.spring.value) }
 
     func place(_ rest: Double) {
         if !placed {
