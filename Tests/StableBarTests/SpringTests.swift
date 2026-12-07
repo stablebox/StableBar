@@ -167,6 +167,34 @@ struct SpringTests {
         #expect(!clock.isRunning)
     }
 
+    /// Pointer speed comes from the last 80 ms, so a move after the pointer held still isn't spread over the pause.
+    @Test func pointerSpeedLeavesOutAPauseBeforeTheLatestMove() {
+        let clock = SpringClock(manual: true)
+        var pointer = PointerVelocity(clock: clock)
+        pointer.reset(0)
+        clock.advance(0.02)
+        pointer.push(10)
+        #expect(abs(pointer.value - 500) < 1)
+        clock.advance(0.5)
+        pointer.push(30)
+        #expect(abs(pointer.value - 20 / 0.08) < 1, "20 points in 80 ms, not in the half second it held still")
+        clock.advance(0.01)
+        pointer.push(50)
+        #expect(abs(pointer.value - 2000) < 1)
+    }
+
+    /// A slider flicked after a pause in its drag squashes and lets go at the flick's speed.
+    @Test func aSliderFlickedAfterAPauseKeepsItsSpeed() {
+        let clock = SpringClock(manual: true)
+        let motion = SliderMotion(epsilon: 0.05, clock: clock)
+        motion.place(0)
+        motion.drag(x: 0, target: 0, transition: false)
+        clock.advance(0.5)
+        motion.drag(x: 20, target: 20, transition: false)
+        #expect(abs(motion.squash.target - 250.0 / 4000) < 0.001)
+        #expect(abs(motion.end() - 250) < 1)
+    }
+
     @Test func smoothMatchesTheDemoLivelyPreset() {
         let feel = SpringFeel.of(.smooth, reduceMotion: false)
         #expect(feel.response == 0.34)

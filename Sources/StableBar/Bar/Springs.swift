@@ -310,6 +310,7 @@ final class Spring {
 struct PointerVelocity {
     private var samples: [(t: Double, x: Double)] = []
     private let clock: SpringClock
+    private static let window = 0.08
 
     init(clock: SpringClock = .shared) { self.clock = clock }
 
@@ -318,12 +319,14 @@ struct PointerVelocity {
     mutating func push(_ x: Double) {
         let t = clock.now
         samples.append((t, x))
-        while samples.count > 2, t - samples[0].t > 0.08 { samples.removeFirst() }
+        while samples.count > 2, t - samples[0].t > Self.window { samples.removeFirst() }
     }
 
     var value: Double {
         guard let a = samples.first, let b = samples.last, clock.now - b.t <= 0.06 else { return 0 }
-        let dt = b.t - a.t
+        // A sample older than the window is the last one before a pause: the pointer stayed there until the window
+        // began, so the pause doesn't count.
+        let dt = b.t - max(a.t, b.t - Self.window)
         return dt > 0.008 ? (b.x - a.x) / dt : 0
     }
 }
