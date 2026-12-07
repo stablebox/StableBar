@@ -100,6 +100,21 @@ test("reducedReadsThePreferenceLive", () => {
   assert.equal(springs.reduced(), true);
 });
 
+test("aMovingSpringLandsWhenMotionBecomesReduced", () => {
+  const { springs, state, run, frames } = harness();
+  let settled = 0;
+  const spring = new springs.Spring({ render() {}, settled() { settled += 1; } }, 0);
+  spring.to(100);
+  run(50);
+  assert.ok(spring.value > 0 && spring.value < 100);
+  state.reduce = true;
+  run(1000 / 60);
+  assert.equal(spring.value, 100);
+  assert.equal(spring.v, 0);
+  assert.equal(settled, 1);
+  assert.equal(frames(), 0);
+});
+
 test("edgeFrameJumpsAndSettlesOnceWhenReduced", () => {
   const { springs, frames } = harness({ reduce: true });
   const frame = new springs.EdgeFrame();
@@ -129,6 +144,24 @@ test("velocityReadsTheLastEightyMilliseconds", () => {
   t = 200;
   assert.equal(v.get(), 0);
   assert.ok(window);
+});
+
+test("velocityLeavesOutSamplesFromBeforeAPause", () => {
+  let t = 0;
+  const { Velocity } = runInNewContext(`${source}; window.StableSprings`, { window: {}, performance: { now: () => t }, requestAnimationFrame() {}, matchMedia: () => ({ matches: false }) });
+  const v = new Velocity();
+  v.reset(0);
+  // a second's pause, then 0.1 in 20 ms: 5 per second, not 0.2 averaged over the pause
+  t = 1000;
+  v.push(0);
+  t = 1020;
+  v.push(0.1);
+  assert.ok(Math.abs(v.get() - 5) < 1e-9);
+  // the first move after a pause counts from where the pointer sat when the window began: 0.3 in 80 ms
+  v.reset(0);
+  t = 2000;
+  v.push(0.3);
+  assert.ok(Math.abs(v.get() - 3.75) < 1e-9);
 });
 
 test("onlyStableSpringsIsGlobal", () => {

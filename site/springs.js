@@ -16,10 +16,9 @@ const ROLES = {
   lead: { r: 0.72, z: 0.1 }, trail: { r: 1.3, z: 0 }, draw: { r: 0.9, z: 0.18 },
   roll: { r: 0.55, fz: 0.86 }, quick: { r: 0.3, fz: 1 },
 };
-function params(role, isReduced) {
+function params(role) {
   let response, zeta;
-  if (role === "follow") { response = isReduced ? 0.06 : 0.05 + RESPONSE * 0.1; zeta = 1; }
-  else if (isReduced) { response = role === "quick" ? 0.1 : 0.2; zeta = 1; }
+  if (role === "follow") { response = 0.05 + RESPONSE * 0.1; zeta = 1; }
   else { const R = ROLES[role]; response = RESPONSE * R.r; zeta = R.fz ?? Math.min(1, DAMPING + R.z); }
   const w = 2 * Math.PI / response;
   return { k: w * w, c: 2 * zeta * w };
@@ -54,8 +53,11 @@ const Ticker = {
       for (const t of this.tasks) if (t(dt) === false) this.tasks.delete(t);
       const isReduced = reduced(), cache = new Map(), n = Math.max(1, Math.ceil(dt * 600)), h = dt / n;
       for (const s of [...this.springs]) {
-        let p = cache.get(s.role); if (!p) cache.set(s.role, p = params(s.role, isReduced));
-        for (let i = 0; i < n; i++) { const a = -p.k * (s.value - s.target) - p.c * s.v; s.v += a * h; s.value += s.v * h; }
+        // the preference turned on mid-flight: land at once, as `to` would have
+        if (isReduced) { s.value = s.target; s.v = 0; } else {
+          let p = cache.get(s.role); if (!p) cache.set(s.role, p = params(s.role));
+          for (let i = 0; i < n; i++) { const a = -p.k * (s.value - s.target) - p.c * s.v; s.v += a * h; s.value += s.v * h; }
+        }
         if (Math.abs(s.value - s.target) < s.eps && Math.abs(s.v) < s.eps * 10) {
           s.value = s.target; s.v = 0; this.springs.delete(s); s.owner.settled?.(s);
         }
@@ -84,14 +86,15 @@ class Spring {
   get moving() { return Ticker.springs.has(this); }
 }
 
-/* Pointer speed in units per second, from the last 80 ms of samples. */
+/* Pointer speed in units per second, from the last 80 ms of samples, as the app measures it. */
 class Velocity {
   reset(x) { this.s = [[performance.now(), x]]; }
   push(x) { const t = performance.now(); (this.s ||= []).push([t, x]); while (this.s.length > 2 && t - this.s[0][0] > 80) this.s.shift(); }
   get() {
     const a = this.s?.[0], b = this.s?.[this.s.length - 1];
     if (!a || performance.now() - b[0] > 60) return 0;
-    const dt = (b[0] - a[0]) / 1000;
+    // a sample older than the window is the last one before a pause: the pointer stayed there until the window began
+    const dt = (b[0] - Math.max(a[0], b[0] - 80)) / 1000;
     return dt > 0.008 ? (b[1] - a[1]) / dt : 0;
   }
 }
