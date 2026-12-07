@@ -634,7 +634,20 @@ private struct PillLabel: View {
     let radius: Double
     let appearance: WidgetAppearance
     let action: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The chevron's angle in degrees.
+    @State private var turn: Spring
+
+    init(title: String, status: String, expanded: Bool, expandable: Bool, radius: Double, appearance: WidgetAppearance,
+         action: @escaping () -> Void) {
+        self.title = title
+        self.status = status
+        self.expanded = expanded
+        self.expandable = expandable
+        self.radius = radius
+        self.appearance = appearance
+        self.action = action
+        _turn = State(initialValue: Spring(expanded ? 180 : 0, role: .press, epsilon: 0.1))
+    }
 
     var body: some View {
         Button(action: action) {
@@ -646,8 +659,7 @@ private struct PillLabel: View {
                 Spacer(minLength: 2)
                 if expandable {
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).opacity(0.5)
-                        .rotationEffect(.degrees(expanded ? 180 : 0))
-                        .animation(reduceMotion ? nil : WidgetAnimation().value, value: expanded)
+                        .rotationEffect(.degrees(turn.value))
                 }
             }
             .padding(4)
@@ -659,6 +671,10 @@ private struct PillLabel: View {
         .disabled(!expandable)
         .accessibilityLabel(title).accessibilityValue(status)
         .modifier(FocusRing(cornerRadius: radius))
+        .onChange(of: expanded) { _, expanded in
+            // With motion off the spring jumps, which mustn't take on the ease the expand runs under.
+            withAnimation(nil) { turn.to(expanded ? 180 : 0) }
+        }
     }
 }
 
