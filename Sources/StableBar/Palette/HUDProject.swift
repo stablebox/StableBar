@@ -204,7 +204,7 @@ final class HUDProject {
             try? await runCommand(git, arguments: GitTool.safely + ["-C", folder.path] + arguments, timeout: 5)
         }
         guard let config = await run(["config", "--list", "--show-scope", "-z"]), !GitTool.runsCommands(config: config),
-              let output = await run(["status", "--porcelain=v2", "--branch", "--ignore-submodules=all"]),
+              let output = await run(["status", "--porcelain=v2", "--branch", "--untracked-files=all", "--ignore-submodules=all"]),
               let status = GitStatus(porcelain: String(decoding: output, as: UTF8.self)) else { return nil }
         let root = await run(["rev-parse", "--show-toplevel"])
             .map { String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) }
