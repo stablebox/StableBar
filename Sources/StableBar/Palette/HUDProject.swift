@@ -76,11 +76,11 @@ struct GitStatus: Equatable, Sendable {
                   ahead: ahead, behind: behind)
     }
 
-    /// Whether `branch` pastes into a shell as one plain word. Git allows names such as `$(curl…|sh)`, which a downloaded
-    /// repository could check out for a pasted branch to run.
+    /// Whether `branch` pastes into a shell as one plain word, and not as an option. Git allows names such as `$(curl…|sh)`
+    /// or `--upload-pack=…`, which a downloaded repository could check out for a pasted branch to run.
     static func isPlainName(_ branch: String) -> Bool {
         let special = CharacterSet(charactersIn: "$`'\";&|<>(){}\\!*?[]~#").union(.whitespacesAndNewlines).union(.controlCharacters)
-        return !branch.isEmpty && branch.unicodeScalars.allSatisfy { !special.contains($0) }
+        return !branch.isEmpty && !branch.hasPrefix("-") && branch.unicodeScalars.allSatisfy { !special.contains($0) }
     }
 
     /// The `owner/name` of a GitHub repository at the remote `remote`, as `gh` takes it.

