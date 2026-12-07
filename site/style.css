@@ -555,7 +555,8 @@ main { position: relative; z-index: 1; overflow-x: clip; }
   html:not(.springs) .paused :is(.np-pop .now, .snd-pop .music) .art { scale: .8; }
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(.np-pop .now, .snd-pop .music) .art { transition: opacity .2s ease-out; }
+  /* A fade, which the reset of every transition at the end would otherwise cut */
+  :is(.np-pop .now, .snd-pop .music) .art { transition: opacity .2s ease-out !important; }
   html:not(.springs) .paused :is(.np-pop .now, .snd-pop .music) .art { opacity: .7; }
 }
 .snd-pop .music p { display: grid; gap: 2px; min-width: 0; margin: 0 6px 0 12px; }

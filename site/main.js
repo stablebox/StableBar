@@ -51,13 +51,16 @@ const trackBar = document.getElementById("np-bar");
 const playButtons = [...pop.querySelectorAll(".play")];
 /* The popups' artwork sinks back on a spring when the track pauses and springs forward when it plays; reduced, it dims */
 const arts = [...pop.querySelectorAll(".np-pop .now .art, .snd-pop .music .art")];
-const artLift = SP && new SP.Spring({ render() {
-  const v = artLift.value, reduce = SP.reduced();
+const paintArt = () => {
+  const v = artLift.value, reduced = SP.reduced();
   for (const a of arts) {
-    a.style.scale = reduce || v === 1 ? "" : String(0.8 + 0.2 * v);
-    a.style.opacity = !reduce || v === 1 ? "" : String(0.7 + 0.3 * v);
+    a.style.scale = reduced || v === 1 ? "" : String(0.8 + 0.2 * v);
+    a.style.opacity = !reduced || v === 1 ? "" : String(0.7 + 0.3 * v);
   }
-} }, 1, "snap", 0.002);
+};
+const artLift = SP && new SP.Spring({ render: paintArt }, 1, "snap", 0.002);
+/* paused artwork at rest swaps sinking for dimming as Reduce Motion changes */
+if (artLift) reduce.addEventListener("change", paintArt);
 for (const b of playButtons) b.addEventListener("click", () => {
   track.playing = !track.playing;
   dock.classList.toggle("paused", !track.playing);
