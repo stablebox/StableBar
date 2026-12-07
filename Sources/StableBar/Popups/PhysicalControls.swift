@@ -149,6 +149,9 @@ final class PhysicalStepModel {
         let flick = abs(velocity) > 120 ? velocity * 0.1 : 0
         let landed = track.value(at: motion.pointerX + flick)
         motion.fly(to: track.x(of: landed), velocity: velocity, thrown: false)
+        // The slider doesn't place a value it already showed while dragging, so a later cancel would return to the
+        // value before this drag.
+        motion.place(track.x(of: landed))
         return landed
     }
 

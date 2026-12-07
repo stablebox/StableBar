@@ -97,6 +97,20 @@ private func steppedModel(_ clock: SpringClock) -> PhysicalStepModel {
     #expect(!clock.isRunning)
 }
 
+@MainActor @Test func aPressCancelledAfterADragReturnsTheKnobToWhereTheDragLanded() {
+    let clock = SpringClock(manual: true)
+    let model = steppedModel(clock)
+    model.drag(x: track.x(of: 5))
+    clock.advance(0.3)
+    model.drag(x: track.x(of: 5))
+    #expect(model.release() == 5)
+    clock.advance(3)
+    model.drag(x: track.x(of: 5))
+    model.cancel()
+    clock.advance(3)
+    #expect(model.knobX == track.x(of: 5))
+}
+
 @MainActor @Test func aValueFromOutsideMovesTheKnobWithoutATickOrAPop() {
     let clock = SpringClock(manual: true)
     let model = steppedModel(clock)
