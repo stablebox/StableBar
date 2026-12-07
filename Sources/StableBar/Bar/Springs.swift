@@ -367,6 +367,28 @@ final class EdgeFrame {
 
     var isMoving: Bool { edges.contains(where: \.isMoving) }
 
+    /// Everywhere the frame goes from where it is until it settles, unless it's sent elsewhere: each edge is stepped
+    /// ahead from its speed as the clock steps it.
+    var reach: CGRect {
+        let feel = clock.feel
+        let spans = edges.map { edge in
+            var x = edge.value, v = edge.velocity, low = min(x, edge.target), high = max(x, edge.target)
+            guard edge.isMoving else { return (low: low, high: high) }
+            let p = feel.constants(for: edge.role), h = 1.0 / 600
+            for _ in 0..<6000 {
+                v += (-p.stiffness * (x - edge.target) - p.damping * v) * h
+                x += v * h
+                guard x.isFinite, v.isFinite else { break }
+                low = min(low, x)
+                high = max(high, x)
+                if abs(x - edge.target) < edge.epsilon && abs(v) < edge.epsilon * 10 { break }
+            }
+            return (low: low, high: high)
+        }
+        return CGRect(x: spans[0].low, y: spans[1].low, width: max(0, spans[2].high - spans[0].low),
+                      height: max(0, spans[3].high - spans[1].low))
+    }
+
     func jump(_ rect: CGRect) {
         pending = false
         change { for (edge, value) in zip(edges, [rect.minX, rect.minY, rect.maxX, rect.maxY]) { edge.jump(value) } }

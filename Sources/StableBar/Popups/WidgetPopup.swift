@@ -579,11 +579,15 @@ final class WidgetPopup {
         // SwiftUI draws a corner of half the shorter side or more as a capsule, while Core Animation's continuous corner
         // comes to a point there, so such a card takes circular corners.
         let capsule = from.cornerRadius >= fromHalf || appearance.cornerRadius >= toHalf
+        // A morph taken over mid-flight left the springs moving: the card goes on from where it is, at its speed. With no
+        // morph running yet, the springs move no layer here.
+        if !morphFrame.isMoving { morphFrame.jump(from.box) }
+        morphFrame.to(toBox, from: from.box)
         // The card overshoots on bouncier motion, and one taken over mid-flight swings on toward where it was going, so
-        // its window leaves room around them.
+        // its window leaves room around them and holds everywhere the springs take the card from here.
         let travel = [toBox.minX - from.box.minX, toBox.minY - from.box.minY, toBox.maxX - from.box.maxX,
                       toBox.maxY - from.box.maxY].map(abs).max()!
-        let union = from.reach.union(toBox).insetBy(dx: -travel * 0.3, dy: -travel * 0.3)
+        let union = from.reach.union(toBox).insetBy(dx: -travel * 0.3, dy: -travel * 0.3).union(morphFrame.reach)
         let morph = PopupPanel(contentRect: union, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         morph.title = "\(panel.title) morph"
         morph.isOpaque = false
@@ -636,10 +640,9 @@ final class WidgetPopup {
         }
         for window in [morph, from.panel, panel] { window.displayIfNeeded() }
         CATransaction.flush()
-        // A morph taken over mid-flight left the springs moving: the card goes on from where it is, at its speed.
-        if !morphFrame.isMoving { morphFrame.jump(from.box) }
-        morphFrame.to(toBox, from: from.box)
         if MorphFade.isStill(from: from.box, to: toBox) { morphFade.to(1) }
+        // Springs that jump, as while StableBar draws stills, have already settled.
+        morphSettled()
     }
 
     /// Shapes the card in each window where the springs have it, and fades the contents by how much of the way it has come.

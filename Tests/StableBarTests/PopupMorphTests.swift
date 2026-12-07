@@ -112,6 +112,29 @@ struct PopupMorphTests {
         #expect(!frame.isMoving)
     }
 
+    @Test func aFrameTakenOverMidFlightStaysWithinItsReach() {
+        let clock = SpringClock(manual: true)
+        clock.motion = .bouncy
+        let frame = EdgeFrame(clock: clock)
+        let start = CGRect(x: 0, y: 900, width: 60, height: 24)
+        frame.jump(start)
+        #expect(frame.reach == start)
+        frame.to(CGRect(x: 1000, y: 600, width: 300, height: 300), from: start)
+        clock.advance(11.0 / 60)
+        let card = frame.rect, end = CGRect(x: 1200, y: 400, width: 240, height: 500)
+        frame.to(end, from: card)
+        let reach = frame.reach
+        #expect(reach.contains(card.union(end)))
+        var passed = card
+        while frame.isMoving {
+            clock.advance(1.0 / 60)
+            passed = passed.union(frame.rect)
+        }
+        #expect(reach.insetBy(dx: -0.5, dy: -0.5).contains(passed))
+        // Carried on at its speed, the card swings well past where it's going.
+        #expect(passed.maxX - end.maxX > 50)
+    }
+
     /// A screen whose bar has motion `none` opens its popups with springs that jump and never morphs between them, even
     /// where the main bar is bouncy.
     @Test func aScreensOwnMotionDrivesItsPopupsSprings() async throws {
@@ -292,5 +315,45 @@ struct PopupMorphTests {
         #expect(popup.morphCard == nil)
         #expect(!springs.isRunning)
         #expect(clock.contentView?.alphaValue == 1)
+    }
+
+    /// A morph taken over while its card flies keeps the card inside its window, however far its speed carries it.
+    @Test(.enabled(if: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "A Mac with Reduce Motion on never morphs"))
+    func aCardTakenOverMidFlightStaysInItsWindow() async throws {
+        let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
+        {"bar":{"motion":"bouncy"},"widgets":[
+          {"id":"agenda","type":"text","text":"Agenda","position":"left","popup":{"height":40,"style":{"width":300},"layout":{"type":"text","text":"Today"}}},
+          {"id":"battery","type":"text","text":"Battery","position":"center","popup":{"height":500,"style":{"width":300},"layout":{"type":"text","text":"Charged"}}},
+          {"id":"clock","type":"text","text":"Clock","position":"right","popup":{"height":450,"style":{"width":300},"layout":{"type":"text","text":"Noon"}}}]}
+        """#.utf8))
+        let springs = SpringClock(manual: true)
+        let popup = WidgetPopup(present: { _, _ in }, springClock: springs)
+        let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), popup: popup)
+        store.configuration = configuration
+        store.barPresentation.preparePresentations()
+        defer { store.stop() }
+        let bar = OffscreenBar(configuration: configuration,
+                               display: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil), width: 1000, sharedStore: store)
+        defer { bar.close() }
+        await bar.settle()
+        defer { popup.close() }
+        // All three open under the agenda, so only the card's bottom edge travels: it drops toward the tallest popup
+        // and, taken over, carries on past the one a little shorter.
+        let anchor = try #require(bar.anchors("agenda").first)
+        func open(_ index: Int) throws {
+            let widget = configuration.widgets[index]
+            popup.open(try #require(widget.popup), widget: widget, defaults: configuration.defaults, store: store, anchor: anchor, onHover: true)
+        }
+        for frames in [10, 12, 14] {
+            try open(0)
+            try open(1)
+            springs.advance(Double(frames) / 60)
+            try open(2)
+            while let card = popup.morphCard {
+                #expect(card.window.frame.insetBy(dx: -0.5, dy: -0.5).contains(card.frame), "Taken over after \(frames) frames")
+                springs.advance(1.0 / 60)
+            }
+            popup.close()
+        }
     }
 }
