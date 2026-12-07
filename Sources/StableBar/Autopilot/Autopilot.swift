@@ -126,6 +126,7 @@ final class Autopilot {
     func setScreenSharing(_ sharing: Bool) {
         sensors.screenSharing = sharing
         sense(announce: hasConfigured)
+        CommandPalette.shared.reloadClipboard()
     }
 
     func reflex(_ id: String) -> AutopilotReflex? { machine.reflexes.first { $0.id == id } }

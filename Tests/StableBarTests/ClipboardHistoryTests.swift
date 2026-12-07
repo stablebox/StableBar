@@ -242,6 +242,18 @@ private func copyImage(_ image: ClipboardImage?, text: String? = nil, _ copy: Hi
     #expect(palette.recents.isEmpty)
 }
 
+@MainActor @Test func theClipboardHistoryHidesWhileTheScreenIsShared() {
+    var machine = watching()
+    copy("secret plan", into: &machine, at: .now)
+    let history = ClipboardHistory(machine: machine)
+    #expect(PaletteSources.clipboard(history, sharing: false).map(\.command.id) == ["clipboard:1", "stablebar:clearClipboard"])
+    #expect(PaletteSources.clipboardCommands(history, sharing: false).map(\.command.subtitle) == ["1 copy", nil])
+    // Shared, the history lists nothing, and the palette only offers to open it, without saying how much it holds.
+    #expect(PaletteSources.clipboard(history, sharing: true).isEmpty)
+    let commands = PaletteSources.clipboardCommands(history, sharing: true)
+    #expect(commands.map(\.command.id) == ["stablebar:clipboard"] && commands[0].command.subtitle == nil)
+}
+
 @Test func thePaletteDecodesItsClipboardHistory() throws {
     let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
     {"commandPalette":{"clipboard":{"enabled":true,"hotkey":"cmd+shift+v","doublePress":"right opt","limit":100,"hours":8,

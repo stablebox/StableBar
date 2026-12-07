@@ -86,33 +86,33 @@ enum PaletteSources {
         ] + shelf() + clipboardCommands()
     }
 
-    private static func clipboardCommands() -> [PaletteEntry] {
-        let history = ClipboardHistory.shared
+    /// The commands that open and clear the clipboard history; while the screen is shared, only the first, without a count.
+    static func clipboardCommands(_ history: ClipboardHistory = .shared, sharing: Bool = Autopilot.shared.screenSharing) -> [PaletteEntry] {
         guard history.machine.mode != .off else { return [] }
+        let shown = !sharing && !history.entries.isEmpty
         var entries = [
             PaletteEntry(command: PaletteCommand(id: "stablebar:clipboard", title: "Clipboard History", kind: .stableBar,
-                                                 subtitle: history.entries.isEmpty ? nil : "\(history.entries.count) copies", symbol: "doc.on.clipboard",
+                                                 subtitle: shown ? "\(history.entries.count) \(history.entries.count == 1 ? "copy" : "copies")" : nil, symbol: "doc.on.clipboard",
                                                  keywords: ["paste", "copied"])) {
                 CommandPalette.shared.open(.clipboard)
             },
         ]
-        if !history.entries.isEmpty { entries.append(clearClipboard()) }
+        if shown { entries.append(clearClipboard(history)) }
         return entries
     }
 
-    private static func clearClipboard() -> PaletteEntry {
+    private static func clearClipboard(_ history: ClipboardHistory) -> PaletteEntry {
         PaletteEntry(command: PaletteCommand(id: "stablebar:clearClipboard", title: "Clear Clipboard History", kind: .stableBar,
                                              symbol: "clear", keywords: ["forget", "copied"])) {
-            ClipboardHistory.shared.clear()
+            history.clear()
             FeedbackToast.shared.show("Clipboard history cleared", symbol: "doc.on.clipboard", tone: .neutral)
         }
     }
 
     /// The clipboard history, newest first, for the palette's clipboard scope; nothing while the screen is shared.
-    static func clipboard() -> [PaletteEntry] {
-        let history = ClipboardHistory.shared
+    static func clipboard(_ history: ClipboardHistory = .shared, sharing: Bool = Autopilot.shared.screenSharing) -> [PaletteEntry] {
         history.expire()
-        guard history.machine.mode != .off, !Autopilot.shared.screenSharing else { return [] }
+        guard history.machine.mode != .off, !sharing else { return [] }
         var entries: [PaletteEntry] = []
         if history.machine.mode == .needsAccess {
             entries.append(PaletteEntry(command: PaletteCommand(id: "clipboard:access", title: "Allow StableBar to Read What You Copy", kind: .stableBar,
@@ -134,9 +134,9 @@ enum PaletteSources {
             var command = PaletteCommand(id: "clipboard:\(entry.id)", title: title, kind: .clipboard,
                                          subtitle: details.compactMap { $0 }.joined(separator: " · "), keywords: keywords, appIcon: entry.app)
             command.clipboardImage = entry.image == nil ? nil : entry.id
-            return PaletteEntry(command: command) { ClipboardHistory.shared.paste(entry.id) }
+            return PaletteEntry(command: command) { history.paste(entry.id) }
         }
-        if !history.entries.isEmpty { entries.append(clearClipboard()) }
+        if !history.entries.isEmpty { entries.append(clearClipboard(history)) }
         return entries
     }
 

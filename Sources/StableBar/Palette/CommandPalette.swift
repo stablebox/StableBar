@@ -113,6 +113,12 @@ final class CommandPalette {
         sources[id] = nil
     }
 
+    /// Lists the clipboard history again while the palette shows it, so it hides once the screen is shared.
+    func reloadClipboard() {
+        guard isOpen, machine.scope == .clipboard else { return }
+        load()
+    }
+
     func open(_ scope: CommandPaletteStateMachine.Scope = .everything) { perform(machine.handle(.open(scope))) }
     func close() { perform(machine.handle(.close)) }
     func toggle(_ scope: CommandPaletteStateMachine.Scope = .everything) { perform(machine.handle(.toggle(scope))) }
