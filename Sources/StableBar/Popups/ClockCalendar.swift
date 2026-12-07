@@ -47,16 +47,15 @@ struct ClockCalendar: View {
                 HStack {
                     Text(formatted(month.month, in: zone, pattern: "MMMM yyyy")).font(.system(size: 13, weight: .semibold))
                     Spacer()
-                    Button { offset -= 1 } label: { Image(systemName: "chevron.left").frame(width: 24, height: 24) }
+                    Button { offset -= 1 } label: { Image(systemName: "chevron.left").frame(width: 24, height: 24).contentShape(Rectangle()) }
                         .buttonStyle(PressButtonStyle(depth: 0.08))
                         .help("Previous month").accessibilityLabel("Previous month")
                         .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
-                    Button { offset += 1 } label: { Image(systemName: "chevron.right").frame(width: 24, height: 24) }
+                    Button { offset += 1 } label: { Image(systemName: "chevron.right").frame(width: 24, height: 24).contentShape(Rectangle()) }
                         .buttonStyle(PressButtonStyle(depth: 0.08))
                         .help("Next month").accessibilityLabel("Next month")
                         .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
                 }
-                .buttonStyle(.borderless)
                 VStack(spacing: 5) {
                     HStack(spacing: 0) {
                         ForEach(0..<7) { index in

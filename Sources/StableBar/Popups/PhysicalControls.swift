@@ -752,6 +752,8 @@ private struct PressRow: ViewModifier {
                 sink.set(pressed: false)
                 if inside, !cancelled { action() }
             })
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { action() }
     }
 }
 
