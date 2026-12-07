@@ -25,7 +25,6 @@ final class DropZone {
     @ObservationIgnored private weak var shelfAnchor: NSView?
     @ObservationIgnored private var graceTimer: Task<Void, Never>?
     @ObservationIgnored private var outsideClicks: [Any] = []
-    @ObservationIgnored private var pressedAt: CGPoint?
 
     func configure(_ configuration: DropZoneConfiguration) {
         self.configuration = configuration
@@ -279,10 +278,8 @@ final class DropZone {
         shelf.level = (barWindow?.level).map { NSWindow.Level($0.rawValue + 1) } ?? .statusBar
         let frame = NSRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height)
         shelfMotion.show(shelf, frame: frame, travel: atBottom ? -10 : 10, duration: 0.2)
-        // A click anywhere else closes the shelf, as a popup closes. A press that becomes a drag, such as of a file
-        // in Finder, leaves it open to take the drop.
+        // A click anywhere else closes the shelf, as a popup closes.
         outsideClicks.forEach(NSEvent.removeMonitor)
-        pressedAt = nil
         outsideClicks = [
             NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .rightMouseDown]) { event in
                 let type = event.type
@@ -300,10 +297,8 @@ final class DropZone {
 
     private func clickedOutside(_ type: NSEvent.EventType, at location: CGPoint) {
         switch type {
-        case .leftMouseDown: pressedAt = location
-        case .leftMouseUp:
-            if let pressedAt, hypot(location.x - pressedAt.x, location.y - pressedAt.y) < 5 { closeShelf() }
-            pressedAt = nil
+        case .leftMouseDown: perform(machine.handle(.pressedOutside(location)))
+        case .leftMouseUp: perform(machine.handle(.releasedOutside(location)))
         default: closeShelf()
         }
     }

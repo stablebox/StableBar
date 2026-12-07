@@ -119,6 +119,22 @@ private func armed(overlay: Bool = true) -> DropZoneStateMachine {
     #expect(fresh.handle(.mask(false)).isEmpty)
 }
 
+@Test func aClickOutsideClosesTheShelfButADragFromThereKeepsItOpen() {
+    var zone = DropZoneStateMachine()
+    _ = zone.handle(.openShelf)
+    #expect(zone.handle(.pressedOutside(CGPoint(x: 10, y: 10))).isEmpty)
+    #expect(zone.handle(.releasedOutside(CGPoint(x: 80, y: 40))).isEmpty)
+    #expect(zone.handle(.releasedOutside(CGPoint(x: 80, y: 40))).isEmpty)
+    #expect(zone.mode == .shelfOpen)
+    _ = zone.handle(.pressedOutside(CGPoint(x: 10, y: 10)))
+    #expect(zone.handle(.releasedOutside(CGPoint(x: 12, y: 11))) == [.hideShelf])
+    #expect(zone.mode == .idle)
+    // A press from before the shelf opened can't close it.
+    _ = zone.handle(.pressedOutside(CGPoint(x: 10, y: 10)))
+    _ = zone.handle(.openShelf)
+    #expect(zone.handle(.releasedOutside(CGPoint(x: 10, y: 10))).isEmpty)
+}
+
 @Test func onlyTheDropRunningWhenMaskedEndsItAfterUnmasking() {
     var zone = armed()
     _ = zone.handle(.dragMoved(copy))

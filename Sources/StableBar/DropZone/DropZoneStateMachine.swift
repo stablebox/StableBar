@@ -39,6 +39,10 @@ struct DropZoneStateMachine: StateMachine, Equatable {
         case openShelf
         case closeShelf
         case toggleShelf
+        /// The left button went down or up outside the shelf: a click closes it, but a press that became a drag, such
+        /// as of a file in Finder, leaves it open to take the drop.
+        case pressedOutside(CGPoint)
+        case releasedOutside(CGPoint)
         case mask(Bool)
     }
 
@@ -61,6 +65,7 @@ struct DropZoneStateMachine: StateMachine, Equatable {
     private var timers = 0
     /// The drop still running when the zone was masked, which unmasking waits for, so its end can't finish a later one.
     private var runningWhileMasked: DropSlot?
+    private var pressedOutsideAt: CGPoint?
 
     /// Whether a drop now lands on a slot.
     var slot: DropSlot? {
@@ -134,6 +139,7 @@ struct DropZoneStateMachine: StateMachine, Equatable {
         case .openShelf:
             guard mode == .idle else { return [] }
             mode = .shelfOpen
+            pressedOutsideAt = nil
             return [.showShelf]
         case .closeShelf:
             guard mode == .shelfOpen else { return [] }
@@ -141,6 +147,13 @@ struct DropZoneStateMachine: StateMachine, Equatable {
             return [.hideShelf]
         case .toggleShelf:
             return handle(mode == .shelfOpen ? .closeShelf : .openShelf)
+        case let .pressedOutside(point):
+            pressedOutsideAt = mode == .shelfOpen ? point : nil
+            return []
+        case let .releasedOutside(point):
+            defer { pressedOutsideAt = nil }
+            guard let pressed = pressedOutsideAt, hypot(point.x - pressed.x, point.y - pressed.y) < 5 else { return [] }
+            return handle(.closeShelf)
         case let .mask(masked):
             if masked {
                 guard mode != .masked else { return [] }
