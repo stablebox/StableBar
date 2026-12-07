@@ -213,9 +213,26 @@ private struct HostedSliderView: View {
     let model = EndStopSliderModel(clock: clock)
     var stop = EndStopSliderTrack.Stop.value(135)
     model.place(minutes.center(of: stop))
-    drag(model, clock, &stop, along: [60, 83, 90])
+    drag(model, clock, &stop, along: [60, 83])
+    #expect(model.bend.value == 0 && model.knob.value == 79, "The knob stops at the hairline and bows nothing")
+    drag(model, clock, &stop, along: [90])
     #expect(stop == .end)
     #expect(model.knob.value == minutes.center(of: .end) && model.bend.value == 0 && model.squash.value == 0)
     clock.advance(1)
+    #expect(!clock.isRunning)
+}
+
+@Test @MainActor func aCancelledDragPressingTheNotchSpringsBackToRest() {
+    let clock = SpringClock(manual: true)
+    let model = EndStopSliderModel(clock: clock)
+    var stop = EndStopSliderTrack.Stop.value(135)
+    model.place(minutes.center(of: stop))
+    drag(model, clock, &stop, along: [60])
+    clock.advance(1)
+    drag(model, clock, &stop, along: [83])
+    #expect(model.bend.value > 0)
+    model.cancel()
+    clock.advance(2)
+    #expect(model.knob.value == minutes.center(of: .value(135)) && model.bend.value == 0)
     #expect(!clock.isRunning)
 }

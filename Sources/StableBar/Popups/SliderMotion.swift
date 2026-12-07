@@ -11,6 +11,7 @@ final class SliderMotion {
     /// Where the pointer last was, for projecting a flick from the finger rather than from a lagging spring.
     @ObservationIgnored private(set) var pointerX = 0.0
     @ObservationIgnored private var placed = false
+    @ObservationIgnored private var rest = 0.0
     @ObservationIgnored private var pointer: PointerVelocity
     @ObservationIgnored private let clock: SpringClock
     @ObservationIgnored private var idle: Int?
@@ -29,6 +30,7 @@ final class SliderMotion {
 
     /// Where the thing rests when nothing drags it: the first call puts it there, later ones glide.
     func place(_ rest: Double) {
+        self.rest = rest
         if !placed {
             placed = true
             spring.jump(rest)
@@ -39,7 +41,7 @@ final class SliderMotion {
     }
 
     /// A drag event: `target` is where the thing belongs for this pointer. It jumps there, unless this is the first
-    /// event, a `transition` such as reaching the end stop, or the spring is still catching up with one.
+    /// event, which glides to a click, or a `transition` such as reaching the end stop.
     func drag(x: Double, target: Double, transition: Bool) {
         let starting = !dragging
         if starting {
@@ -50,7 +52,7 @@ final class SliderMotion {
             pointer.push(x)
         }
         pointerX = x
-        if starting || transition || (spring.isMoving && abs(spring.value - target) > 2) {
+        if starting || transition {
             spring.role = .snap
             spring.to(target)
         } else {
@@ -70,8 +72,12 @@ final class SliderMotion {
         return pointer.value
     }
 
-    /// A drag that was cancelled: whatever comes next moves the spring from where it is.
-    func cancel() { _ = end() }
+    /// A drag that was cancelled: the spring goes back to where the thing rests, even from a stretch past an end.
+    func cancel() {
+        _ = end()
+        spring.role = .snap
+        spring.to(rest)
+    }
 
     /// Carries on from the pointer's speed toward `target`, thunking when it reaches the wall it's `thrown` at.
     func fly(to target: Double, velocity: Double, thrown: Bool) {
@@ -79,6 +85,9 @@ final class SliderMotion {
         spring.role = .snap
         spring.to(target, velocity: abs(velocity) > 30 ? velocity : nil)
     }
+
+    /// 1 normally, 0 when motion is reduced.
+    var travel: Double { clock.feel.travel }
 
     private func squashAmount(_ speed: Double) -> Double { min(abs(speed) / 4000, 0.18) * clock.feel.stretch }
 

@@ -81,18 +81,19 @@ struct EndStopSliderTrack: Equatable {
     /// Where the knob is drawn for a pointer at `x` while it holds `current`, and how far it bows the notch's hairline
     /// (positive toward the end stop, negative back toward the steps). The knob rides freely up to the hairline, then
     /// presses into it until `stop(at:from:)` lets it through.
-    func drag(at x: Double, from current: Stop) -> (center: Double, bend: Double) {
+    /// `travel` scales every give past a limit, 0 when motion is reduced.
+    func drag(at x: Double, from current: Stop, travel: Double = 1) -> (center: Double, bend: Double) {
         if current == .end {
             let contact = notchCenter + knobWidth / 2, end = center(of: .end)
-            if x >= end { return (end + rubberBand(x - end, limit: 10), 0) }
+            if x >= end { return (end + rubberBand(x - end, limit: 10) * travel, 0) }
             if x >= contact { return (x, 0) }
-            let bend = -rubberBand(contact - x, limit: Self.notch)
+            let bend = -rubberBand(contact - x, limit: Self.notch) * travel
             return (contact + bend, bend)
         }
         let contact = notchCenter - knobWidth / 2, first = knobWidth / 2
-        if x < first { return (first + rubberBand(x - first, limit: 12), 0) }
+        if x < first { return (first + rubberBand(x - first, limit: 12) * travel, 0) }
         if x <= contact { return (x, 0) }
-        let bend = rubberBand(x - contact, limit: Self.notch)
+        let bend = rubberBand(x - contact, limit: Self.notch) * travel
         return (contact + bend, bend)
     }
 
@@ -141,7 +142,7 @@ final class EndStopSliderModel {
             bend.to(0, velocity: stop == .end ? -40 : 40)
             return
         }
-        let shown = track.drag(at: x, from: stop)
+        let shown = track.drag(at: x, from: stop, travel: motion.travel)
         motion.drag(x: x, target: shown.center, transition: false)
         if shown.bend != 0 {
             bend.jump(shown.bend)

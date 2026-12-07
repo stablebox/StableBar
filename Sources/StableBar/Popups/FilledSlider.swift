@@ -128,7 +128,7 @@ final class FilledSliderModel {
     var fill: Spring { motion.spring }
     var squash: Spring { motion.squash }
     /// 1 normally, 0 when motion is reduced.
-    var travel: Double { clock.feel.travel }
+    var travel: Double { motion.travel }
 
     func place(_ rest: Double) { motion.place(rest) }
 
@@ -210,7 +210,7 @@ struct FilledSlider: View {
                 let pull = reach.flatMap { detent?.pull($0, range: maximum - minimum) } ?? 0
                 // Past the leading end the fill grows out to the left, keeping its cap where it is.
                 let base = model.fill.value + model.bump.value + model.squash.value * track.cap
-                let pulled = base + (reduceMotion ? 0 : SliderDetent.stretch(pull: pull))
+                let pulled = base + SliderDetent.stretch(pull: pull) * model.travel
                 let stretched = max(pulled, track.cap) + max(track.cap - pulled, 0)
                 let outside = max(track.cap - pulled, 0)
                 // Pulled past the detent, a faint fill reaches to the pointer; pulled back, the held part of the fill pales.

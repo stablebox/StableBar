@@ -243,3 +243,30 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
     #expect(model.fill.value == 288 && model.bump.value == 0)
     #expect(!clock.isRunning)
 }
+
+@Test @MainActor func aCancelledDragPastTheEndSpringsBackToRest() {
+    let clock = SpringClock(manual: true)
+    let model = FilledSliderModel(clock: clock)
+    model.place(288)
+    model.drag(x: 268, target: 288, transition: false)
+    clock.advance(0.5)
+    model.drag(x: 400, target: 288 + bar.overdrag(at: 400), transition: false)
+    #expect(model.fill.value > 288)
+    model.cancel()
+    clock.advance(2)
+    #expect(abs(model.fill.value - 288) < 0.1)
+    #expect(!clock.isRunning)
+}
+
+@Test @MainActor func afterATransitionEveryDragEventStillJumpsToThePointer() {
+    let clock = SpringClock(manual: true)
+    let model = FilledSliderModel(clock: clock)
+    model.place(164)
+    model.drag(x: 144, target: 164, transition: false)
+    clock.advance(0.5)
+    model.drag(x: 150, target: 170, transition: true)
+    clock.advance(0.02)
+    #expect(model.fill.isMoving)
+    model.drag(x: 250, target: 270, transition: false)
+    #expect(model.fill.value == 270, "A fast drag doesn't lag behind the pointer")
+}
