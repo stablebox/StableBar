@@ -168,3 +168,53 @@ import Testing
     #expect(machine.handle(.calendars([])) == [])
     #expect(machine.handle(.watch(true)) == [.start([])])
 }
+
+// MARK: The microphone meter
+
+@Test func theMicrophoneMeterAsksOnceThenListensWhileWanted() {
+    var machine = HUDMicrophoneStateMachine()
+    #expect(machine.handle(.watch(true, .notAsked)) == [.ask])
+    #expect(machine.handle(.watch(true, .notAsked)) == [])
+    #expect(machine.handle(.answered(granted: true)) == [.start])
+    #expect(machine.handle(.started(true)) == [])
+    #expect(machine.mode == .listening)
+    #expect(machine.handle(.deviceChanged) == [.stop, .start])
+    #expect(machine.handle(.started(true)) == [])
+    #expect(machine.handle(.watch(false, .allowed)) == [.stop])
+    #expect(machine.handle(.deviceChanged) == [])
+    // An answer that comes after the call ended starts nothing.
+    #expect(machine.handle(.watch(true, .notAsked)) == [.ask])
+    #expect(machine.handle(.watch(false, .notAsked)) == [])
+    #expect(machine.handle(.answered(granted: true)) == [])
+    #expect(machine.mode == .off)
+}
+
+@Test func theMicrophoneMeterTriesAgainAfterAFailedStartButNotAfterADenial() {
+    var machine = HUDMicrophoneStateMachine()
+    #expect(machine.handle(.watch(true, .allowed)) == [.start])
+    #expect(machine.handle(.started(false)) == [])
+    #expect(machine.mode == .failed)
+    #expect(machine.handle(.watch(true, .allowed)) == [.start])
+    #expect(machine.handle(.started(true)) == [])
+    #expect(machine.handle(.watch(false, .allowed)) == [.stop])
+
+    var denied = HUDMicrophoneStateMachine()
+    #expect(denied.handle(.watch(true, .notAsked)) == [.ask])
+    #expect(denied.handle(.answered(granted: false)) == [])
+    #expect(denied.mode == .denied)
+    #expect(denied.handle(.watch(true, .denied)) == [])
+    #expect(denied.handle(.watch(false, .denied)) == [])
+    // Allowed later in System Settings, the next call starts it.
+    #expect(denied.handle(.watch(true, .allowed)) == [.start])
+}
+
+@Test func theMicrophoneMeterRisesAtOnceAndFallsBackToZero() {
+    #expect(HUDMicrophone.level(after: 0.2, heard: 0.9) == 0.9)
+    #expect(HUDMicrophone.level(after: 0.5, heard: 0.505) == 0.5)
+    var level = 1.0
+    for _ in 0..<40 { level = HUDMicrophone.level(after: level, heard: 0) }
+    #expect(level == 0)
+    #expect(HUDMicrophone.level(after: 0.06, heard: 0) == 0)
+    #expect(HUDMicrophone.level(after: 0, heard: 0.03) == 0)
+    #expect(MicrophoneLevelMeter.lit(0) == 0 && MicrophoneLevelMeter.lit(0.5) == 3 && MicrophoneLevelMeter.lit(1) == 5)
+}

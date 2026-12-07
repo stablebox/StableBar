@@ -7,62 +7,61 @@ import AVFoundation
 final class HUDMicrophone {
     /// From 0, silence or below -50 dB, to 1, full scale.
     private(set) var level = 0.0
-    /// Whether macOS let StableBar use the microphone, or hasn't asked yet.
-    private(set) var allowed = AVCaptureDevice.authorizationStatus(for: .audio) != .denied
-        && AVCaptureDevice.authorizationStatus(for: .audio) != .restricted
-    private(set) var listening = false
+    private(set) var machine = HUDMicrophoneStateMachine()
     @ObservationIgnored private var engine: AVAudioEngine?
     @ObservationIgnored private var configurationChange: NSObjectProtocol?
-    @ObservationIgnored private var wanted = false
+
+    var listening: Bool { machine.mode == .listening }
 
     func watch(_ watches: Bool) {
         // The process objects that let `AudioMonitor` leave StableBar out came with macOS 14.2.
         guard #available(macOS 14.2, *) else { return }
-        guard watches != wanted else { return }
-        wanted = watches
-        watches ? start() : stop()
+        let access: HUDMicrophoneStateMachine.Access = switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: .allowed
+        case .notDetermined: .notAsked
+        default: .denied
+        }
+        perform(machine.handle(.watch(watches, access)))
     }
 
-    private func start() {
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized: break
-        case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .audio) { granted in
-                Task { @MainActor in
-                    let microphone = ContextualHUD.shared.microphoneLevel
-                    microphone.allowed = granted
-                    if granted, microphone.wanted { microphone.start() }
+    private func perform(_ effects: [HUDMicrophoneStateMachine.Effect]) {
+        for effect in effects {
+            switch effect {
+            case .ask:
+                AVCaptureDevice.requestAccess(for: .audio) { granted in
+                    Task { @MainActor in
+                        let microphone = ContextualHUD.shared.microphoneLevel
+                        microphone.perform(microphone.machine.handle(.answered(granted: granted)))
+                    }
                 }
+            case .start: perform(machine.handle(.started(start())))
+            case .stop: stop()
             }
-            return
-        default:
-            allowed = false
-            return
         }
-        allowed = true
-        guard engine == nil else { return }
+    }
+
+    private func start() -> Bool {
         let engine = AVAudioEngine()
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
-        guard format.sampleRate > 0, format.channelCount > 0 else { return }
+        guard format.sampleRate > 0, format.channelCount > 0 else { return false }
         input.installTap(onBus: 0, bufferSize: 2048, format: format, block: Self.tap())
         do {
             try engine.start()
         } catch {
             input.removeTap(onBus: 0)
-            return
+            return false
         }
         self.engine = engine
-        listening = true
         // A new input device stops the engine; start over on it.
         configurationChange = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
                                                                      queue: .main) { _ in
             MainActor.assumeIsolated {
                 let microphone = ContextualHUD.shared.microphoneLevel
-                microphone.stop()
-                if microphone.wanted { microphone.start() }
+                microphone.perform(microphone.machine.handle(.deviceChanged))
             }
         }
+        return true
     }
 
     private func stop() {
@@ -71,15 +70,21 @@ final class HUDMicrophone {
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil
-        listening = false
         level = 0
     }
 
-    /// The meter rises at once and falls back gently, as a level meter's needle does.
     fileprivate func heard(_ peak: Double) {
         guard listening else { return }
+        let next = Self.level(after: level, heard: peak)
+        if next != level { level = next }
+    }
+
+    /// The level after hearing `peak`: it rises at once and falls back gently, as a level meter's needle does. It rests
+    /// at 0 below 0.05, where a step would fall by less than the 0.01 worth redrawing and never get there.
+    nonisolated static func level(after level: Double, heard peak: Double) -> Double {
         let next = max(peak, level * 0.78)
-        if abs(next - level) > 0.01 { level = next < 0.02 ? 0 : next }
+        let shown = next < 0.05 ? 0 : next
+        return abs(shown - level) > 0.01 ? shown : level
     }
 
     /// Made outside the main actor, since the engine calls it on its own audio thread.
