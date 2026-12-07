@@ -134,9 +134,8 @@ struct PopupMorphTests {
     }
 
     /// Switching popups while the card is on its way sends it on from where it is, and leaves no card behind.
-    @Test func aPopupSwitchedMidMorphGoesOnFromItsCard() async throws {
-        // A Mac with Reduce Motion on never morphs.
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+    @Test(.enabled(if: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "A Mac with Reduce Motion on never morphs"))
+    func aPopupSwitchedMidMorphGoesOnFromItsCard() async throws {
         let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
         {"widgets":[
           {"id":"agenda","type":"text","text":"Agenda","position":"left","popup":{"style":{},"layout":{"type":"text","text":"Today"}}},
