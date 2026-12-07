@@ -225,14 +225,16 @@ final class QuickToggles {
         }
     }
 
-    /// Runs a tool.
-    func press(_ tile: QuickTile) {
-        guard acts, !running.contains(tile) else { return }
+    /// Runs a tool, and returns its work when it can fail.
+    @discardableResult
+    func press(_ tile: QuickTile) -> Task<Void, Never>? {
+        guard acts, !running.contains(tile) else { return nil }
         switch tile {
         case .lockScreen:
             error = lockScreen()
+            return Task {}
         case .sleepDisplay:
-            run(tile) { _ = try await runCommand("/usr/bin/pmset", arguments: ["displaysleepnow"]) }
+            return run(tile) { _ = try await runCommand("/usr/bin/pmset", arguments: ["displaysleepnow"]) }
         case .screenSaver:
             OpenTarget("com.apple.ScreenSaver.Engine")!.open()
         case .screenshot:
@@ -247,23 +249,24 @@ final class QuickToggles {
                 }
             }
         case .cameraMirror:
-            run(tile) { try await self.camera.toggle() }
+            return run(tile) { try await self.camera.toggle() }
         case .clearClipboard:
             NSPasteboard.general.clearContents()
             flash(tile)
         case .hideApps:
             for app in NSWorkspace.shared.runningApplications where app.activationPolicy == .regular { app.hide() }
         case .emptyTrash:
-            run(tile) { try await Self.tell("Finder", "empty trash") }
+            return run(tile) { try await Self.tell("Finder", "empty trash") }
         case .ejectDisks:
             // Read now: the command palette presses it without the panel, which reads them while it's open.
-            run(tile) {
+            return run(tile) {
                 let volumes = try await BlockingWork.run { try SystemVolumes().read() }.others.filter(\.ejectable)
                 try await Self.ejectDrives(of: volumes, with: .live)
             }
         default:
             break
         }
+        return nil
     }
 
     /// Ejects the drives of `volumes`, each once since ejecting a drive ejects its other volumes too, and then says which

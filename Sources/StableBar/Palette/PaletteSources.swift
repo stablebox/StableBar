@@ -191,7 +191,7 @@ enum PaletteSources {
             if let on = toggles.states[tile] {
                 entries.append(PaletteEntry(command: PaletteCommand(id: "toggle:\(tile.rawValue)", title: "Toggle \(tile.title)", kind: .toggle,
                                                                     subtitle: on ? "On" : "Off", keywords: [tile.help])) {
-                    toggles.toggle(tile, from: on)
+                    warnIfFails(tile, toggles.toggle(tile, from: on))
                 })
             }
         }
@@ -200,7 +200,7 @@ enum PaletteSources {
         for tile in tools {
             entries.append(PaletteEntry(command: PaletteCommand(id: "tool:\(tile.rawValue)", title: tile == .cameraMirror ? "Camera Mirror" : tile.title,
                                                                 kind: .toggle, symbol: tile.symbol, keywords: [tile.help])) {
-                toggles.press(tile)
+                warnIfFails(tile, toggles.press(tile))
             })
         }
         let keepAwake = toggles.keepAwake
@@ -210,6 +210,17 @@ enum PaletteSources {
             if awake { keepAwake.turnOff() } else { keepAwake.turnOn(.turnedOff) }
         })
         return entries
+    }
+
+    /// Shows why a quick toggle failed once its work is done, as the palette is gone by then and the Quick toggles panel
+    /// shows its errors only while it's open.
+    private static func warnIfFails(_ tile: QuickTile, _ work: Task<Void, Never>?) {
+        guard let work else { return }
+        Task {
+            await work.value
+            guard let error = QuickToggles.shared.error else { return }
+            FeedbackToast.shared.show(tile.title, detail: error, symbol: "exclamationmark.triangle.fill", tone: .warning)
+        }
     }
 
     private static func popups(_ store: BarStore) -> [PaletteEntry] {
