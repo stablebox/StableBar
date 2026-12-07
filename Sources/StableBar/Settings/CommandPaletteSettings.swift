@@ -52,7 +52,8 @@ struct CommandPaletteSettings: View {
             Button("Open History") { CommandPalette.shared.open(.clipboard) }
         }
         .onDisappear { record(.removed(.clipboard)) }
-        doublePressRow(.clipboard, clipboard, hint: "Press a modifier key twice on its own to open the clipboard history.")
+        doublePressRow(.clipboard, clipboard, hint: "Press a modifier key twice on its own to open the clipboard history.",
+                       conflict: CommandPalette.shared.clipboardDoublePressConflict)
         clipboard.number("Copies", "limit", default: 50, in: 5...500, step: 5, unit: "")
         clipboard.number("Keep for", "hours", default: 24, in: 1...168, step: 1, unit: "h")
         let ignored = clipboard.values["ignoreApps"].flatMap { try? $0.decoded([String].self) } ?? []
@@ -129,9 +130,9 @@ struct CommandPaletteSettings: View {
         }
     }
 
-    private func doublePressRow(_ target: Target, _ fields: StyleFields, hint: String) -> some View {
+    private func doublePressRow(_ target: Target, _ fields: StyleFields, hint: String, conflict: String? = nil) -> some View {
         let doublePress = fields.values["doublePress"].flatMap { try? $0.decoded(String.self) }.flatMap(DoublePressKey.init)
-        return SettingRow(title: "Double-press", hint: AXIsProcessTrusted() ? hint : hint + " Needs Accessibility access.") {
+        return SettingRow(title: "Double-press", hint: conflict ?? (AXIsProcessTrusted() ? hint : hint + " Needs Accessibility access.")) {
             Picker("Double-press", selection: Binding(get: { doublePress?.text ?? "" }, set: { saveDoublePress($0, target) })) {
                 Text("Off").tag("")
                 Divider()

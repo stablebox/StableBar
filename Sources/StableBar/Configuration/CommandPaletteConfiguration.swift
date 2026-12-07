@@ -34,6 +34,13 @@ struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
         self.limit = limit
         clipboard = try values.decodeIfPresent(ClipboardHistoryConfiguration.self, forKey: .clipboard) ?? ClipboardHistoryConfiguration()
     }
+
+    /// The clipboard history's double press while it's on, unless the palette's own uses the same key, which then opens
+    /// the palette only, so one double press never opens both.
+    var clipboardDoublePress: DoublePressKey? {
+        guard clipboard.enabled, let key = clipboard.doublePress else { return nil }
+        return doublePress?.overlaps(key) == true ? nil : key
+    }
 }
 
 /// `commandPalette.clipboard`: the clipboard history, which the palette lists from its own shortcut or double press. It

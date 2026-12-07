@@ -71,6 +71,9 @@ struct DoublePressKey: Equatable, Sendable {
         }
     }
 
+    /// Whether a press of one key can count for both, such as `opt` and `right opt`.
+    func overlaps(_ other: DoublePressKey) -> Bool { !keyCodes.isDisjoint(with: other.keyCodes) }
+
     /// The virtual key codes of the keys it listens to.
     var keyCodes: Set<Int> {
         let (left, right) = Self.keys[modifier]!

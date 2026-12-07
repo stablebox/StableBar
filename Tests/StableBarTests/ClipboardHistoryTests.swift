@@ -314,6 +314,23 @@ private func copyImage(_ image: ClipboardImage?, text: String? = nil, _ copy: Hi
     }
 }
 
+@Test func aDoublePressThePaletteUsesDoesntOpenTheClipboardToo() throws {
+    func configuration(_ palette: String, _ clipboard: String, enabled: Bool = true) throws -> CommandPaletteConfiguration {
+        try JSONDecoder().decode(CommandPaletteConfiguration.self, from: Data(#"""
+        {"doublePress":"\#(palette)","clipboard":{"enabled":\#(enabled),"doublePress":"\#(clipboard)"}}
+        """#.utf8))
+    }
+    // The same key, or one side of a key the palette takes on either side, opens the palette only.
+    #expect(try configuration("right opt", "right opt").clipboardDoublePress == nil)
+    #expect(try configuration("opt", "right opt").clipboardDoublePress == nil)
+    #expect(try configuration("right cmd", "cmd").clipboardDoublePress == nil)
+    #expect(try configuration("fn", "fn").clipboardDoublePress == nil)
+    // The other side, or another modifier, opens the clipboard history.
+    #expect(try configuration("right opt", "left opt").clipboardDoublePress == DoublePressKey(.option, side: .left))
+    #expect(try configuration("right cmd", "right opt").clipboardDoublePress == DoublePressKey(.option, side: .right))
+    #expect(try configuration("right cmd", "right opt", enabled: false).clipboardDoublePress == nil)
+}
+
 private extension ClipboardHistoryConfiguration {
     func ignoring(_ apps: [String]) -> Self {
         var configuration = self

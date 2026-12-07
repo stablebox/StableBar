@@ -28,7 +28,7 @@ The palette can keep the text and images you copy and paste them again. Open the
 ```
 
 - `enabled` turns the history on; it's off when omitted.
-- `hotkey` and `doublePress` open the history, written as the palette's own are.
+- `hotkey` and `doublePress` open the history, written as the palette's own are. A double press of a key the palette's own `doublePress` already takes opens the palette only, and Settings says so.
 - `limit` is the most copies it keeps, 5 to 500, and `hours` how long it keeps each, 1 to 168.
 - `ignoreApps` lists the bundle identifiers of apps whose copies it leaves out.
 

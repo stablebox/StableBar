@@ -19,6 +19,7 @@ final class CommandPalette {
     private(set) var machine: CommandPaletteStateMachine
     private(set) var hotkeyConflict: String?
     private(set) var clipboardHotkeyConflict: String?
+    private(set) var clipboardDoublePressConflict: String?
     @ObservationIgnored weak var store: BarStore?
     @ObservationIgnored private(set) var configuration = CommandPaletteConfiguration()
     @ObservationIgnored private var actions: [String: @MainActor () -> Void] = [:]
@@ -88,10 +89,12 @@ final class CommandPalette {
         let registered = hotKey.register(shortcut) { CommandPalette.shared.toggle() }
         let clipboardRegistered = clipboardHotKey.register(clipboardShortcut) { CommandPalette.shared.toggle(.clipboard) }
         doublePress.watch(shortcutsPaused ? [] : [configuration.doublePress.map { ($0, .everything) },
-                                                   clipboard.doublePress.map { ($0, .clipboard) }].compactMap { $0 })
+                                                   configuration.clipboardDoublePress.map { ($0, .clipboard) }].compactMap { $0 })
         guard !shortcutsPaused else { return }
         hotkeyConflict = conflict(shortcut, registered)
         clipboardHotkeyConflict = conflict(clipboardShortcut, clipboardRegistered)
+        clipboardDoublePressConflict = clipboard.doublePress != nil && configuration.clipboardDoublePress == nil
+            ? configuration.doublePress.map { "\($0.title) pressed twice already opens the palette." } : nil
     }
 
     private func conflict(_ shortcut: HotKeyShortcut?, _ registered: Bool) -> String? {
