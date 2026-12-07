@@ -25,8 +25,9 @@ struct ContextualHUDApp: Equatable, Sendable {
 }
 
 /// Which strip the contextual HUD shows: the first rule's that matches the app in front once it has stayed in front a
-/// moment, or an override strip placed over it, until the person dismisses it for that app. Its owner, `ContextualHUD`,
-/// reads the app in front, runs the settle timer and redraws the widget.
+/// moment, or an override strip placed over it, until the person dismisses it for that app. Nothing shows while no
+/// contextual HUD widget is on the bar. Its owner, `ContextualHUD`, reads the app in front, runs the settle timer and
+/// redraws the widget.
 struct ContextualHUDStateMachine: StateMachine, Equatable {
     enum Mode: Equatable, Sendable {
         case hidden
@@ -38,7 +39,8 @@ struct ContextualHUDStateMachine: StateMachine, Equatable {
     }
 
     enum Event: Equatable {
-        case configure(rules: [ContextualHUDRule], settle: Double)
+        /// `active` while a contextual HUD widget is on the bar.
+        case configure(rules: [ContextualHUDRule], settle: Double, active: Bool)
         case frontAppChanged(ContextualHUDApp?)
         case settled(Int)
         /// A strip that shows whatever app is in front, or nil to go back to the rules.
@@ -57,6 +59,7 @@ struct ContextualHUDStateMachine: StateMachine, Equatable {
     private(set) var settle = 0.3
     private(set) var app: ContextualHUDApp?
     private(set) var override: ContextualHUDStrip?
+    private(set) var active = false
     private var timers = 0
 
     var strip: ContextualHUDStrip? {
@@ -71,9 +74,13 @@ struct ContextualHUDStateMachine: StateMachine, Equatable {
 
     mutating func handle(_ event: Event) -> [Effect] {
         switch event {
-        case let .configure(rules, settle):
+        case let .configure(rules, settle, active):
+            let settle = max(settle, 0)
+            // The same configuration again leaves a strip waiting for its app to settle.
+            guard rules != self.rules || settle != self.settle || active != self.active else { return [] }
             self.rules = rules
-            self.settle = max(settle, 0)
+            self.settle = settle
+            self.active = active
             guard mode != .dismissed else { return [] }
             return show(override ?? Self.strip(for: app, rules: rules), waits: false)
         case let .frontAppChanged(app):
@@ -81,6 +88,8 @@ struct ContextualHUDStateMachine: StateMachine, Equatable {
             self.app = app
             if mode == .dismissed && sameApp { return [] }
             if mode == .dismissed { mode = .hidden }
+            // Another app waits its own settle delay, even for the same strip.
+            if !sameApp, case .pending = mode { mode = .hidden }
             if let override { return show(override, waits: false) }
             return show(Self.strip(for: app, rules: rules), waits: true)
         case let .settled(timer):
@@ -101,6 +110,7 @@ struct ContextualHUDStateMachine: StateMachine, Equatable {
     /// Moves to `wanted`, after the settle delay when `waits`: nothing when it already shows or waits to, and the old
     /// strip hides first.
     private mutating func show(_ wanted: ContextualHUDStrip?, waits: Bool) -> [Effect] {
+        let wanted = active ? wanted : nil
         switch mode {
         case let .showing(current) where current == wanted: return []
         case let .pending(pending, _) where pending == wanted && waits: return []

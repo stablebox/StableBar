@@ -319,7 +319,7 @@ private let browser = ContextualHUDStrip(ContextualHUDConfiguration.Preset.brows
 
 private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
     var hud = ContextualHUDStateMachine()
-    _ = hud.handle(.configure(rules: rules, settle: settle))
+    _ = hud.handle(.configure(rules: rules, settle: settle, active: true))
     return hud
 }
 
@@ -375,7 +375,7 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
     _ = hud.handle(.frontAppChanged(zoom))
     #expect(hud.handle(.dismiss) == [.hide])
     #expect(hud.handle(.frontAppChanged(zoom)).isEmpty)
-    #expect(hud.handle(.configure(rules: rules, settle: 0)).isEmpty)
+    #expect(hud.handle(.configure(rules: rules, settle: 0, active: true)).isEmpty)
     #expect(hud.handle(.frontAppChanged(safari)) == [.show(browser)])
     #expect(hud.handle(.dismiss) == [.hide])
     #expect(hud.handle(.override(call)) == [.show(call)])
@@ -385,8 +385,34 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
     var hud = configured()
     _ = hud.handle(.frontAppChanged(finder))
     let finderRule = ContextualHUDRule(id: "finder", apps: ["com.apple.finder"], items: [.builtIn(.palette)])
-    #expect(hud.handle(.configure(rules: [finderRule], settle: 0.3)) == [.show(ContextualHUDStrip(finderRule))])
-    #expect(hud.handle(.configure(rules: [], settle: 0.3)) == [.hide])
+    #expect(hud.handle(.configure(rules: [finderRule], settle: 0.3, active: true)) == [.show(ContextualHUDStrip(finderRule))])
+    #expect(hud.handle(.configure(rules: [], settle: 0.3, active: true)) == [.hide])
+}
+
+@Test func theSameConfigurationLeavesAStripWaitingForItsApp() {
+    var hud = configured()
+    _ = hud.handle(.frontAppChanged(zoom))
+    #expect(hud.handle(.configure(rules: rules, settle: 0.3, active: true)).isEmpty)
+    #expect(hud.strip == nil)
+    #expect(hud.handle(.settled(1)) == [.show(call)])
+}
+
+@Test func anotherAppWaitsItsOwnSettleDelayForTheSameStrip() {
+    var hud = configured()
+    #expect(hud.handle(.frontAppChanged(safari)) == [.startSettleTimer(seconds: 0.3, 1)])
+    #expect(hud.handle(.frontAppChanged(ContextualHUDApp(bundleID: "com.google.Chrome"))) == [.startSettleTimer(seconds: 0.3, 2)])
+    #expect(hud.handle(.settled(1)).isEmpty)
+    #expect(hud.handle(.settled(2)) == [.show(browser)])
+}
+
+@Test func nothingShowsWithoutAWidgetOnTheBar() {
+    var hud = configured(settle: 0)
+    _ = hud.handle(.frontAppChanged(zoom))
+    #expect(hud.handle(.configure(rules: rules, settle: 0, active: false)) == [.hide])
+    #expect(hud.handle(.override(call)).isEmpty && hud.strip == nil)
+    #expect(hud.handle(.frontAppChanged(safari)).isEmpty && hud.strip == nil)
+    #expect(hud.handle(.configure(rules: rules, settle: 0, active: true)) == [.show(call)])
+    #expect(hud.handle(.override(nil)) == [.hide, .show(browser)])
 }
 
 @Test func rulesMatchBundleIdentifiersPrefixesAndCategories() {
@@ -407,6 +433,9 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
     #expect(ContextualHUD.next(after: 0.1, in: ContextualHUD.volumes) == 1)
     #expect(ContextualHUD.next(after: 3, in: ContextualHUD.boosts) == 1)
     #expect(ContextualHUD.next(after: 1.5, in: ContextualHUD.boosts) == 2)
+    #expect(ContextualHUD.next(after: 1.75, in: ContextualHUD.boosts) == 2)
+    #expect(ContextualHUD.next(after: 2.5, in: ContextualHUD.boosts) == 3)
+    #expect(ContextualHUD.next(after: 4, in: ContextualHUD.boosts) == 1)
 }
 
 @Test func aMenuButtonFindsItsItemHoweverItsPathIsWritten() {

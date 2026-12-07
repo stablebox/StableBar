@@ -23,7 +23,8 @@ final class ContextualHUD {
 
     var strip: ContextualHUDStrip? { machine.strip }
 
-    /// Follows the app in front while a contextual HUD widget is on the bar.
+    /// Follows the app in front once a contextual HUD widget has been on the bar, so a widget put back, often from
+    /// Settings, knows the app behind it.
     func configure(_ configuration: ContextualHUDConfiguration, active: Bool) {
         if active, activation == nil {
             activation = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
@@ -32,11 +33,12 @@ final class ContextualHUD {
                 MainActor.assumeIsolated { ContextualHUD.shared.frontChanged(app) }
             }
             frontChanged(NSWorkspace.shared.frontmostApplication)
-        } else if !active, let activation {
-            NSWorkspace.shared.notificationCenter.removeObserver(activation)
-            self.activation = nil
         }
-        perform(machine.handle(.configure(rules: active ? configuration.allRules : [], settle: configuration.settle)))
+        if !active {
+            settleTimer?.cancel()
+            settleTimer = nil
+        }
+        perform(machine.handle(.configure(rules: configuration.allRules, settle: configuration.settle, active: active)))
     }
 
     /// Shows `strip` whatever app is in front, or the rules' again with nil.
@@ -107,13 +109,14 @@ final class ContextualHUD {
         readPrivacy()
     }
 
+    /// A read that fails keeps what the last one found, rather than showing a device off that may be on.
     private func readPrivacy() {
-        let fields = (try? microphone?.read())?.fields
-        let inUse = fields?["inUse"] == "true", muted = fields?["muted"] == "true"
-        let camera = (try? camera?.inUse()) ?? false
-        if inUse != microphoneInUse { microphoneInUse = inUse }
-        if muted != inputMuted { inputMuted = muted }
-        if camera != cameraInUse { cameraInUse = camera }
+        if let fields = (try? microphone?.read())?.fields {
+            let inUse = fields["inUse"] == "true", muted = fields["muted"] == "true"
+            if inUse != microphoneInUse { microphoneInUse = inUse }
+            if muted != inputMuted { inputMuted = muted }
+        }
+        if let camera = try? camera?.inUse(), camera != cameraInUse { cameraInUse = camera }
     }
 
     // MARK: Buttons
@@ -184,10 +187,11 @@ final class ContextualHUD {
     nonisolated static let volumes = [1.0, 0.75, 0.5, 0.25]
     nonisolated static let boosts = [1.0, 1.5, 2.0, 3.0]
 
-    /// The step after `value` in `steps`, round to the first: the HUD's volume and boost buttons go through these.
+    /// The step after `value` in `steps`, round to the first: the HUD's volume and boost buttons go through these. A value
+    /// between two steps, set with a slider, goes on to the later one.
     nonisolated static func next(after value: Double, in steps: [Double]) -> Double {
         guard let index = steps.firstIndex(where: { abs($0 - value) < 0.01 }) else {
-            return steps.first { $0 < value } ?? steps[0]
+            return zip(steps, steps.dropFirst()).first { min($0, $1) < value && value < max($0, $1) }?.1 ?? steps[0]
         }
         return steps[(index + 1) % steps.count]
     }
