@@ -96,6 +96,7 @@ import Testing
         == ("https://shop.example/item?id=7#reviews", 3))
     #expect(try clean("https://youtu.be/dQw4w9WgXcQ?si=xyz") == ("https://youtu.be/dQw4w9WgXcQ", 1))
     #expect(try clean("https://example.com/?GCLID=1&_ga=2&mc_eid=3&q=swift") == ("https://example.com/?q=swift", 3))
+    #expect(try clean("https://example.com/?%75tm_source=x&q=a%26b") == ("https://example.com/?q=a%26b", 1))
     #expect(try clean("https://github.com/stablebox/StableBar?tab=readme") == ("https://github.com/stablebox/StableBar?tab=readme", 0))
 }
 

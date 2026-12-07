@@ -14,7 +14,7 @@ enum CleanURL {
             return (url, 0)
         }
         let kept = items.filter { item in
-            let name = item.name.lowercased()
+            let name = (item.name.removingPercentEncoding ?? item.name).lowercased()
             return !names.contains(name) && !prefixes.contains { name.hasPrefix($0) }
         }
         guard kept.count != items.count else { return (url, 0) }
