@@ -94,6 +94,8 @@ final class SpringClock: NSObject {
     private var springs: [ObjectIdentifier: Spring] = [:]
     private var tasks: [Int: @MainActor (Double) -> Bool] = [:]
     private var timers: [Int: (at: Double, run: @MainActor () -> Void)] = [:]
+    private var frameUpdates: [ObjectIdentifier: @MainActor () -> Void] = [:]
+    private var stepping = false
     private var nextID = 0
     private var time: Double = 0
     private var manualNow: Double = 1000
@@ -129,6 +131,13 @@ final class SpringClock: NSObject {
     }
 
     func cancel(_ id: Int?) { if let id { timers[id] = nil } }
+
+    /// Runs `update` once this frame's springs have all moved, however often `owner` asks during the frame; between
+    /// frames, at once.
+    func afterSprings(of owner: AnyObject, _ update: @escaping @MainActor () -> Void) {
+        guard stepping else { return update() }
+        frameUpdates[ObjectIdentifier(owner)] = update
+    }
 
     private func wake() {
         guard !manual else { return }
@@ -166,6 +175,7 @@ final class SpringClock: NSObject {
     private func step(_ elapsed: Double) {
         let dt = min(max(elapsed, 0), 1.0 / 24)
         time += dt
+        stepping = true
         for (id, timer) in timers.sorted(by: { $0.value.at < $1.value.at }) where timer.at <= time {
             guard timers[id] != nil else { continue }
             timers[id] = nil
@@ -193,6 +203,10 @@ final class SpringClock: NSObject {
             spring.set(x, v)
             spring.onUpdate?()
         }
+        stepping = false
+        let updates = frameUpdates
+        frameUpdates = [:]
+        for update in updates.values { update() }
         for spring in settled { spring.onSettle?() }
     }
 }
@@ -293,13 +307,21 @@ enum Haptic {
 @Observable @MainActor
 final class EdgeFrame {
     private let edges: [Spring]
+    @ObservationIgnored private let clock: SpringClock
+    /// Runs once a frame while the frame moves, after all four edges have moved, and once when it jumps.
+    @ObservationIgnored var onUpdate: (() -> Void)?
     @ObservationIgnored var onSettle: (() -> Void)?
     @ObservationIgnored private var pending = false
-    @ObservationIgnored private var starting = false
+    @ObservationIgnored private var changing = false
+    @ObservationIgnored private var movedWhileChanging = false
 
     init(clock: SpringClock = .shared) {
+        self.clock = clock
         edges = (0..<4).map { _ in Spring(0, role: .morph, epsilon: 0.1, clock: clock) }
-        for edge in edges { edge.onSettle = { [weak self] in self?.settleIfIdle() } }
+        for edge in edges {
+            edge.onUpdate = { [weak self] in self?.edgeMoved() }
+            edge.onSettle = { [weak self] in self?.settleIfIdle() }
+        }
     }
 
     var rect: CGRect {
@@ -311,7 +333,7 @@ final class EdgeFrame {
 
     func jump(_ rect: CGRect) {
         pending = false
-        for (edge, value) in zip(edges, [rect.minX, rect.minY, rect.maxX, rect.maxY]) { edge.jump(value) }
+        change { for (edge, value) in zip(edges, [rect.minX, rect.minY, rect.maxX, rect.maxY]) { edge.jump(value) } }
     }
 
     /// Moves each edge to `rect`; an edge that travels far trails behind, so the frame stretches as it goes.
@@ -319,21 +341,38 @@ final class EdgeFrame {
         let targets = [rect.minX, rect.minY, rect.maxX, rect.maxY]
         let origins = start.map { [$0.minX, $0.minY, $0.maxX, $0.maxY] }
         pending = true
-        starting = true
-        for (i, edge) in edges.enumerated() {
-            if let role {
-                edge.role = role
-            } else if let origins {
-                edge.role = abs(targets[i] - origins[i]) > 40 ? .trail : .morph
+        change {
+            for (i, edge) in edges.enumerated() {
+                if let role {
+                    edge.role = role
+                } else if let origins {
+                    edge.role = abs(targets[i] - origins[i]) > 40 ? .trail : .morph
+                }
+                edge.to(targets[i])
             }
-            edge.to(targets[i])
         }
-        starting = false
         settleIfIdle()
     }
 
+    /// Changes the edges together: one update for all four, and no settling halfway.
+    private func change(_ body: () -> Void) {
+        changing = true
+        movedWhileChanging = false
+        body()
+        changing = false
+        if movedWhileChanging { edgeMoved() }
+    }
+
+    private func edgeMoved() {
+        if changing {
+            movedWhileChanging = true
+        } else {
+            clock.afterSprings(of: self) { [weak self] in self?.onUpdate?() }
+        }
+    }
+
     private func settleIfIdle() {
-        guard pending, !starting, !isMoving else { return }
+        guard pending, !changing, !isMoving else { return }
         pending = false
         onSettle?()
     }

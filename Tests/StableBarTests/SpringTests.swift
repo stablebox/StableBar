@@ -179,4 +179,33 @@ struct SpringTests {
         clock.advance(1)
         #expect(settled() == 0)
     }
+
+    @Test func edgeFrameUpdatesOncePerFrameAfterEveryEdgeHasMoved() {
+        let clock = SpringClock(manual: true)
+        let frame = EdgeFrame(clock: clock)
+        var seen: [CGRect] = []
+        frame.onUpdate = { seen.append(frame.rect) }
+        let start = CGRect(x: 0, y: 0, width: 40, height: 40)
+        frame.jump(start)
+        #expect(seen == [start])
+        frame.to(CGRect(x: -100, y: -60, width: 300, height: 200), from: start)
+        #expect(seen.count == 1)
+        for count in 2...4 {
+            clock.advance(1.0 / 60)
+            #expect(seen.count == count)
+            #expect(seen.last == frame.rect)
+        }
+    }
+
+    @Test func edgeFrameUpdatesBeforeItSettlesWhenMotionIsReduced() {
+        let clock = SpringClock(manual: true)
+        clock.reduceMotion = true
+        let frame = EdgeFrame(clock: clock)
+        let end = CGRect(x: 0, y: 0, width: 300, height: 40)
+        var events: [String] = []
+        frame.onUpdate = { events.append(frame.rect == end ? "update at end" : "update") }
+        frame.onSettle = { events.append("settle") }
+        frame.to(end)
+        #expect(events == ["update at end", "settle"])
+    }
 }

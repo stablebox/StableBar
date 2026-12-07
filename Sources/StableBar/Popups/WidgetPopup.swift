@@ -50,6 +50,23 @@ private struct PinnedPopup {
     let onClose: (command: String, widget: WidgetConfiguration)?
 }
 
+/// A morph on its way: the card's window, the popups it travels between, and the layers that shape the card in each of
+/// their windows.
+@MainActor
+private struct Morph {
+    let window: PopupPanel
+    let link: CADisplayLink
+    let from: PopupPanel
+    let into: PopupPanel
+    let layers: [(layer: CALayer, window: NSWindow)]
+    let boxes: (from: NSRect, to: NSRect)
+    let radii: (from: CGFloat, to: CGFloat)
+    /// How visible the old content was as the card set off; one taken over mid-flight is partly faded.
+    let fromOpacity: CGFloat
+
+    func cornerRadius(at frame: NSRect) -> CGFloat { morphCornerRadius(frame: frame, from: boxes.from, to: boxes.to, radii: radii) }
+}
+
 extension PopupTransition {
     @MainActor func animate(_ content: NSView, source: CGFloat, upward: Bool, closing: Bool, with animation: WidgetAnimation) {
         let bounds = content.bounds
@@ -94,6 +111,10 @@ final class WidgetPopup {
     private let mouseLocation: () -> NSPoint
     /// What the hover delays wait on; tests pass a clock they advance themselves.
     private let clock: any Clock<Duration>
+    /// What a morph's card moves on; tests pass a manual clock.
+    private let springClock: SpringClock
+    /// The card's edges, kept from one morph to the next so a morph taken over mid-flight goes on at its speed.
+    private let morphFrame: EdgeFrame
     private var panel: PopupPanel?
     private(set) var shadowWindow: NSPanel?
     private var widgetID: String?
@@ -114,8 +135,9 @@ final class WidgetPopup {
     private(set) var pinned = false
     private var closesAfterClick = false
     private var shown: (inset: CGFloat, cornerRadius: CGFloat)?
-    private var morph: (panel: PopupPanel, link: CADisplayLink, from: PopupPanel)?
-    private typealias MorphSource = (panel: PopupPanel, shadow: NSPanel?, box: NSRect, cornerRadius: CGFloat)
+    private var morph: Morph?
+    /// The popup a morph sets off from, where its card starts, and where the card may still swing through.
+    private typealias MorphSource = (panel: PopupPanel, shadow: NSPanel?, box: NSRect, cornerRadius: CGFloat, reach: NSRect)
     private var morphPopups = false
     private var pinnedPopups: [String: PinnedPopup] = [:]
     /// Where each widget's popup was last pinned, and whether it closed pinned, so it pins there again when it next opens.
@@ -130,13 +152,21 @@ final class WidgetPopup {
     init(present: @escaping (PopupPanel, Bool) -> Void = { panel, onHover in
         if onHover || !panel.canBecomeKey { panel.orderFront(nil) } else { panel.makeKeyAndOrderFront(nil) }
         panel.makeFirstResponder(nil)
-    }, mouseLocation: @escaping () -> NSPoint = { NSEvent.mouseLocation }, clock: any Clock<Duration> = ContinuousClock()) {
+    }, mouseLocation: @escaping () -> NSPoint = { NSEvent.mouseLocation }, clock: any Clock<Duration> = ContinuousClock(),
+         springClock: SpringClock = .shared) {
         self.present = present
         self.mouseLocation = mouseLocation
         self.clock = clock
+        self.springClock = springClock
+        morphFrame = EdgeFrame(clock: springClock)
+        morphFrame.onUpdate = { [weak self] in self?.applyMorph() }
+        morphFrame.onSettle = { [weak self] in self?.finishMorph() }
     }
 
     var isOpen: Bool { panel != nil }
+
+    /// The running morph's card window and where its card is, for tests.
+    var morphCard: (window: NSWindow, frame: NSRect)? { morph.map { ($0.window, morphFrame.rect) } }
 
     func toggle(_ popup: PopupConfiguration, widget: WidgetConfiguration, defaults: WidgetStyle,
                 store: BarStore, anchor: NSView) {
@@ -240,14 +270,30 @@ final class WidgetPopup {
     }
 
     /// The open popup or tooltip, when the next one on the same bar `window` morphs out of it. Its windows are taken
-    /// from the popup so `close()` leaves them.
+    /// from the popup so `close()` leaves them. A morph still on its way hands over its card where it is, its springs
+    /// still moving, and the more visible of its two popups, whose content goes on fading from there.
     private func morphSource(on window: NSWindow, bar: BarSettings, animation: WidgetAnimation) -> MorphSource? {
         guard let shown, let panel, bar.morphPopups, anchor?.window === window, animation.duration > 0,
-              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return nil }
-        let source = (panel, shadowWindow, panel.frame.insetBy(dx: shown.inset, dy: shown.inset), shown.cornerRadius)
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, !springClock.feel.reduced else { return nil }
+        let shadow = shadowWindow
         self.panel = nil
         shadowWindow = nil
-        return source
+        guard let running = morph else {
+            let box = panel.frame.insetBy(dx: shown.inset, dy: shown.inset)
+            return (panel, shadow, box, shown.cornerRadius, box)
+        }
+        morph = nil
+        running.link.invalidate()
+        let card = morphFrame.rect
+        let source = running.from.contentView!.alphaValue > panel.contentView!.alphaValue ? running.from : panel
+        let dropped = source === panel ? running.from : panel
+        let oldCard = running.window
+        // Closed once the next card has drawn over this one.
+        Task { @MainActor in
+            oldCard.close()
+            dropped.close()
+        }
+        return (source, shadow, card, running.cornerRadius(at: card), card.union(running.boxes.to))
     }
 
     func showTooltip(_ text: String, widget: WidgetConfiguration, defaults: WidgetStyle,
@@ -374,7 +420,7 @@ final class WidgetPopup {
         transition = bar.popupTransition ?? bar.motion.popupTransition
         source = frame.midX - x
         if let from {
-            morph(from, into: panel, inset: shadowInset, shadow: shadow, style: style, glass: bar.glass, animation: animation, onHover: true)
+            morph(from, into: panel, inset: shadowInset, shadow: shadow, style: style, glass: bar.glass, onHover: true)
         } else {
             reveal(panel, shadow: shadow, onHover: true, with: animation)
         }
@@ -499,7 +545,7 @@ final class WidgetPopup {
         morphPopups = bar.morphPopups
         watchEvents(anchor: anchor, pinnable: popup.pinnable)
         if let from {
-            morph(from, into: panel, inset: shadowInset, shadow: shadow, style: style, glass: bar.glass, animation: animation, onHover: onHover)
+            morph(from, into: panel, inset: shadowInset, shadow: shadow, style: style, glass: bar.glass, onHover: onHover)
         } else {
             reveal(panel, shadow: shadow, onHover: onHover, with: animation)
         }
@@ -512,17 +558,21 @@ final class WidgetPopup {
     }
 
     /// Moves and reshapes the open popup or tooltip `from` into `panel`, the next one on the same bar: a card with the
-    /// next one's background travels between their places while their contents cross-fade.
+    /// next one's background travels between their places on edge springs while their contents cross-fade.
     private func morph(_ from: MorphSource, into panel: PopupPanel, inset: CGFloat, shadow: NSPanel?, style: WidgetStyle,
-                       glass: GlassSettings, animation: WidgetAnimation, onHover: Bool) {
+                       glass: GlassSettings, onHover: Bool) {
         let appearance = WidgetAppearance(style, defaults: WidgetStyle())
         let toBox = panel.frame.insetBy(dx: inset, dy: inset)
         let (fromHalf, toHalf) = (min(from.box.width, from.box.height) / 2, min(toBox.width, toBox.height) / 2)
-        let (fromRadius, toRadius) = (min(from.cornerRadius, fromHalf), min(appearance.cornerRadius, toHalf))
+        let radii: (from: CGFloat, to: CGFloat) = (min(from.cornerRadius, fromHalf), min(appearance.cornerRadius, toHalf))
         // SwiftUI draws a corner of half the shorter side or more as a capsule, while Core Animation's continuous corner
         // comes to a point there, so such a card takes circular corners.
         let capsule = from.cornerRadius >= fromHalf || appearance.cornerRadius >= toHalf
-        let union = from.box.union(toBox)
+        // The card overshoots on bouncier motion, and one taken over mid-flight swings on toward where it was going, so
+        // its window leaves room around them.
+        let travel = [toBox.minX - from.box.minX, toBox.minY - from.box.minY, toBox.maxX - from.box.maxX,
+                      toBox.maxY - from.box.maxY].map(abs).max()!
+        let union = from.reach.union(toBox).insetBy(dx: -travel * 0.3, dy: -travel * 0.3)
         let morph = PopupPanel(contentRect: union, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         morph.title = "\(panel.title) morph"
         morph.isOpaque = false
@@ -544,12 +594,12 @@ final class WidgetPopup {
         panel.effectiveAppearance.performAsCurrentDrawingAppearance {
             outline.borderColor = NSColor(appearance.border(increasedContrast: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)).cgColor
         }
-        let cards = [morph, from.panel, panel].map { window in (CALayer(), window) } + [(outline, morph)]
-        for (card, window) in cards {
+        let layers = [morph, from.panel, panel].map { window in (layer: CALayer(), window: window as NSWindow) } + [(outline, morph)]
+        for (card, window) in layers {
             card.anchorPoint = .zero
             card.frame = from.box.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY)
             card.cornerCurve = capsule ? .circular : .continuous
-            card.cornerRadius = fromRadius
+            card.cornerRadius = radii.from
             if card === outline {
                 window.contentView!.layer!.addSublayer(card)
             } else {
@@ -559,7 +609,8 @@ final class WidgetPopup {
         }
         let link = morph.displayLink(target: morph, selector: #selector(NSWindow.invalidateShadow))
         link.add(to: .main, forMode: .common)
-        self.morph = (morph, link, from.panel)
+        self.morph = Morph(window: morph, link: link, from: from.panel, into: panel, layers: layers, boxes: (from.box, toBox),
+                           radii: radii, fromOpacity: from.panel.contentView!.alphaValue)
         backgrounds.hidden = true
         from.shadow?.close()
         from.panel.hasShadow = false
@@ -572,41 +623,27 @@ final class WidgetPopup {
             morph.order(.below, relativeTo: from.panel.windowNumber)
         }
         for window in [morph, from.panel, panel] { window.displayIfNeeded() }
-        let start = CACurrentMediaTime()
+        CATransaction.flush()
+        // A morph taken over mid-flight left the springs moving: the card goes on from where it is, at its speed.
+        if !morphFrame.isMoving { morphFrame.jump(from.box) }
+        morphFrame.to(toBox, from: from.box)
+    }
+
+    /// Shapes the card in each window where the springs have it, and fades the contents by how much of the way it has come.
+    private func applyMorph() {
+        guard let morph else { return }
+        let frame = morphFrame.rect
+        let radius = morph.cornerRadius(at: frame)
+        let fade = MorphFade.opacities(frame: frame, from: morph.boxes.from, to: morph.boxes.to, reduced: false)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        CATransaction.setCompletionBlock { [weak self, weak morph] in
-            if let morph, morph === self?.morph?.panel { self?.finishMorph() }
+        for (layer, window) in morph.layers {
+            layer.frame = frame.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY)
+            layer.cornerRadius = radius
         }
-        for (card, window) in cards {
-            let target = toBox.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY)
-            let changes: [(String, Any, Any)] = [("position", NSValue(point: card.position), NSValue(point: target.origin)),
-                                                 ("bounds.size", NSValue(size: card.bounds.size), NSValue(size: target.size)),
-                                                 ("cornerRadius", card.cornerRadius, toRadius)]
-            card.frame = target
-            card.cornerRadius = toRadius
-            for (keyPath, fromValue, toValue) in changes {
-                let change = animation.layerAnimation(keyPath: keyPath)
-                change.fromValue = fromValue
-                change.toValue = toValue
-                change.beginTime = start
-                change.fillMode = .backwards
-                card.add(change, forKey: keyPath)
-            }
-        }
-        for (view, opacity, delay, duration) in [(from.panel.contentView!, 0.0, 0.0, 0.4), (panel.contentView!, 1, 0.2, 0.6)] {
-            let change = CABasicAnimation(keyPath: "opacity")
-            change.fromValue = 1 - opacity
-            change.toValue = opacity
-            change.beginTime = start + animation.duration * delay
-            change.duration = animation.duration * duration
-            change.timingFunction = animation.timingFunction
-            change.fillMode = .backwards
-            view.alphaValue = opacity
-            view.layer!.add(change, forKey: "opacity")
-        }
+        morph.from.contentView!.alphaValue = morph.fromOpacity * fade.outgoing
+        morph.into.contentView!.alphaValue = fade.incoming
         CATransaction.commit()
-        CATransaction.flush()
     }
 
     /// Presents `panel` and its shadow's window, fading them in with the popup's transition.
@@ -846,21 +883,24 @@ final class WidgetPopup {
 
     private func finishMorph() {
         guard let morph else { return }
+        self.morph = nil
+        // A close or a pin mid-flight stops the card where it is, so no spring goes on moving it.
+        if morphFrame.isMoving { morphFrame.jump(morphFrame.rect) }
         backgrounds.hidden = false
         if let panel {
             panel.contentView!.layer!.mask = nil
+            panel.contentView!.alphaValue = 1
             panel.displayIfNeeded()
         }
-        morph.panel.contentView!.isHidden = true
+        morph.window.contentView!.isHidden = true
         shadowWindow?.alphaValue = 1
         CATransaction.flush()
-        morph.panel.hasShadow = false
+        morph.window.hasShadow = false
         panel?.hasShadow = true
         panel?.invalidateShadow()
         morph.link.invalidate()
-        self.morph = nil
         Task { @MainActor in
-            morph.panel.close()
+            morph.window.close()
             morph.from.close()
         }
     }
