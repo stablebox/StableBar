@@ -535,10 +535,12 @@ main { position: relative; z-index: 1; overflow-x: clip; }
 .snd-pop .lvl input::-webkit-slider-thumb { appearance: none; width: var(--h); height: var(--h); }
 .snd-pop .lvl input::-moz-range-thumb { width: var(--h); height: var(--h); border: 0; }
 .snd-pop .lvl:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.snd-pop .devs { display: grid; gap: 2px; margin-top: -2px; }
+.snd-pop .devs { position: relative; display: grid; gap: 2px; margin-top: -2px; }
 .snd-pop .devs[hidden] { display: none; }
-.snd-pop .devs button { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: var(--card-r); font-size: 12px; line-height: 15px; text-align: left; }
-.snd-pop .devs button:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+.snd-pop .devs button { position: relative; display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: var(--card-r); font-size: 12px; line-height: 15px; text-align: left; transition: background .15s ease-out; }
+.snd-pop .devs button:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); transition-duration: .08s; }
+/* The chosen device's tint, drawn under the rows by the springs */
+.snd-pop .devs .pick { position: absolute; inset: 0 0 auto; height: 0; border-radius: var(--card-r); background: color-mix(in srgb, var(--accent) 16%, transparent); pointer-events: none; }
 .snd-pop .devs svg { width: 13px; height: 13px; flex: none; }
 .snd-pop .devs .y, .snd-pop .devs [aria-pressed="true"] .n { display: none; }
 .snd-pop .devs [aria-pressed="true"] .y { display: block; color: var(--accent); }
@@ -546,6 +548,15 @@ main { position: relative; z-index: 1; overflow-x: clip; }
 .snd-pop .devs [aria-pressed="true"] { font-weight: 600; }
 .snd-pop .music { grid-template-columns: 44px 1fr 30px 30px 30px; align-items: center; gap: 2px; }
 .snd-pop .music .art { width: 44px; height: 44px; border-radius: min(var(--card-r), 8px); }
+/* Paused artwork sinks back; the springs move it when they can, these transitions when they can't */
+@media (prefers-reduced-motion: no-preference) {
+  html:not(.springs) :is(.np-pop .now, .snd-pop .music) .art { transition: scale .3s var(--ease); }
+  html:not(.springs) .paused :is(.np-pop .now, .snd-pop .music) .art { scale: .8; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.np-pop .now, .snd-pop .music) .art { transition: opacity .2s ease-out; }
+  html:not(.springs) .paused :is(.np-pop .now, .snd-pop .music) .art { opacity: .7; }
+}
 .snd-pop .music p { display: grid; gap: 2px; min-width: 0; margin: 0 6px 0 12px; }
 .snd-pop .music b { display: flex; align-items: center; gap: 6px; }
 .snd-pop .eq { height: 10px; color: var(--accent); }

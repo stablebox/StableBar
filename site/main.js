@@ -49,10 +49,20 @@ const trackAt = document.getElementById("np-at");
 const trackBar = document.getElementById("np-bar");
 /* Now playing's popup and Sound's both play and pause it */
 const playButtons = [...pop.querySelectorAll(".play")];
+/* The popups' artwork sinks back on a spring when the track pauses and springs forward when it plays; reduced, it dims */
+const arts = [...pop.querySelectorAll(".np-pop .now .art, .snd-pop .music .art")];
+const artLift = SP && new SP.Spring({ render() {
+  const v = artLift.value, reduce = SP.reduced();
+  for (const a of arts) {
+    a.style.scale = reduce || v === 1 ? "" : String(0.8 + 0.2 * v);
+    a.style.opacity = !reduce || v === 1 ? "" : String(0.7 + 0.3 * v);
+  }
+} }, 1, "snap", 0.002);
 for (const b of playButtons) b.addEventListener("click", () => {
   track.playing = !track.playing;
   dock.classList.toggle("paused", !track.playing);
   for (const p of playButtons) p.setAttribute("aria-label", track.playing ? "Pause" : "Play");
+  artLift?.to(track.playing ? 1 : 0);
 });
 
 /* A clock's changed digits roll over like an odometer's; the clock is plain text again once they've landed */
@@ -455,15 +465,90 @@ for (const b of soundPane.querySelectorAll(".rb[aria-pressed]")) b.addEventListe
   b.setAttribute("aria-pressed", on);
   b.closest(".app")?.classList.toggle("muted", on);
 });
+/* A device list grows open and shut on a spring, the popup following its height. The chosen device's tint slides to the
+   next one with its far edge trailing, and its check pops in. */
+const devLists = new WeakMap();
+function devList(list) {
+  if (!SP) return null;
+  if (devLists.has(list)) return devLists.get(list);
+  const pick = document.createElement("i");
+  pick.className = "pick";
+  pick.setAttribute("aria-hidden", "true");
+  list.prepend(pick);
+  const st = { full: 0, pick, placed: false, checks: new WeakMap() };
+  st.grow = new SP.Spring({ render() {
+    const p = st.grow.value;
+    if (st.grow.moving) {
+      list.hidden = false;
+      list.style.overflow = "hidden";
+      list.style.height = `${Math.max(0, p) * st.full}px`;
+      // the card's 10px gap opens with the list
+      list.style.marginTop = `${-10 + 8 * clamp(p, 0, 1)}px`;
+      list.style.opacity = String(clamp(p * 1.5 - 0.25, 0, 1));
+    } else {
+      list.hidden = p === 0;
+      for (const k of ["height", "margin-top", "opacity", "overflow"]) list.style.removeProperty(k);
+    }
+    place();
+  } }, 0, "morph", 0.002);
+  const edges = { render() {
+    pick.style.top = `${st.top.value}px`;
+    pick.style.height = `${Math.max(0, st.bottom.value - st.top.value)}px`;
+  } };
+  st.top = new SP.Spring(edges, 0, "snap", 0.05);
+  st.bottom = new SP.Spring(edges, 0, "snap", 0.05);
+  devLists.set(list, st);
+  return st;
+}
+function placePick(list, animate) {
+  const st = devList(list), on = list.querySelector('[aria-pressed="true"]');
+  if (!st || !on) return;
+  const t = on.offsetTop, b = t + on.offsetHeight;
+  if (!st.placed || !animate) {
+    st.placed = true;
+    st.top.jump(t);
+    st.bottom.jump(b);
+    return;
+  }
+  const down = t > st.top.target;
+  st.top.role = down ? "trail" : "lead";
+  st.bottom.role = down ? "lead" : "trail";
+  st.top.to(t);
+  st.bottom.to(b);
+}
+function popCheck(list, button) {
+  const st = devList(list), check = button.querySelector(".y");
+  if (!st || !check) return;
+  if (!st.checks.has(check)) st.checks.set(check, new SP.Spring({ render() {
+    const s = st.checks.get(check).value;
+    check.style.scale = s === 1 ? "" : String(s);
+  } }, 1, "snap", 0.002));
+  st.checks.get(check).jump(0.4).to(1);
+}
 for (const c of soundPane.querySelectorAll(".chev")) c.addEventListener("click", () => {
-  const list = c.closest(".card").querySelector(".devs");
-  list.hidden = !list.hidden;
-  c.setAttribute("aria-expanded", !list.hidden);
-  place(true);
+  const list = c.closest(".card").querySelector(".devs"), st = devList(list);
+  const open = st ? st.grow.target !== 1 : list.hidden;
+  c.setAttribute("aria-expanded", open);
+  if (!st) {
+    list.hidden = !open;
+    return place(true);
+  }
+  if (!st.grow.moving) {
+    list.hidden = false;
+    st.full = list.scrollHeight;
+    if (open) placePick(list, false);
+  }
+  st.grow.to(open ? 1 : 0);
+  // draws the first step now, so an opening list doesn't flash at full height before the next frame
+  st.grow.owner.render();
 });
 for (const d of soundPane.querySelectorAll(".devs button")) d.addEventListener("click", () => {
-  for (const o of d.parentElement.children) o.setAttribute("aria-pressed", o === d);
+  const list = d.parentElement, was = list.querySelector('[aria-pressed="true"]');
+  for (const o of list.querySelectorAll("button")) o.setAttribute("aria-pressed", o === d);
   d.closest(".card").querySelector(".dn").textContent = d.textContent;
+  if (was === d) return;
+  placePick(list, true);
+  popCheck(list, d);
 });
 /* Each app's output button opens a menu of the outputs, with Default Output first */
 const OUTPUTS = ["", "MacBook Pro Speakers", "AirPods Pro", "Studio Display"];
@@ -483,7 +568,8 @@ for (const b of soundPane.querySelectorAll(".rb.to")) b.addEventListener("click"
    scale drops. */
 const PRESSES = [
   [".rb, .chev, .play", 0.14],
-  [".devs button, #bar .w[data-pop], #bar .more, #bar .wsi", 0.06],
+  ["#bar .w[data-pop], #bar .more, #bar .wsi", 0.06],
+  [".devs button", 0.02],
 ];
 if (SP) {
   const sinks = new WeakMap();
