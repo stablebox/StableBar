@@ -83,7 +83,7 @@ struct CommandPaletteSettings: View {
         if ClipboardHistory.access != .allowed || ClipboardHistory.shared.machine.mode == .needsAccess {
             SettingRow(title: "Paste from other apps", hint: ClipboardHistory.access == .denied
                        ? "macOS doesn’t let StableBar read what you copy. Choose Always Allow for StableBar."
-                       : "macOS asks before each read, so StableBar keeps nothing. Choose Always Allow for StableBar.") {
+                       : "macOS asks before each read, so StableBar keeps no new copies. Choose Always Allow for StableBar.") {
                 Button("Open Privacy & Security") { NSWorkspace.shared.open(ClipboardHistory.privacyPane) }
             }
         }
