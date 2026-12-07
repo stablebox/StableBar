@@ -94,6 +94,13 @@ struct PopupMorphTests {
         #expect(!frame.isMoving)
     }
 
+    /// Where a popup's box sits in its window: inside the margin the window keeps for its shadow.
+    private func box(of panel: PopupPanel, style: WidgetStyle) -> CGRect {
+        let appearance = WidgetAppearance(style, defaults: WidgetStyle())
+        let inset = CGFloat(appearance.shadowRadius * 2 + 1 + max(abs(appearance.shadowOffsetX), abs(appearance.shadowOffsetY)))
+        return panel.frame.insetBy(dx: inset, dy: inset)
+    }
+
     /// Switching popups while the card is on its way sends it on from where it is, and leaves no card behind.
     @Test func aPopupSwitchedMidMorphGoesOnFromItsCard() async throws {
         // A Mac with Reduce Motion on never morphs.
@@ -116,6 +123,12 @@ struct PopupMorphTests {
         defer { bar.close() }
         await bar.settle()
         defer { popup.close() }
+        var closed: [ObjectIdentifier] = []
+        let observer = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { note in
+            let window = ObjectIdentifier(note.object as AnyObject)
+            MainActor.assumeIsolated { closed.append(window) }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
         func open(_ index: Int) throws {
             let widget = configuration.widgets[index]
             popup.open(try #require(widget.popup), widget: widget, defaults: configuration.defaults, store: store,
@@ -125,32 +138,67 @@ struct PopupMorphTests {
         #expect(popup.morphCard == nil)
         try open(1)
         weak var firstCard: NSWindow?
+        let firstCardID: ObjectIdentifier
         let midway: CGRect
         do {
             let first = try #require(popup.morphCard)
             firstCard = first.window
+            firstCardID = ObjectIdentifier(first.window)
             springs.advance(0.05)
             midway = try #require(popup.morphCard).frame
             #expect(midway != first.frame)
         }
+        try #require(presented.count == 2)
+        let (agenda, battery) = (presented[0], presented[1])
+        let agendaOpacity = try #require(agenda.contentView).alphaValue
+        // Early in the first morph the old popup is still the more visible one, so it goes on fading out.
+        #expect(agendaOpacity > battery.contentView!.alphaValue)
+
         try open(2)
+        try #require(presented.count == 3)
+        let target = presented[2]
+        let clock = configuration.widgets[2]
+        let to = box(of: target, style: try #require(clock.popup).baseStyle(widget: clock, defaults: configuration.defaults))
         weak var secondCard: NSWindow?
+        let secondCardID: ObjectIdentifier
         do {
             let second = try #require(popup.morphCard)
             secondCard = second.window
+            secondCardID = ObjectIdentifier(second.window)
             #expect(second.window !== firstCard)
-            #expect(second.frame == midway)
         }
-        let target = try #require(presented.last)
-        let mask = try #require(target.contentView?.layer?.mask)
-        #expect(mask.frame == midway.offsetBy(dx: -target.frame.minX, dy: -target.frame.minY))
-        #expect(target.contentView?.alphaValue == 0)
+        /// Each window's card sits where the springs have it, and both contents fade by how far it has come from `midway`.
+        func expectCardApplied(sourceLocation: SourceLocation = #_sourceLocation) throws {
+            let card = try #require(popup.morphCard, sourceLocation: sourceLocation)
+            for window in [card.window, agenda, target] {
+                let mask = try #require(window.contentView?.layer?.mask, sourceLocation: sourceLocation)
+                #expect(mask.frame == card.frame.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY), sourceLocation: sourceLocation)
+            }
+            let fade = MorphFade.opacities(frame: card.frame, from: midway, to: to, reduced: false)
+            #expect(abs(target.contentView!.alphaValue - fade.incoming) < 1e-4, sourceLocation: sourceLocation)
+            #expect(abs(agenda.contentView!.alphaValue - agendaOpacity * fade.outgoing) < 1e-4, sourceLocation: sourceLocation)
+        }
+        try expectCardApplied()
+        // The old card and the less visible popup close; the popup the card goes on fading out stays.
+        try await awaitCondition { closed.contains(firstCardID) && closed.contains(ObjectIdentifier(battery)) }
+        #expect(!closed.contains(ObjectIdentifier(agenda)))
+
+        springs.advance(1.0 / 60)
+        #expect(try #require(popup.morphCard).frame != midway)
+        #expect(agenda.contentView!.alphaValue < agendaOpacity)
+        try expectCardApplied()
+        springs.advance(0.25)
+        #expect(target.contentView!.alphaValue > 0)
+        try expectCardApplied()
+
         springs.advance(3)
         #expect(popup.morphCard == nil)
         #expect(!springs.isRunning)
         #expect(target.contentView?.layer?.mask == nil)
         #expect(target.contentView?.alphaValue == 1)
         #expect(!popup.backgrounds.hidden)
+        try await awaitCondition { closed.contains(secondCardID) && closed.contains(ObjectIdentifier(agenda)) }
+        // A display link keeps its target until it's invalidated, so a released card shows its link was.
         try await awaitCondition { firstCard == nil && secondCard == nil }
     }
 }
