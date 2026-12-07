@@ -593,9 +593,9 @@ struct BarInspector: View {
     /// The apps a docked apps widget holds, in order, with buttons to move, undock and add them, and each app's window
     /// settings.
     private func dockedAppsGroup(_ widget: WidgetConfiguration, apps: [DockedAppSettings]) -> some View {
-        func set(_ apps: [DockedAppSettings]) {
+        func set(_ apps: [DockedAppSettings], typing: Bool = false) {
             // Saved at once, as docking does, so a profile that comes on meanwhile doesn't take a pending edit's place.
-            do { editor.change([try DockStationEdits.edit(apps, of: widget.id, in: store)]) }
+            do { editor.change([try DockStationEdits.edit(apps, of: widget.id, in: store)], endingEditing: !typing) }
             catch { editor.error = errorMessage(error) }
         }
         // The apps as they are when a change lands: a draft saved as its row goes, or a reload while the app picker is
@@ -609,11 +609,11 @@ struct BarInspector: View {
             next.swapAt(index, index + offset)
             set(next)
         }
-        func change(_ app: String, _ change: (inout DockedAppSettings) -> Void) {
+        func change(_ app: String, typing: Bool = false, _ change: (inout DockedAppSettings) -> Void) {
             var next = current()
             guard let index = next.firstIndex(where: { $0.app == app }) else { return }
             change(&next[index])
-            set(next)
+            set(next, typing: typing)
         }
         return SettingsGroup("Docked apps", detail: "Drag a window onto the widget on your bar to dock its app.") {
             ForEach(Array(apps.enumerated()), id: \.element.app) { index, settings in
@@ -652,7 +652,7 @@ struct BarInspector: View {
                     }
                     ForEach([("Width", \DockedAppSettings.width), ("Height", \DockedAppSettings.height)], id: \.0) { title, path in
                         let value = Binding(get: { settings[keyPath: path] ?? 0 }, set: { size in
-                            change(settings.app) { $0[keyPath: path] = size < 200 ? nil : size.rounded() }
+                            change(settings.app, typing: true) { $0[keyPath: path] = size < 200 ? nil : size.rounded() }
                         })
                         NumberDraft(value: value) { value in
                             SettingRow(title: title, hint: "0 uses the default size") {

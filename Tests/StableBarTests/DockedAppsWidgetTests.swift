@@ -225,6 +225,36 @@ private func docked(_ apps: String) throws -> Configuration {
     #expect(base.profiles.first?.configuration.widgetOverrides["dock"]?.apps.map(\.app) == ["com.apple.Terminal", "com.apple.Maps"])
 }
 
+/// A size typed into Settings is saved at once without taking the keyboard from its field; other edits still end editing.
+@MainActor @Test func aSizeTypedInSettingsIsSavedAtOnceAndKeepsTheField() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let url = directory.appending(path: "config.json")
+    try Data(#"{"widgets":[{"id":"dock","type":"dockedApp","position":"right","apps":[{"app":"com.apple.Notes"}]}]}"#.utf8)
+        .write(to: url)
+    let store = BarStore(configurationURL: url, themesDirectory: nil)
+    defer {
+        store.stop()
+        try? FileManager.default.removeItem(at: directory)
+    }
+    store.configurationStore.reloadConfiguration()
+    var endedEditing = 0
+    let editor = ConfigurationEditor(store: store, endEditing: { endedEditing += 1 })
+    var apps = try #require(store.configuration?.widgets.first?.dockedApps)
+    apps[0].width = 1200
+    editor.change([try DockStationEdits.edit(apps, of: "dock", in: store)], endingEditing: false)
+    #expect(endedEditing == 0)
+    #expect(!editor.history.hasPendingChanges)
+    struct Saved: Decodable {
+        struct Station: Decodable { let apps: [DockedAppSettings] }
+        let widgets: [Station]
+    }
+    #expect(try JSONDecoder().decode(Saved.self, from: Data(contentsOf: url)).widgets.first?.apps.first?.width == 1200)
+    apps[0].autoTuck = false
+    editor.change([try DockStationEdits.edit(apps, of: "dock", in: store)])
+    #expect(endedEditing == 1)
+}
+
 /// A resize made while one layer set the station's apps isn't saved once another sets them, and says so, even when
 /// the new layer has that size already or no longer docks the app.
 @MainActor @Test func aResizeIsKeptOnlyWhereTheAppsCameFromWhenItWasMade() throws {

@@ -268,9 +268,10 @@ final class ConfigurationEditor {
         keepSelection()
     }
 
-    /// Related edits, saved together with one Undo step.
-    func change(_ edits: [ConfigurationEdit], everyBar: Bool = false) {
-        finishEditing()
+    /// Related edits, saved together with one Undo step. A field that saves as it's typed in passes `endingEditing`
+    /// false, so it keeps the keyboard.
+    func change(_ edits: [ConfigurationEdit], everyBar: Bool = false, endingEditing: Bool = true) {
+        if endingEditing { finishEditing() }
         do { try history.change(edits, everyBar: everyBar) }
         catch { self.error = errorMessage(error) }
         keepSelection()
