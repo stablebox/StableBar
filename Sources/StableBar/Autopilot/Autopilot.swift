@@ -38,6 +38,14 @@ final class Autopilot {
     /// The longest StableBar waits for the reflexes' restores as it quits, so a command that hangs can't keep it open.
     static let quitTimeout = Duration.seconds(30)
 
+    init() {}
+
+    /// Autopilot as a scene draws it: the configuration's reflexes, none running, and nothing followed or changed.
+    init(sample configuration: AutopilotConfiguration) {
+        self.configuration = configuration
+        _ = machine.handle(.configure(configuration.allReflexes, enabled: configuration.enabled))
+    }
+
     func hides(_ widget: String) -> Bool { machine.hiddenWidgets.contains(widget) }
 
     func configure(_ configuration: AutopilotConfiguration, audio: AudioConfiguration) {

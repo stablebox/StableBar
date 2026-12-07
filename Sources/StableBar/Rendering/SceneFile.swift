@@ -201,6 +201,8 @@ struct SceneFile: Decodable {
             var playing: Bool?
             /// The seconds its rewind buffer holds, which turns rewind on for it.
             var rewind: Double?
+            /// Whether Autopilot mutes it for now, as a reflex does.
+            var autoMuted: Bool?
         }
 
         struct Output: Equatable {
@@ -233,6 +235,7 @@ struct SceneFile: Decodable {
                                                                                          name: $0.element.name, playing: $0.element.playing ?? false) },
                                                apps: Dictionary(uniqueKeysWithValues: apps.map { ($0.id, $0.name) })))
             _ = state.handle(.permissionChecked(.allowed))
+            _ = state.handle(.setTemporaryMuted(Set(apps.filter { $0.autoMuted == true }.map(\.id))))
             return state
         }
     }
@@ -622,7 +625,7 @@ extension WiFiNetwork: Decodable {
 }
 
 extension SceneFile.Mixer.App: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case id, name, volume, muted, output, boost, normalize, playing, rewind }
+    enum CodingKeys: String, CodingKey, CaseIterable { case id, name, volume, muted, output, boost, normalize, playing, rewind, autoMuted }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
@@ -636,6 +639,7 @@ extension SceneFile.Mixer.App: Decodable {
         normalize = try values.decodeIfPresent(Bool.self, forKey: .normalize)
         playing = try values.decodeIfPresent(Bool.self, forKey: .playing)
         rewind = try values.decodeIfPresent(Double.self, forKey: .rewind)
+        autoMuted = try values.decodeIfPresent(Bool.self, forKey: .autoMuted)
     }
 }
 

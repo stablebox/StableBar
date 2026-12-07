@@ -529,6 +529,12 @@ private final class Log {
     try await awaitCondition { log.entries == ["quit"] }
 }
 
+@MainActor @Test func aSceneShowsTheReflexesWithoutRunningThem() {
+    let autopilot = Autopilot(sample: AutopilotConfiguration(presets: [.inCall, .portable]))
+    #expect(autopilot.machine.reflexes.map(\.id) == ["inCall", "portable"])
+    #expect(autopilot.isOn && !autopilot.hasWork)
+}
+
 // MARK: The mixer
 
 @MainActor @Test func unmutingAnAppEndsAutopilotsMuteWithoutSavingOne() {
