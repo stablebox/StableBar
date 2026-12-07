@@ -363,6 +363,8 @@ final class WidgetPopup {
         let screen = window.screen!
         let kind = ScreenKind(BarDisplay(screen: screen))
         let bar = store.configuration!.bar(on: kind)
+        // The clock is shared, so the popup opened last sets the motion for every spring.
+        springClock.motion = bar.motion
         let animation = bar.motion.popupAnimation
         let from = morphSource(on: window, bar: bar, animation: animation)
         close()
@@ -437,6 +439,7 @@ final class WidgetPopup {
         guard let window = anchor.window else { return }
         let screen = window.screen!
         let bar = store.configuration!.bar(on: ScreenKind(BarDisplay(screen: screen)))
+        springClock.motion = bar.motion
         let animation = popup.animation ?? bar.motion.popupAnimation
         let pinsAgain = !onHover && spots[widget.id]?.pinned == true
         let from = pinsAgain ? nil : morphSource(on: window, bar: bar, animation: animation)

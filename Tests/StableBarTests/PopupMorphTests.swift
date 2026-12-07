@@ -94,6 +94,38 @@ struct PopupMorphTests {
         #expect(!frame.isMoving)
     }
 
+    /// A screen whose bar has motion `none` opens its popups with springs that jump and never morphs between them, even
+    /// where the main bar is bouncy.
+    @Test func aScreensOwnMotionDrivesItsPopupsSprings() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json")
+        let still = #"{"bar":{"motion":"none"}}"#
+        let widgets = #"""
+        [{"id":"agenda","type":"text","text":"Agenda","position":"left","popup":{"style":{},"layout":{"type":"text","text":"Today"}}},
+         {"id":"clock","type":"text","text":"Clock","position":"right","popup":{"style":{"width":300},"layout":{"type":"text","text":"Noon"}}}]
+        """#
+        let json = #"{"bar":{"motion":"bouncy"},"screens":{"laptop":\#(still),"monitor":\#(still),"vertical":\#(still)},"widgets":\#(widgets)}"#
+        var loader = ConfigurationLoader()
+        let configuration = try loader.load(url, data: Data(json.utf8))
+        #expect(configuration.bar.motion == .bouncy)
+        let springs = SpringClock(manual: true)
+        let popup = WidgetPopup(present: { _, _ in }, springClock: springs)
+        let store = BarStore(configurationURL: url, popup: popup)
+        store.configuration = configuration
+        store.barPresentation.preparePresentations()
+        defer { store.stop() }
+        let bar = OffscreenBar(configuration: configuration,
+                               display: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil), width: 1000, sharedStore: store)
+        defer { bar.close() }
+        await bar.settle()
+        defer { popup.close() }
+        for widget in configuration.widgets {
+            popup.open(try #require(widget.popup), widget: widget, defaults: configuration.defaults, store: store,
+                       anchor: try #require(bar.anchors(widget.id).first), onHover: true)
+            #expect(springs.motion == .none)
+            #expect(popup.morphCard == nil)
+        }
+    }
+
     /// Where a popup's box sits in its window: inside the margin the window keeps for its shadow.
     private func box(of panel: PopupPanel, style: WidgetStyle) -> CGRect {
         let appearance = WidgetAppearance(style, defaults: WidgetStyle())
