@@ -30,7 +30,7 @@ struct DropZoneSettings: View {
             .labelsHidden()
             .frame(width: 110)
         }
-        image.percentage("Image quality", "quality", default: 0.8)
+        image.percentage("Image quality", "quality", default: 0.8, in: 0.1...1, clamped: true)
         image.number("Longest side", "maxSize", default: 2400, in: 16...20000, step: 100, unit: "px",
                      hint: "Larger images shrink to this. Converted images never keep their metadata, such as where a photo was taken.")
     }

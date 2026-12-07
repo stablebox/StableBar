@@ -83,7 +83,11 @@ extension BarStore {
         case .shelf:
             let zone = DropZone.shared
             switch request.mode {
-            case "open": if !zone.isShelfOpen { zone.toggleShelf(anchor: nil) }
+            case "open":
+                if !zone.isShelfOpen { zone.toggleShelf(anchor: nil) }
+                if !zone.isShelfOpen, !DropShelfStore.shared.isMasked {
+                    throw CommandFailure(message: "The drop zone is busy with a drag or a drop. Try again when it's done.")
+                }
             case "close": zone.closeShelf()
             case "clear": zone.clearShelf()
             default: break

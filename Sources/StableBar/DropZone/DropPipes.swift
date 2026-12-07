@@ -21,33 +21,38 @@ enum DropPipes {
         }
     }
 
-    /// Converts each image beside its original, or into `folder` when it has no file, and returns the new files.
-    static func convertImages(_ payload: DropPayload, settings: DropImageSettings, folder: URL) async throws -> [URL] {
+    /// Converts each image beside its original, or into `folder` when it has no file or its own folder is read-only.
+    /// It goes on past an image that fails, and returns the new files with the failures.
+    static func convertImages(_ payload: DropPayload, settings: DropImageSettings,
+                              folder: URL) async throws -> (outputs: [URL], failures: [any Error]) {
         guard DropImageConverter.canWrite(settings.format) else {
             throw CommandFailure(message: "This Mac can't write \(settings.format.rawValue.uppercased()) images.")
         }
         var outputs: [URL] = []
+        var failures: [any Error] = []
         for file in payload.imageFiles {
             let writable = FileManager.default.isWritableFile(atPath: file.deletingLastPathComponent().path)
             let source = writable ? file : folder.appending(path: file.lastPathComponent)
-            let output = DropImageNaming.output(for: source, format: settings.format) { FileManager.default.fileExists(atPath: $0.path) }
-            try await BlockingWork.run {
-                try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try DropImageConverter.convert(file, to: output, settings: settings)
+            do {
+                let output = try await BlockingWork.run {
+                    try DropImageConverter.write(beside: source, format: settings.format) {
+                        try DropImageConverter.convert(file, to: $0, settings: settings)
+                    }
+                }
+                outputs.append(output)
+            } catch {
+                failures.append(error)
             }
-            outputs.append(output)
         }
         if payload.imageFiles.isEmpty, let data = payload.imageData {
-            let output = DropImageNaming.output(for: folder.appending(path: "Image.png"), format: settings.format) {
-                FileManager.default.fileExists(atPath: $0.path)
-            }
-            try await BlockingWork.run {
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                try DropImageConverter.convert(data, to: output, settings: settings)
+            let output = try await BlockingWork.run {
+                try DropImageConverter.write(beside: folder.appending(path: "Image.png"), format: settings.format) {
+                    try DropImageConverter.convert(data, to: $0, settings: settings)
+                }
             }
             outputs.append(output)
         }
-        return outputs
+        return (outputs, failures)
     }
 
     static func shareItems(_ payload: DropPayload) -> [Any] {
@@ -77,6 +82,28 @@ enum DropPipes {
 enum DropImageConverter {
     static func canWrite(_ format: DropImageSettings.Format) -> Bool {
         (CGImageDestinationCopyTypeIdentifiers() as? [String] ?? []).contains(format.typeIdentifier)
+    }
+
+    /// Has `write` make a hidden file beside `source`, then moves it to the first free *name optimized* name. The move
+    /// fails rather than replace a file that appeared after the name was picked, and the next free name is tried.
+    static func write(beside source: URL, format: DropImageSettings.Format, _ write: (URL) throws -> Void) throws -> URL {
+        let folder = source.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let temporary = folder.appending(path: ".\(UUID().uuidString).\(format.fileExtension)")
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        try write(temporary)
+        var taken: Set<URL> = []
+        while true {
+            let output = DropImageNaming.output(for: source, format: format) {
+                taken.contains($0) || FileManager.default.fileExists(atPath: $0.path)
+            }
+            do {
+                try FileManager.default.moveItem(at: temporary, to: output)
+                return output
+            } catch CocoaError.fileWriteFileExists {
+                taken.insert(output)
+            }
+        }
     }
 
     static func convert(_ file: URL, to output: URL, settings: DropImageSettings) throws {

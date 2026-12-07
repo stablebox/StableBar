@@ -2,7 +2,7 @@ import AppKit
 
 /// Something on the shelf: a file, a link or text, to drag out again or copy.
 struct ShelfItem: Identifiable, Equatable, Sendable {
-    enum Content: Equatable, Sendable {
+    enum Content: Hashable, Sendable {
         case file(URL)
         case link(URL)
         case text(String)
@@ -53,12 +53,12 @@ final class DropShelfStore {
         return contents.map { ShelfItem($0) }
     }
 
-    func add(_ payload: DropPayload) async {
+    func add(_ payload: DropPayload) async throws {
         var imageFile: URL?
         if let data = payload.imageData, payload.files.isEmpty {
             let file = folder.appending(path: "Image \(UUID().uuidString.prefix(8)).png")
             let folder = folder
-            imageFile = try? await BlockingWork.run {
+            imageFile = try await BlockingWork.run {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) ?? data
                 try png.write(to: file, options: .atomic)
@@ -71,7 +71,8 @@ final class DropShelfStore {
 
     func add(_ new: [ShelfItem], owned: Set<URL> = []) {
         for url in owned { ownedFiles.insert(url.standardizedFileURL) }
-        let fresh = new.filter { item in !items.contains { $0.content == item.content } }
+        var seen = Set(items.map(\.content))
+        let fresh = new.filter { seen.insert($0.content).inserted }
         let combined = fresh.reversed() + items
         let kept = Array(combined.prefix(Self.limit))
         let evicted = combined.dropFirst(Self.limit)

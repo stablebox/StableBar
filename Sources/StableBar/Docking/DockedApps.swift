@@ -221,13 +221,20 @@ final class DockedApps {
     }
 
     /// Opens `urls`, such as files dropped on the bar, in the docked app, and slides it out.
-    func openURLs(_ urls: [URL], inDockedApp id: String) {
-        guard let settings = machines[id]?.settings, let appURL = Self.applicationURL(settings), !urls.isEmpty else { return }
+    /// Opens `urls` in the docked app and slides it out, or throws when the app is gone or macOS won't open them.
+    func openURLs(_ urls: [URL], inDockedApp id: String) async throws {
+        guard let settings = machines[id]?.settings, let appURL = Self.applicationURL(settings) else {
+            throw CommandFailure(message: "The docked app isn't on this Mac.")
+        }
+        guard !urls.isEmpty else { return }
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
-        NSWorkspace.shared.open(urls, withApplicationAt: appURL, configuration: configuration) { _, _ in
-            Task { @MainActor in DockedApps.shared.reveal(id) }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            NSWorkspace.shared.open(urls, withApplicationAt: appURL, configuration: configuration) { _, error in
+                if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+            }
         }
+        reveal(id)
     }
 
     // MARK: Placing the window

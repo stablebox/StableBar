@@ -345,7 +345,9 @@ struct WidgetView: View {
         .onAppear {
             if isSound, widget.details { AudioMixer.shared.start() }
             // So the command line and the palette can open the shelf under its pill.
-            if widget.content == .dropShelf { DropZone.shared.register(shelfAnchor: popupAnchor) }
+            if widget.content == .dropShelf, !measuring, store.barEditing.allowsWidgetActions {
+                DropZone.shared.register(shelfAnchor: popupAnchor)
+            }
         }
         .onChange(of: expanded) { _, expanded in if !expanded { hold.expansionRevoked() } }
         .onDisappear { hold.reset() }

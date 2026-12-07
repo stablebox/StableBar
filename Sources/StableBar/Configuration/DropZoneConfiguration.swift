@@ -134,13 +134,13 @@ struct DropImageSettings: Decodable, Equatable, Sendable {
     /// From 0.1 to 1, for JPEG and WebP.
     var quality = 0.8
     /// The longest side in pixels; larger images shrink to it.
-    var maxSize: Int?
+    var maxSize = 2400
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case format, quality, maxSize
     }
 
-    init(format: Format = .jpeg, quality: Double = 0.8, maxSize: Int? = nil) {
+    init(format: Format = .jpeg, quality: Double = 0.8, maxSize: Int = 2400) {
         self.format = format
         self.quality = quality
         self.maxSize = maxSize
@@ -151,11 +151,11 @@ struct DropImageSettings: Decodable, Equatable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         format = try values.decodeIfPresent(Format.self, forKey: .format) ?? .jpeg
         quality = try values.decodeIfPresent(Double.self, forKey: .quality) ?? 0.8
-        maxSize = try values.decodeIfPresent(Int.self, forKey: .maxSize)
+        maxSize = try values.decodeIfPresent(Int.self, forKey: .maxSize) ?? 2400
         guard (0.1...1).contains(quality) else {
             throw DecodingError.dataCorruptedError(forKey: .quality, in: values, debugDescription: "quality is 0.1 to 1.")
         }
-        if let maxSize, !(16...20_000).contains(maxSize) {
+        guard (16...20_000).contains(maxSize) else {
             throw DecodingError.dataCorruptedError(forKey: .maxSize, in: values, debugDescription: "maxSize is 16 to 20000 pixels.")
         }
     }

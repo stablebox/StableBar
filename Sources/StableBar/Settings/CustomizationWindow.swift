@@ -574,12 +574,13 @@ struct StyleFields {
         }
     }
 
-    func percentage(_ title: String, _ key: String, default fallback: Double, clamped: Bool = false) -> some View {
+    func percentage(_ title: String, _ key: String, default fallback: Double, in range: ClosedRange<Double> = 0...1,
+                    clamped: Bool = false) -> some View {
         row(title, key) { _ in
-            NumberDraft(value: numberBinding(key, default: fallback, clampedTo: clamped ? 0...1 : nil)) { value in
+            NumberDraft(value: numberBinding(key, default: fallback, clampedTo: clamped ? range : nil)) { value in
                 HStack(spacing: 8) {
                     Slider(value: Binding(get: { value.wrappedValue }, set: { value.wrappedValue = ($0 * 100).rounded() / 100 }),
-                           in: 0...1, step: 0.05)
+                           in: range, step: 0.05)
                     .labelsHidden()
                     .controlSize(.small)
                     .frame(width: 140)

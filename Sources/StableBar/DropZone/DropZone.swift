@@ -25,6 +25,7 @@ final class DropZone {
     @ObservationIgnored private weak var shelfAnchor: NSView?
     @ObservationIgnored private var graceTimer: Task<Void, Never>?
     @ObservationIgnored private var outsideClicks: [Any] = []
+    @ObservationIgnored private var pressedAt: CGPoint?
 
     func configure(_ configuration: DropZoneConfiguration) {
         self.configuration = configuration
@@ -151,8 +152,10 @@ final class DropZone {
             case let .run(slot):
                 let payload = payload
                 let bar = bar
+                // The target that took the drop, even if a configuration loads before it runs.
+                let target: DropTarget? = if case let .target(id) = slot { target(id) } else { nil }
                 Task { [weak self] in
-                    await self?.run(slot, payload: payload, bar: bar)
+                    await self?.run(slot, target: target, payload: payload, bar: bar)
                     guard let self else { return }
                     perform(machine.handle(.processingFinished))
                 }
@@ -162,18 +165,18 @@ final class DropZone {
         }
     }
 
-    private func run(_ slot: DropSlot, payload: DropPayload, bar: NSWindow?) async {
+    private func run(_ slot: DropSlot, target: DropTarget?, payload: DropPayload, bar: NSWindow?) async {
         do {
             switch slot {
             case let .dockedApp(id):
-                DockedApps.shared.openURLs(payload.files + payload.links, inDockedApp: id)
+                try await DockedApps.shared.openURLs(payload.files + payload.links, inDockedApp: id)
                 let name = DockedApps.shared.listDockedApps().first { $0.id == id }?.name ?? "Docked App"
                 FeedbackToast.shared.show("Opened in \(name)", symbol: "dock.rectangle", tone: .positive, bar: bar)
             case let .target(id):
-                guard let target = target(id) else { return }
+                guard let target else { return }
                 switch target {
                 case .builtIn(.shelf):
-                    await DropShelfStore.shared.add(payload)
+                    try await DropShelfStore.shared.add(payload)
                     FeedbackToast.shared.show("Added to Shelf", detail: "\(DropShelfStore.shared.items.count) on shelf",
                                               symbol: "tray.and.arrow.down.fill", tone: .positive, bar: bar)
                 case .builtIn(.copy):
@@ -181,14 +184,22 @@ final class DropZone {
                     let label = !payload.files.isEmpty ? "Copied path" : payload.imageData != nil ? "Copied image" : "Copied text"
                     FeedbackToast.shared.show(label, symbol: "doc.on.clipboard.fill", tone: .positive, bar: bar)
                 case .builtIn(.image):
-                    let outputs = try await DropPipes.convertImages(payload, settings: configuration.image, folder: DropShelfStore.shared.folder)
+                    let (outputs, failures) = try await DropPipes.convertImages(payload, settings: configuration.image,
+                                                                                 folder: DropShelfStore.shared.folder)
+                    if outputs.isEmpty, let failure = failures.first { throw failure }
                     let folder = DropShelfStore.shared.folder.standardizedFileURL
                     let owned = Set(outputs.filter { $0.deletingLastPathComponent().standardizedFileURL == folder }.map(\.standardizedFileURL))
                     DropShelfStore.shared.add(outputs.map { ShelfItem(.file($0)) }, owned: owned)
                     let format = configuration.image.format.displayName
-                    FeedbackToast.shared.show("Saved \(outputs.count == 1 ? format : "\(outputs.count) \(format)s")",
-                                              detail: "Metadata stripped · Added to Shelf", symbol: "photo.badge.checkmark",
-                                              tone: .positive, bar: bar)
+                    let saved = "Saved \(outputs.count == 1 ? format : "\(outputs.count) \(format)s")"
+                    if let failure = failures.first {
+                        NSSound.beep()
+                        FeedbackToast.shared.show("\(saved), \(failures.count) failed", detail: errorMessage(failure),
+                                                  symbol: "exclamationmark.triangle.fill", tone: .warning, duration: 2.8, bar: bar)
+                    } else {
+                        FeedbackToast.shared.show(saved, detail: "Metadata stripped · Added to Shelf", symbol: "photo.badge.checkmark",
+                                                  tone: .positive, bar: bar)
+                    }
                 case .builtIn(.share):
                     await share(payload, from: id)
                 case .builtIn(.airDrop):
@@ -268,11 +279,14 @@ final class DropZone {
         shelf.level = (barWindow?.level).map { NSWindow.Level($0.rawValue + 1) } ?? .statusBar
         let frame = NSRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height)
         shelfMotion.show(shelf, frame: frame, travel: atBottom ? -10 : 10, duration: 0.2)
-        // A click anywhere else closes the shelf, as a popup closes.
+        // A click anywhere else closes the shelf, as a popup closes. A press that becomes a drag, such as of a file
+        // in Finder, leaves it open to take the drop.
         outsideClicks.forEach(NSEvent.removeMonitor)
+        pressedAt = nil
         outsideClicks = [
-            NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { _ in
-                MainActor.assumeIsolated { DropZone.shared.closeShelf() }
+            NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .rightMouseDown]) { event in
+                let type = event.type
+                MainActor.assumeIsolated { DropZone.shared.clickedOutside(type, at: NSEvent.mouseLocation) }
             },
             NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
                 MainActor.assumeIsolated {
@@ -282,6 +296,16 @@ final class DropZone {
                 return event
             },
         ].compactMap { $0 }
+    }
+
+    private func clickedOutside(_ type: NSEvent.EventType, at location: CGPoint) {
+        switch type {
+        case .leftMouseDown: pressedAt = location
+        case .leftMouseUp:
+            if let pressedAt, hypot(location.x - pressedAt.x, location.y - pressedAt.y) < 5 { closeShelf() }
+            pressedAt = nil
+        default: closeShelf()
+        }
     }
 
     private func hideShelf() {
@@ -456,7 +480,7 @@ private struct DropShelfView: View {
                         .padding(.vertical, 1.5)
                         .background(Capsule().fill(Color.primary.opacity(0.08)))
                         .contentTransition(.numericText())
-                        .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.85)))
                 }
                 Spacer()
                 Button("Clear") {
@@ -475,7 +499,7 @@ private struct DropShelfView: View {
                         .font(.system(size: 26, weight: .light))
                         .foregroundStyle(targeted ? Color.accentColor : .secondary)
                         .scaleEffect(targeted && !reduceMotion ? 1.12 : 1)
-                    Text(targeted ? "Drop to add to Shelf" : "Drop files, links, images or text here, or at the top of the screen.")
+                    Text(targeted ? "Drop to add to Shelf" : "Drop files or links here, or anything at the top of the screen.")
                         .font(.callout)
                         .foregroundStyle(targeted ? .primary : .secondary)
                         .multilineTextAlignment(.center)
@@ -498,7 +522,7 @@ private struct DropShelfView: View {
                     LazyVStack(spacing: 3) {
                         ForEach(shelf.items) { item in
                             row(item)
-                                .transition(.opacity.combined(with: .move(edge: .top)))
+                                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                         }
                     }
                     .padding(8)
@@ -604,7 +628,7 @@ struct DropShelfPillView: View {
                         .font(appearance.font)
                         .monospacedDigit()
                         .contentTransition(.numericText())
-                        .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.85)))
                 }
             }
             .foregroundStyle(appearance.foreground)

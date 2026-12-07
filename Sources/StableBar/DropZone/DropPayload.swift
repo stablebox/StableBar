@@ -31,7 +31,8 @@ struct DropPayload: Equatable, Sendable {
         case .builtIn(.image): !imageFiles.isEmpty || imageData != nil
         case .builtIn(.share): !isEmpty
         case .builtIn(.airDrop): !files.isEmpty || !links.isEmpty || imageData != nil
-        case let .script(script): !matching(script).isEmpty || (script.types.isEmpty && script.extensions.isEmpty && !isEmpty)
+        // A script gets paths and text, so an image with no file has nothing to give it.
+        case let .script(script): !matching(script).isEmpty || (script.types.isEmpty && script.extensions.isEmpty && textLines != nil)
         }
     }
 

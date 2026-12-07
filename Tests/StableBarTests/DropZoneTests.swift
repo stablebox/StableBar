@@ -88,14 +88,16 @@ private func armed(overlay: Bool = true) -> DropZoneStateMachine {
     #expect(off.mode == .idle)
 }
 
-@Test func theShelfOpensOnlyWhileNoDragIsOver() {
+@Test func theShelfOpensOnlyWhileNoDragIsOverAndADragOverTheBarClosesIt() {
     var zone = DropZoneStateMachine()
     _ = zone.handle(.configure(overlay: true))
     #expect(zone.handle(.toggleShelf) == [.showShelf])
     #expect(zone.mode == .shelfOpen)
-    #expect(zone.handle(.dragEntered).isEmpty)
     #expect(zone.handle(.openShelf).isEmpty)
     #expect(zone.handle(.toggleShelf) == [.hideShelf])
+    _ = zone.handle(.openShelf)
+    #expect(zone.handle(.dragMoved(notes)) == [.hideShelf, .showOverlay, .highlight(notes)])
+    #expect(zone.handle(.dropped(notes)) == [.run(notes)])
     var busy = armed()
     #expect(busy.handle(.openShelf).isEmpty)
     #expect(busy.handle(.closeShelf).isEmpty)
@@ -115,6 +117,27 @@ private func armed(overlay: Bool = true) -> DropZoneStateMachine {
     #expect(zone.handle(.mask(true)) == [.hideShelf])
     var fresh = DropZoneStateMachine()
     #expect(fresh.handle(.mask(false)).isEmpty)
+}
+
+@Test func onlyTheDropRunningWhenMaskedEndsItAfterUnmasking() {
+    var zone = armed()
+    _ = zone.handle(.dragMoved(copy))
+    _ = zone.handle(.dropped(copy))
+    #expect(zone.handle(.mask(true)) == [.hideOverlay])
+    #expect(zone.handle(.mask(false)).isEmpty)
+    #expect(zone.mode == .processing(copy))
+    #expect(zone.handle(.dragEntered).isEmpty)
+    #expect(zone.handle(.processingFinished).isEmpty)
+    #expect(zone.mode == .idle)
+
+    var finished = armed()
+    _ = finished.handle(.dragMoved(copy))
+    _ = finished.handle(.dropped(copy))
+    _ = finished.handle(.mask(true))
+    #expect(finished.handle(.processingFinished).isEmpty)
+    _ = finished.handle(.mask(false))
+    #expect(finished.mode == .idle)
+    #expect(finished.handle(.dragEntered) == [.showOverlay])
 }
 
 @Test func turningTheOverlayOffHidesItAtOnce() {
@@ -160,6 +183,7 @@ private let report = URL(filePath: "/tmp/report.pdf")
     #expect(payload.matching(any) == [photo, report])
     #expect(!DropPayload(files: [report]).accepts(.script(images)))
     #expect(DropPayload(text: "x").accepts(.script(any)))
+    #expect(!DropPayload(imageData: Data([1])).accepts(.script(any)))
     #expect(!DropPayload(text: "x").accepts(.script(pdfs)))
 }
 
@@ -202,6 +226,21 @@ private let report = URL(filePath: "/tmp/report.pdf")
     #expect(DropImageConverter.canWrite(.png) && DropImageConverter.canWrite(.jpeg))
 }
 
+@Test func aConvertedImageNeverReplacesAFileOfTheSameName() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let taken = folder.appending(path: "photo optimized.png")
+    try Data("mine".utf8).write(to: taken)
+    let output = try DropImageConverter.write(beside: folder.appending(path: "photo.jpg"), format: .png) {
+        try Data("new".utf8).write(to: $0)
+    }
+    #expect(output.lastPathComponent == "photo optimized 2.png")
+    #expect(try String(contentsOf: taken, encoding: .utf8) == "mine")
+    #expect(try String(contentsOf: output, encoding: .utf8) == "new")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["photo optimized 2.png", "photo optimized.png"])
+}
+
 @Test func aScriptGetsTheDroppedPathsWholeAndTheText() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -222,6 +261,8 @@ private let report = URL(filePath: "/tmp/report.pdf")
     #expect(store.items.map(\.content) == [.text("note"), .file(photo)])
     store.add([ShelfItem(.file(photo)), ShelfItem(.link(URL(string: "https://example.com/a")!))])
     #expect(store.items.map(\.title) == ["example.com", "note", "a photo.JPG"])
+    store.add([ShelfItem(.text("twice")), ShelfItem(.text("twice"))])
+    #expect(store.items.map(\.title) == ["twice", "example.com", "note", "a photo.JPG"])
     store.add((0..<60).map { ShelfItem(.text("item \($0)")) })
     #expect(store.items.count == DropShelfStore.limit)
     #expect(store.items.first?.title == "item 59")
@@ -243,7 +284,7 @@ private let report = URL(filePath: "/tmp/report.pdf")
         return true
     }
     let tiff = try #require(image.tiffRepresentation)
-    await store.add(DropPayload(imageData: tiff))
+    try await store.add(DropPayload(imageData: tiff))
     guard case let .file(url)? = store.items.first?.content else { Issue.record("No file"); return }
     #expect(url.deletingLastPathComponent().standardizedFileURL == folder.standardizedFileURL)
     #expect(FileManager.default.fileExists(atPath: url.path))
@@ -259,6 +300,15 @@ private let report = URL(filePath: "/tmp/report.pdf")
     #expect(!FileManager.default.fileExists(atPath: url.path))
     #expect(FileManager.default.fileExists(atPath: outside.path))
     #expect(FileManager.default.fileExists(atPath: unownedInFolder.path))
+}
+
+@MainActor @Test func anImageTheShelfCantWriteFailsTheDrop() async throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try Data("not a folder".utf8).write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    let store = DropShelfStore(folder: file.appending(path: "shelf"))
+    await #expect(throws: (any Error).self) { try await store.add(DropPayload(imageData: Data([1]))) }
+    #expect(store.items.isEmpty)
 }
 
 @Test func easeInOutCubicIsMonotonicAndSymmetric() {
@@ -343,4 +393,5 @@ private let report = URL(filePath: "/tmp/report.pdf")
         ConfigurationEdit(action: .dropZone, properties: ["image": .object(["quality": .number($0)])])
     })
     #expect(steps.during == 0 && steps.after == 1)
+    #expect(steps.saved["dropZone"] == .object(["image": .object(["quality": .number(0.7)])]))
 }

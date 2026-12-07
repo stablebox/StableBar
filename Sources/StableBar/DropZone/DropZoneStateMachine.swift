@@ -59,6 +59,8 @@ struct DropZoneStateMachine: StateMachine, Equatable {
     private(set) var showsOverlay = false
     private var overlayOut = false
     private var timers = 0
+    /// The drop still running when the zone was masked, which unmasking waits for, so its end can't finish a later one.
+    private var runningWhileMasked: DropSlot?
 
     /// Whether a drop now lands on a slot.
     var slot: DropSlot? {
@@ -84,7 +86,11 @@ struct DropZoneStateMachine: StateMachine, Equatable {
                 // Back over the bar or the overlay before the grace ran out.
                 timers += 1
                 return []
-            case .processing, .shelfOpen, .masked:
+            case .shelfOpen:
+                // The overlay, with its own Shelf target, takes over where the open shelf hangs.
+                mode = .idle
+                return [.hideShelf] + handle(.dragEntered)
+            case .processing, .masked:
                 return []
             }
         case let .dragMoved(slot):
@@ -95,9 +101,9 @@ struct DropZoneStateMachine: StateMachine, Equatable {
                 guard next != mode else { return [] }
                 mode = next
                 return [.highlight(slot)]
-            case .idle:
+            case .idle, .shelfOpen:
                 return handle(.dragEntered) + handle(.dragMoved(slot))
-            case .processing, .shelfOpen, .masked:
+            case .processing, .masked:
                 return []
             }
         case .dragExited:
@@ -119,6 +125,10 @@ struct DropZoneStateMachine: StateMachine, Equatable {
             guard mode == .armed || slot != nil else { return [] }
             return disarm()
         case .processingFinished:
+            if mode == .masked {
+                runningWhileMasked = nil
+                return []
+            }
             guard case .processing = mode else { return [] }
             return disarm()
         case .openShelf:
@@ -137,13 +147,15 @@ struct DropZoneStateMachine: StateMachine, Equatable {
                 var effects: [Effect] = []
                 if overlayOut { effects.append(.hideOverlay) }
                 if mode == .shelfOpen { effects.append(.hideShelf) }
+                if case let .processing(slot) = mode { runningWhileMasked = slot }
                 overlayOut = false
                 timers += 1
                 mode = .masked
                 return effects
             }
             guard mode == .masked else { return [] }
-            mode = .idle
+            mode = runningWhileMasked.map(Mode.processing) ?? .idle
+            runningWhileMasked = nil
             return []
         }
     }
