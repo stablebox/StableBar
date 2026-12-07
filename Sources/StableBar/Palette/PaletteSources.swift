@@ -22,9 +22,11 @@ enum PaletteSources {
     static func menus(of app: NSRunningApplication) async -> [PaletteEntry] {
         let name = app.localizedName ?? "App"
         let bundle = app.bundleIdentifier ?? String(app.processIdentifier)
-        return await MenuCommands.read(pid: app.processIdentifier).map { item in
+        let items = await MenuCommands.read(pid: app.processIdentifier)
+        let ids = numbered(items.map { "menu:\(bundle):\(($0.path + [$0.title]).joined(separator: "›"))" })
+        return zip(items, ids).map { item, id in
             let element = item.element
-            return PaletteEntry(command: PaletteCommand(id: "menu:\(bundle):\((item.path + [item.title]).joined(separator: "›"))", title: item.title,
+            return PaletteEntry(command: PaletteCommand(id: id, title: item.title,
                                                         kind: .menu, path: item.path, subtitle: name, shortcut: item.shortcut,
                                                         isEnabled: item.isEnabled)) {
                 if !app.isActive {
@@ -33,6 +35,16 @@ enum PaletteSources {
                 }
                 MenuCommands.press(element)
             }
+        }
+    }
+
+    /// Numbers each repeat of an id, since two items of a menu can share a title. The first keeps its id, so recents find it.
+    nonisolated static func numbered(_ ids: [String]) -> [String] {
+        var seen: [String: Int] = [:]
+        return ids.map { id in
+            let count = seen[id, default: 0] + 1
+            seen[id] = count
+            return count == 1 ? id : "\(id)#\(count)"
         }
     }
 

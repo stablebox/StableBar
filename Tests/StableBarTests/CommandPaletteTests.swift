@@ -143,6 +143,24 @@ private let sample = [
     #expect(palette.selected?.id == "explode")
 }
 
+@Test func menuItemsWithTheSameTitleGetTheirOwnIDs() {
+    #expect(PaletteSources.numbered(["a", "b", "a", "a"]) == ["a", "b", "a#2", "a#3"])
+}
+
+@Test func aLateSourceThatPushesTheSelectionOutLeavesNothingSelected() {
+    var palette = CommandPaletteStateMachine(recents: ["quit", "dark"], limit: 2)
+    _ = palette.handle(.open)
+    _ = palette.handle(.commandsLoaded([command("settings", "Settings")], finished: false))
+    #expect(palette.selected?.id == "settings")
+    _ = palette.handle(.commandsLoaded([command("settings", "Settings")] + sample, finished: false))
+    #expect(palette.results.map(\.command.id) == ["quit", "dark"])
+    #expect(palette.selection == nil && palette.handle(.submit).isEmpty)
+    _ = palette.handle(.commandsLoaded([command("settings", "Settings")] + sample, finished: true))
+    #expect(palette.selection == nil)
+    _ = palette.handle(.move(1))
+    #expect(palette.selected?.id == "quit")
+}
+
 @Test func returnRunsTheSelectedCommandAfterClosingAndRemembersIt() throws {
     var palette = CommandPaletteStateMachine()
     _ = palette.handle(.open)

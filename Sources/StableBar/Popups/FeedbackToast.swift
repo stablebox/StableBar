@@ -51,17 +51,21 @@ final class PanelMotion {
     }
 
     /// Slides `panel` out by `travel` points and fades its alpha to zero, then orders it out unless a newer `show` ran.
-    func hide(_ panel: NSPanel, travel: CGFloat = 6, duration: Double = 0.15) {
+    /// `completion` learns whether it was ordered out.
+    func hide(_ panel: NSPanel, travel: CGFloat = 6, duration: Double = 0.15,
+              completion: (@MainActor @Sendable (Bool) -> Void)? = nil) {
         generation += 1
         let token = generation
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         guard panel.isVisible else {
             panel.orderOut(nil)
+            completion?(true)
             return
         }
         if reduceMotion || duration <= 0 {
             panel.alphaValue = 0
             panel.orderOut(nil)
+            completion?(true)
             return
         }
         var endFrame = panel.frame
@@ -73,9 +77,12 @@ final class PanelMotion {
             panel.animator().alphaValue = 0
         }, completionHandler: { [weak self, weak panel] in
             Task { @MainActor in
-                guard let self, self.generation == token else { return }
-                panel?.orderOut(nil)
-                panel?.alphaValue = 1
+                let current = self?.generation == token
+                if current {
+                    panel?.orderOut(nil)
+                    panel?.alphaValue = 1
+                }
+                completion?(current)
             }
         })
     }

@@ -40,7 +40,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     private(set) var query = ""
     private(set) var commands: [PaletteCommand] = []
     private(set) var results: [RankedPaletteCommand] = []
-    private(set) var selection = 0
+    /// nil while nothing is listed, or once a late source pushed the selected command out, until the person picks a row.
+    private(set) var selection: Int?
     private(set) var isLoading = false
     /// Command ids, the latest first.
     private(set) var recents: [String]
@@ -51,7 +52,9 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         self.limit = max(limit, 1)
     }
 
-    var selected: PaletteCommand? { results.indices.contains(selection) ? results[selection].command : nil }
+    var selected: PaletteCommand? {
+        selection.flatMap { results.indices.contains($0) ? results[$0].command : nil }
+    }
 
     mutating func handle(_ event: Event) -> [Effect] {
         switch event {
@@ -61,7 +64,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
             query = ""
             commands = []
             results = []
-            selection = 0
+            selection = nil
             isLoading = true
             return [.show, .loadCommands]
         case .close:
@@ -71,21 +74,31 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case let .commandsLoaded(commands, finished):
             guard mode == .open else { return [] }
             let selectedID = selected?.id
+            let listed = !results.isEmpty
             self.commands = commands
             isLoading = !finished
             rank()
-            // A source answering late doesn't move the selection away from the row under the person's eyes.
-            selection = selectedID.flatMap { id in results.firstIndex { $0.command.id == id } } ?? 0
+            // A source answering late keeps the selected command selected. When it pushes that command out, nothing is
+            // selected, so Return can't run a command the person didn't see.
+            if let selectedID {
+                selection = results.firstIndex { $0.command.id == selectedID }
+            } else if !listed {
+                selection = results.isEmpty ? nil : 0
+            }
             return []
         case let .queryChanged(query):
             guard mode == .open, query != self.query else { return [] }
             self.query = query
             rank()
-            selection = 0
+            selection = results.isEmpty ? nil : 0
             return []
         case let .move(rows):
             guard mode == .open, !results.isEmpty else { return [] }
-            selection = ((selection + rows) % results.count + results.count) % results.count
+            guard let selection else {
+                selection = rows > 0 ? 0 : results.count - 1
+                return []
+            }
+            self.selection = ((selection + rows) % results.count + results.count) % results.count
             return []
         case let .select(index):
             guard mode == .open, results.indices.contains(index) else { return [] }
@@ -100,7 +113,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case let .configure(limit):
             self.limit = max(limit, 1)
             if mode == .open { rank() }
-            selection = min(selection, max(results.count - 1, 0))
+            selection = results.isEmpty ? nil : selection.map { min($0, results.count - 1) }
             return []
         }
     }
@@ -121,7 +134,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         query = ""
         commands = []
         results = []
-        selection = 0
+        selection = nil
         isLoading = false
         return [.hide]
     }

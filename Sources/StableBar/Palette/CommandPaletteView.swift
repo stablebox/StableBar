@@ -32,7 +32,7 @@ struct CommandPaletteView: View {
                     .padding(.vertical, 6)
                 }
                 .onChange(of: machine.selection) { _, selection in
-                    if machine.results.indices.contains(selection) {
+                    if let selection, machine.results.indices.contains(selection) {
                         withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.16)) {
                             scroll.scrollTo(machine.results[selection].command.id)
                         }
