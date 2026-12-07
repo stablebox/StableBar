@@ -116,9 +116,10 @@ final class CommandPalette {
         sources[id] = nil
     }
 
-    /// Lists the clipboard history again while the palette shows it, so it hides once the screen is shared.
+    /// Lists the commands again while the palette is open, after the clipboard history changed on its own, such as when
+    /// the screen is shared or a copy expires, so neither scope shows copies or a count it no longer should.
     func reloadClipboard() {
-        guard isOpen, machine.scope == .clipboard else { return }
+        guard isOpen else { return }
         load()
     }
 
