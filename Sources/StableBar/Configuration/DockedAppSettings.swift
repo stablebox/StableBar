@@ -11,7 +11,7 @@ struct DockedAppSettings: Decodable, Equatable, Sendable {
 
     /// The app's bundle ID, such as `com.apple.Notes`, or the path of its `.app`.
     var app: String
-    /// The window's size in points; without them, a size that fits the screen.
+    /// The window's size in points; without them, 900 points wide and 60% of the screen high, within the screen.
     var width: Double?
     var height: Double?
     /// Whether the window tucks away once another app comes to the front.
