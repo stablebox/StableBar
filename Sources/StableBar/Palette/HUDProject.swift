@@ -158,26 +158,29 @@ final class HUDProject {
         }
         if wanted.pid != previous { clear() }
         task = Task { [weak self] in
-            var lastCheck: ContinuousClock.Instant?
-            var checkedCommit: String?
+            var checks = CICheckStateMachine()
+            var asked = ContinuousClock.now
             while !Task.isCancelled {
                 let folder = try? await BlockingWork.run { ProjectFolder.read(pid: wanted.pid) }
                 guard !Task.isCancelled, let self else { return }
                 let status = await Self.status(in: folder ?? nil)
                 guard !Task.isCancelled else { return }
                 self.update(folder: folder ?? nil, git: status?.git, root: status?.root)
-                if wanted.ci, let git = status?.git, let commit = git.commit, let repository = status?.repository {
-                    let interval: Duration = self.ci?.state == .running ? .seconds(15) : .seconds(60)
-                    if commit != checkedCommit || lastCheck.map({ $0.duration(to: .now) >= interval }) ?? true {
-                        checkedCommit = commit
-                        lastCheck = .now
+                let event: CICheckStateMachine.Event = if wanted.ci, let commit = status?.git.commit, let repository = status?.repository {
+                    .project(repository: repository, commit: commit, running: self.ci?.state == .running, sinceAsked: asked.duration(to: .now))
+                } else {
+                    .none
+                }
+                for effect in checks.handle(event) {
+                    switch effect {
+                    case let .ask(repository, commit):
+                        asked = .now
                         let ci = await Self.ci(commit: commit, repository: repository)
                         guard !Task.isCancelled else { return }
                         if ci != self.ci { self.ci = ci }
+                    case .clear:
+                        if self.ci != nil { self.ci = nil }
                     }
-                } else if self.ci != nil {
-                    self.ci = nil
-                    checkedCommit = nil
                 }
                 try? await Task.sleep(for: .seconds(3))
             }

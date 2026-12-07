@@ -91,6 +91,28 @@ import Testing
     #expect(!GitTool.runsCommands(config: listing(plain + [("global", "lfs.extension.mine.clean\n./tidy %f")])))
 }
 
+@Test func ciIsAskedForANewProjectAndOtherwiseOnceAMinuteOrEvery15SecondsWhileItRuns() {
+    var checks = CICheckStateMachine()
+    func project(_ repository: String = "a/b", commit: String = "c1", running: Bool = false, after seconds: Int) -> [CICheckStateMachine.Effect] {
+        checks.handle(.project(repository: repository, commit: commit, running: running, sinceAsked: .seconds(seconds)))
+    }
+    #expect(project(after: 600) == [.ask(repository: "a/b", commit: "c1")])
+    #expect(project(after: 30) == [])
+    #expect(project(running: true, after: 14) == [])
+    #expect(project(running: true, after: 15) == [.ask(repository: "a/b", commit: "c1")])
+    #expect(project(after: 59) == [])
+    #expect(project(after: 60) == [.ask(repository: "a/b", commit: "c1")])
+    #expect(project(commit: "c2", after: 1) == [.ask(repository: "a/b", commit: "c2")])
+    // Another clone at the same commit is another repository's CI.
+    #expect(project("a/fork", commit: "c2", after: 1) == [.ask(repository: "a/fork", commit: "c2")])
+    // A window that shows no project for a moment clears the button, and its project coming back asks again.
+    #expect(checks.handle(.none) == [.clear])
+    // A watch that starts with CI off clears what the last one showed.
+    var fresh = CICheckStateMachine()
+    #expect(fresh.handle(.none) == [.clear])
+    #expect(project("a/fork", commit: "c2", after: 3) == [.ask(repository: "a/fork", commit: "c2")])
+}
+
 // MARK: Browsers
 
 @Test func aCleanLinkLeavesOutTrackingParameters() throws {
