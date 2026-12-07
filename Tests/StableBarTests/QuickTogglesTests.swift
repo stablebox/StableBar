@@ -474,6 +474,18 @@ private func growingDetails() -> DetailsGrowthState {
 }
 
 @MainActor
+@Test func theDetailsSlotSlidesOnlyWhileMotionIsOn() {
+    let clock = SpringClock(manual: true)
+    let growth = DetailsGrowth(open: false, clock: clock)
+    #expect(growth.layoutAnimation != nil)
+    clock.motion = .none
+    #expect(growth.layoutAnimation == nil)
+    clock.motion = .bouncy
+    clock.reduceMotion = true
+    #expect(growth.layoutAnimation == nil)
+}
+
+@MainActor
 @Test func theCardSettlesOnlyOnceItsFadeHasSettledToo() {
     let clock = SpringClock(manual: true)
     clock.reduceMotion = true

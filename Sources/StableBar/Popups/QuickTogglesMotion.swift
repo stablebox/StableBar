@@ -48,8 +48,9 @@ final class DetailsGrowth {
     let fade: Spring
     @ObservationIgnored private var state: DetailsGrowthState
     private let clock: SpringClock
-    /// How the views below the card slide when its slot enters or leaves layout; nil moves them at once.
-    var layoutAnimation: Animation?
+    /// How the views below the card slide when its slot enters or leaves layout, as the details always did; nil, when
+    /// motion is reduced or off, moves them at once with the card.
+    var layoutAnimation: Animation? { clock.feel.reduced ? nil : WidgetAnimation().value }
 
     init(open: Bool, clock: SpringClock = .shared) {
         self.clock = clock
@@ -149,7 +150,6 @@ struct ExpandingDetails<Content: View>: View {
     @ViewBuilder let content: Content
     @State private var growth: DetailsGrowth
     @State private var slot: CGRect?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(open: Bool, tile: CGRect?, space: String, appearance: WidgetAppearance, radius: Double,
          @ViewBuilder content: () -> Content) {
@@ -167,8 +167,7 @@ struct ExpandingDetails<Content: View>: View {
             if growth.mounted { card }
         }
         .onChange(of: open) { _, open in
-            growth.layoutAnimation = reduceMotion ? nil : WidgetAnimation().value
-            // The slot slides in and out like the details always did; the card's own motion stays on springs.
+            // The slot slides in and out; the card's own motion stays on springs.
             withAnimation(growth.layoutAnimation) {
                 if open { growth.open() } else { growth.close(slot: slot, tile: tile) }
             }
