@@ -245,7 +245,7 @@ struct PopupChooser: View {
     private func measured(_ index: Int, _ frame: CGRect) {
         chipFrames[index] = frame
         guard chipFrames.count >= chipCount, (0..<chipCount).allSatisfy({ chipFrames[$0] != nil }) else { return }
-        chipModel.measured(SegmentGeometry(frames: (0..<chipCount).compactMap { chipFrames[$0] }))
+        chipModel.measured(SegmentGeometry(frames: (0..<chipCount).compactMap { chipFrames[$0] }), selecting: activeChip)
     }
 
     private func chip(_ group: String, option: String, level: String, index: Int, active: Bool, action: @escaping () -> Void) -> some View {

@@ -214,6 +214,12 @@ final class PhysicalSegmentModel {
         right.jump(geometry.frames[selected].maxX)
     }
 
+    /// The first measurement places the pill on `selecting` at once, with no glide or haptic from where it was before.
+    func measured(_ geometry: SegmentGeometry, selecting index: Int) {
+        if self.geometry.frames.isEmpty, geometry.frames.indices.contains(index) { selected = index }
+        measured(geometry)
+    }
+
     func begin(_ x: Double) {
         down = true
         start = x
@@ -711,12 +717,14 @@ private struct PressSinking: View {
     let configuration: ButtonStyleConfiguration
     let depth: Double
     @State private var sink = PressSink()
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         let pressed = PressButtonStyle.pressScale(pressed: true, depth: depth, feel: SpringClock.shared.feel)
         configuration.label
+            .opacity(isEnabled ? 1 : 0.5)
             .scaleEffect(1 + (pressed - 1) * sink.amount)
-            .onChange(of: configuration.isPressed) { _, down in sink.set(pressed: down) }
+            .onChange(of: configuration.isPressed) { _, down in sink.set(pressed: down && isEnabled) }
     }
 }
 
@@ -744,13 +752,14 @@ private struct PressRow: ViewModifier {
     let depth: Double
     let action: () -> Void
     @State private var sink = PressSink()
+    @Environment(\.isEnabled) private var isEnabled
 
     func body(content: Content) -> some View {
         content
             .scaleEffect(1 + (PressButtonStyle.pressScale(pressed: true, depth: depth, feel: SpringClock.shared.feel) - 1) * sink.amount)
-            .physicalPress(began: { _ in sink.set(pressed: true) }, ended: { _, inside, cancelled in
+            .physicalPress(began: { _ in if isEnabled { sink.set(pressed: true) } }, ended: { _, inside, cancelled in
                 sink.set(pressed: false)
-                if inside, !cancelled { action() }
+                if isEnabled, inside, !cancelled { action() }
             })
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { action() }

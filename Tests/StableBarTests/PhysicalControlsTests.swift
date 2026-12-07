@@ -228,3 +228,17 @@ private func segmentModel(_ clock: SpringClock, selected: Int = 0) -> PhysicalSe
     #expect(HoverFillFade.duration(hovering: true) == 0.08)
     #expect(HoverFillFade.duration(hovering: false) == 0.15)
 }
+
+@MainActor @Test func aPillMeasuredWithItsSegmentChosenStartsThereAndStillMovesAfter() {
+    let clock = SpringClock(manual: true)
+    let model = PhysicalSegmentModel(selected: 0, clock: clock)
+    model.measured(segments, selecting: 2)
+    #expect(model.selected == 2)
+    #expect(model.pill == segments.frames[2])
+    #expect(!clock.isRunning)
+    model.select(0)
+    clock.advance(0.1)
+    #expect(model.pill != segments.frames[2])
+    clock.advance(3)
+    #expect(model.pill == segments.frames[0])
+}
