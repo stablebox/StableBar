@@ -3046,11 +3046,6 @@
                   "ci",
                   "cleanURL",
                   "pip",
-                  "meeting",
-                  "git",
-                  "ci",
-                  "cleanURL",
-                  "pip",
                   "meeting"
                 ]
               },
@@ -3206,6 +3201,7 @@
         },
         "presets": {
           "type": "array",
+          "uniqueItems": true,
           "description": "Built-in reflexes to use. A reflex of your own with a preset's id replaces it.",
           "items": {
             "enum": [
@@ -3234,7 +3230,9 @@
       ],
       "properties": {
         "id": {
-          "$ref": "#/definitions/string"
+          "type": "string",
+          "pattern": "^(?!-)\\s*\\S",
+          "description": "Not blank, and not starting with -, which the command line takes for an option."
         },
         "name": {
           "$ref": "#/definitions/string"
@@ -3244,7 +3242,7 @@
           "description": "When false, the triggers don't run the reflex, but you can still run it by hand. Default true."
         },
         "priority": {
-          "$ref": "#/definitions/number",
+          "anyOf": [{"type": "integer"}, {"$ref": "#/definitions/reference"}, {"type": "null"}],
           "description": "Where two running reflexes change the same thing, the higher wins. Default 0."
         },
         "when": {
@@ -3351,6 +3349,7 @@
                   "onAir",
                   "micMute",
                   "cameraMirror",
+                  "micLevel",
                   "replay",
                   "appMute",
                   "appVolume",
@@ -3372,7 +3371,8 @@
           }
         },
         "profile": {
-          "$ref": "#/definitions/string"
+          "$ref": "#/definitions/string",
+          "description": "A profile that exists, which applies while the reflex runs."
         },
         "hideWidgets": {
           "type": "array",
@@ -3390,9 +3390,8 @@
           "$ref": "#/definitions/string"
         },
         "brightness": {
-          "type": "number",
-          "minimum": 0,
-          "maximum": 1
+          "anyOf": [{"type": "number", "minimum": 0, "maximum": 1}, {"$ref": "#/definitions/reference"}, {"type": "null"}],
+          "description": "The built-in display's brightness, from 0 to 1."
         },
         "command": {
           "$ref": "#/definitions/string"

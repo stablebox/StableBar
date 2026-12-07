@@ -168,6 +168,7 @@ enum ThemeConfigurationError: LocalizedError {
     case unknownProfile(String)
     case duplicateProfile(String)
     case autopilotInProfile(String)
+    case unknownReflexProfile(String, reflex: String)
 
     var errorDescription: String? {
         switch self {
@@ -185,6 +186,7 @@ enum ThemeConfigurationError: LocalizedError {
         case let .unknownProfile(name): "Unknown configuration profile: \(name)."
         case let .duplicateProfile(name): "Duplicate configuration profile: \(name)."
         case let .autopilotInProfile(name): "Profile \(name) cannot change autopilot, since Autopilot's reflexes choose profiles."
+        case let .unknownReflexProfile(name, reflex): "Reflex \(reflex) uses profile \(name), which doesn't exist."
         }
     }
 }

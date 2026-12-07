@@ -45,6 +45,9 @@ struct AutopilotConfiguration: Decodable, Equatable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         presets = try values.decodeIfPresent([Preset].self, forKey: .presets) ?? []
+        if Set(presets).count != presets.count {
+            throw DecodingError.dataCorruptedError(forKey: .presets, in: values, debugDescription: "Each preset is listed once.")
+        }
         reflexes = try values.decodeIfPresent([AutopilotReflex].self, forKey: .reflexes) ?? []
         let ids = reflexes.map(\.id)
         if Set(ids).count != ids.count {
@@ -102,6 +105,10 @@ struct AutopilotReflex: Decodable, Equatable, Sendable {
         actions = try values.decode(AutopilotActions.self, forKey: .actions)
         guard !id.trimmingCharacters(in: .whitespaces).isEmpty else {
             throw DecodingError.dataCorruptedError(forKey: .id, in: values, debugDescription: "A reflex needs an id.")
+        }
+        // The command line takes what starts with - as an option.
+        guard !id.hasPrefix("-") else {
+            throw DecodingError.dataCorruptedError(forKey: .id, in: values, debugDescription: "A reflex's id can't start with -.")
         }
         guard when.isManual || when.isAutomatic else {
             throw DecodingError.dataCorruptedError(forKey: .when, in: values, debugDescription: "A reflex needs a trigger, or manual: true.")
@@ -207,7 +214,7 @@ struct AutopilotActions: Decodable, Equatable, Sendable {
     var keepAwake = false
     var hideDesktopIcons = false
     var hud: [ContextualHUDItem]?
-    /// The name of a profile to use, which must exist.
+    /// The name of a profile to use, which must exist, except for a preset's.
     var profile: String?
     var hideWidgets: [String] = []
     var tuckDocked = false

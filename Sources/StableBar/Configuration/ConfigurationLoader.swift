@@ -736,28 +736,31 @@ struct ConfigurationLoader: Sendable {
             if profile.configuration["autopilot"] != nil { throw ThemeConfigurationError.autopilotInProfile(profile.name) }
         }
         if let selected, !names.contains(selected) { throw ThemeConfigurationError.unknownProfile(selected) }
-        for profile in profiles where profile.enabled || profile.name == previewProfile || context.autopilotProfiles.contains(profile.name) {
+        // Autopilot's profiles go on top of those whose conditions match, the highest priority's last, unless one is pinned.
+        let reflexProfiles = selected == nil ? context.autopilotProfiles.reversed().compactMap { name in profiles.first { $0.name == name } } : []
+        let matched = profiles.filter { profile in
+            guard profile.enabled || profile.name == previewProfile, !reflexProfiles.contains(where: { $0.name == profile.name }) else { return false }
             // A theme's edits belong to its look, so they still apply while another profile is pinned.
-            let matches = selected.map { $0 == profile.name || profile.when?.onlyTheme != nil && profile.when!.matches(context) }
-                ?? (context.autopilotProfiles.contains(profile.name) || profile.enabled && profile.when?.matches(context) ?? true)
-            if matches {
-                let source = layer.origins["profiles.\(profile.name).name"]!.inProfile(profile.name)
-                var origins = configurationOrigins(.object(profile.configuration), source: source)
-                let prefix = "profiles.\(profile.name).configuration."
-                for (path, origin) in layer.origins where path.hasPrefix(prefix) {
-                    origins[String(path.dropFirst(prefix.count))] = origin.inProfile(profile.name)
-                }
-                var profileLayer = ConfigurationLayer(values: profile.configuration, origins: origins)
-                for (path, entries) in layer.contributions where path.hasPrefix(prefix) {
-                    profileLayer.contributions[String(path.dropFirst(prefix.count))] = entries.map {
-                        var entry = $0
-                        entry.origin = entry.origin.inProfile(profile.name)
-                        return entry
-                    }
-                }
-                try layer.merge(profileLayer)
-                activeProfiles.append(profile.name)
+            return selected.map { $0 == profile.name || profile.when?.onlyTheme != nil && profile.when!.matches(context) }
+                ?? (profile.when?.matches(context) ?? true)
+        }
+        for profile in matched + reflexProfiles {
+            let source = layer.origins["profiles.\(profile.name).name"]!.inProfile(profile.name)
+            var origins = configurationOrigins(.object(profile.configuration), source: source)
+            let prefix = "profiles.\(profile.name).configuration."
+            for (path, origin) in layer.origins where path.hasPrefix(prefix) {
+                origins[String(path.dropFirst(prefix.count))] = origin.inProfile(profile.name)
             }
+            var profileLayer = ConfigurationLayer(values: profile.configuration, origins: origins)
+            for (path, entries) in layer.contributions where path.hasPrefix(prefix) {
+                profileLayer.contributions[String(path.dropFirst(prefix.count))] = entries.map {
+                    var entry = $0
+                    entry.origin = entry.origin.inProfile(profile.name)
+                    return entry
+                }
+            }
+            try layer.merge(profileLayer)
+            activeProfiles.append(profile.name)
         }
         for key in ["profiles", "profile"] { layer.values.removeValue(forKey: key) }
         let tokens = try layer.values["tokens"]?.decoded([String: ConfigurationValue].self) ?? [:]
@@ -768,6 +771,14 @@ struct ConfigurationLoader: Sendable {
         var originBudget = ConfigurationOriginPathBudget(shared: referenceExpansionBudget)
         let tokenSources = layer.origins
         try tokenOrigins(.object(beforeTokens), origins: tokenSources, tokens: tokens, into: &layer.origins, budget: &originBudget)
+        // A preset uses its profile only where there is one, but a reflex of your own names one that exists.
+        if case let .object(autopilot)? = layer.values["autopilot"], case let .array(reflexes)? = autopilot["reflexes"] {
+            for case let .object(reflex) in reflexes {
+                guard case let .object(actions)? = reflex["actions"], case let .string(profile)? = actions["profile"], !names.contains(profile) else { continue }
+                let id = if case let .string(id)? = reflex["id"] { id } else { "" }
+                throw ThemeConfigurationError.unknownReflexProfile(profile, reflex: id)
+            }
+        }
         let storedTemplates = try layer.values["templates"]?.decoded([String: [String: ConfigurationValue]].self) ?? [:]
         templateLayers = templateParts(storedTemplates)
         let writtenTemplates = (try? beforeTokens["templates"]?.decoded([String: ConfigurationValue].self)) ?? [:]

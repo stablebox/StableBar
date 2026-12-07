@@ -315,7 +315,8 @@ private func decode(_ json: String) throws -> AutopilotConfiguration {
                  #"{"reflexes":[{"id":"a","when":{"callActive":true},"actions":{"brightness":2}}]}"#,
                  #"{"reflexes":[{"id":"a","when":{"onCall":true},"actions":{"duck":true}}]}"#,
                  #"{"reflexes":[{"id":"a","when":{"callActive":true},"actions":{"duck":true}},{"id":"a","when":{"manual":true},"actions":{"duck":true}}]}"#,
-                 #"{"presets":["meeting"]}"#, #"{"rules":[]}"#] {
+                 #"{"reflexes":[{"id":"--focus","when":{"manual":true},"actions":{"duck":true}}]}"#,
+                 #"{"presets":["meeting"]}"#, #"{"presets":["inCall","inCall"]}"#, #"{"rules":[]}"#] {
         #expect(throws: (any Error).self, "\(json)") { try decode(json) }
     }
     #expect(try decode(#"{"reflexes":[{"id":"a","when":{"manual":true},"actions":{"duck":true}}]}"#).reflexes[0].when.isManual)
@@ -349,6 +350,32 @@ private func decode(_ json: String) throws -> AutopilotConfiguration {
     #expect(throws: ThemeConfigurationError.self) {
         try loader.load(root, data: Data(#"{"widgets":[],"profiles":[{"name":"p","configuration":{"autopilot":{"enabled":false}}}]}"#.utf8))
     }
+}
+
+@Test func reflexProfilesApplyOnTopByPriorityAndMustExist() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let root = directory.appending(path: "config.json")
+    let json = #"""
+    {"widgets":[],"bar":{"height":30},"profiles":[
+      {"name":"high","enabled":false,"configuration":{"bar":{"height":50}}},
+      {"name":"low","enabled":false,"configuration":{"bar":{"height":40}}},
+      {"name":"always","configuration":{"bar":{"height":60}}}]}
+    """#
+    var loader = ConfigurationLoader()
+    // Autopilot lists the running reflexes' profiles from the highest priority.
+    let running = try loader.load(root, data: Data(json.utf8), context: ConfigurationContext(autopilotProfiles: ["high", "low"]))
+    #expect(running.bar.height == 50)
+    #expect(loader.activeProfiles == ["always", "low", "high"])
+    #expect(try loader.load(root, data: Data(json.utf8), context: ConfigurationContext(autopilotProfiles: ["low"])).bar.height == 40)
+    let missing = #"""
+    {"widgets":[],"profiles":[{"name":"desk","configuration":{}}],
+     "autopilot":{"presets":["screenShield"],"reflexes":[{"id":"focus","when":{"manual":true},"actions":{"profile":"focus"}}]}}
+    """#
+    #expect(throws: ThemeConfigurationError.self) { try loader.load(root, data: Data(missing.utf8)) }
+    let presets = #"{"widgets":[],"autopilot":{"presets":["screenShield","desk"]}}"#
+    #expect(try loader.load(root, data: Data(presets.utf8)).autopilot.presets == [.screenShield, .desk])
 }
 
 @Test func aPackageListsTheCommandsItsReflexesRunBeforeItInstalls() throws {
