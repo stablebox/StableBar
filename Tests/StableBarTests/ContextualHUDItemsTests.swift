@@ -204,8 +204,11 @@ import Testing
     #expect(denied.mode == .denied)
     #expect(denied.handle(.watch(true, .denied)) == [])
     #expect(denied.handle(.watch(false, .denied)) == [])
-    // Allowed later in System Settings, the next call starts it.
+    // Allowed later in System Settings, the next call starts it, and taken back, the next demand stops it.
     #expect(denied.handle(.watch(true, .allowed)) == [.start])
+    #expect(denied.handle(.started(true)) == [])
+    #expect(denied.handle(.watch(true, .denied)) == [.stop])
+    #expect(denied.mode == .denied)
 }
 
 @Test func theMicrophoneMeterRisesAtOnceAndFallsBackToZero() {

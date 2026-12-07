@@ -46,6 +46,10 @@ struct HUDMicrophoneStateMachine: StateMachine {
                 return wasListening ? [.stop] : []
             }
             switch mode {
+            case .listening where access == .denied:
+                // Access taken back in System Settings.
+                mode = .denied
+                return [.stop]
             case .asking, .starting, .listening: return []
             case .off, .failed, .denied:
                 switch access {
