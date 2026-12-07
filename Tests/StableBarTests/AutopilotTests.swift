@@ -471,6 +471,20 @@ private func decode(_ json: String) throws -> AutopilotConfiguration {
     #expect(autopilot.handle(.factsChanged(idle)).first == .restore(.brightness, snapshot: .number(0.6), applied: .number(0.3)))
 }
 
+@Test func aReflexThatStartsAskingForTheSameValueStillTakesItOver() {
+    let low = reflex("low", priority: 10, when: AutopilotTriggers(onBattery: true), actions: AutopilotActions(brightness: 0.3))
+    let high = reflex("high", priority: 20, when: AutopilotTriggers(screenSharing: true), actions: AutopilotActions(brightness: 0.3))
+    var autopilot = machine([low, high])
+    _ = autopilot.handle(.factsChanged(AutopilotFacts(onBattery: true)))
+    _ = autopilot.handle(.captured(.brightness, .number(1)))
+    #expect(autopilot.handle(.factsChanged(AutopilotFacts(screenSharing: true, onBattery: true))).contains(
+        .apply(.brightness, .number(0.3), captures: false, previous: .number(0.3), takesOver: true)))
+    // Low runs on, so the brightness is left alone when high stops.
+    #expect(!autopilot.handle(.factsChanged(AutopilotFacts(onBattery: true))).contains { effect in
+        if case .apply(.brightness, _, _, _, _) = effect { true } else { false }
+    })
+}
+
 @Test func aValueThePersonChangedStaysTheirsUntilNoReflexAsksForIt() {
     let low = reflex("low", priority: 10, when: AutopilotTriggers(onBattery: true), actions: AutopilotActions(brightness: 0.4))
     let high = reflex("high", priority: 20, when: AutopilotTriggers(screenSharing: true), actions: AutopilotActions(brightness: 0.8))

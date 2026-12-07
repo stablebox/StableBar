@@ -238,12 +238,15 @@ final class Autopilot {
                        takesOver: Bool) {
         // On a handoff to a reflex that was running, respect manual user adjustments made since `previous`; one that
         // just started takes the value, and the person's comes back once no reflex asks for it.
-        if let previous, userChanged(actuator, since: previous) {
-            guard takesOver else {
+        if let previous {
+            let changed = userChanged(actuator, since: previous)
+            if changed && !takesOver {
                 _ = machine.handle(.yielded(actuator))
                 return
             }
-            _ = machine.handle(.captured(actuator, current(actuator)))
+            // A reflex that starts and asks for the value already set has nothing to change unless the person did.
+            if !changed && previous == value { return }
+            if changed { _ = machine.handle(.captured(actuator, current(actuator))) }
         }
         let changes = snapshot == nil
         switch (actuator, value) {

@@ -217,9 +217,11 @@ struct AutopilotStateMachine: StateMachine, Equatable {
             snapshots[actuator] = nil
         }
         effects += stopped.compactMap { reflex in reflex.actions.revertCommand.map { .revert($0, reflex: reflex.id) } }
-        for (actuator, value) in wanted.sorted(by: { $0.key < $1.key }) where applied[actuator] != value && !yielded.contains(actuator) {
+        for (actuator, value) in wanted.sorted(by: { $0.key < $1.key }) where !yielded.contains(actuator) {
             let previous = applied[actuator]
             let takesOver = previous != nil && started.contains { $0.id == owners[actuator] }
+            // A reflex that starts and asks for the value already set still takes it back if the person changed it.
+            guard previous != value || takesOver else { continue }
             effects.append(.apply(actuator, value, captures: previous == nil, previous: previous, takesOver: takesOver))
             applied[actuator] = value
         }
