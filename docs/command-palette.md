@@ -25,7 +25,7 @@ The **Contextual HUD** widget shows a strip of buttons for the app in front, onc
 | Preset | Apps | Buttons |
 | --- | --- | --- |
 | `call` | Zoom, Teams, FaceTime, Slack, Discord and Webex | Microphone and camera in use, mute the microphone, the camera mirror, replay the last 15 seconds |
-| `browser` | Safari, Chrome, Firefox, Edge, Arc, Brave, Opera, Vivaldi and Zen | Mute the browser, step its volume, step its boost |
+| `browser` | Safari and Safari Technology Preview, Chrome and Chrome Canary, Firefox, Edge, Arc, Dia, Brave, Opera, Vivaldi, Zen, Orion and Chromium | Mute the browser, step its volume, step its boost |
 | `editor` | VS Code, Xcode, Zed, Cursor, Sublime Text, JetBrains IDEs and other developer tools | Open the command palette, tuck the docked apps away |
 
 Your own rules come first. Each matches apps by bundle ID, with `*` at the end for any that begins so, or by the App Store category the app declares, such as `developer-tools`, and lists its buttons:
