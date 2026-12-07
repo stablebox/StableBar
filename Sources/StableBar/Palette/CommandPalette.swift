@@ -25,9 +25,7 @@ final class CommandPalette {
     @ObservationIgnored private var panel: CommandPalettePanel?
     @ObservationIgnored private let panelMotion = PanelMotion()
     @ObservationIgnored private var loading: Task<Void, Never>?
-    /// The command chosen, waiting for the panel to be gone so the app in front has the keyboard back.
-    @ObservationIgnored private var chosen: (@MainActor () -> Void)?
-    @ObservationIgnored private var running: Task<Void, Never>?
+    @ObservationIgnored private var launchDelay: Task<Void, Never>?
     @ObservationIgnored private var keys: Any?
     @ObservationIgnored private let hotKey = PaletteHotKeyRegistration()
     @ObservationIgnored let doublePress = PaletteDoublePress()
@@ -113,28 +111,21 @@ final class CommandPalette {
                 defaults.set(machine.recents, forKey: Self.recentsKey)
                 guard let action = actions[command.id] else { continue }
                 actions = [:]
-                chosen = action
-                if panel?.isVisible != true { runChosen() }
+                action()
+            case .startLaunchDelay:
+                // Some apps, such as VS Code, ignore a menu item pressed before their window has the keyboard back.
+                launchDelay = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(60))
+                    guard !Task.isCancelled, let self else { return }
+                    perform(machine.handle(.launchDelayEnded))
+                }
             }
         }
     }
 
-    /// Runs the chosen command once the panel is gone. Reopening the palette before then drops it.
-    private func runChosen() {
-        guard let action = chosen else { return }
-        chosen = nil
-        // Some apps, such as VS Code, ignore a menu item pressed before their window has the keyboard back.
-        running = Task {
-            try? await Task.sleep(for: .milliseconds(60))
-            guard !Task.isCancelled else { return }
-            action()
-        }
-    }
-
     private func show() {
-        chosen = nil
-        running?.cancel()
-        running = nil
+        launchDelay?.cancel()
+        launchDelay = nil
         let front = NSWorkspace.shared.frontmostApplication
         target = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
             ? lastApp.flatMap { $0.isTerminated ? nil : $0 }
@@ -186,11 +177,17 @@ final class CommandPalette {
         if let keys { NSEvent.removeMonitor(keys) }
         keys = nil
         panel?.onResignKey = nil
-        if let panel {
-            panelMotion.hide(panel, travel: 8, duration: 0.14) { orderedOut in
-                if orderedOut { CommandPalette.shared.runChosen() }
-            }
+        guard let panel else {
+            panelHidden()
+            return
         }
+        panelMotion.hide(panel, travel: 8, duration: 0.14) { orderedOut in
+            if orderedOut { CommandPalette.shared.panelHidden() }
+        }
+    }
+
+    private func panelHidden() {
+        perform(machine.handle(.hidden))
     }
 
     /// Arrows, Return and Escape go to the list, except while an input method holds uncommitted marked text.

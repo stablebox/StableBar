@@ -1,12 +1,17 @@
 import Foundation
 
 /// The command palette's search: whether it's open, what's typed, the commands its sources found, which result is
-/// selected and the commands run lately. Its owner, `CommandPalette`, shows the panel, gathers the commands and runs the
-/// one chosen once the panel has closed, so the app in front has the keyboard back.
+/// selected and the commands run lately. A command chosen runs once the panel is gone and a moment has passed, so the
+/// app in front has the keyboard back; opening the palette again before then drops it. Its owner, `CommandPalette`,
+/// shows and hides the panel, gathers the commands, says when the panel is gone and runs the command.
 struct CommandPaletteStateMachine: StateMachine, Equatable {
     enum Mode: Equatable, Sendable {
         case closed
         case open
+        /// The panel is going away, with this command chosen.
+        case closing(PaletteCommand)
+        /// The panel is gone, and this command runs after a moment.
+        case launching(PaletteCommand)
     }
 
     enum Event: Equatable {
@@ -24,12 +29,16 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         /// Runs the command with this id, as a click on its row does.
         case choose(String)
         case configure(limit: Int)
+        /// The panel is off the screen.
+        case hidden
+        case launchDelayEnded
     }
 
     enum Effect: Equatable {
         case show
         case hide
         case loadCommands
+        case startLaunchDelay
         case run(PaletteCommand)
     }
 
@@ -59,7 +68,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     mutating func handle(_ event: Event) -> [Effect] {
         switch event {
         case .open:
-            guard mode == .closed else { return [] }
+            guard mode != .open else { return [] }
             mode = .open
             query = ""
             commands = []
@@ -115,6 +124,15 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
             if mode == .open { rank() }
             selection = results.isEmpty ? nil : selection.map { min($0, results.count - 1) }
             return []
+        case .hidden:
+            guard case let .closing(command) = mode else { return [] }
+            mode = .launching(command)
+            return [.startLaunchDelay]
+        case .launchDelayEnded:
+            guard case let .launching(command) = mode else { return [] }
+            mode = .closed
+            recents = Array(([command.id] + recents.filter { $0 != command.id }).prefix(Self.recentLimit))
+            return [.run(command)]
         }
     }
 
@@ -124,8 +142,9 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
 
     private mutating func run(_ command: PaletteCommand) -> [Effect] {
         guard command.isEnabled else { return [] }
-        recents = Array(([command.id] + recents.filter { $0 != command.id }).prefix(Self.recentLimit))
-        return close() + [.run(command)]
+        let effects = close()
+        mode = .closing(command)
+        return effects
     }
 
     private mutating func close() -> [Effect] {

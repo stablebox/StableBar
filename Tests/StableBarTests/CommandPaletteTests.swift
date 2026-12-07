@@ -168,10 +168,28 @@ private let sample = [
     _ = palette.handle(.commandsLoaded(sample, finished: true))
     _ = palette.handle(.queryChanged("quit"))
     let quit = try #require(palette.selected)
-    #expect(palette.handle(.submit) == [.hide, .run(quit)])
-    #expect(palette.mode == .closed && palette.query.isEmpty && palette.results.isEmpty)
-    #expect(palette.recents == ["quit"])
-    #expect(palette.handle(.submit).isEmpty)
+    #expect(palette.handle(.submit) == [.hide])
+    #expect(palette.mode == .closing(quit) && palette.query.isEmpty && palette.results.isEmpty)
+    #expect(palette.handle(.submit).isEmpty && palette.handle(.launchDelayEnded).isEmpty)
+    #expect(palette.handle(.hidden) == [.startLaunchDelay])
+    #expect(palette.recents.isEmpty)
+    #expect(palette.handle(.launchDelayEnded) == [.run(quit)])
+    #expect(palette.mode == .closed && palette.recents == ["quit"])
+}
+
+@Test func openingThePaletteAgainBeforeACommandRunsDropsIt() {
+    var palette = CommandPaletteStateMachine()
+    _ = palette.handle(.open)
+    _ = palette.handle(.commandsLoaded(sample, finished: true))
+    _ = palette.handle(.submit)
+    #expect(palette.handle(.open) == [.show, .loadCommands])
+    #expect(palette.handle(.hidden).isEmpty)
+    _ = palette.handle(.commandsLoaded(sample, finished: true))
+    _ = palette.handle(.submit)
+    _ = palette.handle(.hidden)
+    #expect(palette.handle(.toggle) == [.show, .loadCommands])
+    #expect(palette.handle(.launchDelayEnded).isEmpty)
+    #expect(palette.mode == .open && palette.recents.isEmpty)
 }
 
 @Test func aDisabledCommandDoesntRun() {
@@ -181,7 +199,9 @@ private let sample = [
     #expect(palette.handle(.choose("print")).isEmpty)
     #expect(palette.mode == .open)
     #expect(palette.handle(.choose("missing")).isEmpty)
-    #expect(palette.handle(.choose("dark")) == [.hide, .run(sample[2])])
+    #expect(palette.handle(.choose("dark")) == [.hide])
+    _ = palette.handle(.hidden)
+    #expect(palette.handle(.launchDelayEnded) == [.run(sample[2])])
     #expect(palette.recents == ["dark", "export"])
 }
 
@@ -191,6 +211,8 @@ private let sample = [
     _ = palette.handle(.open)
     _ = palette.handle(.commandsLoaded([command("5", "Five")], finished: true))
     _ = palette.handle(.submit)
+    _ = palette.handle(.hidden)
+    _ = palette.handle(.launchDelayEnded)
     #expect(palette.recents.first == "5" && palette.recents.count == CommandPaletteStateMachine.recentLimit)
     #expect(palette.recents.filter { $0 == "5" }.count == 1)
 }
