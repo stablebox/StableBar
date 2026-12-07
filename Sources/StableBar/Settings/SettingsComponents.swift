@@ -39,7 +39,7 @@ extension ClosedRange<Double> {
     /// `value`, or when it lands strictly between the lower bound and `smallest`, whichever of the two it moved toward
     /// from `start`.
     func stepped(_ value: Double, from start: Double, smallest: Double?) -> Double {
-        guard let smallest, value > lowerBound, value < smallest else { return value }
+        guard let smallest, value != start, value > lowerBound, value < smallest else { return value }
         return value > start ? smallest : lowerBound
     }
 }

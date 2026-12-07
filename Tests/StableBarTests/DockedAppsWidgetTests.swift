@@ -233,6 +233,7 @@ private func docked(_ apps: String) throws -> Configuration {
     #expect(range.stepped(100, from: 300, smallest: 200) == 0)
     #expect(range.stepped(250, from: 200, smallest: 200) == 250)
     #expect(range.stepped(50, from: 0, smallest: nil) == 50)
+    #expect(range.stepped(150, from: 150, smallest: 200) == 150, "A drag that doesn't move leaves a typed number.")
 }
 
 /// A size typed into Settings is saved at once without taking the keyboard from its field; other edits still end editing.
