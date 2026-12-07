@@ -32,6 +32,20 @@ private let track = PopupStepTrack(width: 200, steps: SliderSteps(range: 0...10,
     #expect(track.value(after: 4, forward: true) == 5)
 }
 
+@MainActor @Test func aStepTooSmallToCountInAnIntegerStillPlacesAndDragsTheKnob() {
+    let tiny = PopupStepTrack(width: 200, steps: SliderSteps(range: 0...1, step: 1e-20))
+    #expect(tiny.stepIndex(at: tiny.x(of: 0)) == 0)
+    #expect(tiny.stepIndex(at: tiny.x(of: 1)) > 0)
+    #expect(tiny.stepIndex(at: tiny.x(of: 1) + 50) == tiny.stepIndex(at: tiny.x(of: 1)))
+    let clock = SpringClock(manual: true)
+    let model = PhysicalStepModel(clock: clock)
+    model.track = tiny
+    model.place(tiny.x(of: 0.5))
+    model.drag(x: tiny.x(of: 0.8))
+    clock.advance(0.3)
+    #expect(abs(model.knobX - tiny.x(of: 0.8)) < 1)
+}
+
 private let segments = SegmentGeometry(frames: (0..<3).map { CGRect(x: Double($0) * 60, y: 0, width: 60, height: 24) })
 
 @Test func thePillLeadsWithItsFrontEdge() {

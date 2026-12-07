@@ -16,7 +16,9 @@ struct PopupStepTrack: Equatable {
     private var span: Double { steps.range.upperBound - steps.range.lowerBound }
     /// How many steps the range holds.
     private var count: Double { span / steps.step }
-    private var lastIndex: Int { Int((count + 1e-9).rounded(.down)) }
+    /// The last step number, at most 2^52 so it converts to an `Int` however small the step; no track tells that many
+    /// apart.
+    private var lastIndex: Double { min((count + 1e-9).rounded(.down), 0x1p52) }
 
     func x(of value: Double) -> Double {
         guard span > 0 else { return knob / 2 }
@@ -26,7 +28,7 @@ struct PopupStepTrack: Equatable {
     func x(ofStep index: Int) -> Double { x(of: steps.range.lowerBound + Double(index) * steps.step) }
 
     /// The step number under a pointer, which a dot is drawn for.
-    func stepIndex(at x: Double) -> Int { min(max(Int(position(x).rounded()), 0), lastIndex) }
+    func stepIndex(at x: Double) -> Int { Int(min(max(position(x).rounded(), 0), lastIndex)) }
 
     /// Where the knob is for a pointer at `x`: it lags the pointer near each step and catches up between them, and
     /// past an end it resists. Always a function of the pointer, so it needs no spring of its own.
