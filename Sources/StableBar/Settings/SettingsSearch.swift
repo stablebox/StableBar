@@ -1,7 +1,7 @@
 import Foundation
 
 enum SettingsSearchResult: String, CaseIterable, Identifiable {
-    case login, menuBar, windows, hover, commandPalette, dropZone, autopilot, sound, workspaces, access, configuration, commandLine, updates, help, feedback, uninstall
+    case login, menuBar, windows, hover, commandPalette, contextualHUD, dropZone, autopilot, sound, workspaces, access, configuration, commandLine, updates, help, feedback, uninstall
     case barSize, barLook, barPlacement, screenSetups, everyWidget, everyGroup, widgetContent, widgetStyle, widgetBehavior, addWidget
     case theme, colors, glass, popups, animation, roles, workspaceStyle, modeAliases
     case profiles, library, store, packageSources, status
@@ -17,8 +17,10 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
         case .menuBar: ("Native menu bar auto-hide and reveal delay", .general, "General › Native menu bar", "macOS automatically hide show hover throttle wait seconds milliseconds accessibility always invisible")
         case .windows: ("Keep windows clear of the bar", .general, "General", "windows notifications overlap clearance accessibility")
         case .hover: ("Hover delay and controls", .general, "General › Hover", "tooltip wait milliseconds popup inline slider volume")
-        case .commandPalette: ("Command palette and contextual HUD", .labs, "Labs › Command palette",
-                               "labs experimental fuzzy search menus commands shortcut hotkey double press keyboard launcher hud strip call browser editor")
+        case .commandPalette: ("Command palette", .labs, "Labs › Command palette",
+                               "labs experimental fuzzy search menus commands shortcut hotkey double press keyboard launcher turn on off")
+        case .contextualHUD: ("Contextual HUD strips", .labs, "Labs › Contextual HUD",
+                              "labs experimental hud widget strip buttons call browser editor app in front settle delay")
         case .dropZone: ("Drop zone and shelf", .labs, "Labs › Drop zone",
                          "labs experimental drag drop files images shelf airdrop share convert jpeg png webp exif metadata")
         case .autopilot: ("Autopilot reflexes", .labs, "Labs › Autopilot",

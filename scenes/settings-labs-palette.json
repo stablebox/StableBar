@@ -1,0 +1,10 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "commandPalette": { "enabled": true, "hotkey": "cmd+shift+space" },
+    "widgets": [{ "id": "clock", "type": "clock", "position": "right" }]
+  },
+  "appearances": ["dark"],
+  "draw": "settings",
+  "section": "labs"
+}

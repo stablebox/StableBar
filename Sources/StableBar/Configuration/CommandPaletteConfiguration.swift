@@ -1,12 +1,14 @@
 import Foundation
 
-/// `commandPalette`: the shortcut and the modifier pressed twice that open the palette anywhere, where its commands come
-/// from, how many it lists and its clipboard history.
+/// `commandPalette`: whether the palette is on, the shortcut and the modifier pressed twice that open it anywhere, where
+/// its commands come from, how many it lists and its clipboard history.
 struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
     enum Source: String, CaseIterable, Decodable, Sendable {
         case menus, menuBarItems, windows, apps, dockedApps, toggles, audio, popups, reflexes, stableBar
     }
 
+    /// Off by default: nothing opens the palette and it doesn't follow the app in front.
+    var enabled = false
     /// Such as `cmd+shift+space`; nil leaves the palette to the command line, the StableBar menu and the HUD.
     var hotkey: HotKeyShortcut?
     /// A modifier pressed twice, such as `right cmd`, which opens the palette too.
@@ -16,16 +18,20 @@ struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
     var clipboard = ClipboardHistoryConfiguration()
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case hotkey, doublePress, sources, limit, clipboard
+        case enabled, hotkey, doublePress, sources, limit, clipboard
     }
 
-    init() {}
+    init(enabled: Bool = false) {
+        self.enabled = enabled
+    }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
         let values = try decoder.container(keyedBy: CodingKeys.self)
         hotkey = try values.decodeHotkey(forKey: .hotkey)
         doublePress = try values.decodeDoublePress(forKey: .doublePress)
+        // Files written before `enabled` existed turned the palette on by giving it a shortcut or a double press.
+        enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? (hotkey != nil || doublePress != nil)
         sources = try values.decodeIfPresent([Source].self, forKey: .sources) ?? Source.allCases
         let limit = try values.decodeIfPresent(Int.self, forKey: .limit) ?? 60
         guard (5...500).contains(limit) else {

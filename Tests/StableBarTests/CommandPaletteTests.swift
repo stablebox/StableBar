@@ -110,6 +110,30 @@ private let sample = [
     #expect(palette.handle(.toggle(.everything)) == [.show, .loadCommands])
 }
 
+@Test func aPaletteThatsOffOpensOnlyOnceTurnedOn() {
+    var palette = CommandPaletteStateMachine(enabled: false)
+    #expect(palette.handle(.open(.everything)).isEmpty && palette.handle(.toggle(.everything)).isEmpty)
+    #expect(palette.handle(.open(.clipboard)).isEmpty && palette.handle(.toggle(.clipboard)).isEmpty)
+    #expect(palette.mode == .off)
+    #expect(palette.handle(.configure(limit: 50, enabled: true)).isEmpty)
+    #expect(palette.mode == .closed)
+    #expect(palette.handle(.open(.clipboard)) == [.show, .loadCommands])
+}
+
+@Test func turningThePaletteOffClosesItAndDropsTheChosenCommand() {
+    var palette = CommandPaletteStateMachine()
+    _ = palette.handle(.open(.everything))
+    #expect(palette.handle(.configure(limit: 50, enabled: false)) == [.hide])
+    #expect(palette.mode == .off)
+    _ = palette.handle(.configure(limit: 50, enabled: true))
+    _ = palette.handle(.open(.everything))
+    _ = palette.handle(.commandsLoaded(sample, finished: true))
+    _ = palette.handle(.submit)
+    #expect(palette.handle(.configure(limit: 50, enabled: false)).isEmpty)
+    #expect(palette.handle(.hidden).isEmpty && palette.handle(.launchDelayEnded).isEmpty)
+    #expect(palette.mode == .off && palette.recents.isEmpty)
+}
+
 @Test func commandsArrivingWhileClosedAreIgnored() {
     var palette = CommandPaletteStateMachine()
     #expect(palette.handle(.commandsLoaded(sample, finished: true)).isEmpty)
@@ -222,7 +246,7 @@ private let sample = [
     _ = palette.handle(.open(.everything))
     _ = palette.handle(.commandsLoaded(sample, finished: true))
     _ = palette.handle(.move(4))
-    _ = palette.handle(.configure(limit: 2))
+    _ = palette.handle(.configure(limit: 2, enabled: true))
     #expect(palette.results.count == 2 && palette.selection == 1)
     #expect(palette.handle(.queryChanged("exp")).isEmpty)
     #expect(palette.handle(.queryChanged("exp")).isEmpty)
@@ -536,10 +560,24 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
     #expect(defaults.contextualHUD.allRules.map(\.id) == ["call", "browser", "editor"])
 }
 
+@Test func thePaletteIsOffUntilTurnedOnOrGivenAWayToOpenIt() throws {
+    func enabled(_ palette: String) throws -> Bool {
+        try JSONDecoder().decode(Configuration.self, from: Data(#"{"widgets":[],"commandPalette":\#(palette)}"#.utf8)).commandPalette.enabled
+    }
+    #expect(try JSONDecoder().decode(Configuration.self, from: Data(#"{"widgets":[]}"#.utf8)).commandPalette.enabled == false)
+    #expect(try !enabled("{}"))
+    #expect(try enabled(#"{"enabled":true}"#))
+    #expect(try !enabled(#"{"hotkey":null,"doublePress":null}"#))
+    // A file written before `enabled` existed keeps the palette it gave a shortcut or a double press.
+    #expect(try enabled(#"{"hotkey":"cmd+shift+space"}"#))
+    #expect(try enabled(#"{"doublePress":"right cmd"}"#))
+    #expect(try !enabled(#"{"hotkey":"cmd+shift+space","enabled":false}"#))
+}
+
 @Test func thePaletteAndHUDRefuseWhatTheyCantUse() {
     let documents = [
         #"{"commandPalette":{"hotkey":"shift+a"}}"#, #"{"commandPalette":{"doublePress":"space"}}"#, #"{"commandPalette":{"limit":1}}"#, #"{"commandPalette":{"sources":["files"]}}"#,
-        #"{"commandPalette":{"color":"red"}}"#, #"{"contextualHUD":{"settle":9}}"#, #"{"contextualHUD":{"presets":["games"]}}"#,
+        #"{"commandPalette":{"color":"red"}}"#, #"{"commandPalette":{"enabled":"yes"}}"#, #"{"contextualHUD":{"settle":9}}"#, #"{"contextualHUD":{"presets":["games"]}}"#,
         #"{"contextualHUD":{"rules":[{"id":"a","items":["palette"]}]}}"#,
         #"{"contextualHUD":{"rules":[{"id":"a","apps":["x"],"items":[]}]}}"#,
         #"{"contextualHUD":{"rules":[{"id":"a","apps":["x"],"items":["sparkles"]}]}}"#,
@@ -550,6 +588,31 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
     for document in documents {
         #expect(throws: (any Error).self, "\(document)") { try JSONDecoder().decode(Configuration.self, from: Data(document.utf8)) }
     }
+}
+
+@MainActor @Test func aPaletteThatsOffIgnoresEveryWayToOpenIt() throws {
+    let defaults = try #require(UserDefaults(suiteName: "stablebar-palette-off-\(UUID().uuidString)"))
+    let palette = CommandPalette(defaults: defaults)
+    palette.open()
+    palette.toggle()
+    palette.open(.clipboard)
+    #expect(!palette.isEnabled && !palette.isOpen)
+    let hud = ContextualHUD()
+    hud.palette = palette
+    #expect(!hud.shows(.builtIn(.palette)))
+    palette.configure(CommandPaletteConfiguration(enabled: true))
+    #expect(palette.isEnabled && hud.shows(.builtIn(.palette)))
+    palette.configure(CommandPaletteConfiguration())
+    #expect(!palette.isEnabled && !hud.shows(.builtIn(.palette)))
+}
+
+@MainActor @Test func theCommandLineCantOpenAPaletteThatsOff() throws {
+    let fixture = try ThemeGalleryFixture(#"{"widgets":[]}"#)
+    defer { fixture.close() }
+    let store = try fixture.store()
+    defer { store.stop() }
+    #expect(throws: CommandFailure.self) { try store.handle(RuntimeRequest(action: .palette, mode: "open")) }
+    #expect(!CommandPalette.shared.isOpen)
 }
 
 @Test func editsMergeIntoThePaletteAndHUD() throws {
@@ -619,6 +682,12 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
 }
 
 // MARK: Settings
+
+@Test func settingsSearchFindsThePaletteAndTheHUDInTheirOwnGroups() {
+    #expect(SettingsSearchResult.allCases.filter { $0.matches("hud") } == [.contextualHUD])
+    #expect(SettingsSearchResult.allCases.filter { $0.matches("settle delay") } == [.contextualHUD])
+    #expect(SettingsSearchResult.allCases.filter { $0.matches("palette shortcut") } == [.commandPalette])
+}
 
 /// Applies `edits` one after another, as a slider dragged in Settings makes them, and returns how many undo steps there
 /// were during the burst and once it's saved, and the file saved.

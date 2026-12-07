@@ -44,10 +44,13 @@ final class CommandPalette {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        machine = CommandPaletteStateMachine(recents: defaults.stringArray(forKey: Self.recentsKey) ?? [])
+        machine = CommandPaletteStateMachine(recents: defaults.stringArray(forKey: Self.recentsKey) ?? [], enabled: false)
     }
 
     var isOpen: Bool { machine.mode == .open }
+    /// Whether the configuration turned the palette on. Off, nothing opens it, its clipboard history keeps nothing and
+    /// it doesn't follow the app in front.
+    var isEnabled: Bool { machine.mode != .off }
     /// What the panel says when it lists nothing.
     var emptyMessage: String {
         let query = machine.query
@@ -62,9 +65,19 @@ final class CommandPalette {
 
     func configure(_ configuration: CommandPaletteConfiguration) {
         self.configuration = configuration
-        perform(machine.handle(.configure(limit: configuration.limit)))
-        ClipboardHistory.shared.configure(configuration.clipboard)
+        perform(machine.handle(.configure(limit: configuration.limit, enabled: configuration.enabled)))
+        ClipboardHistory.shared.configure(configuration.enabled ? configuration.clipboard : ClipboardHistoryConfiguration())
         registerShortcuts()
+        followFrontApp(configuration.enabled)
+    }
+
+    private func followFrontApp(_ follows: Bool) {
+        guard follows else {
+            if let activation { NSWorkspace.shared.notificationCenter.removeObserver(activation) }
+            activation = nil
+            lastApp = nil
+            return
+        }
         if activation == nil {
             noteFront(NSWorkspace.shared.frontmostApplication)
             activation = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
@@ -83,17 +96,18 @@ final class CommandPalette {
     }
 
     private func registerShortcuts() {
+        let listens = isEnabled && !shortcutsPaused
         let clipboard = configuration.clipboard.enabled ? configuration.clipboard : ClipboardHistoryConfiguration()
-        let shortcut = shortcutsPaused ? nil : configuration.hotkey
-        let clipboardShortcut = shortcutsPaused ? nil : clipboard.hotkey
+        let shortcut = listens ? configuration.hotkey : nil
+        let clipboardShortcut = listens ? clipboard.hotkey : nil
         let registered = hotKey.register(shortcut) { CommandPalette.shared.toggle() }
         let clipboardRegistered = clipboardHotKey.register(clipboardShortcut) { CommandPalette.shared.toggle(.clipboard) }
-        doublePress.watch(shortcutsPaused ? [] : [configuration.doublePress.map { ($0, .everything) },
-                                                   configuration.clipboardDoublePress.map { ($0, .clipboard) }].compactMap { $0 })
+        doublePress.watch(listens ? [configuration.doublePress.map { ($0, .everything) },
+                                     configuration.clipboardDoublePress.map { ($0, .clipboard) }].compactMap { $0 } : [])
         guard !shortcutsPaused else { return }
         hotkeyConflict = conflict(shortcut, registered)
         clipboardHotkeyConflict = conflict(clipboardShortcut, clipboardRegistered)
-        clipboardDoublePressConflict = clipboard.doublePress != nil && configuration.clipboardDoublePress == nil
+        clipboardDoublePressConflict = isEnabled && clipboard.doublePress != nil && configuration.clipboardDoublePress == nil
             ? configuration.doublePress.map { "\($0.title) pressed twice already opens the palette." } : nil
     }
 

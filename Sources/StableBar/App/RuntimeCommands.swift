@@ -73,6 +73,9 @@ extension BarStore {
             widgetScripts.refreshScripts(for: event, environment: withoutShellVariables(request.environment ?? [:]))
         case .dock: return try dock(request)
         case .palette:
+            guard CommandPalette.shared.isEnabled else {
+                throw CommandFailure(message: "The command palette is off. Turn it on in Settings → Labs → Command palette.")
+            }
             switch request.mode {
             case "open": CommandPalette.shared.open()
             case "close": CommandPalette.shared.close()

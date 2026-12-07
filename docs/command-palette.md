@@ -4,19 +4,20 @@
 
 The command palette searches everything StableBar can do from the keyboard: the menus of the app in front, the menu bar's items, open windows, running apps, docked apps, quick toggles, sound actions, widget popups and [Autopilot](autopilot.md) reflexes. Type a few letters of what you want, in order, such as `exp pdf` for **File › Export › PDF…**. Matches at the start of a word count most. What you ran lately comes first before you type, and counts for more as you type, so it can come before a closer match. **↑** and **↓** (or **⌃N** and **⌃P**) move through the results, **Return** runs one, a click runs it too, and **Escape** or a click elsewhere closes the palette. Drag it by its footer, or by the search row beside the field, to move it: it opens there from then on, at the same place on any screen. Double-click either to put it back.
 
-Open it with the shortcut you set, a modifier key pressed twice, **Command Palette…** in the menu-bar icon's menu, `StableBar --palette` from the [command line](command-line.md), or the contextual HUD's palette button. The palette takes the keyboard without bringing StableBar to the front, so the app you were in keeps its menus, and it closes before running a command, which goes to that app. Opened from StableBar's own windows, such as Settings, it lists the menus of the app you were in before, and a menu item chosen there brings that app to the front.
+The palette is off until you turn it on in **Settings → Labs → Command palette**, or with `"enabled": true`. Once it's on, open it with the shortcut you set, a modifier key pressed twice, **Command Palette…** in the menu-bar icon's menu, `StableBar --palette` from the [command line](command-line.md), or the contextual HUD's palette button. The palette takes the keyboard without bringing StableBar to the front, so the app you were in keeps its menus, and it closes before running a command, which goes to that app. Opened from StableBar's own windows, such as Settings, it lists the menus of the app you were in before, and a menu item chosen there brings that app to the front.
 
 ```json
-{ "commandPalette": { "hotkey": "cmd+shift+space", "doublePress": "right cmd", "limit": 60,
+{ "commandPalette": { "enabled": true, "hotkey": "cmd+shift+space", "doublePress": "right cmd", "limit": 60,
                       "sources": ["menus", "menuBarItems", "windows", "apps", "dockedApps", "toggles", "audio", "popups", "reflexes", "stableBar"] } }
 ```
 
+- `enabled` turns the palette on. Off, nothing opens it: there's no shortcut, no menu item and no HUD button, `StableBar --palette` fails, and the clipboard history keeps nothing. When it's omitted, setting `hotkey` or `doublePress` turns the palette on.
 - `hotkey` is modifiers and a key joined with `+`, such as `cmd+shift+space` or `ctrl+opt+p`, or written as symbols, such as `⌥⌘K`. A key other than F1 to F12 needs `cmd`, `ctrl` or `opt`. macOS needs no permission for it; a shortcut another app already holds isn't registered.
 - `doublePress` opens the palette when a modifier key is pressed twice in quick succession on its own: `cmd`, `opt`, `ctrl`, `shift` or `fn`, with `left` or `right` before any but `fn` for one side, such as `right cmd`. It counts once the second press lets go, and another key, modifier or click in between doesn't count, so shortcuts such as ⌘C then ⌘V never open it. It works alongside `hotkey` and needs **Accessibility** access, since macOS shows other apps' keys only to an app that has it.
 - `sources` chooses where commands come from, all of them when omitted. `menus` and `menuBarItems` need **Accessibility** access, as [App menus](widgets.md#app-menus) do; `windows` lists the windows of a connected [workspace manager](widgets.md#workspace-managers); `audio` mutes the app in front, ducks other sounds and replays the last seconds kept by [rewind](widgets.md#sound-boost-leveling-ducking-and-rewind); `toggles` turns the [Quick toggles](widgets.md#quick-toggles) on and off and runs their tools, except Empty Trash.
 - `limit` is the most results the palette lists, 5 to 500.
 
-Set the shortcut, the double press and the limit in **Settings → Labs → Command palette**. Click the shortcut field and press the keys to record one; **Escape** stops recording and **Delete** removes the shortcut.
+Turn the palette on and set its shortcut, double press and limit in **Settings → Labs → Command palette**. Click the shortcut field and press the keys to record one; **Escape** stops recording and **Delete** removes the shortcut.
 
 ### Clipboard history
 
@@ -36,7 +37,7 @@ The history keeps text and images, in memory: quitting StableBar, locking the sc
 
 On macOS 15.4 and later, macOS can ask before an app reads what another app copied; earlier versions don't ask. Until StableBar has a setting in **System Settings → Privacy & Security → Paste from Other Apps**, macOS may ask once, as the history first reads a copy. While that setting asks every time or denies StableBar, the history reads nothing and keeps nothing: StableBar tells you once, and Settings and the history show a button that opens that pane, where you choose **Always Allow** for StableBar. Once you do, the history keeps what's on the clipboard and what you copy next.
 
-Turn the history on and set its shortcut, double press, limits and ignored apps in **Settings → Labs → Command palette**.
+Once the palette is on, turn the history on and set its shortcut, double press, limits and ignored apps in **Settings → Labs → Command palette**.
 
 ## Contextual HUD
 
@@ -46,7 +47,7 @@ The **Contextual HUD** widget shows a strip of buttons for the app in front, onc
 | --- | --- | --- |
 | `call` | Zoom, Teams, FaceTime, Slack, Discord and Webex | Microphone and camera in use, the microphone's level, mute the microphone, the camera mirror, the meeting's countdown, replay the last 15 seconds |
 | `browser` | Safari and Safari Technology Preview, Chrome and Chrome Canary, Firefox, Edge, Arc, Dia, Brave, Opera, Vivaldi, Zen, Orion, Chromium and Ardia | Mute the browser, step its volume, step its boost, copy a clean link, Picture in Picture |
-| `editor` | VS Code, Xcode, Zed, Cursor, Sublime Text, JetBrains IDEs, terminals such as Terminal, iTerm2, Ghostty, Warp, WezTerm, kitty and Alacritty, and other developer tools | The project's branch and changed files, its CI, open the command palette, tuck the docked apps away |
+| `editor` | VS Code, Xcode, Zed, Cursor, Sublime Text, JetBrains IDEs, terminals such as Terminal, iTerm2, Ghostty, Warp, WezTerm, kitty and Alacritty, and other developer tools | The project's branch and changed files, its CI, open the command palette while it's on, tuck the docked apps away |
 
 Your own rules come first. Each matches apps by bundle ID, with `*` at the end for any that begins so, or by the App Store category the app declares, such as `developer-tools`, and lists its buttons:
 
@@ -65,6 +66,6 @@ Your own rules come first. Each matches apps by bundle ID, with `*` at the end f
 - `micLevel` shows the microphone's level as five bars while another app records from it, such as during a call, and hides otherwise; it needs **Microphone** access, which macOS asks for the first time, and macOS 14.2 or later. StableBar listens only while the other app does, records nothing, and doesn't count itself among the apps using the microphone.
 - `meeting` shows the time to the next meeting within the hour, or left in the one going on, such as `in 5m` or `12m left`, from the calendars the bar's calendar widgets read through their [provider](providers.md#calendar), or all of them without one, and hides when there's none or without Calendars access, which a calendar widget asks for when it's added. Click it to join a meeting that has a Zoom, Google Meet or Teams link.
 - A button of your own has a `title`, an optional SF Symbol `symbol`, and either a `command`, which runs with `HUD_APP` set to the app's bundle ID, or a `menu`, the path of a menu item of the app in front, written with `›` or `>`, which needs **Accessibility** access.
-- `presets` chooses the built-in strips, all three when omitted, and `settle` is how many seconds an app stays in front before its strip shows, 0 to 5.
+- `presets` chooses the built-in strips, all three when omitted, and `settle` is how many seconds an app stays in front before its strip shows, 0 to 5. Both are in **Settings → Labs → Contextual HUD** too.
 
 `StableBar --hud RULE` shows a rule's strip whatever app is in front, `--hud --clear` goes back to the rules, and `--hud --dismiss` hides the strip until another app comes to the front. The strip shows only on a bar with a Contextual HUD widget. [Autopilot](autopilot.md) shows its own strip the same way during a call. Choose the presets and the settle delay in **Settings → Labs → Command palette**.

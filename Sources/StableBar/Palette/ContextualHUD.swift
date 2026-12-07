@@ -22,6 +22,8 @@ final class ContextualHUD {
     let meeting = HUDMeeting()
     let microphoneLevel = HUDMicrophone()
     @ObservationIgnored weak var store: BarStore?
+    /// The palette that the `palette` button opens, shown only while it's turned on.
+    @ObservationIgnored var palette = CommandPalette.shared
     @ObservationIgnored private var activation: NSObjectProtocol?
     @ObservationIgnored private var settleTimer: Task<Void, Never>?
     @ObservationIgnored private var categories: [String: String] = [:]
@@ -145,10 +147,11 @@ final class ContextualHUD {
         microphoneLevel.watch(has(.micLevel) && recordingSeen)
     }
 
-    /// Whether a button has something to show now: a branch for `git`, a run for `ci`, a meeting for `meeting`, and a
-    /// call for `micLevel`.
+    /// Whether a button has something to show now: a branch for `git`, a run for `ci`, a meeting for `meeting`, a call
+    /// for `micLevel`, and a palette turned on for `palette`.
     func shows(_ item: ContextualHUDItem) -> Bool {
         switch item {
+        case .builtIn(.palette): palette.isEnabled
         case .builtIn(.git): project.git != nil
         case .builtIn(.ci): project.ci != nil
         case .builtIn(.meeting): meeting.meeting != nil
@@ -223,7 +226,7 @@ final class ContextualHUD {
             let next: AudioDucking.Override? = mixer.ducking.override == .duck ? nil : .duck
             mixer.setDuckingOverride(next)
             FeedbackToast.shared.show(next == .duck ? "Ducking other sounds" : "Ducking stopped", symbol: "waveform.badge.minus", tone: .neutral)
-        case .builtIn(.palette): CommandPalette.shared.toggle()
+        case .builtIn(.palette): palette.toggle()
         case .builtIn(.tuckDocked):
             DockedApps.shared.tuckAll()
             FeedbackToast.shared.show("Docked apps tucked", symbol: "dock.arrow.down.rectangle", tone: .neutral)

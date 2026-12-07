@@ -604,7 +604,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             addItem("Try Themes…", icon: .themes, action: #selector(tryThemes), to: menu)
             addItem("Get Widgets…", icon: .store, action: #selector(getWidgets), to: menu)
-            addItem("Command Palette…", icon: .palette, action: #selector(openPalette), to: menu)
+            if CommandPalette.shared.isEnabled {
+                addItem("Command Palette…", icon: .palette, action: #selector(openPalette), to: menu)
+            }
         }
         addItem(hidesBar ? "Show Bar" : "Hide Bar", icon: hidesBar ? .showBar : .hideBar, action: #selector(toggleBar), to: menu)
         menu.addItem(.separator())

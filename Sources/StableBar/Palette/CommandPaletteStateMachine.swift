@@ -1,12 +1,14 @@
 import Foundation
 
-/// The command palette's search: whether it's open and on what, everything or the clipboard history, what's typed, the
-/// commands its sources found, which result is selected and the commands run lately. A command chosen runs once the
-/// panel is gone and a moment has passed, so the app in front has the keyboard back; opening the palette again before
-/// then drops it. Its owner, `CommandPalette`, shows and hides the panel, gathers the commands, says when the panel is
-/// gone and runs the command.
+/// The command palette's search: whether it's turned on and open, and on what, everything or the clipboard history,
+/// what's typed, the commands its sources found, which result is selected and the commands run lately. A command chosen
+/// runs once the panel is gone and a moment has passed, so the app in front has the keyboard back; opening the palette
+/// again before then drops it. Its owner, `CommandPalette`, shows and hides the panel, gathers the commands, says when
+/// the panel is gone and runs the command.
 struct CommandPaletteStateMachine: StateMachine, Equatable {
     enum Mode: Equatable, Sendable {
+        /// Turned off in the configuration: nothing opens it.
+        case off
         case closed
         case open
         /// The panel is going away, with this command chosen.
@@ -37,7 +39,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case submit
         /// Runs the command with this id, as a click on its row does.
         case choose(String)
-        case configure(limit: Int)
+        case configure(limit: Int, enabled: Bool)
         /// The panel is off the screen.
         case hidden
         case launchDelayEnded
@@ -66,7 +68,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     private(set) var recents: [String]
     private(set) var limit: Int
 
-    init(recents: [String] = [], limit: Int = 50) {
+    init(recents: [String] = [], limit: Int = 50, enabled: Bool = true) {
+        mode = enabled ? .closed : .off
         self.recents = Array(recents.prefix(Self.recentLimit))
         self.limit = max(limit, 1)
     }
@@ -78,7 +81,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     mutating func handle(_ event: Event) -> [Effect] {
         switch event {
         case let .open(scope):
-            guard mode != .open || scope != self.scope else { return [] }
+            guard mode != .off, mode != .open || scope != self.scope else { return [] }
             let opening = mode != .open
             mode = .open
             self.scope = scope
@@ -131,8 +134,15 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case let .choose(id):
             guard mode == .open, let command = results.first(where: { $0.command.id == id })?.command else { return [] }
             return run(command)
-        case let .configure(limit):
+        case let .configure(limit, enabled):
             self.limit = max(limit, 1)
+            guard enabled else {
+                // A command chosen just before is dropped with the rest.
+                let effects = close()
+                mode = .off
+                return effects
+            }
+            if mode == .off { mode = .closed }
             if mode == .open { rank() }
             selection = results.isEmpty ? nil : selection.map { min($0, results.count - 1) }
             return []

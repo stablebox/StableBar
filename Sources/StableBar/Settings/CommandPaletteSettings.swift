@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Labs › Command palette: the palette's shortcut, the modifier pressed twice that opens it and how many results it
-/// lists, its clipboard history, and the contextual HUD's presets and settle delay.
+/// Labs › Command palette: whether the palette is on, its shortcut, the modifier pressed twice that opens it, how many
+/// results it lists and its clipboard history.
 struct CommandPaletteSettings: View {
     typealias Target = ShortcutRecorderStateMachine.Target
 
@@ -11,6 +11,7 @@ struct CommandPaletteSettings: View {
     @State private var recorder = ShortcutRecorderStateMachine()
     @State private var keys: Any?
     @State private var icons = WorkspaceAppIcons()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let palette = fields("commandPalette", action: .commandPalette)
@@ -19,7 +20,22 @@ struct CommandPaletteSettings: View {
                                     set: { editor.change(ConfigurationEdit(action: .commandPalette, properties: ["clipboard": .object($0)])) },
                                     unset: { editor.change(ConfigurationEdit(action: .unset,
                                                                              properties: ["commandPalette": .object(["clipboard": .object($0)])])) })
-        let hud = fields("contextualHUD", action: .contextualHUD)
+        // Without `enabled`, a shortcut or a double press turns the palette on, as the configuration decodes it.
+        let opens = ["hotkey", "doublePress"].contains { palette.values[$0].flatMap { try? $0.decoded(String.self) } != nil }
+        let enabled = palette.values["enabled"].flatMap { try? $0.decoded(Bool.self) } ?? opens
+        VStack(spacing: 0) {
+            palette.toggle("Turn on", "enabled", default: enabled,
+                           hint: "Search the menus of the app in front, apps, windows, toggles and more from the keyboard.")
+            if enabled {
+                VStack(spacing: 0) { paletteRows(palette, clipboard) }
+                    .transition(.opacity)
+            }
+        }
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.25), value: enabled)
+    }
+
+    @ViewBuilder
+    private func paletteRows(_ palette: StyleFields, _ clipboard: StyleFields) -> some View {
         shortcutRow(.palette, palette, hint: "Opens the palette in any app.", conflict: CommandPalette.shared.hotkeyConflict) {
             Button("Open Palette") { CommandPalette.shared.open() }
         }
@@ -31,19 +47,6 @@ struct CommandPaletteSettings: View {
         if (try? clipboard.values["enabled"]?.decoded(Bool.self)) == true {
             clipboardRows(clipboard)
         }
-        SettingRow(title: "HUD strips", hint: "The Contextual HUD widget shows these for the app in front, after your own rules.") {
-            HStack(spacing: 12) {
-                ForEach(ContextualHUDConfiguration.Preset.allCases, id: \.self) { preset in
-                    Toggle(preset.rawValue.capitalized, isOn: Binding(get: { presets(hud).contains(preset) }, set: { on in
-                        let chosen = ContextualHUDConfiguration.Preset.allCases.filter { $0 == preset ? on : presets(hud).contains($0) }
-                        editor.change(ConfigurationEdit(action: .contextualHUD, properties: ["presets": .array(chosen.map { .string($0.rawValue) })]))
-                    }))
-                    .toggleStyle(.checkbox)
-                }
-            }
-        }
-        hud.number("Settle delay", "settle", default: 0.3, in: 0...5, step: 0.1, unit: "s",
-                   hint: "How long an app stays in front before its strip shows, so switching through apps doesn’t flash strips.")
     }
 
     @ViewBuilder
@@ -149,10 +152,6 @@ struct CommandPaletteSettings: View {
                     values: (try? store.effectiveDocument[key]?.decoded([String: ConfigurationValue].self)) ?? [:],
                     set: { editor.change(ConfigurationEdit(action: action, properties: $0)) },
                     unset: { editor.change(ConfigurationEdit(action: .unset, properties: [key: .object($0)])) })
-    }
-
-    private func presets(_ hud: StyleFields) -> [ContextualHUDConfiguration.Preset] {
-        hud.values["presets"].flatMap { try? $0.decoded([ContextualHUDConfiguration.Preset].self) } ?? ContextualHUDConfiguration.Preset.allCases
     }
 
     /// A field that records the next shortcut typed.
