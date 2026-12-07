@@ -88,7 +88,7 @@ The sources are grouped by area in [Sources/StableBar](Sources/StableBar): `App`
 - [WidgetPopup.swift](Sources/StableBar/Popups/WidgetPopup.swift): anchored panel, dismissal and screen placement.
 - [StableBarApp.swift](Sources/StableBar/App/StableBarApp.swift): non-activating panels and application lifecycle.
 
-There is no web view or custom drawing loop. Private macOS API, for hiding and revealing the macOS menu bar, reading Spaces and Lock Screen, is looked up at runtime in [PrivateAPI.swift](Sources/StableBar/System/PrivateAPI.swift), so a macOS without one of its calls only turns that feature off; [AGENTS.md](AGENTS.md#architecture-rules) says when another one is allowed. Styling and data updates are separate from window placement. Performance and long-term stability still need measurement with your actual widgets and displays.
+There is no web view; motion that follows the pointer runs on one shared spring clock (`Springs.swift`) that sleeps while nothing moves. Private macOS API, for hiding and revealing the macOS menu bar, reading Spaces and Lock Screen, is looked up at runtime in [PrivateAPI.swift](Sources/StableBar/System/PrivateAPI.swift), so a macOS without one of its calls only turns that feature off; [AGENTS.md](AGENTS.md#architecture-rules) says when another one is allowed. Styling and data updates are separate from window placement. Performance and long-term stability still need measurement with your actual widgets and displays.
 
 ## How we work
 
