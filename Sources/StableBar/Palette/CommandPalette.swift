@@ -271,7 +271,8 @@ final class CommandPalette {
         // own commands, which they belong to, list them.
         let lists = machine.scope == .everything && configuration.sources.contains(.stableBar) && store != nil
         let entries = lists ? PaletteSources.replacingClipboardCommands(in: entries, with: PaletteSources.clipboardCommands()) : entries
-        published = entries
+        // Only everything is kept, which holds no copy: the clipboard scope's rows carry whole copies, which go when cleared.
+        published = machine.scope == .everything ? entries : []
         var seen = Set<String>()
         let unique = entries.filter { seen.insert($0.command.id).inserted }
         actions = Dictionary(unique.map { ($0.command.id, $0.run) }) { first, _ in first }
