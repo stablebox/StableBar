@@ -1,0 +1,129 @@
+import Foundation
+import Testing
+@testable import StableBar
+
+@MainActor
+struct SpringTests {
+    @Test func springSettlesOnItsTarget() {
+        let clock = SpringClock(manual: true)
+        let spring = Spring(0, clock: clock)
+        spring.to(100)
+        clock.advance(2)
+        #expect(spring.value == 100)
+        #expect(spring.velocity == 0)
+        #expect(!spring.isMoving)
+    }
+
+    @Test func retargetingKeepsVelocity() {
+        let clock = SpringClock(manual: true)
+        let spring = Spring(0, clock: clock)
+        spring.to(100)
+        clock.advance(0.05)
+        let before = spring.velocity
+        #expect(before > 0)
+        spring.to(-50)
+        #expect(spring.velocity == before)
+    }
+
+    @Test func clockSleepsWhenEverySpringSettles() {
+        let clock = SpringClock(manual: true)
+        let a = Spring(0, clock: clock), b = Spring(0, role: .press, clock: clock)
+        a.to(10)
+        b.to(-10)
+        #expect(clock.isRunning)
+        clock.advance(3)
+        #expect(!clock.isRunning)
+    }
+
+    @Test func onSettleRunsOnceAfterTheLastStep() {
+        let clock = SpringClock(manual: true)
+        let spring = Spring(0, clock: clock)
+        var settled = 0
+        spring.onSettle = { settled += 1 }
+        spring.to(1)
+        clock.advance(3)
+        #expect(settled == 1)
+    }
+
+    @Test func reducedFeelHasNoStretchAndCriticalDamping() {
+        for feel in [SpringFeel.of(.smooth, reduceMotion: true), .of(.none, reduceMotion: false)] {
+            #expect(feel.reduced)
+            #expect(feel.stretch == 0)
+            #expect(feel.travel == 0)
+            #expect(feel.damping == 1)
+        }
+        let clock = SpringClock(manual: true)
+        clock.reduceMotion = true
+        let spring = Spring(0, clock: clock)
+        var settled = 0
+        spring.onSettle = { settled += 1 }
+        spring.to(40)
+        #expect(spring.value == 40)
+        #expect(!spring.isMoving)
+        #expect(settled == 1)
+    }
+
+    @Test func aFadingSpringStillFadesWhenReduced() {
+        let clock = SpringClock(manual: true)
+        clock.reduceMotion = true
+        let fade = Spring(0, role: .press, clock: clock, fades: true)
+        var peak = 0.0
+        fade.onUpdate = { peak = max(peak, fade.value) }
+        fade.to(1)
+        #expect(fade.value < 1)
+        #expect(fade.isMoving)
+        clock.advance(1)
+        #expect(fade.value == 1)
+        #expect(peak <= 1)
+    }
+
+    @Test func smoothMatchesTheDemoLivelyPreset() {
+        let feel = SpringFeel.of(.smooth, reduceMotion: false)
+        #expect(feel.response == 0.34)
+        #expect(feel.damping == 0.64)
+        #expect(feel.stretch == 1)
+    }
+
+    @Test func rubberBandApproachesItsLimit() {
+        #expect(rubberBand(0, limit: 16) == 0)
+        #expect(rubberBand(1000, limit: 16) < 16)
+        #expect(rubberBand(-40, limit: 16) == -rubberBand(40, limit: 16))
+        var last = 0.0
+        for x in stride(from: 0.0, through: 200, by: 5) {
+            let y = rubberBand(x, limit: 16)
+            #expect(y >= last)
+            last = y
+        }
+    }
+
+    @Test func afterRunsOnAnimationTime() {
+        let clock = SpringClock(manual: true)
+        var ran = 0
+        clock.after(0.1) { ran += 1 }
+        clock.advance(0.09)
+        #expect(ran == 0)
+        clock.advance(0.02)
+        #expect(ran == 1)
+        let id = clock.after(0.1) { ran += 1 }
+        clock.cancel(id)
+        clock.advance(1)
+        #expect(ran == 1)
+    }
+
+    @Test func edgeFrameTrailsItsFarEdge() {
+        let clock = SpringClock(manual: true)
+        let start = CGRect(x: 0, y: 0, width: 40, height: 40)
+        let end = CGRect(x: 0, y: 0, width: 300, height: 40)
+        let frame = EdgeFrame(clock: clock)
+        frame.jump(start)
+        frame.to(end, from: start)
+        let reference = Spring(40, role: .morph, clock: clock)
+        reference.to(300)
+        clock.advance(0.05)
+        #expect(frame.rect.maxX < reference.value)
+        #expect(frame.isMoving)
+        clock.advance(2)
+        #expect(frame.rect == end)
+        #expect(!frame.isMoving)
+    }
+}

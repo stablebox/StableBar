@@ -75,15 +75,15 @@ struct SetupIntro {
 
     /// Fast out, long settle.
     private static let settle = UnitCurve.bezier(startControlPoint: UnitPoint(x: 0.16, y: 1), endControlPoint: UnitPoint(x: 0.3, y: 1))
-    private static let opening = Spring(duration: 0.6, bounce: 0.22)
-    private static let rising = Spring(duration: 0.8, bounce: 0.18)
+    private static let opening = SwiftUI.Spring(duration: 0.6, bounce: 0.22)
+    private static let rising = SwiftUI.Spring(duration: 0.8, bounce: 0.18)
 
     private func fade(_ start: Double, _ duration: Double) -> Double {
         reduceMotion ? progress(time, start, duration) : Self.settle.value(at: progress(time, start, duration))
     }
 
     /// Where `spring` is from 0 to 1 once it starts at `start`, at rest from the intro's end.
-    private func sprung(_ spring: Spring, from start: Double) -> Double {
+    private func sprung(_ spring: SwiftUI.Spring, from start: Double) -> Double {
         time >= length ? 1 : spring.value(target: 1.0, time: max(time - start, 0))
     }
 }

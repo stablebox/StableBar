@@ -1,0 +1,340 @@
+import AppKit
+import Observation
+import QuartzCore
+
+/// Resistance past an edge: grows ever slower toward `limit`, like stretching rubber.
+func rubberBand(_ overshoot: Double, limit: Double, coefficient: Double = 0.55) -> Double {
+    overshoot == 0 ? 0 : (overshoot > 0 ? 1 : -1) * (1 - 1 / (abs(overshoot) * coefficient / limit + 1)) * limit
+}
+
+func smoothstep(_ x: Double) -> Double {
+    let t = min(1, max(0, x))
+    return t * t * (3 - 2 * t)
+}
+
+/// What a spring is for. Each role scales the feel's response and damping.
+enum SpringRole: Hashable {
+    case snap, press, morph, lead, trail, draw, roll, quick, shake, twang, follow
+
+    /// `response` multiplies the feel's response, `damping` adds to its damping, `fixedDamping` replaces it.
+    fileprivate var scale: (response: Double, damping: Double, fixedDamping: Double?) {
+        switch self {
+        case .snap: (1, 0, nil)
+        case .press: (0.55, 0.12, nil)
+        case .morph: (1.1, 0.06, nil)
+        case .lead: (0.72, 0.1, nil)
+        case .trail: (1.3, 0, nil)
+        case .draw: (0.9, 0.18, nil)
+        case .roll: (0.55, 0, 0.86)
+        case .quick: (0.3, 0, 1)
+        case .shake: (0.45, 0, 0.2)
+        case .twang: (0.28, 0, 0.09)
+        case .follow: (1, 0, 1)
+        }
+    }
+}
+
+/// How springs move: the `response` and damping fraction of a SwiftUI `.spring`, and how far fast motion stretches shapes.
+struct SpringFeel: Equatable {
+    var response: Double
+    var damping: Double
+    var stretch: Double
+    var reduced: Bool
+
+    static func of(_ motion: BarMotion, reduceMotion: Bool) -> SpringFeel {
+        if reduceMotion { return reducedFeel }
+        switch motion {
+        case .none: return reducedFeel
+        case .subtle: return SpringFeel(response: 0.26, damping: 0.86, stretch: 0.55, reduced: false)
+        case .smooth: return SpringFeel(response: 0.34, damping: 0.64, stretch: 1, reduced: false)
+        case .snappy: return SpringFeel(response: 0.26, damping: 0.72, stretch: 0.8, reduced: false)
+        case .bouncy: return SpringFeel(response: 0.40, damping: 0.52, stretch: 1.2, reduced: false)
+        }
+    }
+
+    private static let reducedFeel = SpringFeel(response: 0.2, damping: 1, stretch: 0, reduced: true)
+
+    /// 1 normally, 0 when motion is reduced: multiplies travel, tilt and blur.
+    var travel: Double { reduced ? 0 : 1 }
+
+    /// Stiffness and damping for a unit mass.
+    func constants(for role: SpringRole) -> (stiffness: Double, damping: Double) {
+        let response: Double, zeta: Double
+        if role == .follow {
+            response = reduced ? 0.06 : 0.05 + self.response * 0.1
+            zeta = 1
+        } else if reduced {
+            response = role == .quick ? 0.1 : self.response
+            zeta = 1
+        } else {
+            let scale = role.scale
+            response = self.response * scale.response
+            zeta = scale.fixedDamping ?? min(1, damping + scale.damping)
+        }
+        let omega = 2 * Double.pi / response
+        return (omega * omega, 2 * zeta * omega)
+    }
+}
+
+/// Steps every moving spring once per display frame and runs delayed work on the same clock.
+/// The display link is paused while nothing is pending.
+@MainActor
+final class SpringClock: NSObject {
+    static let shared = SpringClock(manual: false)
+
+    var motion: BarMotion = .smooth
+    private var storedReduceMotion = false
+    var reduceMotion: Bool {
+        get { manual ? storedReduceMotion : NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+        set { storedReduceMotion = newValue }
+    }
+    var feel: SpringFeel { .of(motion, reduceMotion: reduceMotion) }
+
+    private let manual: Bool
+    private var springs: [ObjectIdentifier: Spring] = [:]
+    private var tasks: [Int: @MainActor (Double) -> Bool] = [:]
+    private var timers: [Int: (at: Double, run: @MainActor () -> Void)] = [:]
+    private var nextID = 0
+    private var time: Double = 0
+    private var manualNow: Double = 1000
+    private var link: CADisplayLink?
+    private var last: CFTimeInterval = 0
+
+    /// A manual clock moves only on `advance`, so a test draws frames at exact moments.
+    init(manual: Bool) {
+        self.manual = manual
+        super.init()
+    }
+
+    /// Wall-clock time, for pointer speeds and holds.
+    var now: Double { manual ? manualNow : CACurrentMediaTime() }
+
+    var isRunning: Bool {
+        manual ? !(springs.isEmpty && tasks.isEmpty && timers.isEmpty) : link.map { !$0.isPaused } ?? false
+    }
+
+    fileprivate func isActive(_ spring: Spring) -> Bool { springs[ObjectIdentifier(spring)] != nil }
+    fileprivate func add(_ spring: Spring) { springs[ObjectIdentifier(spring)] = spring; wake() }
+    fileprivate func remove(_ spring: Spring) { springs[ObjectIdentifier(spring)] = nil }
+
+    /// Runs `step` every frame with the frame's duration until it returns false.
+    func task(_ step: @escaping @MainActor (Double) -> Bool) { nextID += 1; tasks[nextID] = step; wake() }
+
+    @discardableResult
+    func after(_ seconds: Double, _ run: @escaping @MainActor () -> Void) -> Int {
+        nextID += 1
+        timers[nextID] = (time + seconds, run)
+        wake()
+        return nextID
+    }
+
+    func cancel(_ id: Int?) { if let id { timers[id] = nil } }
+
+    private func wake() {
+        guard !manual else { return }
+        if link == nil, let screen = NSScreen.main ?? NSScreen.screens.first {
+            let link = screen.displayLink(target: self, selector: #selector(frame(_:)))
+            link.add(to: .main, forMode: .common)
+            link.isPaused = true
+            self.link = link
+        }
+        if let link, link.isPaused {
+            last = CACurrentMediaTime()
+            link.isPaused = false
+        }
+    }
+
+    @objc private func frame(_ link: CADisplayLink) {
+        let now = CACurrentMediaTime()
+        step(now - last)
+        last = now
+        if springs.isEmpty, tasks.isEmpty, timers.isEmpty { link.isPaused = true }
+    }
+
+    /// Moves a manual clock forward in 1/60 s frames.
+    func advance(_ seconds: Double) {
+        precondition(manual, "Only a manual clock is advanced by hand.")
+        var left = seconds
+        while left > 0.0001 {
+            let dt = min(left, 1.0 / 60)
+            manualNow += dt
+            step(dt)
+            left -= dt
+        }
+    }
+
+    private func step(_ elapsed: Double) {
+        let dt = min(max(elapsed, 0), 1.0 / 24)
+        time += dt
+        for (id, timer) in timers.sorted(by: { $0.value.at < $1.value.at }) where timer.at <= time {
+            guard timers[id] != nil else { continue }
+            timers[id] = nil
+            timer.run()
+        }
+        for (id, task) in tasks where !task(dt) { tasks[id] = nil }
+        let feel = self.feel
+        var constants: [SpringRole: (stiffness: Double, damping: Double)] = [:]
+        let substeps = max(1, Int((dt * 600).rounded(.up))), h = dt / Double(substeps)
+        var settled: [Spring] = []
+        for (id, spring) in springs where springs[id] === spring {
+            let p = constants[spring.role] ?? feel.constants(for: spring.role)
+            constants[spring.role] = p
+            var x = spring.value, v = spring.velocity
+            for _ in 0..<substeps {
+                v += (-p.stiffness * (x - spring.target) - p.damping * v) * h
+                x += v * h
+            }
+            if abs(x - spring.target) < spring.epsilon, abs(v) < spring.epsilon * 10 {
+                x = spring.target
+                v = 0
+                springs[id] = nil
+                settled.append(spring)
+            }
+            spring.set(x, v)
+            spring.onUpdate?()
+        }
+        for spring in settled { spring.onSettle?() }
+    }
+}
+
+/// A value that moves toward its target like a mass on a spring, keeping its speed when the target changes.
+@Observable @MainActor
+final class Spring {
+    private(set) var value: Double
+    private(set) var velocity: Double = 0
+    @ObservationIgnored private(set) var target: Double
+    @ObservationIgnored var role: SpringRole
+    @ObservationIgnored let epsilon: Double
+    @ObservationIgnored private let clock: SpringClock
+    /// A fade keeps moving when motion is reduced, on critically damped constants, so an opacity change still reads.
+    @ObservationIgnored private let fades: Bool
+    /// Runs after each step, for logic that reacts to where the spring is, such as crossing a detent.
+    @ObservationIgnored var onUpdate: (() -> Void)?
+    @ObservationIgnored var onSettle: (() -> Void)?
+
+    init(_ value: Double = 0, role: SpringRole = .snap, epsilon: Double = 0.001, clock: SpringClock = .shared,
+         fades: Bool = false) {
+        self.value = value
+        target = value
+        self.role = role
+        self.epsilon = epsilon
+        self.clock = clock
+        self.fades = fades
+    }
+
+    var isMoving: Bool { clock.isActive(self) }
+
+    func to(_ target: Double, velocity: Double? = nil) {
+        if clock.feel.reduced, !fades {
+            jump(target)
+            onSettle?()
+            return
+        }
+        self.target = target
+        if let velocity { self.velocity = velocity }
+        clock.add(self)
+    }
+
+    func jump(_ value: Double) {
+        self.value = value
+        target = value
+        velocity = 0
+        clock.remove(self)
+        onUpdate?()
+    }
+
+    func kick(_ velocity: Double) {
+        self.velocity += velocity
+        clock.add(self)
+    }
+
+    fileprivate func set(_ value: Double, _ velocity: Double) {
+        if value != self.value { self.value = value }
+        if velocity != self.velocity { self.velocity = velocity }
+    }
+}
+
+/// Pointer speed in units per second, from the last 80 ms of samples.
+@MainActor
+struct PointerVelocity {
+    private var samples: [(t: Double, x: Double)] = []
+    private let clock: SpringClock
+
+    init(clock: SpringClock = .shared) { self.clock = clock }
+
+    mutating func reset(_ x: Double) { samples = [(clock.now, x)] }
+
+    mutating func push(_ x: Double) {
+        let t = clock.now
+        samples.append((t, x))
+        while samples.count > 2, t - samples[0].t > 0.08 { samples.removeFirst() }
+    }
+
+    var value: Double {
+        guard let a = samples.first, let b = samples.last, clock.now - b.t <= 0.06 else { return 0 }
+        let dt = b.t - a.t
+        return dt > 0.008 ? (b.x - a.x) / dt : 0
+    }
+}
+
+/// Force Touch trackpad feedback.
+@MainActor
+enum Haptic {
+    static func detent() { perform(.alignment) }
+    static func thunk() { perform(.levelChange) }
+    static func pop() { perform(.generic) }
+
+    private static func perform(_ pattern: NSHapticFeedbackManager.FeedbackPattern) {
+        NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
+    }
+}
+
+/// Four springs for the four edges of a frame that grows out of one rectangle into another.
+@Observable @MainActor
+final class EdgeFrame {
+    private let edges: [Spring]
+    @ObservationIgnored var onSettle: (() -> Void)?
+    @ObservationIgnored private var pending = false
+    @ObservationIgnored private var starting = false
+
+    init(clock: SpringClock = .shared) {
+        edges = (0..<4).map { _ in Spring(0, role: .morph, epsilon: 0.1, clock: clock) }
+        for edge in edges { edge.onSettle = { [weak self] in self?.settleIfIdle() } }
+    }
+
+    var rect: CGRect {
+        let left = edges[0].value, top = edges[1].value
+        return CGRect(x: left, y: top, width: max(0, edges[2].value - left), height: max(0, edges[3].value - top))
+    }
+
+    var isMoving: Bool { edges.contains(where: \.isMoving) }
+
+    func jump(_ rect: CGRect) {
+        pending = false
+        for (edge, value) in zip(edges, [rect.minX, rect.minY, rect.maxX, rect.maxY]) { edge.jump(value) }
+    }
+
+    /// Moves each edge to `rect`; an edge that travels far trails behind, so the frame stretches as it goes.
+    func to(_ rect: CGRect, role: SpringRole? = nil, from start: CGRect? = nil) {
+        let targets = [rect.minX, rect.minY, rect.maxX, rect.maxY]
+        let origins = start.map { [$0.minX, $0.minY, $0.maxX, $0.maxY] }
+        pending = true
+        starting = true
+        for (i, edge) in edges.enumerated() {
+            if let role {
+                edge.role = role
+            } else if let origins {
+                edge.role = abs(targets[i] - origins[i]) > 40 ? .trail : .morph
+            }
+            edge.to(targets[i])
+        }
+        starting = false
+        settleIfIdle()
+    }
+
+    private func settleIfIdle() {
+        guard pending, !starting, !isMoving else { return }
+        pending = false
+        onSettle?()
+    }
+}

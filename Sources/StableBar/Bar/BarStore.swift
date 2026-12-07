@@ -119,6 +119,7 @@ final class BarStore: NSObject {
         configurationStore.screenSetup = setup
         adopt(loader)
         configuration = next
+        SpringClock.shared.motion = next.bar.motion
         effectiveDocument = loader.document
         origins = loader.origins
         activeProfiles = loader.activeProfiles
@@ -143,6 +144,7 @@ final class BarStore: NSObject {
         widgetScripts.run(next)
         let show = {
             self.configuration = next
+            SpringClock.shared.motion = next.bar.motion
             self.managesConnections = true
             self.appWatcher.readAppMenu()
             self.appWatcher.readMenuBarItems()
