@@ -384,8 +384,34 @@ private func growingDetails() -> DetailsGrowthState {
     #expect(state.mode == .opening)
     var reduced = growingDetails()
     _ = reduced.handle(.close(slot: detailsSlot, tile: detailsTile, reduced: true))
-    #expect(reduced.handle(.open(reduced: true)) == [.fadeIn])
+    #expect(reduced.handle(.open(reduced: true)) == [.jumpFrame(slotInSlot), .fadeIn])
     #expect(reduced.mode == .opening)
+}
+
+@Test func detailsReopenedUnderReducedMotionMidShrinkStandInTheirSlotAtOnce() {
+    var state = growingDetails()
+    _ = state.handle(.close(slot: detailsSlot, tile: detailsTile, reduced: false))
+    #expect(state.handle(.open(reduced: true)) == [.jumpFrame(slotInSlot), .fadeIn])
+    #expect(state.mode == .opening)
+}
+
+@MainActor
+@Test func aShrinkThatMotionStopsMidwayDoesNotCarryTheReopenedCard() {
+    let clock = SpringClock(manual: true)
+    let growth = DetailsGrowth(open: false, clock: clock)
+    growth.open()
+    growth.begin(slot: detailsSlot, tile: detailsTile)
+    clock.advance(3)
+    growth.close(slot: detailsSlot, tile: detailsTile)
+    clock.advance(0.05)
+    #expect(growth.grow < 1)
+    clock.motion = .none
+    growth.open()
+    #expect(growth.rect == slotInSlot && growth.grow == 1)
+    clock.advance(0.05)
+    #expect(growth.rect == slotInSlot)
+    clock.advance(2)
+    #expect(growth.phase == .open && growth.fade.value == 1)
 }
 
 @Test func eventsThatDoNotApplyToAModeChangeNothing() {

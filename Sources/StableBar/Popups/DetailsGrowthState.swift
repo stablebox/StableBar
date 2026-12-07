@@ -53,7 +53,8 @@ struct DetailsGrowthState: StateMachine, Equatable {
             return []
         case let (.open(reduced), .closing):
             mode = .opening
-            return grow(reduced: reduced)
+            // Reduced, the card stands in its slot at once, even when a shrink begun before still moves it.
+            return reduced ? [.jumpFrame(to), .fadeIn] : grow(reduced: false)
         case let (.measured(slot, tile?, reduced), .awaiting):
             measure(slot: slot, tile: tile)
             mode = .opening
