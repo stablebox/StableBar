@@ -236,7 +236,7 @@ private struct MotionPicker: View {
                 Text(spring).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading).fixedSize().textSelection(.enabled)
             } else {
-                Text(reduceMotion ? "Reduce Motion is on in macOS" : "Nothing springs; fades still fade").font(.caption).foregroundStyle(.secondary)
+                Text(reduceMotion ? "Reduce Motion is on in macOS" : "Nothing moves; controls still fade").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
