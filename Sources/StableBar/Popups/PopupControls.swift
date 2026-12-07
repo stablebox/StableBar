@@ -61,7 +61,7 @@ struct PopupInput: View {
                         .frame(width: 28, height: 28)
                         .background(.foreground.opacity(empty ? 0.3 : 1), in: Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressButtonStyle(depth: 0.08))
                 .disabled(empty)
                 .help(busy ? "Stop" : "Send")
                 .accessibilityLabel(busy ? "Stop" : "Send")
@@ -114,7 +114,8 @@ struct PopupChooser: View {
     @State private var showsStars = false
     @State private var panelClosed = Date.distantPast
     @Namespace private var highlight
-    @Namespace private var chipHighlight
+    @State private var chipModel = PhysicalSegmentModel(selected: 0)
+    @State private var chipFrames: [Int: CGRect] = [:]
 
     private var current: String { group ?? chosen }
     private var presets: [[String: String]] { starred ?? stars ?? [] }
@@ -175,13 +176,13 @@ struct PopupChooser: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressButtonStyle())
                 .modifier(FocusRing { FocusRingShape(shape: Capsule()).padding(.horizontal, -3) })
             } else {
                 HStack(spacing: 2) {
                     ChipRow(spacing: 2) {
                         ForEach(Array(presets.enumerated()), id: \.offset) { index, preset in
-                            chip(preset["group"] ?? "", option: preset["option"] ?? "", level: preset["level"] ?? "", active: isChosen(preset)) {
+                            chip(preset["group"] ?? "", option: preset["option"] ?? "", level: preset["level"] ?? "", index: index, active: isChosen(preset)) {
                                 if isChosen(preset) { togglePanel() } else { choose(preset) }
                             }
                             .keyboardShortcut(index < 9 ? KeyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command) : nil)
@@ -189,12 +190,16 @@ struct PopupChooser: View {
                     }
                     .clipped()
                     if !presets.contains(where: isChosen) {
-                        chip(current, option: option(of: current), level: level(of: current), active: true, action: togglePanel)
+                        chip(current, option: option(of: current), level: level(of: current), index: presets.count, active: true, action: togglePanel)
                     }
                     Button(action: togglePanel) { chevron.padding(6).contentShape(Rectangle()) }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressButtonStyle(depth: 0.08))
                         .modifier(FocusRing { FocusRingShape(shape: Capsule(), outset: 0) })
                 }
+                .coordinateSpace(.named(Self.chipSpace))
+                .background(alignment: .topLeading) { chipHighlight }
+                .onChange(of: activeChip, initial: true) { _, index in chipModel.select(index) }
+                .onChange(of: chipCount) { chipFrames = chipFrames.filter { $0.key < chipCount } }
             }
         }
         .accessibilityLabel(title)
@@ -219,8 +224,32 @@ struct PopupChooser: View {
             .rotationEffect(.degrees(showsPanel ? 180 : 0))
     }
 
-    private func chip(_ group: String, option: String, level: String, active: Bool, action: @escaping () -> Void) -> some View {
-        ChooserChip(active: active, highlight: chipHighlight, action: action) {
+    private static let chipSpace = "chips"
+
+    /// The chip showing the chosen preset, or the one added after them for a choice that isn't starred.
+    private var activeChip: Int { presets.firstIndex(where: isChosen) ?? presets.count }
+    private var chipCount: Int { presets.count + (presets.contains(where: isChosen) ? 0 : 1) }
+
+    /// The highlight behind the chosen chip, stretching to it as a segmented control's pill does; chips that don't
+    /// fit wait past the edge, and the clip hides the pill with them.
+    private var chipHighlight: some View {
+        GeometryReader { _ in
+            if let rect = chipModel.pill {
+                Capsule().fill(.quaternary).frame(width: rect.width, height: rect.height).offset(x: rect.minX, y: rect.minY)
+            }
+        }
+        .clipped()
+        .allowsHitTesting(false)
+    }
+
+    private func measured(_ index: Int, _ frame: CGRect) {
+        chipFrames[index] = frame
+        guard chipFrames.count >= chipCount, (0..<chipCount).allSatisfy({ chipFrames[$0] != nil }) else { return }
+        chipModel.measured(SegmentGeometry(frames: (0..<chipCount).compactMap { chipFrames[$0] }))
+    }
+
+    private func chip(_ group: String, option: String, level: String, index: Int, active: Bool, action: @escaping () -> Void) -> some View {
+        ChooserChip(active: active, space: Self.chipSpace, onFrame: { measured(index, $0) }, action: action) {
             HStack(spacing: 5) {
                 Text(title(option, in: options(of: group))).fontWeight(active ? .semibold : .regular)
                 if !levels(of: group).isEmpty { Text(title(level, in: levels(of: group))).foregroundStyle(.secondary) }
@@ -366,7 +395,7 @@ struct PopupChooser: View {
                 .frame(width: 20, height: 20)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle(depth: 0.08))
         .help(starred ? "Unstar" : "Star with its \((row(group)["levelsTitle"] ?? "level").lowercased())")
     }
 
@@ -411,13 +440,14 @@ private struct ChipRow: Layout {
     }
 }
 
-/// A starred preset in the chooser's label, its highlight sliding to the chosen one.
+/// A starred preset in the chooser's label. The chooser draws the highlight behind the chosen one; `onFrame` reports
+/// where the chip sits in the coordinate space `space`.
 private struct ChooserChip<Label: View>: View {
     let active: Bool
-    let highlight: Namespace.ID
+    let space: String
+    let onFrame: (CGRect) -> Void
     let action: () -> Void
     @ViewBuilder let label: Label
-    @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
@@ -425,19 +455,12 @@ private struct ChooserChip<Label: View>: View {
                 .lineLimit(1)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background {
-                    if active {
-                        Capsule().fill(.quaternary).matchedGeometryEffect(id: "chip", in: highlight)
-                    } else if hovered {
-                        Capsule().fill(.quinary)
-                    }
-                }
+                .hoverFill(.quinary, in: Capsule(), enabled: !active)
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle())
         .modifier(FocusRing { FocusRingShape(shape: Capsule(), outset: 0) })
-        .onHover { hovered = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovered)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { onFrame($0) }
     }
 }
 
@@ -447,7 +470,6 @@ private struct ChooserRow<Label: View>: View {
     let highlight: Namespace.ID
     @ViewBuilder let label: Label
     let choose: () -> Void
-    @State private var hovered = false
 
     var body: some View {
         label
@@ -457,19 +479,16 @@ private struct ChooserRow<Label: View>: View {
             .background {
                 if selected {
                     RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.quaternary).matchedGeometryEffect(id: "selection", in: highlight)
-                } else if hovered {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.quinary)
                 }
             }
+            .hoverFill(.quinary, in: RoundedRectangle(cornerRadius: 8, style: .continuous), enabled: !selected)
             .contentShape(Rectangle())
-            .onTapGesture(perform: choose)
-            .onHover { hovered = $0 }
-            .animation(.easeOut(duration: 0.12), value: hovered)
+            .pressableRow(action: choose)
     }
 }
 
-/// Levels side by side in a bar that fills up to the chosen one. Click or drag along it to choose; the pointer previews
-/// the level under it.
+/// Levels side by side in a bar that fills up to the chosen one, its edge springing to each level. Click or drag along
+/// it to choose; the pointer previews the level under it.
 private struct LevelBar: View {
     let title: String
     let levels: [[String: String]]
@@ -477,21 +496,29 @@ private struct LevelBar: View {
     let choose: (String) -> Void
     @State private var dragged: Int?
     @State private var hovered: Int?
+    @State private var edge = Spring(0, role: .lead, epsilon: 0.05)
+
+    /// Where the filled part ends, and the width it was measured at.
+    private struct Fill: Equatable {
+        var index: Int
+        var width: Double
+    }
 
     var body: some View {
         let index = dragged ?? levels.firstIndex { $0["value"] == chosen } ?? 0
         GeometryReader { proxy in
+            let geometry = SegmentGeometry(frames: levels.indices.map { frame($0, width: proxy.size.width) })
             let segment = proxy.size.width / CGFloat(levels.count)
-            let position = { (x: CGFloat) in min(max(Int(x / segment), 0), levels.count - 1) }
+            let position = { (x: CGFloat) in geometry.index(at: min(max(x, 0), proxy.size.width - 0.5)) ?? 0 }
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.quaternary)
                 if let hovered, hovered > index {
                     RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.tint.opacity(0.22)).frame(width: segment * CGFloat(hovered + 1))
                 }
-                RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.tint).frame(width: segment * CGFloat(index + 1))
+                RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.tint).frame(width: max(edge.value, 0))
                 ForEach(1..<levels.count, id: \.self) { tick in
                     Capsule()
-                        .fill(tick <= index ? Color.white.opacity(0.45) : Color.primary.opacity(0.18))
+                        .fill(Double(tick) * segment <= edge.value + 0.5 ? Color.white.opacity(0.45) : Color.primary.opacity(0.18))
                         .frame(width: 2, height: 8)
                         .offset(x: segment * CGFloat(tick) - 1)
                 }
@@ -506,9 +533,17 @@ private struct LevelBar: View {
             .onContinuousHover { phase in
                 if case let .active(point) = phase { hovered = position(point.x) } else { hovered = nil }
             }
+            .onChange(of: Fill(index: index, width: proxy.size.width), initial: true) { old, new in
+                let end = frame(new.index, width: new.width).maxX
+                if old == new || old.width != new.width {
+                    edge.jump(end)
+                } else {
+                    edge.role = new.index > old.index ? .lead : .trail
+                    edge.to(end)
+                }
+            }
         }
         .frame(height: 22)
-        .animation(.spring(response: 0.32, dampingFraction: 0.68), value: index)
         .animation(.easeOut(duration: 0.15), value: hovered)
         .accessibilityElement()
         .accessibilityLabel(title)
@@ -517,6 +552,11 @@ private struct LevelBar: View {
             let next = direction == .increment ? min(index + 1, levels.count - 1) : max(index - 1, 0)
             choose(levels[next]["value"] ?? "")
         }
+    }
+
+    private func frame(_ index: Int, width: Double) -> CGRect {
+        let segment = width / Double(levels.count)
+        return CGRect(x: segment * Double(index), y: 0, width: segment, height: 22)
     }
 }
 
@@ -536,23 +576,20 @@ struct PopupMenuRow: View {
     let item: WidgetMenuItem
     let appearance: WidgetAppearance
     let runAction: (String) -> Void
-    @State private var hovered = false
     @FocusState private var focused: Bool
 
     var body: some View {
         Group {
             if let command = item.onClick {
                 Button { runAction(command) } label: { label }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressButtonStyle(depth: 0.02))
                     .focused($focused)
             } else {
                 label
             }
         }
-        .background(hovered && item.onClick != nil ? appearance.hoverBackground : AnyShapeStyle(Color.clear),
-                    in: RoundedRectangle(cornerRadius: appearance.cornerRadius))
+        .hoverFill(appearance.hoverBackground, in: RoundedRectangle(cornerRadius: appearance.cornerRadius), enabled: item.onClick != nil)
         .overlay { if focused { FocusRingShape(shape: RoundedRectangle(cornerRadius: appearance.cornerRadius), outset: 0) } }
-        .onHover { hovered = $0 }
     }
 
     private var label: some View {

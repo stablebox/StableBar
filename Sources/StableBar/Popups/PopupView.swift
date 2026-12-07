@@ -226,12 +226,12 @@ struct CornerButton: View {
                 .overlay { if focused { FocusRingShape(shape: Circle(), outset: 0) } }
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle(depth: 0.08))
         .focused($focused)
         .foregroundStyle(foreground.opacity(hovered || focused ? 0.9 : 0.55))
         .help(label)
         .accessibilityLabel(label)
         .onHover { hovered = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovered)
+        .hoverFade(hovered)
     }
 }

@@ -120,7 +120,7 @@ struct EssentialsDetails: View {
                             Text("\(app["cpu"] ?? "0")%").frame(width: 38, alignment: .trailing)
                             if let pid = app["pid"].flatMap(pid_t.init) {
                                 Button { context.quit(pid) } label: { Image(systemName: "xmark.circle").opacity(0.55) }
-                                    .buttonStyle(.plain).help("Quit \(app["name"] ?? "app")…")
+                                    .buttonStyle(PressButtonStyle(depth: 0.08)).help("Quit \(app["name"] ?? "app")…")
                                     .accessibilityLabel("Quit \(app["name"] ?? "app")")
                                     .frame(width: 18)
                                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
@@ -208,7 +208,7 @@ struct EssentialsDetails: View {
                                 }
                                 .padding(.vertical, 4).contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PressButtonStyle(depth: 0.02))
                             .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
                         }
                     }
@@ -302,7 +302,7 @@ struct EssentialsDetails: View {
             Label(title, systemImage: symbol).font(.system(size: 12, weight: .medium)).foregroundStyle(appearance.accent)
                 .padding(.vertical, 3).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle())
         .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
     }
 }
@@ -377,7 +377,7 @@ struct DiskVolumeRow: View {
             } label: {
                 Image(systemName: "eject").opacity(0.7).frame(width: 18).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressButtonStyle(depth: 0.08))
             .help("Eject \(name)")
             .accessibilityLabel("Eject \(name)")
             .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
@@ -395,20 +395,20 @@ struct DiskVolumeRow: View {
                         .background(appearance.accent, in: RoundedRectangle(cornerRadius: min(appearance.cornerRadius, 6)))
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressButtonStyle())
                 .accessibilityLabel("Eject All")
                 .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
                 Button { eject(.volume) } label: {
                     Text("Only \(name)").foregroundStyle(appearance.accent).lineLimit(1).truncationMode(.middle)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressButtonStyle())
                 .accessibilityLabel("Only \(name)")
                 .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
                 Button { asking = false } label: {
                     Text("Cancel").opacity(0.7).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressButtonStyle())
                 .accessibilityLabel("Cancel")
                 .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             }

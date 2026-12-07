@@ -203,3 +203,28 @@ private func segmentModel(_ clock: SpringClock, selected: Int = 0) -> PhysicalSe
     clock.advance(3)
     #expect(model.knobX == rest)
 }
+
+@Test func pressedButtonsSinkByTheirDepthUnlessReduced() {
+    let smooth = SpringFeel.of(.smooth, reduceMotion: false)
+    #expect(PressButtonStyle.pressScale(pressed: true, depth: 0.04, feel: smooth) == 0.96)
+    #expect(PressButtonStyle.pressScale(pressed: true, depth: 0.08, feel: smooth) == 0.92)
+    #expect(PressButtonStyle.pressScale(pressed: true, depth: 0.04, feel: .of(.smooth, reduceMotion: true)) == 1)
+    #expect(PressButtonStyle.pressScale(pressed: false, depth: 0.04, feel: smooth) == 1)
+}
+
+@MainActor @Test func aSinkingButtonSettlesBackAndStopsTheClock() {
+    let clock = SpringClock(manual: true)
+    let sink = PressSink(clock: clock)
+    sink.set(pressed: true)
+    clock.advance(0.5)
+    #expect(abs(sink.amount - 1) < 0.01)
+    sink.set(pressed: false)
+    clock.advance(3)
+    #expect(sink.amount == 0)
+    #expect(!clock.isRunning)
+}
+
+@MainActor @Test func aHoverFillFadesInFasterThanOut() {
+    #expect(HoverFillFade.duration(hovering: true) == 0.08)
+    #expect(HoverFillFade.duration(hovering: false) == 0.15)
+}

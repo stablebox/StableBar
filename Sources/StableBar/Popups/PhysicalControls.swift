@@ -676,3 +676,98 @@ struct PhysicalSegmented: View {
         onChange(options[i].value)
     }
 }
+
+// MARK: - Buttons and rows
+
+/// How far a pressed button has sunk, on a spring that carries on from where it is when the press lets go.
+@Observable @MainActor
+final class PressSink {
+    let spring: Spring
+
+    init(clock: SpringClock = .shared) {
+        spring = Spring(0, role: .press, epsilon: 0.002, clock: clock)
+    }
+
+    var amount: Double { spring.value }
+
+    func set(pressed: Bool) { spring.to(pressed ? 1 : 0) }
+}
+
+/// A button that sinks while pressed and springs back with the overshoot the motion setting gives it.
+struct PressButtonStyle: ButtonStyle {
+    var depth = 0.04
+
+    /// The scale a button settles at: one, or `1 - depth` while pressed and not reduced.
+    static func pressScale(pressed: Bool, depth: Double, feel: SpringFeel) -> Double {
+        pressed ? 1 - depth * feel.travel : 1
+    }
+
+    func makeBody(configuration: ButtonStyleConfiguration) -> some View {
+        PressSinking(configuration: configuration, depth: depth)
+    }
+}
+
+private struct PressSinking: View {
+    let configuration: ButtonStyleConfiguration
+    let depth: Double
+    @State private var sink = PressSink()
+
+    var body: some View {
+        let pressed = PressButtonStyle.pressScale(pressed: true, depth: depth, feel: SpringClock.shared.feel)
+        configuration.label
+            .scaleEffect(1 + (pressed - 1) * sink.amount)
+            .onChange(of: configuration.isPressed) { _, down in sink.set(pressed: down) }
+    }
+}
+
+/// The fade of a hover fill: quick in, slower out. A fade, so it stays under Reduce Motion.
+enum HoverFillFade {
+    static func duration(hovering: Bool) -> Double { hovering ? 0.08 : 0.15 }
+}
+
+private struct HoverFill<Fill: ShapeStyle, FillShape: Shape>: ViewModifier {
+    let fill: Fill
+    let shape: FillShape
+    let enabled: Bool
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        let shown = hovering && enabled
+        content
+            .background { shape.fill(fill).opacity(shown ? 1 : 0).animation(.easeOut(duration: HoverFillFade.duration(hovering: shown)), value: shown) }
+            .onHover { hovering = $0 }
+    }
+}
+
+/// A row that sinks while pressed and runs `action` when the pointer lets go on it.
+private struct PressRow: ViewModifier {
+    let depth: Double
+    let action: () -> Void
+    @State private var sink = PressSink()
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(1 + (PressButtonStyle.pressScale(pressed: true, depth: depth, feel: SpringClock.shared.feel) - 1) * sink.amount)
+            .physicalPress(began: { _ in sink.set(pressed: true) }, ended: { _, inside, cancelled in
+                sink.set(pressed: false)
+                if inside, !cancelled { action() }
+            })
+    }
+}
+
+extension View {
+    /// A background that fades in under the pointer, in the shape given.
+    func hoverFill<Fill: ShapeStyle, FillShape: Shape>(_ fill: Fill, in shape: FillShape, enabled: Bool = true) -> some View {
+        modifier(HoverFill(fill: fill, shape: shape, enabled: enabled))
+    }
+
+    /// Fades what a hover state draws in and out, quicker in than out.
+    func hoverFade(_ hovering: Bool) -> some View {
+        animation(.easeOut(duration: HoverFillFade.duration(hovering: hovering)), value: hovering)
+    }
+
+    /// Sinks while pressed and runs `action` on release over the view, for a row that isn't a `Button`.
+    func pressableRow(depth: Double = 0.02, action: @escaping () -> Void) -> some View {
+        modifier(PressRow(depth: depth, action: action))
+    }
+}

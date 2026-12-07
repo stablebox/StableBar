@@ -267,7 +267,7 @@ struct QuickTogglesDetails: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressButtonStyle())
                 }
             }
             if expandedDisplay == display.id {
@@ -451,7 +451,7 @@ struct QuickTogglesDetails: View {
                     password = ""
                     toggles.cancelJoin()
                 }
-                .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).opacity(0.7)
+                .buttonStyle(PressButtonStyle()).font(.system(size: 12, weight: .medium)).opacity(0.7)
             }
         }
         .padding(.leading, 38).padding(.vertical, 4)
@@ -535,7 +535,7 @@ struct QuickTogglesDetails: View {
             } label: {
                 Image(systemName: "doc.on.doc").font(.system(size: 11)).opacity(0.6).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).accessibilityLabel("Copy \(title)")
+            .buttonStyle(PressButtonStyle(depth: 0.08)).accessibilityLabel("Copy \(title)")
         }
     }
 
@@ -600,7 +600,7 @@ struct QuickTogglesDetails: View {
                     toggles.press(.emptyTrash)
                 }
                 Button("Cancel") { withAnimation(reduceMotion ? nil : WidgetAnimation().value) { confirmsTrash = false } }
-                    .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).opacity(0.7)
+                    .buttonStyle(PressButtonStyle()).font(.system(size: 12, weight: .medium)).opacity(0.7)
             }
         }
     }
@@ -630,7 +630,6 @@ private struct PillLabel: View {
     let radius: Double
     let appearance: WidgetAppearance
     let action: () -> Void
-    @State private var hovered = false
 
     var body: some View {
         Button(action: action) {
@@ -646,13 +645,12 @@ private struct PillLabel: View {
                 }
             }
             .padding(4)
-            .background(RoundedRectangle(cornerRadius: radius).fill(appearance.foreground.opacity(hovered && expandable ? 0.08 : 0)))
+            .hoverFill(appearance.foreground.opacity(0.08), in: RoundedRectangle(cornerRadius: radius), enabled: expandable)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle(depth: 0.02))
         .padding(-4)
         .disabled(!expandable)
-        .onHover { hovered = $0 }
         .accessibilityLabel(title).accessibilityValue(status)
         .modifier(FocusRing(cornerRadius: radius))
     }
@@ -680,9 +678,10 @@ private struct Chip: View {
             .background(RoundedRectangle(cornerRadius: radius)
                 .fill(on ? appearance.accent.opacity(hovered ? 0.3 : 0.22) : appearance.foreground.opacity(hovered ? 0.14 : 0.09)))
             .overlay { if on { RoundedRectangle(cornerRadius: radius).pixelBorder(appearance.accent.opacity(0.6)) } }
+            .hoverFade(hovered)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle())
         .onHover { hovered = $0 }
         .accessibilityLabel(tile.help).accessibilityValue(on ? "On" : "Off").accessibilityAddTraits(.isToggle)
         .modifier(FocusRing(cornerRadius: radius))
@@ -705,7 +704,7 @@ private struct ToolButton: View {
                 .opacity(busy ? 0.4 : 1)
                 .overlay { if busy { Spinner(size: 14) } }
         }
-        .buttonStyle(.plain).accessibilityLabel(tile.help)
+        .buttonStyle(PressButtonStyle(depth: 0.08)).accessibilityLabel(tile.help)
         .disabled(busy)
         .modifier(BarTooltip(text: tile.title, hover: hover))
         .modifier(FocusRing(cornerRadius: min(appearance.cornerRadius, 17)))
@@ -764,7 +763,7 @@ private struct ThemeSwitch: View {
                 .animation(reduceMotion ? nil : .snappy(duration: 0.15), value: isOn)
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle(depth: 0.08))
         .accessibilityLabel(label).accessibilityValue(isOn ? "On" : "Off").accessibilityAddTraits(.isToggle)
         .modifier(FocusRing { FocusRingShape(shape: Capsule()) })
     }
@@ -787,9 +786,10 @@ private struct Segment: View {
                 .background(RoundedRectangle(cornerRadius: max(radius, 0))
                     .fill(selected ? appearance.accent.opacity(0.22) : appearance.foreground.opacity(hovered ? 0.08 : 0)))
                 .overlay { if selected { RoundedRectangle(cornerRadius: max(radius, 0)).pixelBorder(appearance.accent.opacity(0.6)) } }
+                .hoverFade(hovered)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle())
         .onHover { hovered = $0 }
         .accessibilityLabel(label).accessibilityAddTraits(selected ? .isSelected : [])
         .modifier(FocusRing(cornerRadius: max(radius, 0)))
@@ -805,7 +805,6 @@ private struct NetworkRow: View {
     let radius: Double
     let appearance: WidgetAppearance
     let select: () -> Void
-    @State private var hovered = false
 
     var body: some View {
         if current {
@@ -813,11 +812,10 @@ private struct NetworkRow: View {
         } else {
             Button(action: select) {
                 row
-                    .background { if hovered { RoundedRectangle(cornerRadius: radius).fill(appearance.foreground.opacity(0.1)) } }
+                    .hoverFill(appearance.foreground.opacity(0.1), in: RoundedRectangle(cornerRadius: radius))
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .onHover { hovered = $0 }
+            .buttonStyle(PressButtonStyle(depth: 0.02))
             .accessibilityLabel(network.ssid)
             .accessibilityValue(network.secure ? "Secured" : "")
             .modifier(FocusRing(cornerRadius: radius))
@@ -855,7 +853,7 @@ private struct AccentButton: View {
                 .background(appearance.accent, in: RoundedRectangle(cornerRadius: min(appearance.cornerRadius, 6)))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle())
         .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
     }
 }

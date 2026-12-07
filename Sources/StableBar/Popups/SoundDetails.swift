@@ -11,7 +11,6 @@ struct SoundDetails: View {
     private let mixer = AudioMixer.shared
     @State private var showsOutputs = false
     @State private var showsInputs = false
-    @State private var hoversTrack = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -138,12 +137,11 @@ struct SoundDetails: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(4)
-                .background(RoundedRectangle(cornerRadius: cardRadius).fill(appearance.foreground.opacity(hoversTrack ? 0.08 : 0)))
+                .hoverFill(appearance.foreground.opacity(0.08), in: RoundedRectangle(cornerRadius: cardRadius))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressButtonStyle(depth: 0.02))
             .padding(-4)
-            .onHover { hoversTrack = $0 }
             .help("Open the playing app")
             .modifier(FocusRing(cornerRadius: cardRadius))
             HStack(spacing: 2) {
@@ -382,7 +380,7 @@ struct RoundButton: View {
 
     var body: some View {
         Button(action: action) { RoundFace(symbol: symbol, active: active, size: size, iconRotation: iconRotation, appearance: appearance) }
-            .buttonStyle(.plain).help(label).accessibilityLabel(label)
+            .buttonStyle(PressButtonStyle(depth: 0.08)).help(label).accessibilityLabel(label)
             .modifier(FocusRing(cornerRadius: min(appearance.cornerRadius, 14)))
     }
 }
@@ -408,10 +406,10 @@ struct ReplayButton: View {
             .padding(.horizontal, 9)
             .frame(height: 24)
             .background(shape.fill(ready ? appearance.accent : appearance.foreground.opacity(0.08)))
-            .overlay { if ready, hovered { shape.fill(appearance.accentText.opacity(0.15)) } }
+            .overlay { shape.fill(appearance.accentText.opacity(ready && hovered ? 0.15 : 0)).hoverFade(hovered) }
             .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle())
         .allowsHitTesting(ready)
         .onHover { hovered = $0 }
         .help(ready ? "Play the last \(seconds) seconds of \(appName) again" : "Nothing kept yet")
@@ -455,7 +453,6 @@ private struct MediaButton: View {
     let label: String
     let size: Double
     let appearance: WidgetAppearance
-    @State private var hovered = false
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
@@ -464,12 +461,11 @@ private struct MediaButton: View {
         } label: {
             Image(systemName: symbol).font(.system(size: size)).opacity(isEnabled ? 1 : 0.3)
                 .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: min(appearance.cornerRadius, 15))
-                    .fill(appearance.foreground.opacity(hovered && isEnabled ? 0.1 : 0)))
+                .hoverFill(appearance.foreground.opacity(0.1), in: RoundedRectangle(cornerRadius: min(appearance.cornerRadius, 15)),
+                           enabled: isEnabled)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).help(label).accessibilityLabel(label)
-        .onHover { hovered = $0 }
+        .buttonStyle(PressButtonStyle(depth: 0.08)).help(label).accessibilityLabel(label)
         .modifier(FocusRing(cornerRadius: min(appearance.cornerRadius, 15)))
     }
 }
@@ -486,7 +482,7 @@ struct SoundLink: View {
             Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(appearance.accent).underline(hovered)
                 .padding(.vertical, 2).padding(.horizontal, 4).contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressButtonStyle())
         .onHover { hovered = $0 }
         .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
     }
@@ -500,7 +496,6 @@ struct SoundDeviceRow: View {
     let radius: Double
     let appearance: WidgetAppearance
     let select: () -> Void
-    @State private var hovered = false
 
     var body: some View {
         Button(action: select) {
@@ -512,11 +507,10 @@ struct SoundDeviceRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 6).padding(.vertical, 5)
-            .background { if hovered { RoundedRectangle(cornerRadius: radius).fill(appearance.foreground.opacity(0.1)) } }
+            .hoverFill(appearance.foreground.opacity(0.1), in: RoundedRectangle(cornerRadius: radius))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
+        .buttonStyle(PressButtonStyle(depth: 0.02))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .modifier(FocusRing(cornerRadius: radius))
     }
