@@ -76,9 +76,17 @@ enum MenuCommands {
         }
     }
 
-    /// The shortcut as one line of text, such as ⇧⌘E.
+    /// The shortcut as one line of text, such as ⇧⌘E, with fn as 🌐 as macOS menus show it.
     static func text(_ shortcut: MenuShortcut) -> String {
-        (shortcut.function ? "fn " : "") + shortcut.modifiers + shortcut.key
+        (shortcut.function ? "🌐" : "") + shortcut.modifiers + shortcut.key
+    }
+
+    /// The badges the palette draws for a shortcut's text: one for each modifier, then one for the key, which can be a
+    /// word such as F5 or Space.
+    static func badges(_ text: String) -> [String] {
+        let modifiers = text.prefix { "🌐⌃⌥⇧⌘".contains($0) }
+        let key = text.dropFirst(modifiers.count)
+        return modifiers.map(String.init) + (key.isEmpty ? [] : [String(key)])
     }
 
     /// The item at `path`, such as File › Export…, ignoring case and whether an ellipsis is one character or three.

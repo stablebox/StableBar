@@ -53,14 +53,16 @@ struct RankedPaletteCommand: Equatable, Sendable {
 enum PaletteRanking {
     /// The commands that match `query`, best first, at most `limit`: a match in the title counts most, then in the
     /// menu path, keywords and subtitle; recently run commands rise and disabled ones sink. Without a query, the recent
-    /// ones come first and the rest keep their order.
+    /// ones come first and the rest keep their order, with the disabled ones after them all.
     static func rank(_ commands: [PaletteCommand], query: String, recents: [String], limit: Int) -> [RankedPaletteCommand] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let recency = Dictionary(recents.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
         guard !trimmed.isEmpty else {
             let recent = commands.filter { recency[$0.id] != nil }.sorted { recency[$0.id]! < recency[$1.id]! }
             let rest = commands.filter { recency[$0.id] == nil }
-            return (recent + rest).prefix(limit).map { RankedPaletteCommand(command: $0, score: 0, titleMatches: []) }
+            let listed = recent + rest
+            return (listed.filter(\.isEnabled) + listed.filter { !$0.isEnabled }).prefix(limit)
+                .map { RankedPaletteCommand(command: $0, score: 0, titleMatches: []) }
         }
         var ranked: [(RankedPaletteCommand, Int)] = []
         for (order, command) in commands.enumerated() {

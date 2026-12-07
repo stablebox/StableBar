@@ -161,10 +161,10 @@ struct CommandPaletteView: View {
     }
 
     private func shortcutBadges(_ shortcut: String) -> some View {
-        let parts = shortcut.map(String.init)
+        let parts = MenuCommands.badges(shortcut)
         return HStack(spacing: 3) {
             ForEach(Array(parts.enumerated()), id: \.offset) { _, glyph in
-                Text(glyph)
+                Group { if glyph == "🌐" { Image(systemName: "globe").imageScale(.small) } else { Text(glyph) } }
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.secondary)
                     .frame(minWidth: 19, minHeight: 19)

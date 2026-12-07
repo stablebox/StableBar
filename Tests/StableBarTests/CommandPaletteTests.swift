@@ -37,6 +37,10 @@ import Testing
     #expect(FuzzyMatcher.wordStarts(Array("aB1")) == [true, true, false])
 }
 
+@Test func aRunLaterInTheTitleBeatsABrokenEarlierOne() throws {
+    #expect(try #require(FuzzyMatcher.match("abc", in: "xab yabc")).indices == [5, 6, 7])
+}
+
 // MARK: Ranking
 
 private func command(_ id: String, _ title: String, kind: PaletteCommand.Kind = .menu, path: [String] = [], subtitle: String? = nil,
@@ -76,6 +80,21 @@ private let sample = [
 @Test func withoutAQueryRecentCommandsComeFirstAndTheLimitHolds() {
     let ranked = PaletteRanking.rank(sample, query: "", recents: ["quit", "dark"], limit: 3)
     #expect(ranked.map(\.command.id) == ["quit", "dark", "export"])
+}
+
+@Test func withoutAQueryDisabledCommandsComeAfterTheOthers() {
+    let printFirst = [sample[4]] + sample.dropLast()
+    #expect(PaletteRanking.rank(printFirst, query: "", recents: [], limit: 2).map(\.command.id) == ["export", "explode"])
+    #expect(PaletteRanking.rank(sample, query: "", recents: ["print", "quit"], limit: 10).map(\.command.id)
+        == ["quit", "export", "explode", "dark", "print"])
+}
+
+@Test func aShortcutsBadgesShowFnAsTheGlobeAndKeepItsKeyWhole() throws {
+    let fill = try #require(MenuShortcut(character: "F", virtualKey: nil, glyph: nil, modifiers: 28))
+    #expect(MenuCommands.text(fill) == "🌐⌃F")
+    #expect(MenuCommands.badges("🌐⌃F") == ["🌐", "⌃", "F"])
+    #expect(MenuCommands.badges("⇧⌘F5") == ["⇧", "⌘", "F5"])
+    #expect(MenuCommands.badges("⌘Space") == ["⌘", "Space"])
 }
 
 // MARK: Palette state machine

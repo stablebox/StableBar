@@ -18,9 +18,11 @@ enum FuzzyMatcher {
         let lower = characters.map { $0.lowercased() }
         guard wanted.count <= lower.count else { return nil }
         let starts = wordStarts(characters)
-        // Each way of placing the characters can win: at word starts, in runs, or as early as they come.
-        return Placement.allCases.compactMap { indices(of: wanted, in: lower, starts: starts, placement: $0) }
-            .map { Match(score: score($0, typed: Array(typed), characters: characters, starts: starts), indices: $0) }
+        // Each way of placing the characters can win: at word starts, as early as they come, or in runs from any place
+        // the first one appears.
+        let placements = Placement.allCases.compactMap { indices(of: wanted, in: lower, starts: starts, placement: $0) }
+            + runs(of: wanted, in: lower)
+        return placements.map { Match(score: score($0, typed: Array(typed), characters: characters, starts: starts), indices: $0) }
             .max { $0.score < $1.score }
     }
 
@@ -36,7 +38,21 @@ enum FuzzyMatcher {
     }
 
     private enum Placement: CaseIterable {
-        case wordStarts, runs, earliest
+        case wordStarts, earliest
+    }
+
+    /// For each place the first character appears, the placement from there that takes the next character right after
+    /// the last whenever it can, so a run later in the title isn't missed for an earlier, broken one.
+    private static func runs(of wanted: [String], in lower: [String]) -> [[Int]] {
+        lower.indices.filter { lower[$0] == wanted[0] }.compactMap { first in
+            var found = [first]
+            for character in wanted.dropFirst() {
+                let next = found[found.count - 1] + 1
+                guard next < lower.count, let index = lower[next...].firstIndex(of: character) else { return nil }
+                found.append(index)
+            }
+            return found
+        }
     }
 
     private static func indices(of wanted: [String], in lower: [String], starts: [Bool], placement: Placement) -> [Int]? {
@@ -45,11 +61,7 @@ enum FuzzyMatcher {
         for (position, character) in wanted.enumerated() {
             guard var index = lower[from...].firstIndex(of: character) else { return nil }
             // A later word start is taken only when the rest still matches after it.
-            let jumps = switch placement {
-            case .wordStarts: true
-            case .runs: found.last.map { $0 + 1 != index } ?? true
-            case .earliest: false
-            }
+            let jumps = placement == .wordStarts
             if jumps, !starts[index],
                let start = lower.indices[index...].first(where: { starts[$0] && lower[$0] == character }),
                follows(Array(wanted[(position + 1)...]), in: lower, from: start + 1) {
