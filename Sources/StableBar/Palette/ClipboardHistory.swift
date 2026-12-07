@@ -120,7 +120,12 @@ final class ClipboardHistory {
         expire()
         let pasteboard = NSPasteboard.general
         let change = pasteboard.changeCount
-        guard change != lastChange else { return }
+        guard change != lastChange else {
+            if machine.mode == .needsAccess, Self.access == .allowed {
+                perform(machine.handle(.allowed(pasteboard.types?.map(\.rawValue) ?? [])))
+            }
+            return
+        }
         lastChange = change
         guard change != ownChange else { return }
         let front = NSWorkspace.shared.frontmostApplication

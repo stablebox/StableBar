@@ -3,7 +3,7 @@ import Foundation
 /// The clipboard history: the text and images copied lately, newest first, kept in memory only. It leaves out what
 /// password managers mark as secret, what's copied while macOS's secure input is on and what the ignored apps copy, and
 /// forgets everything when its owner clears it, such as when the screen locks. While macOS asks before each read, it
-/// reads nothing until StableBar may paste from other apps. Its owner, `ClipboardHistory`, watches the clipboard, reads
+/// reads nothing until StableBar may paste from other apps, then reads the copy it couldn't. Its owner, `ClipboardHistory`, watches the clipboard, reads
 /// a copy when told to and pastes the entry chosen.
 struct ClipboardHistoryStateMachine: StateMachine, Equatable {
     enum Mode: Equatable, Sendable {
@@ -58,6 +58,8 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
     enum Event: Equatable {
         case configure(ClipboardHistoryConfiguration)
         case changed(Copy)
+        /// macOS lets StableBar read again while the clipboard holds the copy it couldn't read, which has these types.
+        case allowed([String])
         /// The text of the copy last reported, once read; nil when the clipboard holds none.
         case read(String?, at: Date)
         /// The image `readImage` asked for; nil when it can't be read.
@@ -109,6 +111,8 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
     /// The copy waiting to be read, and its text once read while its image is read.
     private var pending: Copy?
     private var pendingText: String?
+    /// The copy macOS didn't let StableBar read, read once it does.
+    private var waiting: Copy?
     private var nextID = 1
 
     init(largestImage: Int = 50 << 20, mostPixels: Int = 64_000_000, imageBudget: Int = 256 << 20) {
@@ -127,6 +131,7 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
                 mode = .off
                 entries = []
                 pending = nil
+                waiting = nil
                 return [.watch(false)]
             }
             guard mode == .off else { return [] }
@@ -139,14 +144,25 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
             guard copy.access == .allowed else {
                 let asked = mode == .needsAccess
                 mode = .needsAccess
+                waiting = copy
                 return asked ? [] : [.askForAccess]
             }
             mode = .watching
+            waiting = nil
             guard !copy.secureInput, copy.types.allSatisfy({ !Self.secretTypes.contains($0) }),
                   copy.app.map({ !Self.passwordManagers.contains($0) && !configuration.ignoreApps.contains($0) }) ?? true
             else { return [] }
             pending = copy
             return [.read]
+        case let .allowed(types):
+            guard mode == .needsAccess else { return [] }
+            guard var copy = waiting else {
+                mode = .watching
+                return []
+            }
+            copy.types = types
+            copy.access = .allowed
+            return handle(.changed(copy))
         case let .read(text, date):
             guard mode == .watching, let copy = pending else { return [] }
             // An image wins over text that's only its address, as a browser's Copy Image adds, but not over real text,
@@ -185,6 +201,7 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
             entries = []
             pending = nil
             pendingText = nil
+            waiting = nil
             return []
         case let .expire(now):
             let oldest = oldest(at: now)

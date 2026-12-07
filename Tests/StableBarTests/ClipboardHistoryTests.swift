@@ -77,6 +77,23 @@ private func copy(_ text: String?, _ copy: History.Copy = .init(app: "com.apple.
     #expect(history.mode == .watching && history.entries.map(\.text) == ["back"])
 }
 
+@Test func theCopyMacOSWouldntLetItReadIsReadOnceItMay() {
+    var history = watching()
+    #expect(history.handle(.allowed(["public.utf8-plain-text"])).isEmpty)
+    _ = history.handle(.changed(.init(app: "com.apple.Notes", appName: "Notes", access: .asks)))
+    // Allowed with the clipboard unchanged, it reads the copy it waited on, as the app that made it.
+    #expect(history.handle(.allowed(["public.utf8-plain-text"])) == [.read])
+    #expect(history.mode == .watching)
+    _ = history.handle(.read("from before", at: .now))
+    #expect(history.entries.first?.text == "from before" && history.entries.first?.app == "com.apple.Notes")
+    // A copy marked secret stays out, and a cleared history forgets the copy it waited on.
+    _ = history.handle(.changed(.init(access: .denied)))
+    #expect(history.handle(.allowed(["org.nspasteboard.ConcealedType"])).isEmpty && history.mode == .watching)
+    _ = history.handle(.changed(.init(access: .asks)))
+    _ = history.handle(.clear)
+    #expect(history.handle(.allowed(["public.utf8-plain-text"])).isEmpty && history.mode == .watching)
+}
+
 @Test func choosingACopyPastesItAndMovesItToTheTop() {
     var history = watching()
     copy("one", into: &history)
