@@ -126,4 +126,57 @@ struct SpringTests {
         #expect(frame.rect == end)
         #expect(!frame.isMoving)
     }
+
+    private func settleCounter(_ frame: EdgeFrame) -> () -> Int {
+        var count = 0
+        frame.onSettle = { count += 1 }
+        return { count }
+    }
+
+    @Test func edgeFrameSettlesOnceAfterTo() {
+        let clock = SpringClock(manual: true)
+        let frame = EdgeFrame(clock: clock)
+        let settled = settleCounter(frame)
+        frame.to(CGRect(x: 0, y: 0, width: 300, height: 40), from: .zero)
+        clock.advance(0.05)
+        #expect(settled() == 0)
+        clock.advance(3)
+        #expect(settled() == 1)
+    }
+
+    @Test func edgeFrameSettlesOnceWhenRetargetedMidFlight() {
+        let clock = SpringClock(manual: true)
+        let frame = EdgeFrame(clock: clock)
+        let settled = settleCounter(frame)
+        frame.to(CGRect(x: 0, y: 0, width: 300, height: 40), from: .zero)
+        clock.advance(0.1)
+        frame.to(CGRect(x: 10, y: 0, width: 100, height: 80))
+        clock.advance(3)
+        #expect(settled() == 1)
+        #expect(frame.rect == CGRect(x: 10, y: 0, width: 100, height: 80))
+    }
+
+    @Test func edgeFrameSettlesOnceWhenMotionIsReduced() {
+        let clock = SpringClock(manual: true)
+        clock.reduceMotion = true
+        let frame = EdgeFrame(clock: clock)
+        let settled = settleCounter(frame)
+        frame.to(CGRect(x: 0, y: 0, width: 300, height: 40))
+        #expect(settled() == 1)
+        #expect(frame.rect == CGRect(x: 0, y: 0, width: 300, height: 40))
+    }
+
+    @Test func edgeFrameDoesNotSettleAfterJump() {
+        let clock = SpringClock(manual: true)
+        let frame = EdgeFrame(clock: clock)
+        let settled = settleCounter(frame)
+        frame.jump(CGRect(x: 0, y: 0, width: 50, height: 50))
+        clock.advance(1)
+        #expect(settled() == 0)
+        frame.to(CGRect(x: 0, y: 0, width: 300, height: 40))
+        clock.advance(0.05)
+        frame.jump(CGRect(x: 0, y: 0, width: 80, height: 80))
+        clock.advance(1)
+        #expect(settled() == 0)
+    }
 }
