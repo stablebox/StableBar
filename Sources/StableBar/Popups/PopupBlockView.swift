@@ -444,7 +444,7 @@ struct PopupBlockView: View {
                     context.runAction(action, ["VALUE": String($0)])
                 }
             } else {
-                PopupSlider(title: title, value: value, minimum: minimum, maximum: maximum, step: step) {
+                PopupSlider(title: title, value: value, minimum: minimum, maximum: maximum, step: step, appearance: appearance) {
                     context.runAction(action, ["VALUE": String($0)])
                 }
             }
@@ -453,11 +453,12 @@ struct PopupBlockView: View {
             filledSlider(title: title, value: value, minimum: minimum, maximum: maximum, step: step,
                          endStop: endStop, icon: icon, action: action, style: style, appearance: appearance)
         case let .toggle(title, source, action):
-            PopupToggle(title: title, value: fields[source] == "true" || fields[source] == "1" || context.values[source] == 1) {
+            PopupToggle(title: title, value: fields[source] == "true" || fields[source] == "1" || context.values[source] == 1,
+                        appearance: appearance) {
                 context.runAction(action, ["VALUE": $0 ? "true" : "false"])
             }
         case let .segmented(title, source, options, command):
-            PopupSegmented(title: title, value: fields[source] ?? options[0].value, options: options) {
+            PopupSegmented(title: title, value: fields[source] ?? options[0].value, options: options, appearance: appearance) {
                 context.runAction(.command(command), ["VALUE": $0])
             }
         case let .chooser(title, source, groupsSource, optionsSource, levelsSource, stars, command):

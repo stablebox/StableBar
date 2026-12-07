@@ -23,6 +23,8 @@ final class SliderMotion {
     @ObservationIgnored private var wall: (target: Double, rising: Bool)?
     /// Runs once when a flick first reaches the wall it was thrown at, with the spring's velocity there.
     @ObservationIgnored var onWall: ((Double) -> Void)?
+    /// Runs after every step of the spring, also while the pointer drags it.
+    @ObservationIgnored var onMove: (() -> Void)?
 
     init(epsilon: Double, clock: SpringClock) {
         self.clock = clock
@@ -114,6 +116,7 @@ final class SliderMotion {
     private func squashAmount(_ speed: Double) -> Double { min(abs(speed) / 4000, 0.18) * clock.feel.stretch }
 
     private func update() {
+        onMove?()
         guard !dragging else { return }
         let amount = squashAmount(spring.velocity)
         if amount != squash.value { squash.jump(amount) }

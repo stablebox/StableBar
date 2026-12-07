@@ -14,52 +14,23 @@ struct PopupSlider: View {
     let minimum: Double
     let maximum: Double
     let step: Double
+    let appearance: WidgetAppearance
     let onChange: (Double) -> Void
-    @State private var localValue: Double?
-    @State private var editing = false
-    @State private var labelWidth = 0.0
-
-    private var shown: Double { localValue ?? min(max(value, minimum), maximum) }
 
     var body: some View {
-        SteppedSlider(value: Binding(get: { shown }, set: { localValue = $0 }),
-                      in: minimum...maximum, step: step) {
-            Text(title).onGeometryChange(for: Double.self) { $0.size.width } action: { labelWidth = $0 }
-        } onEditingChanged: { editing in
-            self.editing = editing
-            if !editing, let localValue { onChange(localValue) }
-        }
-        .accessibilityLabel(title)
-        .modifier(FocusRing { [labelWidth, shown] in
-            // Around the knob, which macOS draws 20 by 16 points on a track that starts where the label ends.
-            GeometryReader { proxy in
-                FocusRingShape(shape: Capsule())
-                    .frame(width: 20, height: 16)
-                    .position(x: labelWidth + 10 + (shown - minimum) / (maximum - minimum) * (proxy.size.width - labelWidth - 20),
-                              y: proxy.size.height / 2)
-            }
-        })
-        .onChange(of: value) { if !editing { localValue = nil } }
-        .preference(key: ControlEditingPreference.self, value: editing)
+        PhysicalSteppedSlider(title: title, value: min(max(value, minimum), maximum), range: minimum...maximum, step: step,
+                              appearance: appearance, onChange: onChange)
     }
 }
 
 struct PopupToggle: View {
     let title: String
     let value: Bool
+    let appearance: WidgetAppearance
     let onChange: (Bool) -> Void
-    @State private var localValue: Bool?
 
     var body: some View {
-        Toggle(title, isOn: Binding(get: { localValue ?? value }, set: {
-            localValue = $0
-            onChange($0)
-        }))
-        .modifier(FocusRing {
-            // The checkbox is a square as tall as the toggle at its leading edge.
-            FocusRingShape(shape: RoundedRectangle(cornerRadius: 8)).aspectRatio(1, contentMode: .fit).frame(maxWidth: .infinity, alignment: .leading)
-        })
-        .onChange(of: value) { localValue = nil }
+        PhysicalCheckbox(title: title, isOn: value, appearance: appearance, onChange: onChange)
     }
 }
 
@@ -553,25 +524,11 @@ struct PopupSegmented: View {
     let title: String
     let value: String
     let options: [PopupControlOption]
+    let appearance: WidgetAppearance
     let onChange: (String) -> Void
-    @State private var localValue: String?
 
     var body: some View {
-        LabeledContent {
-            Picker(title, selection: Binding(get: { localValue ?? value }, set: {
-                localValue = $0
-                onChange($0)
-            })) {
-                ForEach(options, id: \.value) { option in Text(option.title).tag(option.value) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .accessibilityLabel(title)
-            .modifier(FocusRing { FocusRingShape(shape: RoundedRectangle(cornerRadius: 11)) })
-        } label: {
-            Text(title).accessibilityHidden(true)
-        }
-        .onChange(of: value) { localValue = nil }
+        PhysicalSegmented(title: title, options: options, selection: value, appearance: appearance, onChange: onChange)
     }
 }
 
