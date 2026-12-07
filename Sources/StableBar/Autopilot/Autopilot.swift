@@ -11,12 +11,14 @@ final class Autopilot {
     private(set) var machine = AutopilotStateMachine()
     private(set) var configuration = AutopilotConfiguration()
     @ObservationIgnored private lazy var sensors = AutopilotSensors { [weak self] in self?.sense() }
-    /// The last command a reflex runs, which the next waits for.
-    @ObservationIgnored private var commandsTail: Task<Void, Never>?
+    /// The reflexes' commands, each waiting for the one before.
+    let commands = AutopilotWork()
+    /// Finder's desktop-icons toggles, so a quick restore waits for Finder's relaunch instead of being dropped.
+    let desktopIcons = AutopilotWork()
+    /// Pausing and playing music, so a quick restore decides once the pause has gone out.
+    let media = AutopilotWork()
     /// Deferred profile refresh so `.setProfiles` never re-enters `perform` or loops synchronously on `configure`.
     @ObservationIgnored private var profileRefreshTask: Task<Void, Never>?
-    /// The last desktop-icons toggle task, so a quick restore waits for Finder's relaunch instead of being dropped.
-    @ObservationIgnored private var desktopIconsTask: Task<Void, Never>?
     /// Call apps from the configuration without Autopilot profile overrides, preventing profile-reload trigger cycles.
     @ObservationIgnored private var baseCallApps: [String] = DuckingRule.callApps
     /// Guards against synchronous reentry while performing effects.
@@ -27,11 +29,18 @@ final class Autopilot {
     /// The profiles the running reflexes use, which the bar applies on top of those whose conditions match.
     var profiles: [String] { machine.profiles }
     var screenSharing: Bool { machine.facts.screenSharing }
-    var hasActiveChanges: Bool { !machine.applied.isEmpty || !machine.running.isEmpty }
+    /// Whether a reflex changed the Mac, or a change or a restore is still under way, which StableBar waits for before
+    /// it quits.
+    var hasWork: Bool {
+        !machine.applied.isEmpty || !machine.running.isEmpty || ![commands, desktopIcons, media].allSatisfy(\.isIdle)
+    }
+    /// The longest StableBar waits for the reflexes' restores as it quits, so a command that hangs can't keep it open.
+    static let quitTimeout = Duration.seconds(30)
 
     func hides(_ widget: String) -> Bool { machine.hiddenWidgets.contains(widget) }
 
     func configure(_ configuration: AutopilotConfiguration, audio: AudioConfiguration) {
+        guard machine.mode != .stopped else { return }
         self.configuration = configuration
         let reflexes = configuration.enabled ? configuration.allReflexes : []
         // Only adopt new call apps when no Autopilot profile is active so a reflex profile can't change its own trigger.
@@ -55,13 +64,35 @@ final class Autopilot {
         }
     }
 
-    /// Ends all running reflexes and awaits their restores, called during orderly app termination.
+    /// Stops every reflex for good as StableBar quits, and waits until what they changed is put back.
     func stop() async {
         profileRefreshTask?.cancel()
         profileRefreshTask = nil
-        perform(machine.handle(.configure([], enabled: false)), announce: false)
-        await desktopIconsTask?.value
-        await commandsTail?.value
+        perform(machine.handle(.stop), announce: false)
+        for work in [commands, desktopIcons, media] { await work.finish() }
+    }
+
+    /// Stops every reflex as StableBar quits and calls `done` once what they changed is put back, or after `timeout`.
+    /// Returns false, without calling `done`, when there's nothing to put back.
+    func stopBeforeQuitting(timeout: Duration = quitTimeout, done: @escaping @MainActor () -> Void) -> Bool {
+        guard hasWork else { return false }
+        let finish: @MainActor () -> Void = {
+            var finished = false
+            return {
+                guard !finished else { return }
+                finished = true
+                done()
+            }
+        }()
+        Task {
+            await stop()
+            finish()
+        }
+        Task {
+            try? await Task.sleep(for: timeout)
+            finish()
+        }
+        return true
     }
 
     // MARK: The person's choices
@@ -135,6 +166,8 @@ final class Autopilot {
             case let .restore(actuator, snapshot, applied):
                 restore(actuator, snapshot: snapshot, applied: applied)
             case .setProfiles:
+                // The bar needn't change its profiles as StableBar quits.
+                guard machine.mode != .stopped else { break }
                 // Defer profile reload off the current `perform` stack so `Autopilot.configure` cannot re-enter.
                 profileRefreshTask?.cancel()
                 profileRefreshTask = Task { @MainActor [weak self] in
@@ -182,7 +215,9 @@ final class Autopilot {
         case .shelfMask: return DropShelfStore.shared.isMasked ? .on : nil
         case .audioOutput: return (try? AudioMonitor.defaultDevice(input: false)).map { .text(String($0)) }
         case .brightness: return builtInDisplay.map { .number($0.level) }
-        case .tuckDocked: return nil
+        case .tuckDocked:
+            let out = DockedApps.shared.listDockedApps().filter(\.revealed).map(\.id)
+            return out.isEmpty ? .on : .ids(out)
         }
     }
 
@@ -195,8 +230,8 @@ final class Autopilot {
         let changes = snapshot == nil
         switch (actuator, value) {
         case (.pauseMedia, _):
-            if case .text = snapshot {
-                Task { try? await NowPlaying.sendPause() }
+            if case let .text(app) = snapshot {
+                media.enqueue { try? await NowPlaying.setPlaying(false, app: app) }
             }
         case (.ducking, _): AudioMixer.shared.setDuckingOverride(.duck)
         case let (.mute(app), _):
@@ -237,9 +272,12 @@ final class Autopilot {
         let changed = snapshot == nil
         switch actuator {
         case .pauseMedia:
-            if case let .text(pausedApp) = snapshot, playingMedia.isEmpty,
-               !NSRunningApplication.runningApplications(withBundleIdentifier: pausedApp).isEmpty {
-                Task { try? await NowPlaying.sendPlay() }
+            guard case let .text(pausedApp) = snapshot else { break }
+            // Decided after the pause has gone out, and the mixer may still hear the paused app for a moment.
+            media.enqueue { [weak self] in
+                guard let self, playingMedia.allSatisfy({ $0 == pausedApp }),
+                      !NSRunningApplication.runningApplications(withBundleIdentifier: pausedApp).isEmpty else { return }
+                try? await NowPlaying.setPlaying(true, app: pausedApp)
             }
         case .ducking:
             if AudioMixer.shared.ducking.override == .duck {
@@ -263,7 +301,10 @@ final class Autopilot {
                 let prior: ContextualHUDStrip? = if case let .hud(before) = snapshot { before } else { nil }
                 ContextualHUD.shared.setOverride(prior)
             }
-        case .tuckDocked: break
+        case .tuckDocked:
+            // A slide started as StableBar quits wouldn't finish.
+            guard case let .ids(ids) = snapshot, machine.mode != .stopped else { break }
+            for id in ids where DockedApps.shared.machines[id]?.isOut == false { DockedApps.shared.reveal(id) }
         case .shelfMask: if changed { DropZone.shared.maskShelf(false) }
         case .audioOutput:
             guard case let .text(before) = snapshot, case let .text(name) = applied,
@@ -280,9 +321,7 @@ final class Autopilot {
     /// Serializes Finder's desktop-icons toggle so a quick restore waits for an in-flight relaunch instead of being
     /// dropped by `QuickToggles.toggle`.
     private func queueDesktopIcons(hidden: Bool) {
-        let previous = desktopIconsTask
-        desktopIconsTask = Task { @MainActor in
-            await previous?.value
+        desktopIcons.enqueue {
             QuickToggles.shared.readStates()
             let isHidden = QuickToggles.shared.states[.desktopIcons] == true
             guard isHidden != hidden else { return }
@@ -309,10 +348,32 @@ final class Autopilot {
     }
 
     private func run(_ command: String, reflex: String) {
-        let previous = commandsTail
-        commandsTail = Task {
-            await previous?.value
+        commands.enqueue {
             _ = try? await runCommand("/bin/sh", arguments: ["-c", command], timeout: 60, environment: ["STABLEBAR_REFLEX": reflex])
         }
+    }
+}
+
+/// Work Autopilot does on the Mac, one piece after another, which StableBar waits for before it quits.
+@MainActor
+final class AutopilotWork {
+    private var tail: Task<Void, Never>?
+    private var pending = 0
+
+    var isIdle: Bool { pending == 0 }
+
+    func enqueue(_ work: @escaping @MainActor () async -> Void) {
+        let previous = tail
+        pending += 1
+        tail = Task { @MainActor [weak self] in
+            await previous?.value
+            await work()
+            self?.pending -= 1
+        }
+    }
+
+    /// Waits for the work queued so far, and for any queued meanwhile.
+    func finish() async {
+        while !isIdle, let tail { await tail.value }
     }
 }

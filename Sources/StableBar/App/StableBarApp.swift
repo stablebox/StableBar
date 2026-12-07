@@ -702,25 +702,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.configurationStore.flushCustomization()
         DropShelfStore.shared.clear()
         QuitLog.recordQuit(pauses: store.widgetScripts.pauses, history: quitHistory)
-        if Autopilot.shared.hasActiveChanges {
-            let reply: @MainActor () -> Void = {
-                var replied = false
-                return {
-                    guard !replied else { return }
-                    replied = true
-                    sender.reply(toApplicationShouldTerminate: true)
-                }
-            }()
-            Task { @MainActor in
-                await Autopilot.shared.stop()
-                reply()
-            }
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(2))
-                reply()
-            }
-            return .terminateLater
-        }
+        if Autopilot.shared.stopBeforeQuitting(done: { sender.reply(toApplicationShouldTerminate: true) }) { return .terminateLater }
         return .terminateNow
     }
 

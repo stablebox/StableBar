@@ -186,6 +186,21 @@ private func decode(_ json: String) throws -> AutopilotConfiguration {
     #expect(autopilot.runningIDs == ["call"])
 }
 
+@Test func stoppingAsStableBarQuitsPutsEverythingBackAndRunsNothingAgain() {
+    let call = reflex("call", actions: AutopilotActions(keepAwake: true, profile: "call", revertCommand: "stop"))
+    var autopilot = machine([call], facts: inCall)
+    #expect(autopilot.handle(.stop) == [
+        .restore(.keepAwake, snapshot: nil, applied: .on), .run("stop", reflex: "call"), .setProfiles([]),
+        .reflexesChanged(started: [], stopped: ["call"]),
+    ])
+    #expect(autopilot.mode == .stopped)
+    #expect(autopilot.handle(.configure([call], enabled: true)).isEmpty)
+    #expect(autopilot.handle(.factsChanged(idle)).isEmpty)
+    #expect(autopilot.handle(.factsChanged(inCall)).isEmpty)
+    #expect(autopilot.handle(.setOverride("call", .on)).isEmpty)
+    #expect(autopilot.mode == .stopped && autopilot.runningIDs.isEmpty)
+}
+
 @Test func turningAutopilotOffOrRemovingAReflexPutsEverythingBack() {
     let call = reflex("call", actions: AutopilotActions(keepAwake: true, revertCommand: "stop"))
     var autopilot = machine([call], facts: inCall)
@@ -369,4 +384,62 @@ private func decode(_ json: String) throws -> AutopilotConfiguration {
     #expect(machine.snapshots[.brightness] == nil && machine.applied[.brightness] == nil)
     let end = machine.handle(.factsChanged(AutopilotFacts(screenSharing: false, onBattery: false)))
     #expect(!end.contains(where: { if case .restore(.brightness, _, _) = $0 { true } else { false } }))
+}
+
+// MARK: Quitting
+
+/// What the work under test did, in order.
+@MainActor
+private final class Log {
+    var entries: [String] = []
+}
+
+@MainActor @Test func workRunsInOrderAndFinishingWaitsForWorkQueuedMeanwhile() async throws {
+    let work = AutopilotWork()
+    let log = Log()
+    let release = AsyncStream.makeStream(of: Void.self)
+    work.enqueue {
+        for await _ in release.stream {}
+        log.entries.append("first")
+    }
+    work.enqueue { log.entries.append("second") }
+    #expect(!work.isIdle)
+    Task {
+        await work.finish()
+        log.entries.append("finished")
+    }
+    for _ in 0..<20 { await Task.yield() }
+    #expect(log.entries.isEmpty)
+    work.enqueue { log.entries.append("third") }
+    release.continuation.finish()
+    try await awaitCondition { log.entries.count == 4 }
+    #expect(log.entries == ["first", "second", "third", "finished"])
+    #expect(work.isIdle)
+}
+
+@MainActor @Test func quittingWaitsForTheRestoresUnderWay() async throws {
+    let autopilot = Autopilot()
+    let log = Log()
+    #expect(!autopilot.stopBeforeQuitting { log.entries.append("quit") })
+    let release = AsyncStream.makeStream(of: Void.self)
+    autopilot.commands.enqueue {
+        for await _ in release.stream {}
+        log.entries.append("revert")
+    }
+    #expect(autopilot.hasWork)
+    #expect(autopilot.stopBeforeQuitting(timeout: .seconds(3600)) { log.entries.append("quit") })
+    for _ in 0..<20 { await Task.yield() }
+    #expect(log.entries.isEmpty)
+    release.continuation.finish()
+    try await awaitCondition { log.entries == ["revert", "quit"] }
+}
+
+@MainActor @Test func aRestoreThatHangsDoesNotKeepStableBarOpen() async throws {
+    let autopilot = Autopilot()
+    let log = Log()
+    let release = AsyncStream.makeStream(of: Void.self)
+    defer { release.continuation.finish() }
+    autopilot.commands.enqueue { for await _ in release.stream {} }
+    #expect(autopilot.stopBeforeQuitting(timeout: .zero) { log.entries.append("quit") })
+    try await awaitCondition { log.entries == ["quit"] }
 }

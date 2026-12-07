@@ -8,7 +8,7 @@ use DynaLoader;
 
 $| = 1;
 my ($library, $mode) = @ARGV;
-die "usage: now-playing.pl LIBRARY watch | send COMMAND\n" unless defined $library && defined $mode;
+die "usage: now-playing.pl LIBRARY watch | send COMMAND [APP]\n" unless defined $library && defined $mode;
 my $handle = DynaLoader::dl_load_file($library, 0) or die DynaLoader::dl_error() . "\n";
 my $entry = DynaLoader::dl_find_symbol($handle, "stablebar_now_playing_$mode") or die DynaLoader::dl_error() . "\n";
 DynaLoader::dl_install_xsub("main::run", $entry);

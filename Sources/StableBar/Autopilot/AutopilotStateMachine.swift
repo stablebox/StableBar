@@ -30,6 +30,8 @@ enum AutopilotValue: Equatable, Sendable {
     case rewind(clears: Bool)
     case number(Double)
     case text(String)
+    /// The docked apps that were out, by id.
+    case ids([String])
     case hud(ContextualHUDStrip)
 }
 
@@ -42,6 +44,8 @@ struct AutopilotStateMachine: StateMachine, Equatable {
         /// Autopilot is turned off or has no reflexes: nothing runs and nothing is changed.
         case off
         case on
+        /// StableBar quits: every reflex has stopped, and none runs again.
+        case stopped
     }
 
     /// The person's choice for a reflex, over its triggers.
@@ -60,6 +64,8 @@ struct AutopilotStateMachine: StateMachine, Equatable {
         case captured(AutopilotActuator, AutopilotValue?)
         /// The person changed the actuator since Autopilot set it, so Autopilot yields it and drops its snapshot.
         case yielded(AutopilotActuator)
+        /// StableBar quits: stops every reflex for good.
+        case stop
     }
 
     enum Effect: Equatable, Sendable {
@@ -94,7 +100,7 @@ struct AutopilotStateMachine: StateMachine, Equatable {
         switch event {
         case let .configure(reflexes, enabled):
             self.reflexes = reflexes
-            mode = enabled && !reflexes.isEmpty ? .on : .off
+            if mode != .stopped { mode = enabled && !reflexes.isEmpty ? .on : .off }
             overrides = overrides.filter { id, _ in reflexes.contains { $0.id == id } }
             holding = Set(reflexes.filter { $0.when.matches(facts, match: $0.match) }.map(\.id))
         case let .factsChanged(facts):
@@ -122,6 +128,9 @@ struct AutopilotStateMachine: StateMachine, Equatable {
             applied[actuator] = nil
             snapshots[actuator] = nil
             return []
+        case .stop:
+            mode = .stopped
+            overrides = [:]
         }
         return reconcile()
     }
