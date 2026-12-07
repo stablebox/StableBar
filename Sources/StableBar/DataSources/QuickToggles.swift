@@ -256,8 +256,11 @@ final class QuickToggles {
         case .emptyTrash:
             run(tile) { try await Self.tell("Finder", "empty trash") }
         case .ejectDisks:
-            let volumes = ejectable
-            run(tile) { try await Self.ejectDrives(of: volumes, with: .live) }
+            // Read now: the command palette presses it without the panel, which reads them while it's open.
+            run(tile) {
+                let volumes = try await BlockingWork.run { try SystemVolumes().read() }.others.filter(\.ejectable)
+                try await Self.ejectDrives(of: volumes, with: .live)
+            }
         default:
             break
         }

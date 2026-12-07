@@ -1,5 +1,6 @@
 import Foundation
 @testable import StableBar
+import SwiftUI
 import Testing
 
 // MARK: Fuzzy matching
@@ -447,6 +448,27 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
     let document = ConfigurationValue.object(["widgets": .array([.object(properties)])])
     let configuration = try JSONDecoder().decode(Configuration.self, from: JSONEncoder().encode(document))
     #expect(configuration.widgets[0].content == .contextualHUD)
+}
+
+/// The Store and theme cards draw a package's or theme's widgets with sample content, the HUD's too.
+@MainActor @Test func aContextualHUDHasASampleForPreviews() throws {
+    let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"{"widgets":[{"id":"hud","type":"contextualHUD","position":"right"}]}"#.utf8))
+    let renderer = ImageRenderer(content: WidgetSampleContent(widget: configuration.widgets[0], inheritedStyle: WidgetStyle()))
+    #expect(renderer.cgImage != nil)
+}
+
+@MainActor @Test func hudButtonsDoNothingWhileTheBarIsEdited() throws {
+    let fixture = try ThemeGalleryFixture(#"{"widgets":[{"id":"hud","type":"contextualHUD","position":"right"}]}"#)
+    defer { fixture.close() }
+    let store = try fixture.store()
+    defer { store.stop() }
+    let hud = ContextualHUD()
+    hud.store = store
+    #expect(hud.runsButtons)
+    store.barEditing.begin()
+    #expect(!hud.runsButtons)
+    store.barEditing.end()
+    #expect(hud.runsButtons)
 }
 
 @Test func theCommandLineOpensThePaletteAndSetsTheHUD() throws {

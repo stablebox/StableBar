@@ -82,20 +82,28 @@ final class ContextualHUD {
     }
 
     private func watchPrivacy(_ watches: Bool) {
-        guard watches != (microphone != nil) else {
-            if watches { readPrivacy() }
+        guard watches else {
+            microphone?.stop()
+            camera?.stop()
+            microphone = nil
+            camera = nil
             return
         }
-        microphone?.stop()
-        camera?.stop()
-        microphone = nil
-        camera = nil
-        guard watches else { return }
-        let microphone = AudioMonitor(input: true), camera = CameraMonitor()
-        try? microphone.start { MainActor.assumeIsolated { ContextualHUD.shared.readPrivacy() } }
-        try? camera.start { MainActor.assumeIsolated { ContextualHUD.shared.readPrivacy() } }
-        self.microphone = microphone
-        self.camera = camera
+        // A monitor is kept only once it started, so one that couldn't is tried again the next time a strip shows.
+        if microphone == nil {
+            let monitor = AudioMonitor(input: true)
+            do {
+                try monitor.start { MainActor.assumeIsolated { ContextualHUD.shared.readPrivacy() } }
+                microphone = monitor
+            } catch { monitor.stop() }
+        }
+        if camera == nil {
+            let monitor = CameraMonitor()
+            do {
+                try monitor.start { MainActor.assumeIsolated { ContextualHUD.shared.readPrivacy() } }
+                camera = monitor
+            } catch { monitor.stop() }
+        }
         readPrivacy()
     }
 
@@ -113,7 +121,11 @@ final class ContextualHUD {
     /// The app's mixer id, its bundle identifier.
     private var appID: String? { frontApp?.bundleIdentifier }
 
+    /// Whether the buttons act: not while the bar is being edited, as other widgets' actions don't.
+    var runsButtons: Bool { store?.barEditing.allowsWidgetActions == true }
+
     func run(_ item: ContextualHUDItem, widget: WidgetConfiguration) {
+        guard runsButtons else { return }
         let mixer = AudioMixer.shared
         switch item {
         case .builtIn(.privacy), .builtIn(.onAir): break
