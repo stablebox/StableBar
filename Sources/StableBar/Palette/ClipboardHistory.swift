@@ -29,6 +29,8 @@ final class ClipboardHistory {
     func configure(_ configuration: ClipboardHistoryConfiguration) { perform(machine.handle(.configure(configuration))) }
     func clear() {
         thumbnails = [:]
+        // A copy made before, such as just before the screen locked, isn't kept once the poll sees it.
+        lastChange = NSPasteboard.general.changeCount
         perform(machine.handle(.clear))
     }
     /// Forgets the entries older than the configuration keeps them, checked on every poll.
