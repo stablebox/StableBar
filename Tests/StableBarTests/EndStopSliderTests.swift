@@ -226,6 +226,25 @@ private struct HostedSliderView: View {
     #expect(model.bend == 0)
 }
 
+@Test @MainActor func pressedAgainWhileItSpringsBackTheHairlineCarriesOn() {
+    let clock = SpringClock(manual: true)
+    let model = EndStopSliderModel(clock: clock)
+    var stop = EndStopSliderTrack.Stop.value(135)
+    model.place(minutes.center(of: stop))
+    drag(model, clock, &stop, along: [60])
+    clock.advance(1)
+    drag(model, clock, &stop, along: [83])
+    _ = model.release(track: minutes, from: stop)
+    model.drag(track: minutes, x: 20, from: stop, to: minutes.stop(at: 20, from: stop))
+    clock.advance(0.02)
+    let returning = model.bend
+    #expect(returning > 0)
+    model.drag(track: minutes, x: 83, from: stop, to: minutes.stop(at: 83, from: stop))
+    #expect(model.bend == returning, "Pressed again from afar, it doesn't snap straight")
+    clock.advance(1)
+    #expect(model.bend > 0 && abs(model.knob.value - (minutes.notchCenter - minutes.knobWidth / 2 + model.bend)) < 1e-6)
+}
+
 @Test @MainActor func aFlickLeavesTheKnobOnAStepAndFlingsItOffTheStart() {
     let clock = SpringClock(manual: true)
     let model = EndStopSliderModel(clock: clock)

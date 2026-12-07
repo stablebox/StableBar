@@ -380,18 +380,18 @@ final class NotchHairline {
     }
 
     /// How far it's bowed with what presses it at `position`, which bows it only once it gets there: a knob or fill
-    /// still gliding over to the pointer doesn't yet.
+    /// still gliding over to the pointer doesn't yet, and the hairline goes on springing back until it does.
     func bend(at position: Double) -> Double {
         guard let press else { return spring.value }
         let reached = position - (press.target - press.bend)
-        return press.bend > 0 ? min(press.bend, max(reached, 0)) : max(press.bend, min(reached, 0))
+        return press.bend > 0 ? max(min(press.bend, max(reached, 0)), spring.value)
+            : min(max(press.bend, min(reached, 0)), spring.value)
     }
 
     /// Pressed by a knob or fill headed for `target`, which bows it by `bend` there, now at `position`. A bend of 0
     /// lets go.
     func press(bend: Double, target: Double, at position: Double) {
         guard bend != 0 else { return letGo(at: position) }
-        if press == nil { spring.jump(0) }
         press = (target, bend)
     }
 
