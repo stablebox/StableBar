@@ -139,3 +139,107 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
     #expect(SliderDetent.stretch(pull: 1) == 4 && SliderDetent.stretch(pull: -1) == -4)
     #expect(SliderDetent.stretch(pull: 0.5) > 2, "It eases out: half the pull gives more than half the stretch.")
 }
+
+@Test func overdragResistsPastEitherEnd() {
+    #expect(bar.overdrag(at: 100) == 0)
+    #expect(bar.overdrag(at: 288 - 20) == 0, "The cap's center at the end is the limit")
+    #expect(bar.overdrag(at: 288 + 200) < 16)
+    #expect(bar.overdrag(at: -200) > -16)
+    #expect(bar.overdrag(at: 288 + 200) > 0 && bar.overdrag(at: -200) < 0)
+    let pulls = [10.0, 40, 100, 400].map { bar.overdrag(at: 268 + $0) }
+    #expect(pulls == pulls.sorted() && Set(pulls).count == pulls.count, "It keeps growing, ever more slowly")
+}
+
+@Test func aFlickLandsWhereItsSpeedCarriesIt() {
+    let landing = bar.release(from: .value(0.5), velocity: 500)
+    #expect(landing.stop == .value(bar.stepped(0.5 + 500 * 0.16 / (288 - 40))))
+    #expect(!landing.hitsWall)
+    #expect(bar.release(from: .value(0.5), velocity: -500).stop == .value(bar.stepped(0.5 - 500 * 0.16 / (288 - 40))))
+}
+
+@Test func aHardFlickStopsAtTheWall() {
+    let up = bar.release(from: .value(0.5), velocity: 6000)
+    #expect(up.stop == .value(1) && up.hitsWall)
+    let down = bar.release(from: .value(0.5), velocity: -6000)
+    #expect(down.stop == .value(0) && down.hitsWall)
+}
+
+@Test func aFlickNeverReachesTheEndStop() {
+    let landing = minutes.release(from: .value(225), velocity: 9000)
+    #expect(landing.stop == .value(240))
+    #expect(landing.hitsWall)
+    #expect(minutes.release(from: .end, velocity: -9000).stop == .end, "Only a drag leaves the end stop")
+}
+
+@MainActor private func hand(_ model: FilledSliderModel, _ clock: SpringClock, along xs: [Double]) {
+    for x in xs {
+        model.drag(x: x, target: min(max(x + 20, 40), 288), transition: false)
+        clock.advance(0.02)
+    }
+}
+
+@Test @MainActor func theFillTracksThePointerWithoutLagAndSleepsWhenItLetsGo() {
+    let clock = SpringClock(manual: true)
+    let model = FilledSliderModel(clock: clock)
+    model.place(164)
+    model.drag(x: 144, target: 164, transition: false)
+    model.drag(x: 200, target: 220, transition: false)
+    clock.advance(1)
+    model.drag(x: 210, target: 230, transition: false)
+    model.drag(x: 220, target: 240, transition: false)
+    #expect(model.fill.value == 240, "A drag event moves the fill at once")
+    model.release(track: bar, from: .value(0.7), flick: false)
+    clock.advance(2)
+    #expect(!clock.isRunning)
+}
+
+@Test @MainActor func aFlickCarriesTheFillToTheWallAndItBumps() {
+    let clock = SpringClock(manual: true)
+    let model = FilledSliderModel(clock: clock)
+    model.place(164)
+    hand(model, clock, along: [144, 164, 184, 204, 224])
+    let landed = model.release(track: bar, from: .value(0.8), flick: true)
+    #expect(landed == .value(1))
+    var bumped = 0.0
+    for _ in 0..<120 {
+        clock.advance(1.0 / 60)
+        bumped = max(bumped, abs(model.bump.value))
+    }
+    #expect(bumped > 0 && bumped <= 4, "The fill compresses by at most 4 points")
+    #expect(abs(model.fill.value - 288) < 0.1)
+    #expect(!clock.isRunning)
+}
+
+@Test @MainActor func aSlowReleaseStaysWhereItLetGo() {
+    let clock = SpringClock(manual: true)
+    let model = FilledSliderModel(clock: clock)
+    model.place(164)
+    model.drag(x: 144, target: 164, transition: false)
+    clock.advance(0.5)
+    #expect(model.release(track: bar, from: .value(0.5), flick: true) == .value(0.5))
+}
+
+@Test @MainActor func pastTheEndTheFillStretchesAndSpringsBack() {
+    let clock = SpringClock(manual: true)
+    let model = FilledSliderModel(clock: clock)
+    model.place(288)
+    model.drag(x: 268, target: 288, transition: false)
+    clock.advance(0.5)
+    model.drag(x: 400, target: 288 + bar.overdrag(at: 400), transition: false)
+    #expect(model.fill.value > 288)
+    model.release(track: bar, from: .value(1), flick: false)
+    clock.advance(2)
+    #expect(abs(model.fill.value - 288) < 0.1)
+}
+
+@Test @MainActor func underReduceMotionTheFillJumpsWithNoStretchOrBump() {
+    let clock = SpringClock(manual: true)
+    clock.reduceMotion = true
+    let model = FilledSliderModel(clock: clock)
+    model.place(164)
+    hand(model, clock, along: [144, 164, 184, 204, 224])
+    #expect(model.squash.value == 0)
+    #expect(model.release(track: bar, from: .value(0.8), flick: true) == .value(1))
+    #expect(model.fill.value == 288 && model.bump.value == 0)
+    #expect(!clock.isRunning)
+}

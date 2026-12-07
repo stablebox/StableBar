@@ -1,0 +1,102 @@
+import Foundation
+import Observation
+
+/// What the popup sliders share: a spring that carries what the pointer let go of, and a squash that follows its speed.
+/// While the pointer drags, the spring jumps to it; it moves only for transitions the pointer doesn't drive directly.
+@Observable @MainActor
+final class SliderMotion {
+    let spring: Spring
+    let squash: Spring
+    @ObservationIgnored private(set) var dragging = false
+    /// Where the pointer last was, for projecting a flick from the finger rather than from a lagging spring.
+    @ObservationIgnored private(set) var pointerX = 0.0
+    @ObservationIgnored private var placed = false
+    @ObservationIgnored private var pointer: PointerVelocity
+    @ObservationIgnored private let clock: SpringClock
+    @ObservationIgnored private var idle: Int?
+    @ObservationIgnored private var wall: (target: Double, rising: Bool)?
+    /// Runs once when a flick first reaches the wall it was thrown at, with the spring's velocity there.
+    @ObservationIgnored var onWall: ((Double) -> Void)?
+
+    init(epsilon: Double, clock: SpringClock) {
+        self.clock = clock
+        spring = Spring(0, role: .snap, epsilon: epsilon, clock: clock)
+        squash = Spring(0, role: .press, epsilon: 0.002, clock: clock)
+        pointer = PointerVelocity(clock: clock)
+        spring.onUpdate = { [weak self] in self?.update() }
+        spring.onSettle = { [weak self] in self?.settle() }
+    }
+
+    /// Where the thing rests when nothing drags it: the first call puts it there, later ones glide.
+    func place(_ rest: Double) {
+        if !placed {
+            placed = true
+            spring.jump(rest)
+        } else if !dragging, spring.target != rest {
+            spring.role = .snap
+            spring.to(rest)
+        }
+    }
+
+    /// A drag event: `target` is where the thing belongs for this pointer. It jumps there, unless this is the first
+    /// event, a `transition` such as reaching the end stop, or the spring is still catching up with one.
+    func drag(x: Double, target: Double, transition: Bool) {
+        let starting = !dragging
+        if starting {
+            dragging = true
+            wall = nil
+            pointer.reset(x)
+        } else {
+            pointer.push(x)
+        }
+        pointerX = x
+        if starting || transition || (spring.isMoving && abs(spring.value - target) > 2) {
+            spring.role = .snap
+            spring.to(target)
+        } else {
+            spring.jump(target)
+        }
+        squash.to(squashAmount(pointer.value))
+        clock.cancel(idle)
+        idle = clock.after(0.07) { [weak self] in self?.squash.to(0) }
+    }
+
+    /// The pointer lets go: returns its velocity in points per second.
+    func end() -> Double {
+        dragging = false
+        clock.cancel(idle)
+        idle = nil
+        squash.to(0)
+        return pointer.value
+    }
+
+    /// A drag that was cancelled: whatever comes next moves the spring from where it is.
+    func cancel() { _ = end() }
+
+    /// Carries on from the pointer's speed toward `target`, thunking when it reaches the wall it's `thrown` at.
+    func fly(to target: Double, velocity: Double, thrown: Bool) {
+        wall = thrown ? (target, velocity > 0) : nil
+        spring.role = .snap
+        spring.to(target, velocity: abs(velocity) > 30 ? velocity : nil)
+    }
+
+    private func squashAmount(_ speed: Double) -> Double { min(abs(speed) / 4000, 0.18) * clock.feel.stretch }
+
+    private func update() {
+        guard !dragging else { return }
+        let amount = squashAmount(spring.velocity)
+        if amount != squash.value { squash.jump(amount) }
+        if let wall, wall.rising ? spring.value >= wall.target : spring.value <= wall.target {
+            let speed = spring.velocity
+            self.wall = nil
+            Haptic.thunk()
+            onWall?(speed)
+        }
+    }
+
+    private func settle() {
+        guard !dragging else { return }
+        wall = nil
+        if squash.value != 0 { squash.jump(0) }
+    }
+}

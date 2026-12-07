@@ -153,3 +153,69 @@ private struct HostedSliderView: View {
     _ = await poll { false } // Gives a stray `onEnded` its chance to send.
     #expect(slider.sent == [135], "A cancelled drag sends nothing")
 }
+
+@Test func theNotchBendsBeforeItPops() {
+    #expect(minutes.bend(at: 60) == 0)
+    #expect(minutes.bend(at: 70) == 0, "The knob's edge hasn't reached the hairline yet")
+    let pressed = [80.0, 82, 85].map { minutes.bend(at: $0) }
+    #expect(pressed[0] > 0 && pressed == pressed.sorted() && Set(pressed).count == 3, "It bows further as the knob presses")
+    #expect(minutes.stop(at: 85.9, from: .value(240)) == .value(240))
+    #expect(minutes.stop(at: 86, from: .value(240)) == .end, "Past the pop point the knob takes the end stop")
+    #expect(minutes.bend(at: 90, from: .end) == 0)
+    #expect(minutes.bend(at: 86, from: .end) < 0, "Leaving the end stop bows it the other way")
+}
+
+@MainActor private func drag(_ model: EndStopSliderModel, _ clock: SpringClock, _ stop: inout EndStopSliderTrack.Stop,
+                             along xs: [Double]) {
+    for x in xs {
+        let next = minutes.stop(at: x, from: stop)
+        model.drag(track: minutes, x: x, from: stop, to: next)
+        stop = next
+        clock.advance(0.02)
+    }
+}
+
+@Test @MainActor func theKnobFollowsThePointerAndBendsTheNotchBeforeItPops() {
+    let clock = SpringClock(manual: true)
+    let model = EndStopSliderModel(clock: clock)
+    var stop = EndStopSliderTrack.Stop.value(135)
+    model.place(minutes.center(of: stop))
+    drag(model, clock, &stop, along: [60])
+    clock.advance(1)
+    drag(model, clock, &stop, along: [70])
+    #expect(model.knob.value == 70 && model.bend.value == 0)
+    drag(model, clock, &stop, along: [83])
+    #expect(model.bend.value > 0)
+    #expect(model.knob.value < 83, "The notch holds the knob back")
+    drag(model, clock, &stop, along: [90])
+    #expect(stop == .end)
+    clock.advance(2)
+    #expect(model.knob.value == minutes.center(of: .end) && model.bend.value == 0)
+    #expect(!clock.isRunning)
+}
+
+@Test @MainActor func aFlickLeavesTheKnobOnAStepAndFlingsItOffTheStart() {
+    let clock = SpringClock(manual: true)
+    let model = EndStopSliderModel(clock: clock)
+    var stop = EndStopSliderTrack.Stop.value(135)
+    model.place(minutes.center(of: stop))
+    drag(model, clock, &stop, along: [60, 50, 40, 30, 20])
+    let landed = model.release(track: minutes, from: stop)
+    #expect(landed == .value(15))
+    clock.advance(2)
+    #expect(model.knob.value == minutes.center(of: .value(15)))
+    #expect(!clock.isRunning)
+}
+
+@Test @MainActor func underReduceMotionTheKnobJumpsToItsStop() {
+    let clock = SpringClock(manual: true)
+    clock.reduceMotion = true
+    let model = EndStopSliderModel(clock: clock)
+    var stop = EndStopSliderTrack.Stop.value(135)
+    model.place(minutes.center(of: stop))
+    drag(model, clock, &stop, along: [60, 83, 90])
+    #expect(stop == .end)
+    #expect(model.knob.value == minutes.center(of: .end) && model.bend.value == 0 && model.squash.value == 0)
+    clock.advance(1)
+    #expect(!clock.isRunning)
+}

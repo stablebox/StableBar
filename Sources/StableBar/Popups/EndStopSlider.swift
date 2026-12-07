@@ -78,6 +78,27 @@ struct EndStopSliderTrack: Equatable {
         return .value(stepped(minimum + fraction * (maximum - minimum)))
     }
 
+    /// Where the knob is drawn for a pointer at `x` while it holds `current`, and how far it bows the notch's hairline
+    /// (positive toward the end stop, negative back toward the steps). The knob rides freely up to the hairline, then
+    /// presses into it until `stop(at:from:)` lets it through.
+    func drag(at x: Double, from current: Stop) -> (center: Double, bend: Double) {
+        if current == .end {
+            let contact = notchCenter + knobWidth / 2, end = center(of: .end)
+            if x >= end { return (end + rubberBand(x - end, limit: 10), 0) }
+            if x >= contact { return (x, 0) }
+            let bend = -rubberBand(contact - x, limit: Self.notch)
+            return (contact + bend, bend)
+        }
+        let contact = notchCenter - knobWidth / 2, first = knobWidth / 2
+        if x < first { return (first + rubberBand(x - first, limit: 12), 0) }
+        if x <= contact { return (x, 0) }
+        let bend = rubberBand(x - contact, limit: Self.notch)
+        return (contact + bend, bend)
+    }
+
+    /// How far the knob bows the notch for a pointer at `x`: 0 until the knob's edge reaches the hairline.
+    func bend(at x: Double, from current: Stop = .value(0)) -> Double { drag(at: x, from: current).bend }
+
     /// The stop one step after or before `stop`: the end stop follows `maximum`.
     func stop(after stop: Stop, forward: Bool) -> Stop {
         switch stop {
@@ -93,6 +114,65 @@ struct EndStopSliderTrack: Equatable {
         let count = Int(((maximum - minimum) / step + 1e-9).rounded(.down)) + 1
         guard count > 1, (rangeEnd - knobWidth) / Double(count - 1) >= Self.minimumTickSpacing else { return [] }
         return (0..<count).map { center(of: .value(minimum + Double($0) * step)) }
+    }
+}
+
+/// The knob's motion: it jumps to the pointer while one drags and bows the notch, pops through it onto the end stop,
+/// and carries a flick on to where its speed leads.
+@Observable @MainActor
+final class EndStopSliderModel {
+    let motion: SliderMotion
+    /// How far the knob bows the notch's hairline.
+    let bend: Spring
+
+    init(clock: SpringClock = .shared) {
+        motion = SliderMotion(epsilon: 0.05, clock: clock)
+        bend = Spring(0, role: .twang, epsilon: 0.02, clock: clock)
+    }
+
+    var knob: Spring { motion.spring }
+    var squash: Spring { motion.squash }
+
+    func place(_ rest: Double) { motion.place(rest) }
+
+    func drag(track: EndStopSliderTrack, x: Double, from previous: EndStopSliderTrack.Stop, to stop: EndStopSliderTrack.Stop) {
+        if stop != previous, (stop == .end) != (previous == .end) {
+            motion.drag(x: x, target: track.center(of: stop), transition: true)
+            bend.to(0, velocity: stop == .end ? -40 : 40)
+            return
+        }
+        let shown = track.drag(at: x, from: stop)
+        motion.drag(x: x, target: shown.center, transition: false)
+        if shown.bend != 0 {
+            bend.jump(shown.bend)
+        } else if bend.target != 0 {
+            bend.to(0)
+        }
+    }
+
+    /// Lets go of the knob: a fast flick from a step lands on the step its speed carries it to, which is never the end
+    /// stop; otherwise the knob settles on `shown`.
+    func release(track: EndStopSliderTrack, from shown: EndStopSliderTrack.Stop) -> EndStopSliderTrack.Stop {
+        let velocity = motion.end(), projected = motion.pointerX + velocity * 0.12
+        if bend.target != 0 { bend.to(0) }
+        var landed = shown
+        var thrown = false
+        if abs(velocity) > 120 {
+            if case .value = shown {
+                let flicked = track.stop(at: projected, from: shown)
+                landed = flicked == .end ? .value(track.stepped(track.maximum)) : flicked
+                thrown = velocity < 0 && projected < track.knobWidth / 2
+            } else {
+                thrown = velocity > 0 && projected > track.center(of: .end)
+            }
+        }
+        motion.fly(to: track.center(of: landed), velocity: velocity, thrown: thrown)
+        return landed
+    }
+
+    func cancel() {
+        motion.cancel()
+        if bend.target != 0 { bend.to(0) }
     }
 }
 
@@ -112,10 +192,10 @@ struct EndStopSlider: View {
     /// Resets however the drag ends, unlike `onEnded`, which a cancelled drag skips.
     @GestureState private var dragging = false
     @FocusState private var focused: Bool
+    @State private var model = EndStopSliderModel()
     @Environment(\.controlSize) private var controlSize
     @Environment(\.controlActiveState) private var activeState
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The native slider's measures on macOS 26 and later, per control size.
     private struct Metrics {
@@ -156,13 +236,13 @@ struct EndStopSlider: View {
             let track = EndStopSliderTrack(width: geometry.size.width, knobWidth: metrics.knob.width,
                                            minimum: minimum, maximum: maximum, step: step)
             let middle = geometry.size.height / 2
-            let knob = track.center(of: shown)
+            let knob = model.knob.value
             ZStack(alignment: .topLeading) {
                 bar(from: 0, to: track.rangeEnd, middle: middle, fill: .primary.opacity(0.1))
-                bar(from: 0, to: shown == .end ? track.rangeEnd : knob, middle: middle, fill: fill)
-                Rectangle().fill(.primary.opacity(0.4))
-                    .frame(width: 1, height: metrics.knob.height * 0.6)
-                    .offset(x: track.notchCenter - 0.5, y: middle - metrics.knob.height * 0.3)
+                bar(from: 0, to: min(knob, track.rangeEnd), middle: middle, fill: fill)
+                BowedLine(x: track.notchCenter, half: metrics.knob.height * 0.3, bend: model.bend.value)
+                    .stroke(.primary.opacity(0.4), lineWidth: 1)
+                    .offset(y: middle)
                 bar(from: track.stopStart, to: track.width, middle: middle, fill: shown == .end ? fill : AnyShapeStyle(.primary.opacity(0.1)))
                 ForEach(Array(track.ticks.enumerated()), id: \.offset) { _, x in
                     Circle().fill(.primary.opacity(0.25)).frame(width: 2, height: 2)
@@ -185,15 +265,21 @@ struct EndStopSlider: View {
                     }
                     .shadow(color: .black.opacity(0.22), radius: 1, y: 0.5)
                     .frame(width: metrics.knob.width, height: metrics.knob.height)
+                    .scaleEffect(x: 1 + model.squash.value, y: 1 - model.squash.value / 2)
                     .overlay { if focused { FocusRingShape(shape: Capsule()) } }
                     .offset(x: knob - metrics.knob.width / 2, y: middle - metrics.knob.height / 2)
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+            .onChange(of: track.center(of: shown), initial: true) { _, rest in model.place(rest) }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .updating($dragging) { _, active, _ in active = true }
-                .onChanged { drag in move(to: track.stop(at: drag.location.x, from: shown)) }
-                .onEnded { _ in finish() })
+                .onChanged { drag in
+                    let stop = track.stop(at: drag.location.x, from: shown)
+                    model.drag(track: track, x: drag.location.x, from: shown, to: stop)
+                    move(to: stop)
+                }
+                .onEnded { _ in finish(track) })
         }
         .frame(minWidth: metrics.knob.width * 3 + EndStopSliderTrack.notch, maxWidth: .infinity)
         .frame(height: metrics.height)
@@ -219,6 +305,7 @@ struct EndStopSlider: View {
             if !active, editing {
                 editing = false
                 dragged = nil
+                model.cancel()
             }
         }
         .preference(key: ControlEditingPreference.self, value: editing)
@@ -244,23 +331,22 @@ struct EndStopSlider: View {
         editing = true
         let previous = shown
         guard stop != previous else { return }
-        if (stop == .end) != (previous == .end) {
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-            withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { dragged = stop }
-        } else {
-            dragged = stop
-        }
+        if (stop == .end) != (previous == .end) { Haptic.detent() }
+        dragged = stop
     }
 
-    private func finish() {
+    private func finish(_ track: EndStopSliderTrack) {
         editing = false
+        let previous = shown
+        let landed = model.release(track: track, from: previous)
+        if landed != previous { dragged = landed }
         if let dragged { onChange(sent(dragged)) }
     }
 
     /// A keyboard or VoiceOver step, which applies at once.
     private func commit(_ stop: EndStopSliderTrack.Stop) {
         guard stop != shown else { return }
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { dragged = stop }
+        dragged = stop
         onChange(sent(stop))
     }
 
@@ -269,5 +355,19 @@ struct EndStopSlider: View {
         case .end: endStop.value
         case let .value(value): value
         }
+    }
+}
+
+/// A vertical hairline through `x` at the origin, bowed sideways by `bend` at its middle.
+private struct BowedLine: Shape {
+    let x: Double
+    let half: Double
+    let bend: Double
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: x, y: -half))
+        path.addQuadCurve(to: CGPoint(x: x, y: half), control: CGPoint(x: x + 2 * bend, y: 0))
+        return path
     }
 }
