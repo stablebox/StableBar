@@ -89,12 +89,12 @@ enum PaletteSources {
     /// The ids of the commands `clipboardCommands` lists.
     static let clipboardCommandIDs: Set = ["stablebar:clipboard", "stablebar:clearClipboard"]
 
-    /// `entries` with the clipboard history's commands, where they're listed, swapped for `current`, since they change
-    /// while the palette is open; the other entries stay as they are.
+    /// `entries` with the clipboard history's commands swapped for `current`, since they change while the palette is
+    /// open: where they're listed, or after the rest when they aren't, such as after the history was turned off and on.
     static func replacingClipboardCommands(in entries: [PaletteEntry], with current: [PaletteEntry]) -> [PaletteEntry] {
-        guard let index = entries.firstIndex(where: { clipboardCommandIDs.contains($0.command.id) }) else { return entries }
+        let index = entries.firstIndex { clipboardCommandIDs.contains($0.command.id) }
         var kept = entries.filter { !clipboardCommandIDs.contains($0.command.id) }
-        kept.insert(contentsOf: current, at: min(index, kept.count))
+        kept.insert(contentsOf: current, at: min(index ?? kept.count, kept.count))
         return kept
     }
 
