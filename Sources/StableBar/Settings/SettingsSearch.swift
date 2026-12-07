@@ -47,7 +47,7 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
         case .colors: ("Theme colors", .appearance, "Appearance › Theme colors", "tokens accent text surface palette contrast readable background")
         case .glass: ("Liquid Glass", .appearance, "Appearance › Bar", "transparency see-through blur glass tint")
         case .popups: ("Popup colors and spacing", .appearance, "Appearance › Popups", "popover background border shadow weight padding spacing gap margin offset px pt")
-        case .animation: ("Animation", .general, "General › Animation", "motion smooth subtle snappy bouncy speed spring response damping transition fade unfold slide zoom popup morph")
+        case .animation: ("Animation", .general, "General › Animation", "motion smooth subtle snappy bouncy speed spring response damping transition fade unfold slide zoom popup morph sounds click haptic")
         case .roles: ("Presentation roles", .appearance, "Appearance › Advanced", "role time status style")
         case .workspaceStyle: ("Workspace look", .appearance, "Appearance › Widgets", "defaults indicator empty focused")
         case .modeAliases: ("AeroSpace mode names", .appearance, "Appearance › Advanced", "mode aliases mapping")

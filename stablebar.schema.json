@@ -2494,6 +2494,10 @@
           "$ref": "#/definitions/boolean",
           "description": "When a popup or tooltip opens while another is open on the same bar, move and reshape the open one into the new one instead of closing it. Enabled by default."
         },
+        "sounds": {
+          "$ref": "#/definitions/boolean",
+          "description": "Play a soft click where popup controls tick the trackpad, such as a slider catching on a step, and a thunk where they hit an end. Off by default."
+        },
         "popupOffset": {
           "$ref": "#/definitions/number",
           "description": "The gap in points between the bar and the popups, tooltips and hover controls that open from it. A popup's own offset wins. Defaults to 6."

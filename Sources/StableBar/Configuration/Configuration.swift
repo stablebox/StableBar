@@ -791,6 +791,8 @@ struct BarSettings: Decodable, Sendable {
     var motion = BarMotion.smooth
     var popupTransition: PopupTransition?
     var morphPopups = true
+    /// Whether popup controls also play a sound where they tick the trackpad.
+    var sounds = false
     /// `marginHorizontal`, else `margin`: the space left and right of the bar's background.
     var horizontalMargin: Double { marginHorizontal ?? margin }
     /// `marginVertical`, else `margin`: the space above and below the bar's background, inside its height.
@@ -811,7 +813,7 @@ struct BarSettings: Decodable, Sendable {
     var glass = GlassSettings()
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case height, displayScale, position, offset, belowMenuBar, margin, marginHorizontal, marginVertical, keepWindowsClear, keepNotificationsClear, menuBarRevealDelay, hideMenuBar, hidden, showOnFullScreen, hoverDelay, inset, spacing, background, motion, popupTransition, morphPopups, popupOffset, inlineHoverControls, animationDuration, notchWidth, notchSpacing, fillNotch, style, divider, appearance, followsWallpaper, textFollowsBackground, glass
+        case height, displayScale, position, offset, belowMenuBar, margin, marginHorizontal, marginVertical, keepWindowsClear, keepNotificationsClear, menuBarRevealDelay, hideMenuBar, hidden, showOnFullScreen, hoverDelay, inset, spacing, background, motion, popupTransition, morphPopups, sounds, popupOffset, inlineHoverControls, animationDuration, notchWidth, notchSpacing, fillNotch, style, divider, appearance, followsWallpaper, textFollowsBackground, glass
     }
 
     init() {}
@@ -848,6 +850,7 @@ struct BarSettings: Decodable, Sendable {
         motion = try values.decodeIfPresent(BarMotion.self, forKey: .motion) ?? motion
         popupTransition = try values.decodeIfPresent(PopupTransition.self, forKey: .popupTransition)
         morphPopups = try values.decodeIfPresent(Bool.self, forKey: .morphPopups) ?? morphPopups
+        sounds = try values.decodeIfPresent(Bool.self, forKey: .sounds) ?? sounds
         popupOffset = try values.decodeIfPresent(Double.self, forKey: .popupOffset) ?? popupOffset
         inlineHoverControls = try values.decodeIfPresent(Bool.self, forKey: .inlineHoverControls) ?? inlineHoverControls
         animationDuration = try values.decodeIfPresent(Double.self, forKey: .animationDuration)

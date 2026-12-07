@@ -145,6 +145,7 @@ final class BarStore: NSObject {
         let show = {
             self.configuration = next
             SpringClock.shared.motion = next.bar.motion
+            SpringClock.shared.sounds = next.bar.sounds ? ControlSounds.shared : nil
             self.managesConnections = true
             self.appWatcher.readAppMenu()
             self.appWatcher.readMenuBarItems()

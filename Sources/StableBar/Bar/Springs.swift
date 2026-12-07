@@ -142,8 +142,11 @@ final class SpringClock: NSObject {
 
     /// The haptics a manual clock was asked to play, which it keeps instead, so a test can tell which played.
     private(set) var played: [NSHapticFeedbackManager.FeedbackPattern] = []
+    /// Plays a sound with each haptic, with `bar.sounds`, for a mouse or a trackpad that doesn't tick.
+    var sounds: (any ControlSoundPlaying)?
 
     func play(_ pattern: NSHapticFeedbackManager.FeedbackPattern) {
+        sounds?.play(pattern)
         if manual {
             played.append(pattern)
         } else {

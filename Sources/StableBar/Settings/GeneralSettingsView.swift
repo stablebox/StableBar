@@ -81,6 +81,8 @@ struct GeneralSettingsView: View {
                         bar.choice("Popups", "popupTransition", choices: PopupTransition.allCases.map(\.rawValue), default: motion.popupTransition.rawValue)
                         bar.toggle("Morph between popups", "morphPopups", default: true,
                                    hint: "Opening another widget's popup or tooltip moves the open one into it.")
+                        bar.toggle("Sounds", "sounds", default: false,
+                                   hint: "Controls in popups click as a slider catches on a step and thunk as they hit an end, where a trackpad ticks.")
                     }
                     .id(SettingsSearchResult.animation.id)
                     SettingsGroup("Workspaces") {
