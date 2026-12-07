@@ -83,6 +83,12 @@ import Testing
     #expect(GitTool.runsCommands(config: listing(plain + [("local", "filter.evil.clean\ntouch /tmp/owned")])))
     #expect(GitTool.runsCommands(config: listing(plain + [("worktree", "Filter.Evil.Process\nsh -c id")])))
     #expect(GitTool.runsCommands(config: listing([("local", "filter.lfs.smudge\ngit-lfs smudge -- %f; id")])))
+    // Git LFS's filter runs the extensions and transfer agents the repository names.
+    let lfs = [("local", "filter.lfs.process\ngit-lfs filter-process")]
+    #expect(!GitTool.runsCommands(config: listing(plain + lfs + [("local", "lfs.url\nhttps://lfs.example.com")])))
+    #expect(GitTool.runsCommands(config: listing(plain + lfs + [("local", "lfs.extension.evil.clean\ntouch /tmp/owned %f")])))
+    #expect(GitTool.runsCommands(config: listing(plain + lfs + [("worktree", "lfs.customtransfer.evil.path\n/tmp/agent")])))
+    #expect(!GitTool.runsCommands(config: listing(plain + [("global", "lfs.extension.mine.clean\n./tidy %f")])))
 }
 
 // MARK: Browsers

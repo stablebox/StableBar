@@ -235,7 +235,8 @@ enum GitTool {
     private static let lfsFilters: Set = ["git-lfs clean -- %f", "git-lfs smudge -- %f", "git-lfs filter-process"]
 
     /// Whether the repository's own config, as `git config --list --show-scope -z` lists it, names a filter command,
-    /// which `status` runs on a file whose index entry is stale, such as in an unpacked archive's `.git`. The person's
+    /// which `status` runs on a file whose index entry is stale, such as in an unpacked archive's `.git`, or a command for
+    /// Git LFS's filter to run. The person's
     /// global and system config are theirs, so their filters, such as Git LFS's, are trusted.
     static func runsCommands(config: Data) -> Bool {
         let fields = String(decoding: config, as: UTF8.self).split(separator: "\0", omittingEmptySubsequences: false)
@@ -243,6 +244,8 @@ enum GitTool {
             guard ["local", "worktree"].contains(fields[index]) else { return false }
             let entry = fields[index + 1].split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
             let key = entry[0].lowercased(), value = entry.count > 1 ? String(entry[1]) : ""
+            // Git LFS's own filter runs the repository's extensions and transfer agents.
+            if key.hasPrefix("lfs.extension.") || key.hasPrefix("lfs.customtransfer.") { return true }
             guard key.hasPrefix("filter."), ["clean", "smudge", "process"].contains(where: { key.hasSuffix(".\($0)") }) else { return false }
             return !lfsFilters.contains(value)
         }
