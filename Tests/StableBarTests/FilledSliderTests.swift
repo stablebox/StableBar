@@ -119,6 +119,86 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
     #expect(minutes.stop(after: .end, forward: false) == .value(240))
 }
 
+@Test func intoTheNotchTheFillRidesUpToItsHairlineThenPressesIt() {
+    #expect(minutes.press(at: 214, from: .value(240), travel: 1) == nil, "On the last step's center the fill keeps to it")
+    #expect(minutes.press(at: 216, from: .value(240), travel: 1)?.fill == 236)
+    let touching = minutes.press(at: 218, from: .value(240), travel: 1)
+    #expect(touching?.fill == minutes.notchCenter && touching?.bend == 0, "Its end reaches the hairline")
+    let pressed = [224.0, 230, 239].compactMap { minutes.press(at: $0, from: .value(240), travel: 1) }
+    #expect(pressed.count == 3 && pressed.allSatisfy { abs($0.fill - (minutes.notchCenter + $0.bend)) < 1e-9 })
+    let bends = pressed.map(\.bend)
+    #expect(bends[0] > 0 && bends == bends.sorted() && bends[2] < EndStopSliderTrack.notch, "It bows further, with resistance")
+    let reduced = minutes.press(at: 230, from: .value(240), travel: 0)
+    #expect(reduced?.fill == minutes.notchCenter && reduced?.bend == 0, "Under reduced motion it stops at the hairline")
+    #expect(minutes.press(at: 260, from: .end, travel: 1) == nil)
+    #expect(bar.press(at: 280, from: .value(1), travel: 1) == nil, "A slider without an end stop has no notch")
+}
+
+/// Drags `model` over `minutes` the way the slider does near its notch.
+@MainActor private func push(_ model: FilledSliderModel, _ clock: SpringClock, _ stop: inout FilledSliderTrack.Stop,
+                             along xs: [Double]) {
+    for x in xs {
+        let next = minutes.stop(at: x, from: stop)
+        let crossing = (next == .end) != (stop == .end)
+        let pressed = crossing ? nil : minutes.press(at: x, from: next, travel: model.travel)
+        model.drag(x: x, target: pressed?.fill ?? minutes.fillWidth(for: next), transition: crossing)
+        if crossing { model.breakThrough(toEnd: next == .end) } else { model.press(notch: pressed?.bend ?? 0) }
+        stop = next
+        clock.advance(0.02)
+    }
+}
+
+@Test @MainActor func theFillBowsTheNotchThenTwangsItAsItBreaksThrough() {
+    let clock = SpringClock(manual: true)
+    let model = FilledSliderModel(clock: clock)
+    var stop = FilledSliderTrack.Stop.value(240)
+    model.place(minutes.fillWidth(for: stop))
+    push(model, clock, &stop, along: [214])
+    clock.advance(1)
+    push(model, clock, &stop, along: [218])
+    #expect(model.fill.value == minutes.notchCenter && model.bend.value == 0, "The fill rides up to the hairline")
+    push(model, clock, &stop, along: [230])
+    #expect(model.bend.value > 0 && abs(model.fill.value - (minutes.notchCenter + model.bend.value)) < 1e-9, "Then presses it")
+    push(model, clock, &stop, along: [240])
+    #expect(stop == .end)
+    var swung = 0.0
+    for _ in 0..<30 {
+        clock.advance(1.0 / 60)
+        swung = min(swung, model.bend.value)
+    }
+    #expect(swung < 0, "Let through, the hairline twangs back past straight")
+    clock.advance(2)
+    #expect(abs(model.fill.value - 288) < 0.1 && model.bend.value == 0 && !clock.isRunning)
+}
+
+@Test @MainActor func lettingGoInTheNotchSpringsTheHairlineAndTheFillBack() {
+    let clock = SpringClock(manual: true)
+    let model = FilledSliderModel(clock: clock)
+    var stop = FilledSliderTrack.Stop.value(240)
+    model.place(minutes.fillWidth(for: stop))
+    push(model, clock, &stop, along: [214])
+    clock.advance(1)
+    push(model, clock, &stop, along: [230])
+    #expect(model.bend.value > 0)
+    #expect(model.release(track: minutes, from: stop, flick: false) == .value(240))
+    clock.advance(2)
+    #expect(abs(model.fill.value - 234) < 0.1 && model.bend.value == 0 && !clock.isRunning)
+}
+
+@Test @MainActor func underReduceMotionTheFillStopsAtTheHairlineAndBowsNothing() {
+    let clock = SpringClock(manual: true)
+    clock.reduceMotion = true
+    let model = FilledSliderModel(clock: clock)
+    var stop = FilledSliderTrack.Stop.value(240)
+    model.place(minutes.fillWidth(for: stop))
+    push(model, clock, &stop, along: [214, 230])
+    #expect(model.fill.value == minutes.notchCenter && model.bend.value == 0)
+    push(model, clock, &stop, along: [240])
+    #expect(stop == .end && model.fill.value == 288 && model.bend.value == 0)
+    clock.advance(1)
+    #expect(!clock.isRunning)
+}
+
 @Test func aDetentCatchesANearbyDragAndHoldsItUntilItPullsFurther() {
     let detent = SliderDetent(value: 0.7)
     #expect(detent.apply(0.68, from: 0.5, range: 1) == 0.7)

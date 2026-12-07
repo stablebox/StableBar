@@ -370,7 +370,7 @@ struct EndStopSlider: View {
 }
 
 /// A vertical hairline through `x` at the origin, bowed sideways by `bend` at its middle.
-private struct BowedLine: Shape {
+struct BowedLine: Shape {
     let x: Double
     let half: Double
     let bend: Double

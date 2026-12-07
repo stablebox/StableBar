@@ -55,6 +55,16 @@ struct FilledSliderTrack: Equatable {
         return .value(stepped(minimum + fraction * (maximum - minimum)))
     }
 
+    /// The fill's width, and how far it bows the notch's hairline, for a pointer at `x` past the last step's center,
+    /// as the end-stop slider's knob does: the fill rides up to the hairline, then presses into it until
+    /// `stop(at:from:)` lets it through. Nil elsewhere, where the fill keeps to its steps. `travel` scales the bow, 0
+    /// when motion is reduced.
+    func press(at x: Double, from current: Stop, travel: Double) -> (fill: Double, bend: Double)? {
+        guard endStop, current != .end, x > stops.center(of: .value(maximum)) else { return nil }
+        let pressed = stops.drag(at: x, from: current, travel: travel)
+        return (pressed.center + cap / 2, pressed.bend)
+    }
+
     /// How far a pointer at `x`, which holds the cap's center, is past the trailing end (positive) or the leading end
     /// (negative).
     func overreach(at x: Double) -> Double {
@@ -123,13 +133,15 @@ struct SliderDetent: Equatable {
     }
 }
 
-/// The fill's motion: it jumps to the pointer while one drags, carries a flick on to the wall, and stretches past an
-/// end and springs back.
+/// The fill's motion: it jumps to the pointer while one drags, bows an end stop's notch before it breaks through,
+/// carries a flick on to the wall, and stretches past an end and springs back.
 @Observable @MainActor
 final class FilledSliderModel {
     let motion: SliderMotion
     /// Extra width while the fill hits a wall, which is gone as it springs back.
     let bump: Spring
+    /// How far the fill bows the hairline of an end stop's notch.
+    let bend: Spring
     /// The bar the fill is drawn in, which `stretch` measures against.
     @ObservationIgnored var track: FilledSliderTrack?
     @ObservationIgnored private let clock: SpringClock
@@ -138,6 +150,7 @@ final class FilledSliderModel {
         self.clock = clock
         motion = SliderMotion(epsilon: 0.05, clock: clock)
         bump = Spring(0, role: .press, epsilon: 0.02, clock: clock)
+        bend = Spring(0, role: .twang, epsilon: 0.02, clock: clock)
         motion.onWall = { [weak self] speed in self?.hit(speed) }
     }
 
@@ -159,9 +172,22 @@ final class FilledSliderModel {
 
     func drag(x: Double, target: Double, transition: Bool) { motion.drag(x: x, target: target, transition: transition) }
 
+    /// Bows the notch's hairline by `amount` while the fill presses into it, and lets it spring back once it doesn't.
+    func press(notch amount: Double) {
+        if amount != 0 {
+            bend.jump(amount)
+        } else if bend.target != 0 {
+            bend.to(0)
+        }
+    }
+
+    /// The fill broke through the notch onto the end stop, or back off it: the hairline twangs.
+    func breakThrough(toEnd: Bool) { bend.to(0, velocity: toEnd ? -40 : 40) }
+
     /// Lets go of the fill: a `flick` lands on the stop its speed carries it to, otherwise the fill settles on `shown`.
     func release(track: FilledSliderTrack, from shown: FilledSliderTrack.Stop, flick: Bool) -> FilledSliderTrack.Stop {
         let velocity = motion.end()
+        if bend.target != 0 { bend.to(0) }
         if flick, abs(velocity) > 120 {
             let landing = track.release(from: shown, velocity: velocity)
             motion.fly(to: track.fillWidth(for: landing.stop), velocity: velocity, thrown: landing.hitsWall)
@@ -172,7 +198,10 @@ final class FilledSliderModel {
         return shown
     }
 
-    func cancel() { motion.cancel() }
+    func cancel() {
+        motion.cancel()
+        if bend.target != 0 { bend.to(0) }
+    }
 
     private func hit(_ speed: Double) {
         let compression = min(abs(speed) / 1500, 1) * 4 * clock.feel.stretch
@@ -283,10 +312,10 @@ struct FilledSlider: View {
                     .clipShape(RoundedRectangle(cornerRadius: radius))
                 if let endStop {
                     let filled = shown == .end
-                    Rectangle()
-                        .fill(filled ? appearance.accentText.opacity(0.35) : appearance.foreground.opacity(0.3))
-                        .frame(width: 1, height: height * 0.5)
-                        .offset(x: track.notchCenter - 0.5, y: height * 0.25)
+                    // Long enough that, bowed by the fill's rounded end, it curves ahead of it rather than under it.
+                    BowedLine(x: track.notchCenter, half: height * 0.4, bend: model.bend.value)
+                        .stroke(filled ? appearance.accentText.opacity(0.35) : appearance.foreground.opacity(0.3), lineWidth: 1)
+                        .offset(y: height / 2)
                     Text(endStop.label)
                         .font(appearance.font.weight(.semibold))
                         .foregroundStyle(filled ? appearance.accentText : appearance.foreground.opacity(0.5))
@@ -313,10 +342,13 @@ struct FilledSlider: View {
                     let pointer = track.stop(at: drag.location.x, from: shown)
                     let stop = detained(pointer)
                     let previous = shown
+                    let crossing = (stop == .end) != (previous == .end)
+                    let pressed = held(stop) || crossing ? nil : track.press(at: drag.location.x, from: stop, travel: model.travel)
                     // The fill follows the pointer, past an end too, unless a detent or the end stop holds it.
                     let stretch = held(stop) ? 0 : track.overreach(at: drag.location.x) * model.travel
-                    model.drag(x: drag.location.x, target: track.fillWidth(for: stop) + stretch,
-                               transition: held(stop) != held(previous) || (stop == .end) != (previous == .end))
+                    model.drag(x: drag.location.x, target: pressed?.fill ?? track.fillWidth(for: stop) + stretch,
+                               transition: held(stop) != held(previous) || crossing)
+                    if crossing { model.breakThrough(toEnd: stop == .end) } else { model.press(notch: pressed?.bend ?? 0) }
                     move(to: stop)
                     if held(stop), case let .value(value) = pointer, let detent, abs(value - detent.value) > 1e-9 {
                         reach = value
