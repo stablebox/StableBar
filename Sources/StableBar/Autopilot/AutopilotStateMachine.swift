@@ -66,7 +66,9 @@ struct AutopilotStateMachine: StateMachine, Equatable {
         case yielded(AutopilotActuator)
         /// StableBar quits: stops every reflex for good.
         case stop
-        /// The music app Autopilot paused for a reflex, once the pause has gone out, or a reflex that paused it stopped.
+        /// The music app Autopilot paused for a reflex, once the pause has gone out.
+        case paused(String)
+        /// The music app a reflex that stopped had paused, due to play again.
         case playDue(String)
     }
 
@@ -145,11 +147,16 @@ struct AutopilotStateMachine: StateMachine, Equatable {
         case .stop:
             mode = .stopped
             overrides = [:]
-        case let .playDue(app):
-            // While a reflex pauses music, the app stays paused, and plays once that reflex stops. The media queue
-            // runs in turn, so the last app paused is the one the person listened to last.
+        case let .paused(app):
+            // The media queue runs in turn, so the app paused last is the one the person listened to last.
             guard applied[.pauseMedia] != nil else { return [.play(app)] }
             snapshots[.pauseMedia] = .text(app)
+            return []
+        case let .playDue(app):
+            // While a reflex pauses music, the app stays paused, and plays once that reflex stops, unless the reflex
+            // paused another app since.
+            guard applied[.pauseMedia] != nil else { return [.play(app)] }
+            if snapshots[.pauseMedia] == nil || snapshots[.pauseMedia] == .on { snapshots[.pauseMedia] = .text(app) }
             return []
         }
         return reconcile()

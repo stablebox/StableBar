@@ -421,7 +421,7 @@ private func decode(_ json: String) throws -> AutopilotConfiguration {
     #expect(autopilot.handle(.factsChanged(inCall)).first == .apply(.pauseMedia, .on, captures: true))
     _ = autopilot.handle(.captured(.pauseMedia, .on))
     // The pause went out during the call, which plays the app again once it ends.
-    #expect(autopilot.handle(.playDue("com.spotify.client")).isEmpty)
+    #expect(autopilot.handle(.paused("com.spotify.client")).isEmpty)
     #expect(autopilot.handle(.factsChanged(idle)).first == .restore(.pauseMedia, snapshot: .text("com.spotify.client"), applied: .on))
     // Another call starts before that turn comes, so the music stays paused until it ends.
     _ = autopilot.handle(.factsChanged(inCall))
@@ -435,13 +435,23 @@ private func decode(_ json: String) throws -> AutopilotConfiguration {
     var autopilot = machine([reflex("call", actions: AutopilotActions(pauseMedia: true))])
     _ = autopilot.handle(.factsChanged(inCall))
     _ = autopilot.handle(.captured(.pauseMedia, .on))
-    _ = autopilot.handle(.playDue("com.spotify.client"))
+    _ = autopilot.handle(.paused("com.spotify.client"))
     _ = autopilot.handle(.factsChanged(idle))
     // Music started before the next call, whose pause goes out after the first call's turn to play Spotify.
     _ = autopilot.handle(.factsChanged(inCall))
     _ = autopilot.handle(.captured(.pauseMedia, .on))
     #expect(autopilot.handle(.playDue("com.spotify.client")).isEmpty)
-    #expect(autopilot.handle(.playDue("com.apple.Music")).isEmpty)
+    #expect(autopilot.handle(.paused("com.apple.Music")).isEmpty)
+    #expect(autopilot.handle(.factsChanged(idle)).first == .restore(.pauseMedia, snapshot: .text("com.apple.Music"), applied: .on))
+}
+
+@Test func anOlderTurnToPlayKeepsTheMusicANewerPausePaused() {
+    var autopilot = machine([reflex("call", actions: AutopilotActions(pauseMedia: true))])
+    _ = autopilot.handle(.factsChanged(inCall))
+    _ = autopilot.handle(.captured(.pauseMedia, .on))
+    // The pause of Music goes out before an earlier reflex's turn to play Spotify, which waits for this one.
+    #expect(autopilot.handle(.paused("com.apple.Music")).isEmpty)
+    #expect(autopilot.handle(.playDue("com.spotify.client")).isEmpty)
     #expect(autopilot.handle(.factsChanged(idle)).first == .restore(.pauseMedia, snapshot: .text("com.apple.Music"), applied: .on))
 }
 

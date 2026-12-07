@@ -210,7 +210,7 @@ final class Autopilot {
     /// prior value/identity to restore later.
     private func current(_ actuator: AutopilotActuator) -> AutopilotValue? {
         switch actuator {
-        // The pause tells what it paused, with `playDue`, once it has gone out.
+        // The pause tells what it paused, with `paused`, once it has gone out.
         case .pauseMedia: return .on
         case .ducking:
             return AudioMixer.shared.ducking.override.map { .text($0.rawValue) }
@@ -350,7 +350,7 @@ final class Autopilot {
     private func pauseMedia() async {
         let playing = playingMedia
         guard machine.applied[.pauseMedia] != nil, !playing.isEmpty, let app = await NowPlaying.pause(oneOf: playing) else { return }
-        perform(machine.handle(.playDue(app)))
+        perform(machine.handle(.paused(app)))
     }
 
     /// Plays the music app Autopilot paused again, unless other music plays by now or the app quit. The mixer may
