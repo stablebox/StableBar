@@ -636,6 +636,7 @@ private struct PillLabel: View {
     let action: () -> Void
     /// The chevron's angle in degrees.
     @State private var turn: Spring
+    @State private var hovered = false
 
     init(title: String, status: String, expanded: Bool, expandable: Bool, radius: Double, appearance: WidgetAppearance,
          action: @escaping () -> Void) {
@@ -658,13 +659,15 @@ private struct PillLabel: View {
                 }
                 Spacer(minLength: 2)
                 if expandable {
-                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).opacity(0.5)
+                    // A fill would draw a box inside the tile's card, so the chevron alone answers the pointer.
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).opacity(hovered ? 0.9 : 0.5)
+                        .hoverFade(hovered)
                         .rotationEffect(.degrees(turn.value))
                 }
             }
             .padding(4)
-            .hoverFill(appearance.foreground.opacity(0.08), in: RoundedRectangle(cornerRadius: radius), enabled: expandable)
             .contentShape(Rectangle())
+            .onHover { hovered = $0 }
         }
         .buttonStyle(PressButtonStyle(depth: 0.02))
         .padding(-4)
