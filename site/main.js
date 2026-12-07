@@ -351,7 +351,7 @@ finder.addEventListener("mouseleave", () => { finder.classList.remove("expand");
 /* Sound's popup: its filled sliders, devices, mute buttons and each app's output */
 const soundPane = pop.querySelector('[data-id="sound"]');
 /* A filled slider on its range input, which stays the real control for the keyboard and screen readers. A pointer drag
-   follows exactly and stretches the fill like rubber past either end; a flick lands where its speed carries it and
+   follows exactly and stretches the slider like rubber past either end; a flick lands where its speed carries it and
    bumps at the wall. A keyboard change, or the other linked volume, moves the fill on a spring. */
 class Fill {
   constructor(input) {
@@ -414,7 +414,8 @@ class Fill {
   render() {
     const raw = this.pos.value, v = clamp(raw, 0, 1);
     this.lvl.style.setProperty("--f", v);
-    const w = this.lvl.offsetWidth || 1, st = SP.reduced() ? 0 : SP.rubber((raw - v) * w, 16);
+    // past an end the whole slider stretches, by little enough to stay clear of the mute button beside it
+    const w = this.lvl.offsetWidth || 1, st = SP.reduced() ? 0 : SP.rubber((raw - v) * w, 6);
     const sx = 1 + Math.abs(st) / w;
     this.lvl.style.transformOrigin = st < 0 ? "100% 50%" : "0% 50%";
     this.lvl.style.transform = Math.abs(st) > 0.01 ? `scale(${sx}, ${1 / Math.sqrt(sx)})` : "";
