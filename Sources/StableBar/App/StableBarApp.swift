@@ -79,6 +79,7 @@ struct StableBarApp {
             case let .renderScenes(output, scenes):
                 NSApplication.shared.setActivationPolicy(.accessory)
                 OffscreenSnapshot.showScrollBars()
+                SpringClock.shared.drawsStills = true
                 Task {
                     let report = await SceneRenderer.render(scenes, to: output)
                     if report.failures > 0 {

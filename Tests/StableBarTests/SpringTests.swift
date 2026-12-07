@@ -113,6 +113,19 @@ struct SpringTests {
         #expect(settled == 1)
     }
 
+    @Test func aClockDrawingStillsJumpsEverySpringFadesIncluded() {
+        let clock = SpringClock(manual: true)
+        clock.drawsStills = true
+        let spring = Spring(0, clock: clock), fade = Spring(0, role: .press, clock: clock, fades: true)
+        var settled = 0
+        fade.onSettle = { settled += 1 }
+        spring.to(40)
+        fade.to(1)
+        spring.kick(300)
+        #expect(spring.value == 40 && fade.value == 1 && settled == 1)
+        #expect(!clock.isRunning)
+    }
+
     @Test func aFadingSpringStillFadesWhenReduced() {
         let clock = SpringClock(manual: true)
         clock.reduceMotion = true

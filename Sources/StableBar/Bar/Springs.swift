@@ -89,6 +89,9 @@ final class SpringClock: NSObject {
         set { storedReduceMotion = newValue }
     }
     var feel: SpringFeel { .of(motion, reduceMotion: reduceMotion) }
+    /// Set while StableBar draws scenes offscreen: every spring jumps to its target, fades too, since a still image
+    /// can't show motion and a spring caught moving would look like its resting state.
+    var drawsStills = false
 
     private let manual: Bool
     private var springs: [ObjectIdentifier: Spring] = [:]
@@ -253,7 +256,7 @@ final class Spring {
     func to(_ target: Double, velocity: Double? = nil) {
         guard target.isFinite else { return }
         let velocity = velocity.flatMap { $0.isFinite ? $0 : nil }
-        if clock.feel.reduced, !fades {
+        if clock.drawsStills || clock.feel.reduced && !fades {
             jump(target)
             onSettle?()
             return
@@ -273,7 +276,7 @@ final class Spring {
     }
 
     func kick(_ velocity: Double) {
-        guard velocity.isFinite else { return }
+        guard velocity.isFinite, !clock.drawsStills else { return }
         self.velocity += velocity
         clock.add(self)
     }
