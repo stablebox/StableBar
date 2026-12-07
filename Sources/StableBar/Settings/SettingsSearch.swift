@@ -18,7 +18,7 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
         case .windows: ("Keep windows clear of the bar", .general, "General", "windows notifications overlap clearance accessibility")
         case .hover: ("Hover delay and controls", .general, "General › Hover", "tooltip wait milliseconds popup inline slider volume")
         case .commandPalette: ("Command palette and contextual HUD", .labs, "Labs › Command palette",
-                               "labs experimental fuzzy search menus commands shortcut hotkey keyboard launcher hud strip call browser editor")
+                               "labs experimental fuzzy search menus commands shortcut hotkey double press keyboard launcher hud strip call browser editor")
         case .sound: ("Sound ducking", .labs, "Labs › Sound", "labs experimental audio duck music lower call microphone volume mixer")
         case .workspaces: ("Workspace manager", .general, "General", "aerospace yabai omniwm rift kiwidesk spaces mission control desktops source rescan reconnect connection")
         case .access: ("Permissions and setup", .general, "General › Access", "access accessibility calendar location automation denied desktop shortcuts keyboard spaces setup onboarding getting started run again")

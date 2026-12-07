@@ -147,12 +147,9 @@ struct CommandPaletteSettings: View {
         }
     }
 
+    /// No shortcut is saved as null, which also turns off one from an included file.
     private func saveHotkey(_ text: String?) {
-        if let text {
-            editor.change(ConfigurationEdit(action: .commandPalette, properties: ["hotkey": .string(text)]))
-        } else {
-            editor.change(ConfigurationEdit(action: .unset, properties: ["commandPalette": .object(["hotkey": .null])]))
-        }
+        editor.change(ConfigurationEdit(action: .commandPalette, properties: ["hotkey": text.map(ConfigurationValue.string) ?? .null]))
     }
 
     /// Either side of each modifier, then the right side alone, and the configuration's own choice if it's another.
@@ -162,11 +159,8 @@ struct CommandPaletteSettings: View {
         return choices + (current.map { choices.contains($0) ? [] : [$0] } ?? [])
     }
 
+    /// Off is saved as null, which also turns off a double-press from an included file.
     private func saveDoublePress(_ text: String) {
-        if text.isEmpty {
-            editor.change(ConfigurationEdit(action: .unset, properties: ["commandPalette": .object(["doublePress": .null])]))
-        } else {
-            editor.change(ConfigurationEdit(action: .commandPalette, properties: ["doublePress": .string(text)]))
-        }
+        editor.change(ConfigurationEdit(action: .commandPalette, properties: ["doublePress": text.isEmpty ? .null : .string(text)]))
     }
 }
