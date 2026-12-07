@@ -181,6 +181,11 @@ private func copyImage(_ image: ClipboardImage?, text: String? = nil, _ copy: Hi
     #expect(history.entries.first?.text == "Name\tTotal\nRent\t1200")
     #expect(copyImage(image(4), text: "cat.png", .init(types: ["public.file-url", "public.utf8-plain-text", "public.tiff"]), into: &history) == nil)
     #expect(history.entries.first?.text == "cat.png")
+    // A cell's text that reads like a scheme and a value isn't an address.
+    for cell in ["Note:x", "Total:42"] {
+        #expect(copyImage(image(5), text: cell, .init(types: ["public.utf8-plain-text", "public.png"]), into: &history) == nil, "\(cell)")
+        #expect(history.entries.first?.text == cell)
+    }
     // An image that can't be read keeps the address copied with it.
     _ = copyImage(nil, text: "https://example.com/broken.png", .init(types: ["public.utf8-plain-text", "public.png"]), into: &history)
     #expect(history.entries.first?.text == "https://example.com/broken.png")
@@ -189,6 +194,9 @@ private func copyImage(_ image: ClipboardImage?, text: String? = nil, _ copy: Hi
     #expect(history.entries.filter { $0.image != nil }.count == 2 && history.entries[0].image == image(1))
     let first = history.entries[0].id
     #expect(history.handle(.choose(first, at: .now)) == [.paste(.image(image(1)))])
+    // An image's address can be data too.
+    #expect(copyImage(image(6), text: "data:image/png;base64,iVBORw0KGgo=", .init(types: ["public.utf8-plain-text", "public.png"]),
+                      into: &history) == .readImage("public.png"))
 }
 
 @MainActor @Test func anImageIsReadWithItsSizeWithoutDrawingIt() throws {

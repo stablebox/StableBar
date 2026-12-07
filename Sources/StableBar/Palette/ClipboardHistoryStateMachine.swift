@@ -238,11 +238,16 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
         entries = Array(entries.prefix(configuration.limit))
     }
 
-    /// Whether `text` is only an address, such as the one a browser copies with an image.
+    /// Whether `text` is only an address, such as the one a browser copies with an image. Text such as `Total:42` reads
+    /// as an address with a scheme too, so only the schemes an image's address has count.
     private static func isAddress(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty || (!trimmed.contains(where: \.isWhitespace) && URL(string: trimmed)?.scheme != nil)
+        guard !trimmed.isEmpty else { return true }
+        guard !trimmed.contains(where: \.isWhitespace), let scheme = URL(string: trimmed)?.scheme?.lowercased() else { return false }
+        return imageAddressSchemes.contains(scheme)
     }
+
+    private static let imageAddressSchemes: Set = ["http", "https", "file", "data", "blob"]
 }
 
 /// An image copied, kept as its data in the type it was copied as, such as `public.png`.
