@@ -215,12 +215,32 @@ private func segmentModel(_ clock: SpringClock, selected: Int = 0) -> PhysicalSe
     #expect(model.knobX == rest)
 }
 
-@Test func pressedButtonsSinkByTheirDepthUnlessReduced() {
+@Test func aPressSinksByItsDepthOrDimsWhenMotionIsReduced() {
     let smooth = SpringFeel.of(.smooth, reduceMotion: false)
-    #expect(PressButtonStyle.pressScale(pressed: true, depth: 0.04, feel: smooth) == 0.96)
-    #expect(PressButtonStyle.pressScale(pressed: true, depth: 0.08, feel: smooth) == 0.92)
-    #expect(PressButtonStyle.pressScale(pressed: true, depth: 0.04, feel: .of(.smooth, reduceMotion: true)) == 1)
-    #expect(PressButtonStyle.pressScale(pressed: false, depth: 0.04, feel: smooth) == 1)
+    #expect(PressSink.look(amount: 1, depth: 0.04, feel: smooth) == (0.96, 1))
+    #expect(PressSink.look(amount: 1, depth: 0.08, feel: smooth) == (0.92, 1))
+    #expect(PressSink.look(amount: 0.5, depth: 0.08, feel: smooth) == (0.96, 1))
+    #expect(PressSink.look(amount: 0, depth: 0.04, feel: smooth) == (1, 1))
+    for reduced in [SpringFeel.of(.smooth, reduceMotion: true), .of(.none, reduceMotion: false)] {
+        #expect(PressSink.look(amount: 1, depth: 0.04, feel: reduced) == (1, 0.7), "It dims instead of sinking")
+        #expect(PressSink.look(amount: 0, depth: 0.04, feel: reduced) == (1, 1))
+    }
+}
+
+@MainActor @Test func underReducedMotionAPressFadesItsDimInAndOut() {
+    let clock = SpringClock(manual: true)
+    clock.reduceMotion = true
+    let sink = PressSink(clock: clock)
+    sink.set(pressed: true)
+    #expect(sink.amount == 0 && clock.isRunning, "A fade, not a jump")
+    clock.advance(0.05)
+    #expect(sink.look(depth: 0.04).scale == 1 && sink.look(depth: 0.04).opacity < 1)
+    clock.advance(1)
+    #expect(sink.look(depth: 0.04) == (1, 0.7))
+    sink.set(pressed: false)
+    clock.advance(1)
+    #expect(sink.look(depth: 0.04) == (1, 1))
+    #expect(!clock.isRunning)
 }
 
 @MainActor @Test func aSinkingButtonSettlesBackAndStopsTheClock() {

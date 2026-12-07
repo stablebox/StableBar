@@ -477,8 +477,9 @@ for (const b of soundPane.querySelectorAll(".rb.to")) b.addEventListener("click"
     b.ariaLabel = `Output for ${app.dataset.app}: ${out || "Default Output"}`;
   }, out === (app.dataset.out || "")]), b);
 });
-/* Presses: a pressed control sinks and springs back on release, on cancel and when the pointer leaves. A keyboard
-   activation is a plain click and doesn't sink. The depth is how far the control's scale drops. */
+/* Presses: a pressed control sinks and springs back on release, on cancel and when the pointer leaves; with reduced
+   motion it dims instead. A keyboard activation is a plain click and doesn't sink. The depth is how far the control's
+   scale drops. */
 const PRESSES = [
   [".rb, .chev, .play", 0.14],
   [".devs button, #bar .w[data-pop], #bar .more, #bar .wsi", 0.06],
@@ -487,7 +488,11 @@ if (SP) {
   const sinks = new WeakMap();
   const sinkOf = (el, depth) => {
     if (!sinks.has(el)) {
-      const owner = { render() { el.style.scale = sink.value > 0.0005 ? String(1 - depth * sink.value) : ""; } };
+      const owner = { render() {
+        const down = sink.value > 0.0005 ? sink.value : 0, reduced = SP.reduced();
+        el.style.scale = down && !reduced ? String(1 - depth * down) : "";
+        el.style.opacity = down && reduced ? String(1 - 0.3 * down) : "";
+      } };
       const sink = new SP.Spring(owner, 0, "press", 0.002);
       sinks.set(el, sink);
     }

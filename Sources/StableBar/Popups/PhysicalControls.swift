@@ -526,7 +526,7 @@ struct PhysicalCheckbox: View {
 
     var body: some View {
         let on = model.on.value, drawn = min(max(on, 0), 1)
-        let squash = 1 - 0.14 * model.press.value * motionScale
+        let squash = PressSink.look(amount: model.press.value, depth: 0.14, feel: SpringClock.shared.feel)
         HStack(spacing: 8) {
             ZStack {
                 RoundedRectangle(cornerRadius: 5, style: .continuous).pixelBorder(appearance.outline(contrast, faint: 0.5), width: 1.5)
@@ -538,7 +538,8 @@ struct PhysicalCheckbox: View {
                     .opacity(smoothstep(drawn / 0.15))
             }
             .frame(width: 18, height: 18)
-            .scaleEffect(squash)
+            .scaleEffect(squash.scale)
+            .opacity(squash.opacity)
             Text(title)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -615,10 +616,10 @@ struct PhysicalSegmented: View {
     }
 
     private var control: some View {
-        let scale = 1 - 0.05 * model.press.value * SpringClock.shared.feel.travel
+        let press = PressSink.look(amount: model.press.value, depth: 0.05, feel: SpringClock.shared.feel)
         return labels(appearance.foreground.opacity(0.75), measuring: true)
-            .background(alignment: .topLeading) { pill(scale: scale, color: appearance.accent) }
-            .overlay { labels(appearance.accentText, measuring: false).mask(alignment: .topLeading) { pill(scale: scale, color: .black) } }
+            .background(alignment: .topLeading) { pill(scale: press.scale, color: appearance.accent).opacity(press.opacity) }
+            .overlay { labels(appearance.accentText, measuring: false).mask(alignment: .topLeading) { pill(scale: press.scale, color: .black) } }
             .background(RoundedRectangle(cornerRadius: radius).fill(appearance.foreground.opacity(0.1)))
             .overlay { if contrast == .increased { RoundedRectangle(cornerRadius: radius).pixelBorder(appearance.foreground) } }
             .coordinateSpace(.named("segments"))
@@ -687,28 +688,34 @@ struct PhysicalSegmented: View {
 
 // MARK: - Buttons and rows
 
-/// How far a pressed button has sunk, on a spring that carries on from where it is when the press lets go.
+/// How far a pressed button has sunk, on a spring that carries on from where it is when the press lets go. It's a
+/// fade, so with motion reduced the press still shows, as a dim.
 @Observable @MainActor
 final class PressSink {
     let spring: Spring
+    @ObservationIgnored private let clock: SpringClock
 
     init(clock: SpringClock = .shared) {
-        spring = Spring(0, role: .press, epsilon: 0.002, clock: clock)
+        self.clock = clock
+        spring = Spring(0, role: .press, epsilon: 0.002, clock: clock, fades: true)
     }
 
     var amount: Double { spring.value }
 
     func set(pressed: Bool) { spring.to(pressed ? 1 : 0) }
+
+    /// How the control looks now, for a sink of `depth`.
+    func look(depth: Double) -> (scale: Double, opacity: Double) { Self.look(amount: amount, depth: depth, feel: clock.feel) }
+
+    /// A control `amount` of the way down sinks by `depth` of its size, or, with motion reduced, dims instead.
+    nonisolated static func look(amount: Double, depth: Double, feel: SpringFeel) -> (scale: Double, opacity: Double) {
+        (1 - depth * amount * feel.travel, 1 - 0.3 * amount * (1 - feel.travel))
+    }
 }
 
 /// A button that sinks while pressed and springs back with the overshoot the motion setting gives it.
 struct PressButtonStyle: ButtonStyle {
     var depth = 0.04
-
-    /// The scale a button settles at: one, or `1 - depth` while pressed and not reduced.
-    static func pressScale(pressed: Bool, depth: Double, feel: SpringFeel) -> Double {
-        pressed ? 1 - depth * feel.travel : 1
-    }
 
     func makeBody(configuration: ButtonStyleConfiguration) -> some View {
         PressSinking(configuration: configuration, depth: depth)
@@ -722,10 +729,10 @@ private struct PressSinking: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        let pressed = PressButtonStyle.pressScale(pressed: true, depth: depth, feel: SpringClock.shared.feel)
+        let look = sink.look(depth: depth)
         configuration.label
-            .opacity(isEnabled ? 1 : 0.5)
-            .scaleEffect(1 + (pressed - 1) * sink.amount)
+            .opacity((isEnabled ? 1 : 0.5) * look.opacity)
+            .scaleEffect(look.scale)
             .onChange(of: configuration.isPressed) { _, down in sink.set(pressed: down && isEnabled) }
     }
 }
@@ -757,8 +764,10 @@ private struct PressRow: ViewModifier {
     @Environment(\.isEnabled) private var isEnabled
 
     func body(content: Content) -> some View {
+        let look = sink.look(depth: depth)
         content
-            .scaleEffect(1 + (PressButtonStyle.pressScale(pressed: true, depth: depth, feel: SpringClock.shared.feel) - 1) * sink.amount)
+            .scaleEffect(look.scale)
+            .opacity(look.opacity)
             .physicalPress(began: { _ in if isEnabled { sink.set(pressed: true) } }, ended: { _, inside, cancelled in
                 sink.set(pressed: false)
                 if isEnabled, inside, !cancelled { action() }
