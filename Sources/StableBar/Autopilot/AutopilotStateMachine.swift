@@ -93,6 +93,9 @@ struct AutopilotStateMachine: StateMachine, Equatable {
     private(set) var hiddenWidgets: [String] = []
     /// The reflexes whose triggers held when the facts last changed.
     private var holding: Set<String> = []
+    /// The actuators the person changed while a reflex held them, which Autopilot leaves alone until no running reflex
+    /// asks for them, or one that starts does.
+    private(set) var yielded: Set<AutopilotActuator> = []
 
     var runningIDs: [String] { running.map(\.id) }
 
@@ -101,12 +104,13 @@ struct AutopilotStateMachine: StateMachine, Equatable {
         case let .configure(reflexes, enabled):
             self.reflexes = reflexes
             if mode != .stopped { mode = enabled && !reflexes.isEmpty ? .on : .off }
-            overrides = overrides.filter { id, _ in reflexes.contains { $0.id == id } }
-            holding = Set(reflexes.filter { $0.when.matches(facts, match: $0.match) }.map(\.id))
+            // Turned off, Autopilot forgets what the person chose, so nothing runs by hand once it's on again.
+            overrides = mode == .on ? overrides.filter { id, _ in reflexes.contains { $0.id == id } } : [:]
+            holding = Set(reflexes.filter { triggersRun($0) }.map(\.id))
         case let .factsChanged(facts):
             guard facts != self.facts else { return [] }
             self.facts = facts
-            let holds = Set(reflexes.filter { $0.when.matches(facts, match: $0.match) }.map(\.id))
+            let holds = Set(reflexes.filter { triggersRun($0) }.map(\.id))
             // An override lasts until the triggers turn to agree with it: turned off during a call, the reflex runs
             // again for the next one.
             for (id, override) in overrides {
@@ -115,10 +119,10 @@ struct AutopilotStateMachine: StateMachine, Equatable {
             }
             holding = holds
         case let .setOverride(id, override):
-            guard reflexes.contains(where: { $0.id == id }) else { return [] }
+            guard mode == .on, reflexes.contains(where: { $0.id == id }) else { return [] }
             overrides[id] = override
         case let .toggle(id):
-            guard let reflex = reflexes.first(where: { $0.id == id }) else { return [] }
+            guard mode == .on, let reflex = reflexes.first(where: { $0.id == id }) else { return [] }
             let runs = !isRunning(reflex)
             overrides[id] = runs == triggersRun(reflex) ? nil : (runs ? .on : .off)
         case let .captured(actuator, value):
@@ -127,6 +131,7 @@ struct AutopilotStateMachine: StateMachine, Equatable {
         case let .yielded(actuator):
             applied[actuator] = nil
             snapshots[actuator] = nil
+            yielded.insert(actuator)
             return []
         case .stop:
             mode = .stopped
@@ -172,12 +177,17 @@ struct AutopilotStateMachine: StateMachine, Equatable {
             .sorted { $0.element.priority != $1.element.priority ? $0.element.priority > $1.element.priority : $0.offset < $1.offset }
             .map(\.element)
         var wanted: [AutopilotActuator: AutopilotValue] = [:]
+        var owners: [AutopilotActuator: String] = [:]
         for reflex in ordered {
-            for (actuator, value) in claims(of: reflex) where wanted[actuator] == nil { wanted[actuator] = value }
+            for (actuator, value) in claims(of: reflex) where wanted[actuator] == nil {
+                wanted[actuator] = value
+                owners[actuator] = reflex.id
+            }
         }
         let ids = ordered.map(\.id)
         let started = ordered.filter { reflex in !running.contains { $0.id == reflex.id } }
         let stopped = running.filter { !ids.contains($0.id) }
+        yielded = yielded.filter { actuator in owners[actuator].map { owner in !started.contains { $0.id == owner } } ?? false }
         var effects: [Effect] = []
         for actuator in applied.keys.sorted() where wanted[actuator] == nil {
             effects.append(.restore(actuator, snapshot: snapshots[actuator], applied: applied[actuator]!))
@@ -185,7 +195,7 @@ struct AutopilotStateMachine: StateMachine, Equatable {
             snapshots[actuator] = nil
         }
         effects += stopped.compactMap { reflex in reflex.actions.revertCommand.map { .run($0, reflex: reflex.id) } }
-        for (actuator, value) in wanted.sorted(by: { $0.key < $1.key }) where applied[actuator] != value {
+        for (actuator, value) in wanted.sorted(by: { $0.key < $1.key }) where applied[actuator] != value && !yielded.contains(actuator) {
             let previous = applied[actuator]
             effects.append(.apply(actuator, value, captures: previous == nil, previous: previous))
             applied[actuator] = value

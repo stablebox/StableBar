@@ -210,7 +210,7 @@ final class ContextualHUD {
         case .builtIn(.appMute):
             guard let appID, AudioMixer.isAvailable else { return }
             mixer.start()
-            mixer.setMuted(!mixer.state.setting(appID).muted, of: appID)
+            mixer.setMuted(!mixer.state.isMuted(appID), of: appID)
         case .builtIn(.appVolume):
             guard let appID, AudioMixer.isAvailable else { return }
             mixer.start()
@@ -272,7 +272,7 @@ final class ContextualHUD {
             let playing = mixer.replay.mode != .idle
             return (playing ? "stop.fill" : "gobackward.15", playing ? "Stop Replay" : "Replay Last 15 Seconds", nil, playing)
         case .builtIn(.appMute):
-            let muted = setting?.muted == true
+            let muted = appID.map(mixer.state.isMuted) == true
             return (muted ? "speaker.slash.fill" : "speaker.wave.2.fill", muted ? "Unmute App" : "Mute App", nil, muted)
         case .builtIn(.appVolume):
             let volume = setting?.volume ?? 1

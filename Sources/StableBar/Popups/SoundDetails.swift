@@ -237,7 +237,7 @@ struct SoundDetails: View {
                 volumeAndBoost(app, setting: setting, muted: effectiveMuted)
                 RoundButton(symbol: "speaker.slash.fill", active: effectiveMuted,
                             label: effectiveMuted ? "Unmute \(app.name)" : "Mute \(app.name)", size: 22, appearance: appearance) {
-                    mixer.setMuted(!setting.muted, of: app.id)
+                    mixer.setMuted(!effectiveMuted, of: app.id)
                 }
                 Menu {
                     Picker("Output", selection: Binding(get: { setting.output }, set: { mixer.setOutput($0, of: app.id) })) {

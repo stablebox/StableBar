@@ -186,6 +186,28 @@ private func decode(_ json: String) throws -> AutopilotConfiguration {
     #expect(autopilot.runningIDs == ["call"])
 }
 
+@Test func aDisabledReflexTurnedOnByHandRunsThroughItsTriggers() {
+    var autopilot = machine([reflex("call", enabled: false, actions: AutopilotActions(keepAwake: true))])
+    _ = autopilot.handle(.setOverride("call", .on))
+    _ = autopilot.handle(.factsChanged(inCall))
+    _ = autopilot.handle(.factsChanged(idle))
+    #expect(autopilot.runningIDs == ["call"])
+    #expect(autopilot.overrides["call"] == .on)
+}
+
+@Test func nothingRunsByHandWhileAutopilotIsOff() {
+    let call = reflex("call", actions: AutopilotActions(keepAwake: true))
+    var autopilot = machine([call])
+    _ = autopilot.handle(.setOverride("call", .on))
+    _ = autopilot.handle(.configure([call], enabled: false))
+    #expect(autopilot.overrides.isEmpty)
+    #expect(autopilot.handle(.setOverride("call", .on)).isEmpty)
+    #expect(autopilot.handle(.toggle("call")).isEmpty)
+    #expect(autopilot.overrides.isEmpty)
+    #expect(autopilot.handle(.configure([call], enabled: true)).isEmpty)
+    #expect(autopilot.runningIDs.isEmpty)
+}
+
 @Test func stoppingAsStableBarQuitsPutsEverythingBackAndRunsNothingAgain() {
     let call = reflex("call", actions: AutopilotActions(keepAwake: true, profile: "call", revertCommand: "stop"))
     var autopilot = machine([call], facts: inCall)
@@ -366,6 +388,33 @@ private func decode(_ json: String) throws -> AutopilotConfiguration {
     }
 }
 
+@Test func aValueThePersonChangedStaysTheirsUntilNoReflexAsksForIt() {
+    let low = reflex("low", priority: 10, when: AutopilotTriggers(onBattery: true), actions: AutopilotActions(brightness: 0.4))
+    let high = reflex("high", priority: 20, when: AutopilotTriggers(screenSharing: true), actions: AutopilotActions(brightness: 0.8))
+    var autopilot = machine([low, high])
+    let touchesBrightness = { (effect: AutopilotStateMachine.Effect) in
+        switch effect {
+        case .apply(.brightness, _, _, _), .restore(.brightness, _, _): true
+        default: false
+        }
+    }
+    _ = autopilot.handle(.factsChanged(AutopilotFacts(screenSharing: true, onBattery: true)))
+    _ = autopilot.handle(.factsChanged(AutopilotFacts(onBattery: true)))
+    _ = autopilot.handle(.yielded(.brightness))
+    #expect(!autopilot.handle(.factsChanged(AutopilotFacts(onBattery: true, wifi: "Office"))).contains(where: touchesBrightness))
+    #expect(autopilot.yielded == [.brightness])
+    // A reflex that starts and wins asks for it again.
+    #expect(autopilot.handle(.factsChanged(AutopilotFacts(screenSharing: true, onBattery: true))).first
+        == .apply(.brightness, .number(0.8), captures: true))
+    #expect(autopilot.yielded.isEmpty)
+    _ = autopilot.handle(.factsChanged(AutopilotFacts(onBattery: true)))
+    _ = autopilot.handle(.yielded(.brightness))
+    // Once no reflex asks for it, the next to start sets it, noting the person's value first.
+    #expect(!autopilot.handle(.factsChanged(idle)).contains(where: touchesBrightness))
+    #expect(autopilot.yielded.isEmpty)
+    #expect(autopilot.handle(.factsChanged(AutopilotFacts(onBattery: true))).first == .apply(.brightness, .number(0.4), captures: true))
+}
+
 @Test func reflexHandoffCarriesPreviousValueAndYieldDropsSnapshot() {
     let low = AutopilotReflex(id: "low", name: "Low", priority: 10, when: AutopilotTriggers(onBattery: true),
                               actions: AutopilotActions(brightness: 0.4))
@@ -384,6 +433,15 @@ private func decode(_ json: String) throws -> AutopilotConfiguration {
     #expect(machine.snapshots[.brightness] == nil && machine.applied[.brightness] == nil)
     let end = machine.handle(.factsChanged(AutopilotFacts(screenSharing: false, onBattery: false)))
     #expect(!end.contains(where: { if case .restore(.brightness, _, _) = $0 { true } else { false } }))
+}
+
+// MARK: Following the Mac
+
+@MainActor @Test func theFrontAppIsFollowedWhenAnActionTakesTheCallApp() {
+    let rewinding = reflex("call", actions: AutopilotActions(rewind: [AutopilotActions.callApp]))
+    #expect(AutopilotSensors.Needs([rewinding]).frontApp)
+    #expect(AutopilotSensors.Needs([rewinding]).privacy)
+    #expect(!AutopilotSensors.Needs([reflex("call", actions: AutopilotActions(duck: true))]).frontApp)
 }
 
 // MARK: Quitting
@@ -442,4 +500,15 @@ private final class Log {
     autopilot.commands.enqueue { for await _ in release.stream {} }
     #expect(autopilot.stopBeforeQuitting(timeout: .zero) { log.entries.append("quit") })
     try await awaitCondition { log.entries == ["quit"] }
+}
+
+// MARK: The mixer
+
+@MainActor @Test func unmutingAnAppEndsAutopilotsMuteWithoutSavingOne() {
+    let mixer = AudioMixer(sample: MixerState())
+    mixer.setTemporaryMuted(true, for: "com.apple.Music")
+    #expect(mixer.state.isMuted("com.apple.Music"))
+    mixer.setMuted(false, of: "com.apple.Music")
+    #expect(!mixer.state.isMuted("com.apple.Music"))
+    #expect(mixer.state.temporaryMuted.isEmpty && mixer.state.settings["com.apple.Music"] == nil)
 }

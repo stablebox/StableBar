@@ -84,8 +84,10 @@ final class AudioMixer {
         guard !follows || Self.isAvailable else { return }
         perform(state.handle(.setVolume(app, volume)))
     }
+    /// Mutes the app as the person's own choice, or unmutes it, which also ends a mute Autopilot holds for now.
     func setMuted(_ muted: Bool, of app: String) {
         guard !follows || Self.isAvailable else { return }
+        if !muted, temporaryMuted.remove(app) != nil { perform(state.handle(.setTemporaryMuted(temporaryMuted))) }
         perform(state.handle(.setMuted(app, muted)))
     }
     func setOutput(_ output: String?, of app: String) {

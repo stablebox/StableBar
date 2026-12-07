@@ -146,6 +146,7 @@ extension BarStore {
         let autopilot = Autopilot.shared
         if let id = request.id {
             guard autopilot.reflex(id) != nil else { throw CommandFailure(message: "Unknown reflex: \(id).") }
+            guard autopilot.isOn else { throw CommandFailure(message: "Autopilot is turned off, so no reflex runs.") }
             switch request.mode {
             case "on": autopilot.setOverride(id, .on)
             case "off": autopilot.setOverride(id, .off)

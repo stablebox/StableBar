@@ -29,6 +29,7 @@ final class Autopilot {
     /// The profiles the running reflexes use, which the bar applies on top of those whose conditions match.
     var profiles: [String] { machine.profiles }
     var screenSharing: Bool { machine.facts.screenSharing }
+    var isOn: Bool { machine.mode == .on }
     /// Whether a reflex changed the Mac, or a change or a restore is still under way, which StableBar waits for before
     /// it quits.
     var hasWork: Bool {

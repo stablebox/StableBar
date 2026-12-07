@@ -156,10 +156,11 @@ enum PaletteSources {
         let mixer = AudioMixer.shared
         if let app = target?.bundleIdentifier, let name = target?.localizedName {
             let setting = mixer.state.setting(app)
-            entries.append(PaletteEntry(command: PaletteCommand(id: "audio:mute", title: "\(setting.muted ? "Unmute" : "Mute") \(name)", kind: .audio,
-                                                                symbol: setting.muted ? "speaker.wave.2" : "speaker.slash", keywords: ["sound", "silence"])) {
+            let muted = mixer.state.isMuted(app)
+            entries.append(PaletteEntry(command: PaletteCommand(id: "audio:mute", title: "\(muted ? "Unmute" : "Mute") \(name)", kind: .audio,
+                                                                symbol: muted ? "speaker.wave.2" : "speaker.slash", keywords: ["sound", "silence"])) {
                 mixer.start()
-                mixer.setMuted(!setting.muted, of: app)
+                mixer.setMuted(!muted, of: app)
             })
             if setting.boost != 1 {
                 entries.append(PaletteEntry(command: PaletteCommand(id: "audio:boost", title: "Reset \(name)’s Boost", kind: .audio,

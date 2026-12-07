@@ -18,12 +18,13 @@ final class AutopilotSensors {
         init(_ reflexes: [AutopilotReflex]) {
             for reflex in reflexes {
                 let when = reflex.when
-                privacy = privacy || when.micActive != nil || when.cameraActive != nil || when.callActive != nil
-                    || reflex.actions.rewind.contains(AutopilotActions.callApp) || reflex.actions.muteApps.contains(AutopilotActions.callApp)
+                let usesCallApp = reflex.actions.rewind.contains(AutopilotActions.callApp) || reflex.actions.muteApps.contains(AutopilotActions.callApp)
+                privacy = privacy || when.micActive != nil || when.cameraActive != nil || when.callActive != nil || usesCallApp
                 power = power || when.onBattery != nil
                 displays = displays || when.externalDisplayConnected != nil
                 wifi = wifi || when.watchesWiFi
-                frontApp = frontApp || when.frontApp != nil
+                // The call app is the one in front, when it's a call app, so bringing another forward can change it.
+                frontApp = frontApp || when.frontApp != nil || usesCallApp
                 meetings = meetings || when.watchesMeetings
             }
         }
@@ -114,6 +115,8 @@ final class AutopilotSensors {
         let reader = AutopilotCalendar()
         while !Task.isCancelled {
             let now = await reader.meetingInProgress()
+            // Stopped while it read, so another task, or none, follows the meetings now.
+            guard !Task.isCancelled else { return }
             if now != meeting {
                 meeting = now
                 changed()
