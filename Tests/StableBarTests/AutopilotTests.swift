@@ -430,6 +430,20 @@ private func decode(_ json: String) throws -> AutopilotConfiguration {
     #expect(autopilot.handle(.playDue("com.spotify.client")) == [.play("com.spotify.client")])
 }
 
+@Test func theMusicANewReflexPausesPlaysAgainRatherThanTheOneBefore() {
+    var autopilot = machine([reflex("call", actions: AutopilotActions(pauseMedia: true))])
+    _ = autopilot.handle(.factsChanged(inCall))
+    _ = autopilot.handle(.captured(.pauseMedia, .on))
+    _ = autopilot.handle(.playDue("com.spotify.client"))
+    _ = autopilot.handle(.factsChanged(idle))
+    // Music started before the next call, whose pause goes out after the first call's turn to play Spotify.
+    _ = autopilot.handle(.factsChanged(inCall))
+    _ = autopilot.handle(.captured(.pauseMedia, .on))
+    #expect(autopilot.handle(.playDue("com.spotify.client")).isEmpty)
+    #expect(autopilot.handle(.playDue("com.apple.Music")).isEmpty)
+    #expect(autopilot.handle(.factsChanged(idle)).first == .restore(.pauseMedia, snapshot: .text("com.apple.Music"), applied: .on))
+}
+
 @Test func aValueThePersonChangedStaysTheirsUntilNoReflexAsksForIt() {
     let low = reflex("low", priority: 10, when: AutopilotTriggers(onBattery: true), actions: AutopilotActions(brightness: 0.4))
     let high = reflex("high", priority: 20, when: AutopilotTriggers(screenSharing: true), actions: AutopilotActions(brightness: 0.8))

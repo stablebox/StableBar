@@ -144,9 +144,10 @@ struct AutopilotStateMachine: StateMachine, Equatable {
             mode = .stopped
             overrides = [:]
         case let .playDue(app):
-            // While a reflex pauses music, the app stays paused, and plays once that reflex stops.
+            // While a reflex pauses music, the app stays paused, and plays once that reflex stops. The media queue
+            // runs in turn, so the last app paused is the one the person listened to last.
             guard applied[.pauseMedia] != nil else { return [.play(app)] }
-            if snapshots[.pauseMedia] == nil || snapshots[.pauseMedia] == .on { snapshots[.pauseMedia] = .text(app) }
+            snapshots[.pauseMedia] = .text(app)
             return []
         }
         return reconcile()
