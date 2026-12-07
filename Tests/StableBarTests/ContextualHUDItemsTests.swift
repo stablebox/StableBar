@@ -152,3 +152,16 @@ import Testing
     // A provider that names no calendars reads them all.
     #expect(try calendars(#"{"work":{"type":"calendar","calendars":["Work"]},"calendar":{"type":"calendar"}}"#) == [])
 }
+
+@Test func theMeetingCountdownReadsAgainWhenTheCalendarsChange() {
+    var machine = HUDMeetingStateMachine()
+    #expect(machine.handle(.calendars(["Work"])) == [])
+    #expect(machine.handle(.watch(true)) == [.start(["Work"])])
+    #expect(machine.handle(.watch(true)) == [])
+    #expect(machine.handle(.calendars(["Work"])) == [])
+    // A meeting from a calendar left out goes, and a read for the old choice can't show one.
+    #expect(machine.handle(.calendars(["Home"])) == [.stop, .start(["Home"])])
+    #expect(machine.handle(.watch(false)) == [.stop])
+    #expect(machine.handle(.calendars([])) == [])
+    #expect(machine.handle(.watch(true)) == [.start([])])
+}

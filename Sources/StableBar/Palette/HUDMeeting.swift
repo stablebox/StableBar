@@ -1,5 +1,6 @@
 import AppKit
 import EventKit
+import os
 
 /// The meeting going on, or the next one within the hour, for the contextual HUD's `meeting` countdown. It reads the
 /// calendars the calendar widgets read, and shows nothing without access to them, which those widgets ask for.
@@ -14,33 +15,36 @@ final class HUDMeeting {
     }
 
     private(set) var meeting: Meeting?
-    /// The calendars to read, by title, or every one when empty. Another choice drops the meeting shown and reads again.
-    @ObservationIgnored var calendars: [String] = [] {
-        didSet {
-            guard calendars != oldValue, task != nil else { return }
-            watch(false)
-            watch(true)
-        }
-    }
+    @ObservationIgnored private var machine = HUDMeetingStateMachine()
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private let reader = HUDMeetingReader()
 
     func watch(_ watches: Bool) {
-        guard watches != (task != nil) else { return }
-        task?.cancel()
-        task = nil
-        guard watches else {
-            meeting = nil
-            return
-        }
-        task = Task { [weak self, reader] in
-            while !Task.isCancelled {
-                guard let calendars = self?.calendars else { return }
-                let found = await reader.meeting(calendars: calendars, at: Date())
-                guard !Task.isCancelled else { return }
-                if let self, found != self.meeting { self.meeting = found }
-                // The countdown counts in minutes.
-                try? await Task.sleep(for: .seconds(15))
+        perform(machine.handle(.watch(watches)))
+    }
+
+    /// Reads `calendars`, by title, or every one when empty.
+    func read(_ calendars: [String]) {
+        perform(machine.handle(.calendars(calendars)))
+    }
+
+    private func perform(_ effects: [HUDMeetingStateMachine.Effect]) {
+        for effect in effects {
+            switch effect {
+            case .stop:
+                task?.cancel()
+                task = nil
+                meeting = nil
+            case let .start(calendars):
+                task = Task { [weak self, reader] in
+                    while !Task.isCancelled {
+                        let found = await reader.meeting(calendars: calendars, at: Date())
+                        guard !Task.isCancelled else { return }
+                        if let self, found != self.meeting { self.meeting = found }
+                        // The countdown counts in minutes.
+                        try? await Task.sleep(for: .seconds(15))
+                    }
+                }
             }
         }
     }
@@ -53,11 +57,16 @@ final class HUDMeeting {
     }
 }
 
-/// Reads the calendars off the main actor, as `CalendarMetrics` does, since a read of a busy calendar can take a while.
-private actor HUDMeetingReader {
-    private lazy var store = EKEventStore()
+/// Reads the calendars through `BlockingWork`, since a read of a busy calendar can take a while, one read at a time.
+private final class HUDMeetingReader: Sendable {
+    private let store = OSAllocatedUnfairLock(uncheckedState: EKEventStore())
 
-    func meeting(calendars: [String], at now: Date) -> HUDMeeting.Meeting? {
+    func meeting(calendars: [String], at now: Date) async -> HUDMeeting.Meeting? {
+        let store = store
+        return (try? await BlockingWork.run { store.withLockUnchecked { Self.meeting(in: $0, calendars: calendars, at: now) } }) ?? nil
+    }
+
+    private static func meeting(in store: EKEventStore, calendars: [String], at now: Date) -> HUDMeeting.Meeting? {
         guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return nil }
         let events = store.events(matching: store.predicateForEvents(withStart: now.addingTimeInterval(-12 * 3600),
                                                                      end: now.addingTimeInterval(3600), calendars: nil))
