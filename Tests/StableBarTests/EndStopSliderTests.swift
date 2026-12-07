@@ -139,6 +139,9 @@ private struct HostedSliderView: View {
     try send(.leftMouseDown, x: 19)
     try send(.leftMouseDragged, x: 40)
     #expect(await poll { slider.editing })
+    // Holds still before letting go: events sent back to back can land far enough apart to read as a flick to the end.
+    // A pointer still for over 60 ms has no speed, and a slow runner only waits longer.
+    try await Task.sleep(for: .milliseconds(100))
     try send(.leftMouseUp, x: 40)
     #expect(await poll { !slider.editing })
     #expect(slider.sent == [135], "A completed drag sends its value")
