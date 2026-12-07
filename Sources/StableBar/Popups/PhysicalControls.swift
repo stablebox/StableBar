@@ -90,8 +90,8 @@ struct SegmentGeometry: Equatable {
 
 // MARK: - Models
 
-/// The knob of a stepped slider: it follows the pointer, carries a flick on to a step, and pops each step's dot as it
-/// crosses it.
+/// The knob of a stepped slider: it follows the pointer, carries a flick on to a step, and, while the user moves it,
+/// pops each step's dot as it crosses it.
 @Observable @MainActor
 final class PhysicalStepModel {
     let motion: SliderMotion
@@ -103,6 +103,9 @@ final class PhysicalStepModel {
     @ObservationIgnored var track = PopupStepTrack(width: 200, steps: SliderSteps(range: 0...1, step: 1))
     @ObservationIgnored private var index = 0
     @ObservationIgnored private var placed = false
+    /// Whether the user moved the knob last, by a drag, the flight after it or a step, rather than a new value or
+    /// track from outside.
+    @ObservationIgnored private var driven = false
     @ObservationIgnored private let clock: SpringClock
 
     init(clock: SpringClock = .shared) {
@@ -121,10 +124,18 @@ final class PhysicalStepModel {
             placed = true
             index = track.stepIndex(at: rest)
         }
+        if rest != motion.spring.target { driven = false }
         motion.place(rest)
     }
 
+    /// A step from the keyboard or VoiceOver, which moves the knob to `value` as the user's own change.
+    func step(to value: Double) {
+        driven = true
+        motion.place(track.x(of: value))
+    }
+
     func drag(x: Double) {
+        driven = true
         if lift.target != 1 { lift.to(1) }
         motion.drag(x: x, target: track.magnet(x), transition: false)
     }
@@ -150,7 +161,8 @@ final class PhysicalStepModel {
 
     /// A step past an end: the knob jolts and thunks.
     func bump(forward: Bool) {
-        Haptic.thunk()
+        driven = true
+        Haptic.thunk(clock)
         if !clock.feel.reduced { motion.spring.kick((forward ? 1 : -1) * 220) }
     }
 
@@ -158,7 +170,8 @@ final class PhysicalStepModel {
         let i = track.stepIndex(at: motion.spring.value)
         guard i != index else { return }
         index = i
-        Haptic.detent()
+        guard driven else { return }
+        Haptic.detent(clock)
         popIndex = i
         if !clock.feel.reduced { pop.kick(9) }
     }
@@ -192,9 +205,11 @@ final class PhysicalSegmentModel {
     @ObservationIgnored private var grab: Double?
     @ObservationIgnored private var start = 0.0
     @ObservationIgnored private var pointer: PointerVelocity
+    @ObservationIgnored private let clock: SpringClock
 
     init(selected: Int, clock: SpringClock = .shared) {
         self.selected = selected
+        self.clock = clock
         left = Spring(0, role: .snap, epsilon: 0.05, clock: clock)
         right = Spring(0, role: .snap, epsilon: 0.05, clock: clock)
         press = Spring(0, role: .press, epsilon: 0.002, clock: clock, fades: true)
@@ -271,7 +286,8 @@ final class PhysicalSegmentModel {
         select(selected, fromDrag: true)
     }
 
-    func select(_ i: Int, fromDrag: Bool = false) {
+    /// `haptic` ticks when the segment changes, for a change the user made.
+    func select(_ i: Int, fromDrag: Bool = false, haptic: Bool = true) {
         let changed = i != selected
         selected = i
         guard geometry.frames.indices.contains(i), let pill else { return }
@@ -280,7 +296,7 @@ final class PhysicalSegmentModel {
         right.role = fromDrag ? .snap : toRight ? .lead : .trail
         left.to(geometry.frames[i].minX)
         right.to(geometry.frames[i].maxX)
-        if changed { Haptic.detent() }
+        if changed, haptic { Haptic.detent(clock) }
     }
 }
 
@@ -491,6 +507,7 @@ struct PhysicalSteppedSlider: View {
         }
         onEditingChanged(true)
         local = next
+        model.step(to: next)
         onChange(next)
         onEditingChanged(false)
     }
@@ -633,7 +650,7 @@ struct PhysicalSegmented: View {
                 choose(index + (press.key == .rightArrow ? 1 : -1))
                 return .handled
             }
-            .onChange(of: index) { _, i in if i != model.selected { model.select(i) } }
+            .onChange(of: index) { _, i in if i != model.selected { model.select(i, haptic: false) } }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(title)
     }

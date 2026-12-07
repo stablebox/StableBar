@@ -183,7 +183,12 @@ struct PopupChooser: View {
                     ChipRow(spacing: 2) {
                         ForEach(Array(presets.enumerated()), id: \.offset) { index, preset in
                             chip(preset["group"] ?? "", option: preset["option"] ?? "", level: preset["level"] ?? "", index: index, active: isChosen(preset)) {
-                                if isChosen(preset) { togglePanel() } else { choose(preset) }
+                                if isChosen(preset) {
+                                    togglePanel()
+                                } else {
+                                    Haptic.detent()
+                                    choose(preset)
+                                }
                             }
                             .keyboardShortcut(index < 9 ? KeyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command) : nil)
                         }
@@ -198,7 +203,7 @@ struct PopupChooser: View {
                 }
                 .coordinateSpace(.named(Self.chipSpace))
                 .background(alignment: .topLeading) { chipHighlight }
-                .onChange(of: activeChip, initial: true) { _, index in chipModel.select(index) }
+                .onChange(of: activeChip, initial: true) { _, index in chipModel.select(index, haptic: false) }
                 .onChange(of: chipCount) { chipFrames = chipFrames.filter { $0.key < chipCount } }
             }
         }

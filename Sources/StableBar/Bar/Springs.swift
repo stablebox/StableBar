@@ -140,6 +140,17 @@ final class SpringClock: NSObject {
 
     func cancel(_ id: Int?) { if let id { timers[id] = nil } }
 
+    /// The haptics a manual clock was asked to play, which it keeps instead, so a test can tell which played.
+    private(set) var played: [NSHapticFeedbackManager.FeedbackPattern] = []
+
+    func play(_ pattern: NSHapticFeedbackManager.FeedbackPattern) {
+        if manual {
+            played.append(pattern)
+        } else {
+            NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
+        }
+    }
+
     /// Runs `update` once this frame's springs have all moved, however often `owner` asks during the frame; between
     /// frames, at once.
     func afterSprings(of owner: AnyObject, _ update: @escaping @MainActor () -> Void) {
@@ -310,16 +321,12 @@ struct PointerVelocity {
     }
 }
 
-/// Force Touch trackpad feedback.
+/// Force Touch trackpad feedback, played through a spring clock.
 @MainActor
 enum Haptic {
-    static func detent() { perform(.alignment) }
-    static func thunk() { perform(.levelChange) }
-    static func pop() { perform(.generic) }
-
-    private static func perform(_ pattern: NSHapticFeedbackManager.FeedbackPattern) {
-        NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
-    }
+    static func detent(_ clock: SpringClock = .shared) { clock.play(.alignment) }
+    static func thunk(_ clock: SpringClock = .shared) { clock.play(.levelChange) }
+    static func pop(_ clock: SpringClock = .shared) { clock.play(.generic) }
 }
 
 /// Four springs for the four edges of a frame that grows out of one rectangle into another.

@@ -123,7 +123,7 @@ final class SliderMotion {
         if let wall, wall.rising ? spring.value >= wall.target : spring.value <= wall.target {
             let speed = spring.velocity
             self.wall = nil
-            Haptic.thunk()
+            Haptic.thunk(clock)
             onWall?(speed)
         }
     }

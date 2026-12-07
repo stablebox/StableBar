@@ -217,6 +217,7 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
         bumped = max(bumped, abs(model.bump.value))
     }
     #expect(bumped > 0 && bumped <= 4, "The fill compresses by at most 4 points")
+    #expect(clock.played == [.levelChange], "It thunks once at the wall")
     #expect(abs(model.fill.value - 288) < 0.1)
     #expect(!clock.isRunning)
 }

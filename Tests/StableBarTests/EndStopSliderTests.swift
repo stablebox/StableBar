@@ -202,8 +202,10 @@ private struct HostedSliderView: View {
     drag(model, clock, &stop, along: [60, 50, 40, 30, 20])
     let landed = model.release(track: minutes, from: stop)
     #expect(landed == .value(15))
+    #expect(clock.played.isEmpty)
     clock.advance(2)
     #expect(model.knob.value == minutes.center(of: .value(15)))
+    #expect(clock.played == [.levelChange], "It thunks once as it reaches the start")
     #expect(!clock.isRunning)
 }
 

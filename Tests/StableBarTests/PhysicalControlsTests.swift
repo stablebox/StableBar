@@ -82,6 +82,47 @@ private func steppedModel(_ clock: SpringClock) -> PhysicalStepModel {
     #expect(!clock.isRunning)
 }
 
+@MainActor @Test func aValueFromOutsideMovesTheKnobWithoutATickOrAPop() {
+    let clock = SpringClock(manual: true)
+    let model = steppedModel(clock)
+    model.place(track.x(of: 5))
+    clock.advance(3)
+    #expect(model.knobX == track.x(of: 5))
+    #expect(clock.played.isEmpty && model.popIndex == nil, "A script's value or a resized track isn't the user's change")
+    model.drag(x: track.x(of: 5))
+    clock.advance(0.3)
+    model.drag(x: track.x(of: 6))
+    model.drag(x: track.x(of: 7))
+    #expect(clock.played == [.alignment, .alignment] && model.popIndex == 7)
+    _ = model.release()
+    clock.advance(3)
+    model.place(track.x(of: 2))
+    clock.advance(3)
+    #expect(clock.played.count == 2 && model.popIndex == 7, "Once settled, a new value from outside is quiet again")
+}
+
+@MainActor @Test func aStepFromTheKeyboardTicksAsTheKnobCrosses() {
+    let clock = SpringClock(manual: true)
+    let model = steppedModel(clock)
+    model.step(to: 1)
+    model.place(track.x(of: 1))
+    clock.advance(3)
+    #expect(clock.played == [.alignment] && model.popIndex == 1)
+    model.bump(forward: false)
+    #expect(clock.played == [.alignment, .levelChange])
+}
+
+@MainActor @Test func aSegmentChosenFromOutsideMovesThePillWithoutATick() {
+    let clock = SpringClock(manual: true)
+    let model = segmentModel(clock)
+    model.select(2, haptic: false)
+    clock.advance(3)
+    #expect(model.pill == segments.frames[2] && clock.played.isEmpty)
+    model.begin(30)
+    #expect(model.end() == 0)
+    #expect(clock.played == [.alignment], "A click is the user's change")
+}
+
 @MainActor @Test func underReducedMotionTheDotDoesNotPopButTheKnobStillFollows() {
     let clock = SpringClock(manual: true)
     clock.reduceMotion = true
