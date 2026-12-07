@@ -1,4 +1,5 @@
-import CoreGraphics
+import AppKit
+import SwiftUI
 import Testing
 @testable import StableBar
 
@@ -313,4 +314,13 @@ private func segmentModel(_ clock: SpringClock, selected: Int = 0) -> PhysicalSe
     #expect(model.pill != segments.frames[2])
     clock.advance(3)
     #expect(model.pill == segments.frames[0])
+}
+
+@MainActor @Test func aCheckboxRowIsAsTallAsTheNativeOneAndTakesItsOwnWidth() {
+    let appearance = WidgetAppearance(WidgetStyle(), defaults: WidgetStyle())
+    let proposal = CGSize(width: 400, height: 400)
+    let row = NSHostingController(rootView: PhysicalCheckbox(title: "Keep the screen awake", isOn: true, appearance: appearance) { _ in })
+    let native = NSHostingController(rootView: Toggle("Keep the screen awake", isOn: .constant(true)))
+    #expect(abs(row.sizeThatFits(in: proposal).height - native.sizeThatFits(in: proposal).height) < 0.5)
+    #expect(row.sizeThatFits(in: proposal).width < 200, "It doesn't take the whole width offered")
 }

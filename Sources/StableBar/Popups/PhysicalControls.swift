@@ -544,7 +544,7 @@ struct PhysicalCheckbox: View {
     var body: some View {
         let on = model.on.value, drawn = min(max(on, 0), 1)
         let squash = PressSink.look(amount: model.press.value, depth: 0.14, feel: SpringClock.shared.feel)
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             ZStack {
                 RoundedRectangle(cornerRadius: 5, style: .continuous).pixelBorder(appearance.outline(contrast, faint: 0.5), width: 1.5)
                 RoundedRectangle(cornerRadius: 5, style: .continuous).fill(appearance.accent)
@@ -557,11 +557,14 @@ struct PhysicalCheckbox: View {
             .frame(width: 18, height: 18)
             .scaleEffect(squash.scale)
             .opacity(squash.opacity)
+            // Laid out as tall as the text, so the row is as tall as the native checkbox's; the box overhangs it a little.
+            .padding(.vertical, -1)
             Text(title)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 8).fill(appearance.hoverBackground).opacity(model.hover.value))
+        .background {
+            RoundedRectangle(cornerRadius: 6).fill(appearance.hoverBackground).padding(.horizontal, -4).padding(.vertical, -2)
+                .opacity(model.hover.value)
+        }
         .contentShape(Rectangle())
         .onHover { model.hover.to($0 ? 1 : 0) }
         .physicalPress(began: { _ in model.press.to(1) }, ended: { _, inside, cancelled in
@@ -581,7 +584,7 @@ struct PhysicalCheckbox: View {
         .onChange(of: isOn) { local = nil }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(shown ? "1" : "0")
+        .accessibilityValue(shown ? "On" : "Off")
         .accessibilityAddTraits(.isToggle)
         .accessibilityAction { toggle() }
     }
