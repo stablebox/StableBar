@@ -427,22 +427,40 @@ struct RoundFace: View {
     var iconRotation: Double = 0
     let appearance: WidgetAppearance
     @State private var hovered = false
+    @State private var fill: Spring
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(symbol: String, active: Bool, size: Double = 28, iconRotation: Double = 0, appearance: WidgetAppearance) {
+        self.symbol = symbol
+        self.active = active
+        self.size = size
+        self.iconRotation = iconRotation
+        self.appearance = appearance
+        _fill = State(initialValue: Spring(active ? 1 : 0, role: .morph, epsilon: 0.002, fades: true))
+    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: min(appearance.cornerRadius, size / 2))
+        // The accent grows from the middle on a spring; reduced, it only fades.
+        let filled = fill.value, reduced = SpringClock.shared.feel.reduced
         Image(systemName: symbol)
             .font(.system(size: size * 0.4, weight: .semibold))
             .rotationEffect(.degrees(iconRotation))
             .foregroundStyle(active ? appearance.accentText : appearance.foreground)
             .frame(width: size, height: size)
-            .background(shape.fill(active ? appearance.accent : appearance.foreground.opacity(hovered ? 0.18 : 0.1)))
+            .background(shape.fill(appearance.foreground.opacity(hovered ? 0.18 : 0.1)))
+            .background {
+                shape.fill(appearance.accent)
+                    .scaleEffect(reduced ? 1 : max(0, filled))
+                    .opacity(min(1, max(0, reduced ? filled : filled * 3)))
+            }
             .overlay { if active, hovered { shape.fill(appearance.accentText.opacity(0.15)) } }
             .scaleEffect(hovered && !reduceMotion ? 1.05 : 1)
             .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18), value: hovered)
-            .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2), value: active)
+            .animation(.easeOut(duration: 0.15), value: active)
             .contentShape(Rectangle())
             .onHover { hovered = $0 }
+            .onChange(of: active) { _, on in fill.to(on ? 1 : 0) }
     }
 }
 

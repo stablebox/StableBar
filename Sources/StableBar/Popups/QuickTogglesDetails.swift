@@ -18,6 +18,8 @@ struct QuickTogglesDetails: View {
     /// Whether Keep awake lists the apps it can wait for.
     @State private var choosesApp = false
     @State private var password = ""
+    /// Each wide toggle's frame in its card, which its details grow out of.
+    @State private var pillFrames: [QuickTile: CGRect] = [:]
     @FocusState private var typesPassword: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.fixedDate) private var fixedDate
@@ -88,8 +90,11 @@ struct QuickTogglesDetails: View {
     /// The cards' corners, which the highlights inside them share, from the theme's.
     private var cardRadius: Double { max(appearance.cornerRadius - 2, 0) }
 
+    private static let cardSpace = "quick-toggles-card"
+
     private func card(@ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 10, content: content)
+            .coordinateSpace(.named(Self.cardSpace))
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: cardRadius).fill(appearance.foreground.opacity(0.07)))
@@ -154,7 +159,7 @@ struct QuickTogglesDetails: View {
 
     /// Shows or hides the details of Wi-Fi, Bluetooth, the network or Keep awake.
     private func expand(_ tile: QuickTile) {
-        withAnimation(reduceMotion ? nil : WidgetAnimation().value) { expanded = expanded == tile ? nil : tile }
+        expanded = expanded == tile ? nil : tile
         if expanded == .wifi { toggles.showNetworks() }
     }
 
@@ -197,17 +202,15 @@ struct QuickTogglesDetails: View {
         }
     }
 
-    @ViewBuilder private func details(of tile: QuickTile) -> some View {
-        if expanded == tile, expandable(tile) {
-            Group {
-                switch tile {
-                case .wifi: networks(wifi ?? [:])
-                case .bluetooth: bluetoothDevices
-                case .network: networkDetails
-                default: keepAwakeOptions
-                }
+    private func details(of tile: QuickTile) -> some View {
+        ExpandingDetails(open: expanded == tile && expandable(tile), tile: pillFrames[tile], space: Self.cardSpace,
+                         appearance: appearance, radius: cardRadius) {
+            switch tile {
+            case .wifi: networks(wifi ?? [:])
+            case .bluetooth: bluetoothDevices
+            case .network: networkDetails
+            default: keepAwakeOptions
             }
-            .transition(.opacity)
         }
     }
 
@@ -373,6 +376,7 @@ struct QuickTogglesDetails: View {
                       appearance: appearance) { expand(tile) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.cardSpace)) } action: { pillFrames[tile] = $0 }
     }
 
     // MARK: Details
@@ -630,6 +634,7 @@ private struct PillLabel: View {
     let radius: Double
     let appearance: WidgetAppearance
     let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
@@ -642,6 +647,7 @@ private struct PillLabel: View {
                 if expandable {
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).opacity(0.5)
                         .rotationEffect(.degrees(expanded ? 180 : 0))
+                        .animation(reduceMotion ? nil : WidgetAnimation().value, value: expanded)
                 }
             }
             .padding(4)
@@ -682,6 +688,7 @@ private struct Chip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressButtonStyle())
+        .tileTilt()
         .onHover { hovered = $0 }
         .accessibilityLabel(tile.help).accessibilityValue(on ? "On" : "Off").accessibilityAddTraits(.isToggle)
         .modifier(FocusRing(cornerRadius: radius))

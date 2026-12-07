@@ -182,3 +182,96 @@ private let now = Date(timeIntervalSince1970: 1_000_000)
     #expect(try NetworkDetails.speedTest(json: json) == .init(download: 412_000_000, upload: 38_500_000, responsiveness: 2401.5))
     #expect(try NetworkDetails.speedTest(json: Data("{}".utf8)) == .init())
 }
+
+@Test func tilesTiltTowardThePointerUpToSixDegrees() {
+    let size = CGSize(width: 100, height: 40)
+    let centre = TileTilt.angles(pointer: CGPoint(x: 50, y: 20), in: size, travel: 1)
+    #expect(centre.x == 0 && centre.y == 0)
+    let corner = TileTilt.angles(pointer: CGPoint(x: 100, y: 40), in: size, travel: 1)
+    #expect(abs(corner.x) == 6 && abs(corner.y) == 6)
+    let outside = TileTilt.angles(pointer: CGPoint(x: 400, y: -90), in: size, travel: 1)
+    #expect(abs(outside.x) == 6 && abs(outside.y) == 6)
+    let reduced = TileTilt.angles(pointer: CGPoint(x: 100, y: 40), in: size, travel: 0)
+    #expect(reduced.x == 0 && reduced.y == 0)
+}
+
+@Test func detailsNeverShowAnEmptyCard() {
+    for step in 0...20 {
+        let grow = Double(step) * 0.05
+        let shown = DetailsReveal.opacities(grow: grow, fade: grow, opening: true, reduced: false)
+        #expect(shown.content >= shown.backing - 0.35)
+    }
+    let full = DetailsReveal.opacities(grow: 1, fade: 1, opening: true, reduced: false)
+    #expect(full.backing == 1 && full.content == 1)
+    #expect(abs(full.tiles - 0.1) < 1e-9)
+}
+
+@Test func closingFadesContentAheadOfTheCard() {
+    for step in 0...20 {
+        let fade = Double(step) * 0.05
+        for grow in [1, fade] {
+            let shown = DetailsReveal.opacities(grow: grow, fade: fade, opening: false, reduced: false)
+            #expect(shown.content <= shown.backing)
+        }
+    }
+}
+
+@Test func reducedMotionCoversTheTilesBeforeTheContentFadesIn() {
+    for step in 0...20 {
+        let fade = Double(step) * 0.05
+        let shown = DetailsReveal.opacities(grow: 1, fade: fade, opening: true, reduced: true)
+        #expect(shown.content <= shown.backing)
+    }
+    let done = DetailsReveal.opacities(grow: 1, fade: 1, opening: true, reduced: true)
+    #expect(done.backing == 1 && done.content == 1)
+}
+
+@Test func growProgressIsTheMeanOfTheEdgesThatMove() {
+    let from = CGRect(x: 0, y: -30, width: 50, height: 28), to = CGRect(x: 0, y: 0, width: 100, height: 200)
+    #expect(DetailsReveal.grow(of: from, from: from, to: to) == 0)
+    #expect(DetailsReveal.grow(of: to, from: from, to: to) == 1)
+    #expect(DetailsReveal.grow(of: to, from: to, to: to) == 1)
+}
+
+@MainActor
+@Test func detailsGrowOutOfTheirTileAndLeaveLayoutOnlyOnceTheShrinkSettles() {
+    let clock = SpringClock(manual: true)
+    let growth = DetailsGrowth(open: false, clock: clock)
+    let slot = CGRect(x: 0, y: 40, width: 200, height: 120), tile = CGRect(x: 100, y: 0, width: 100, height: 28)
+    #expect(!growth.mounted)
+    growth.open()
+    #expect(growth.phase == .awaiting)
+    growth.begin(slot: slot, tile: tile)
+    #expect(growth.phase == .opening && growth.grow == 0)
+    clock.advance(0.05)
+    #expect(growth.grow > 0 && growth.grow < 1)
+    clock.advance(3)
+    #expect(growth.phase == .open && growth.grow == 1)
+    growth.close(slot: slot, tile: tile)
+    clock.advance(0.05)
+    #expect(growth.mounted && growth.phase == .closing)
+    clock.advance(3)
+    #expect(!growth.mounted)
+}
+
+@MainActor
+@Test func detailsThatOpenWithThePopupShowInPlaceWithoutGrowing() {
+    let growth = DetailsGrowth(open: true, clock: SpringClock(manual: true))
+    #expect(growth.phase == .open && growth.mounted)
+}
+
+@MainActor
+@Test func reducedMotionJumpsTheCardAndFadesTheContent() {
+    let clock = SpringClock(manual: true)
+    clock.reduceMotion = true
+    let growth = DetailsGrowth(open: false, clock: clock)
+    let slot = CGRect(x: 0, y: 40, width: 200, height: 120)
+    growth.open()
+    growth.begin(slot: slot, tile: CGRect(x: 100, y: 0, width: 100, height: 28))
+    #expect(growth.grow == 1)
+    #expect(growth.fade.value == 0)
+    clock.advance(0.05)
+    #expect(growth.fade.value > 0 && growth.fade.value < 1)
+    clock.advance(1)
+    #expect(growth.phase == .open)
+}
