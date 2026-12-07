@@ -290,6 +290,17 @@ private func copyImage(_ image: ClipboardImage?, text: String? = nil, _ copy: Hi
     #expect(commands.map(\.command.id) == ["stablebar:clipboard"] && commands[0].command.subtitle == nil)
 }
 
+@MainActor @Test func returnPastesACopyAndRunsTheClipboardsOtherRows() {
+    var machine = watching()
+    copy("hello", into: &machine, at: .now)
+    var palette = CommandPaletteStateMachine()
+    _ = palette.handle(.open(.clipboard))
+    _ = palette.handle(.commandsLoaded(PaletteSources.clipboard(ClipboardHistory(machine: machine), sharing: false).map(\.command), finished: true))
+    #expect(palette.selected?.kind.action == "Paste")
+    _ = palette.handle(.move(1))
+    #expect(palette.selected?.id == "stablebar:clearClipboard" && palette.selected?.kind.action == "Run")
+}
+
 @MainActor @Test func theClipboardScopeSearchesTheWholeOfALongCopy() {
     var machine = watching()
     copy(String(repeating: "a", count: 40_000) + " Unique-Tail", into: &machine, at: .now)

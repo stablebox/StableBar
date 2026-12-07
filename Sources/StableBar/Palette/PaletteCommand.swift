@@ -23,6 +23,9 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
             case .clipboard: "doc.on.clipboard"
             }
         }
+
+        /// What Return does to a command of this kind, as the palette's footer says.
+        var action: String { self == .clipboard ? "Paste" : "Run" }
     }
 
     let id: String

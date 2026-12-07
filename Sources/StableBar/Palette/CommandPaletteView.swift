@@ -185,7 +185,7 @@ struct CommandPaletteView: View {
     private func footer(_ machine: CommandPaletteStateMachine) -> some View {
         HStack(spacing: 12) {
             hint("↑↓", "Move")
-            hint("↵", machine.scope == .clipboard ? "Paste" : "Run")
+            hint("↵", machine.selected?.kind.action ?? "Run")
             hint("Esc", "Close")
             Spacer()
             if !machine.results.isEmpty {
