@@ -23,6 +23,9 @@ const panes = [...pop.querySelectorAll(".pane")];
 const menu = pop.querySelector('[data-id="more"]');
 const heroNote = document.querySelector(".hero-note");
 const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+/* The springs (springs.js). Without them every change below is instant, or eased by the stylesheet as before. */
+const SP = window.StableSprings;
+if (SP) root.classList.add("springs");
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 let openId = null;
 let editing = false;
@@ -52,15 +55,47 @@ for (const b of playButtons) b.addEventListener("click", () => {
   for (const p of playButtons) p.setAttribute("aria-label", track.playing ? "Pause" : "Play");
 });
 
-/* Clocks show the visitor's real time */
+/* A clock's changed digits roll over like an odometer's; the clock is plain text again once they've landed */
+const clockState = new WeakMap();
+function paintClock(c, lead, text) {
+  const st = clockState.get(c) || {};
+  clockState.set(c, st);
+  const before = st.text;
+  if (before === text && st.rolling) return;
+  st.text = text;
+  st.rolling = false;
+  st.roll?.jump(1);
+  if (!SP || SP.reduced() || before === undefined || before.length !== text.length || !c.isConnected) {
+    c.innerHTML = lead + text;
+    return;
+  }
+  const spans = [...text].map((ch, i) => ch === before[i] ? ch
+    : `<span class="dg"><span>${before[i]}</span><span>${ch}</span></span>`).join("");
+  c.innerHTML = lead + spans;
+  const digits = [...c.querySelectorAll(".dg")];
+  const owner = {
+    render() {
+      const t = st.roll.value, k = clamp(t, 0, 1);
+      for (const d of digits) {
+        d.firstElementChild.style.cssText = `opacity: ${1 - k}; transform: translateY(${-t * 0.75}em)`;
+        d.lastElementChild.style.cssText = `opacity: ${k}; transform: translateY(${(1 - t) * 0.75}em)`;
+      }
+    },
+    settled() { st.rolling = false; c.innerHTML = lead + text; },
+  };
+  st.roll = new SP.Spring(owner, 0, "roll", 0.002);
+  st.rolling = true;
+  owner.render();
+  st.roll.to(1);
+}
 function tick() {
   const d = new Date();
   const hm = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
   const day = `${d.toLocaleDateString("en-GB", { weekday: "short" })} ${d.getDate()} ${d.toLocaleDateString("en-GB", { month: "short" })}`;
   for (const c of document.querySelectorAll(".clock")) {
-    if (c.dataset.format === "full") c.innerHTML = `<span class="day">${day}&nbsp;&nbsp;</span>${hm}`;
-    else if (c.dataset.format === "seconds") c.textContent = d.toLocaleTimeString("en-GB");
-    else c.textContent = hm;
+    if (c.dataset.format === "full") paintClock(c, `<span class="day">${day}&nbsp;&nbsp;</span>`, hm);
+    else if (c.dataset.format === "seconds") paintClock(c, "", d.toLocaleTimeString("en-GB"));
+    else paintClock(c, "", hm);
   }
   if (track.playing) track.at = (track.at + 1) % track.length;
   trackAt.textContent = `${Math.floor(track.at / 60)}:${String(track.at % 60).padStart(2, "0")}`;
@@ -147,17 +182,72 @@ function anchorFor(id) {
   const w = bar.querySelector(`[data-pop="${id}"]`);
   return w.classList.contains("over") ? more : w;
 }
-function place() {
-  if (!openId) return;
-  const pane = panes.find(p => p.dataset.id === openId);
+/* Where the popup goes for a widget, in the dock's coordinates */
+function popRect(id) {
+  const pane = panes.find(p => p.dataset.id === id);
   const dr = dock.getBoundingClientRect();
-  const a = anchorFor(openId).getBoundingClientRect();
+  const a = anchorFor(id).getBoundingClientRect();
   let left = a.left - dr.left + a.width / 2 - pane.offsetWidth / 2;
-  if (openId !== "more" && anchorFor(openId) === more) left = a.right - dr.left - pane.offsetWidth;
-  pop.style.left = `${clamp(left, 8, dr.width - pane.offsetWidth - 8)}px`;
-  pop.style.top = `${bar.getBoundingClientRect().bottom - dr.top + 6}px`;
-  pop.style.width = `${pane.offsetWidth}px`;
-  pop.style.height = `${pane.offsetHeight}px`;
+  if (id !== "more" && anchorFor(id) === more) left = a.right - dr.left - pane.offsetWidth;
+  left = clamp(left, 8, dr.width - pane.offsetWidth - 8);
+  const top = bar.getBoundingClientRect().bottom - dr.top + 6;
+  return { left, top, right: left + pane.offsetWidth, bottom: top + pane.offsetHeight };
+}
+function place(animate = false) {
+  if (!openId) return;
+  const r = popRect(openId);
+  if (!popFrame) {
+    pop.style.left = `${r.left}px`;
+    pop.style.top = `${r.top}px`;
+    pop.style.width = `${r.right - r.left}px`;
+    pop.style.height = `${r.bottom - r.top}px`;
+  } else if (morph || animate || popFrame.moving) {
+    if (morph) morph.to = r;
+    popFrame.to(r, animate && !popFrame.moving && !morph ? { role: "morph" } : {});
+  } else popFrame.jump(r);
+}
+
+/* The popup is one frame on four edge springs. A widget's popup grows out of the widget, and another widget's popup out
+   of the one that is open, the far edge trailing. The old contents fade as the frame leaves, and the new ones once it
+   mostly covers them (the app's MorphFade). */
+const popFrame = SP && new SP.EdgeFrame();
+let morph = null;
+if (popFrame) {
+  popFrame.onUpdate = f => {
+    const r = f.rect;
+    pop.style.left = `${r.left}px`;
+    pop.style.top = `${r.top}px`;
+    pop.style.width = `${r.width}px`;
+    pop.style.height = `${r.height}px`;
+    if (morph) fadePanes(r);
+  };
+  popFrame.onSettle = () => endMorph();
+}
+// the mean progress of the edges that move more than 1px, clamped to 0…1; 1 when none move
+function coverage(r, from, to) {
+  const done = ["left", "top", "right", "bottom"].filter(k => Math.abs(to[k] - from[k]) > 1)
+    .map(k => clamp((r[k] - from[k]) / (to[k] - from[k]), 0, 1));
+  return done.length ? done.reduce((a, b) => a + b, 0) / done.length : 1;
+}
+function fadePanes(r) {
+  const c = coverage(r, morph.from, morph.to);
+  const into = SP.smooth((c - 0.35) / 0.5), out = 1 - SP.smooth(c / 0.6);
+  for (const [p, alpha] of morph.panes) {
+    p.style.opacity = p === morph.into ? into : alpha * out;
+    p.style.translate = `${(r.width - morph.widths.get(p)) / 2}px 0`;
+  }
+}
+function beginMorph(from, to, into, alphas) {
+  endMorph();
+  const panes = new Map(), widths = new Map();
+  for (const [p, a] of alphas) if (a > 0.01 || p === into) { panes.set(p, a); widths.set(p, p.offsetWidth); }
+  for (const p of panes.keys()) { p.style.transition = "none"; p.style.visibility = "visible"; }
+  morph = { from, to, into, panes, widths };
+}
+function endMorph() {
+  if (!morph) return;
+  for (const p of morph.panes.keys()) for (const k of ["transition", "visibility", "opacity", "translate"]) p.style.removeProperty(k);
+  morph = null;
 }
 /* The control that opens a widget's popup: the widget itself, or the app name in StableBar's menus */
 const popButton = w => w.matches("button") ? w : w.querySelector(":scope > button");
@@ -167,15 +257,28 @@ function open(id) {
   hideTour();
   closeMenu();
   const from = openId;
+  const alphas = popFrame && !SP.reduced() && panes.map(p => [p, Number(getComputedStyle(p).opacity)]);
   openId = openId === id ? null : id;
-  pop.classList.toggle("morph", Boolean(from && openId));
+  if (!popFrame) pop.classList.toggle("morph", Boolean(from && openId));
   pop.classList.toggle("open", Boolean(openId));
   for (const p of panes) p.classList.toggle("on", p.dataset.id === openId);
   for (const w of bar.querySelectorAll("[data-pop]")) {
     w.classList.toggle("open", w.dataset.pop === openId || Boolean(openId && anchorFor(openId) === w));
     popButton(w)?.setAttribute("aria-expanded", w.classList.contains("open"));
   }
-  place();
+  if (!popFrame) return place();
+  if (!openId) return endMorph();
+  const to = popRect(openId);
+  endMorph();
+  if (!alphas) return popFrame.jump(to);
+  let start = popFrame.rect;
+  if (!from) {
+    const dr = dock.getBoundingClientRect(), a = anchorFor(openId).getBoundingClientRect();
+    start = { left: a.left - dr.left, top: a.top - dr.top, right: a.right - dr.left, bottom: a.bottom - dr.top };
+    popFrame.jump(start);
+  }
+  beginMorph(start, to, panes.find(p => p.dataset.id === openId), alphas);
+  popFrame.to(to, { from: start });
 }
 for (const w of bar.querySelectorAll("[data-pop]")) w.addEventListener("click", e => {
   if (e.target.closest("a")) return;
@@ -195,10 +298,35 @@ document.addEventListener("keydown", e => {
 /* Workspaces: the focus highlight slides to the one you click, as on the real bar.
    The postcard's large widget is the same four workspaces, and the drawing's beach huts follow. */
 const ind = bar.querySelector(".ind");
-function slide() {
+/* The highlight's edges are two springs: the one heading toward the new workspace leads, the other trails, so it stretches */
+const indEdges = SP && (() => {
+  const owner = { render() {
+    ind.style.setProperty("--x", `${left.value}px`);
+    ind.style.setProperty("--w", `${Math.max(0, right.value - left.value)}px`);
+  } };
+  const left = new SP.Spring(owner, 0, "snap", 0.05), right = new SP.Spring(owner, 0, "snap", 0.05);
+  return { left, right, placed: false };
+})();
+function slide(animate = false) {
   const on = bar.querySelector(".wsi.on");
-  ind.style.setProperty("--x", `${on.offsetLeft}px`);
-  ind.style.setProperty("--w", `${on.offsetWidth}px`);
+  if (!indEdges) {
+    ind.style.setProperty("--x", `${on.offsetLeft}px`);
+    ind.style.setProperty("--w", `${on.offsetWidth}px`);
+    return;
+  }
+  const { left, right } = indEdges, l = on.offsetLeft, r = l + on.offsetWidth;
+  if (!indEdges.placed || !(animate || left.moving || right.moving)) {
+    indEdges.placed = true;
+    left.jump(l);
+    right.jump(r);
+    return;
+  }
+  if (l !== left.target) {
+    left.role = l > left.target ? "trail" : "lead";
+    right.role = l > left.target ? "lead" : "trail";
+  }
+  left.to(l);
+  right.to(r);
 }
 function focusWorkspace(n) {
   for (const e of document.querySelectorAll(".wsi[data-ws]")) {
@@ -206,7 +334,7 @@ function focusWorkspace(n) {
     e.classList.toggle("on", on);
     e.setAttribute("aria-pressed", on);
   }
-  slide();
+  slide(true);
   S("setWorkspace", n);
 }
 for (const el of document.querySelectorAll(".wsi[data-ws]")) el.addEventListener("click", () => focusWorkspace(Number(el.dataset.ws)));
@@ -221,7 +349,97 @@ finder.addEventListener("mouseleave", () => { finder.classList.remove("expand");
 
 /* Sound's popup: its filled sliders, devices, mute buttons and each app's output */
 const soundPane = pop.querySelector('[data-id="sound"]');
-const fill = input => input.closest(".lvl").style.setProperty("--f", input.value / 100);
+/* A filled slider on its range input, which stays the real control for the keyboard and screen readers. A pointer drag
+   follows exactly and stretches the fill like rubber past either end; a flick lands where its speed carries it and
+   bumps at the wall. A keyboard change, or the other linked volume, moves the fill on a spring. */
+class Fill {
+  constructor(input) {
+    this.input = input;
+    this.lvl = input.closest(".lvl");
+    this.pos = new SP.Spring(this, input.value / 100, "snap", 0.0005);
+    this.vel = new SP.Velocity();
+    this.render();
+    input.addEventListener("pointerdown", e => this.down(e));
+    input.addEventListener("pointermove", e => this.move(e));
+    for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) input.addEventListener(t, () => this.up());
+  }
+  // the pointer's place along the track, 0 at the thumb's centre at the left end and 1 at the right end
+  at(x) { const h = this.rect.height; return (x - this.rect.left - h / 2) / (this.rect.width - h); }
+  down(e) {
+    if (e.button) return;
+    try { this.input.setPointerCapture(e.pointerId); } catch {}
+    this.rect = this.input.getBoundingClientRect();
+    this.dragging = true;
+    const x = this.at(e.clientX);
+    this.vel.reset(x);
+    this.pos.role = "snap";
+    this.pos.to(clamp(x, 0, 1));
+  }
+  move(e) {
+    if (!this.dragging) return;
+    const x = this.at(e.clientX);
+    this.vel.push(x);
+    this.pos.jump(x);
+  }
+  up() {
+    if (!this.dragging) return;
+    this.dragging = false;
+    const v = SP.reduced() ? 0 : this.vel.get();
+    this.driving = true;
+    this.pos.role = "snap";
+    this.pos.to(clamp(this.pos.value + v * 0.16, 0, 1), Math.abs(v) > 0.4 ? v : undefined);
+  }
+  // the input's value changed from outside the drag: the keyboard, or the other linked volume
+  sync() {
+    if (this.dragging || this.committing) return;
+    this.driving = false;
+    this.pos.role = pointerIsDown ? "follow" : "snap";
+    this.pos.to(this.input.value / 100);
+  }
+  commit(v) {
+    const value = String(Math.round(clamp(v, 0, 1) * 100));
+    if (value === this.input.value) return;
+    this.input.value = value;
+    this.committing = true;
+    this.input.dispatchEvent(new Event("input", { bubbles: true }));
+    this.committing = false;
+  }
+  settled() {
+    if (this.dragging || !this.driving) return;
+    this.driving = false;
+    this.commit(this.pos.value);
+  }
+  render() {
+    const raw = this.pos.value, v = clamp(raw, 0, 1);
+    this.lvl.style.setProperty("--f", v);
+    const w = this.lvl.offsetWidth || 1, st = SP.reduced() ? 0 : SP.rubber((raw - v) * w, 16);
+    const sx = 1 + Math.abs(st) / w;
+    this.lvl.style.transformOrigin = st < 0 ? "100% 50%" : "0% 50%";
+    this.lvl.style.transform = Math.abs(st) > 0.01 ? `scale(${sx}, ${1 / Math.sqrt(sx)})` : "";
+    const inside = x => x >= -0.002 && x <= 1.002;
+    if (!this.dragging && this.wall !== undefined && inside(raw)) {
+      // back from the bump: stop at the wall instead of ringing on
+      const wall = this.wall;
+      this.wall = undefined;
+      if (this.pos.target === wall && Math.sign(this.pos.v) === (wall ? -1 : 1)) {
+        this.pos.jump(wall);
+        this.driving = false;
+        return this.commit(wall);
+      }
+    }
+    if (!this.dragging && !inside(raw)) this.wall = raw > 1 ? 1 : 0;
+    if (this.driving) this.commit(v);
+  }
+}
+let pointerIsDown = false;
+document.addEventListener("pointerdown", () => { pointerIsDown = true; }, true);
+for (const t of ["pointerup", "pointercancel"]) document.addEventListener(t, () => { pointerIsDown = false; }, true);
+const fills = new Map();
+const fill = input => {
+  if (!SP) return input.closest(".lvl").style.setProperty("--f", input.value / 100);
+  if (!fills.has(input)) fills.set(input, new Fill(input));
+  else fills.get(input).sync();
+};
 for (const i of soundPane.querySelectorAll(".lvl input")) { fill(i); i.addEventListener("input", () => fill(i)); }
 /* Now playing's slider and the Sound card's are one volume */
 const volumes = [pop.querySelector(".np-pop .vol input"), soundPane.querySelector(".lvl input")];
@@ -238,7 +456,7 @@ for (const c of soundPane.querySelectorAll(".chev")) c.addEventListener("click",
   const list = c.closest(".card").querySelector(".devs");
   list.hidden = !list.hidden;
   c.setAttribute("aria-expanded", !list.hidden);
-  place();
+  place(true);
 });
 for (const d of soundPane.querySelectorAll(".devs button")) d.addEventListener("click", () => {
   for (const o of d.parentElement.children) o.setAttribute("aria-pressed", o === d);
@@ -257,6 +475,37 @@ for (const b of soundPane.querySelectorAll(".rb.to")) b.addEventListener("click"
     b.ariaLabel = `Output for ${app.dataset.app}: ${out || "Default Output"}`;
   }, out === (app.dataset.out || "")]), b);
 });
+/* Presses: a pressed control sinks and springs back on release, on cancel and when the pointer leaves. A keyboard
+   activation is a plain click and doesn't sink. The depth is how far the control's scale drops. */
+const PRESSES = [
+  [".rb, .chev, .play", 0.14],
+  [".devs button, #bar .w[data-pop], #bar .more, #bar .wsi", 0.06],
+];
+if (SP) {
+  const sinks = new WeakMap();
+  const sinkOf = (el, depth) => {
+    if (!sinks.has(el)) {
+      const owner = { render() { el.style.scale = sink.value > 0.0005 ? String(1 - depth * sink.value) : ""; } };
+      const sink = new SP.Spring(owner, 0, "press", 0.002);
+      sinks.set(el, sink);
+    }
+    return sinks.get(el);
+  };
+  document.addEventListener("pointerdown", e => {
+    if (e.button || !(e.target instanceof Element)) return;
+    for (const [selector, depth] of PRESSES) {
+      const el = e.target.closest(selector);
+      if (!el || el.disabled) continue;
+      const sink = sinkOf(el, depth), release = () => {
+        for (const t of ["pointerup", "pointercancel", "pointerleave"]) el.removeEventListener(t, release);
+        sink.to(0);
+      };
+      sink.to(1);
+      for (const t of ["pointerup", "pointercancel", "pointerleave"]) el.addEventListener(t, release);
+      return;
+    }
+  });
+}
 /* The app's menus change its width, and a new theme the bar's height: the ball game measures the bar again once they settle */
 bar.addEventListener("transitionend", e => { if ((e.propertyName === "grid-template-columns" || e.target === bar && e.propertyName === "height") && !editing) sendBar(); });
 

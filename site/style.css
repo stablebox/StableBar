@@ -251,6 +251,7 @@ main { position: relative; z-index: 1; overflow-x: clip; }
 .ws-under .wsi.on::after { content: ""; position: absolute; left: 50%; translate: -50% 0; bottom: 2px; width: 12px; height: 3px; border-radius: var(--ws-r); background: var(--ws-ind); }
 /* On the live bar one highlight slides between workspaces */
 .ind { position: absolute; left: 0; top: 0; width: var(--w); height: 100%; translate: var(--x) 0; border-radius: var(--ws-r); background: var(--ws-ind); transition: translate .3s var(--ease), width .3s var(--ease); }
+.springs .ind { transition: none; }
 .ws-under .ind { top: auto; bottom: 2px; height: 3px; width: 12px; translate: calc(var(--x) + var(--w) / 2 - 6px) 0; }
 .ws-text .ind { display: none; }
 #bar .wsi.on { background: none; }
@@ -448,7 +449,11 @@ main { position: relative; z-index: 1; overflow-x: clip; }
 .pop.open { opacity: 1; visibility: visible; transform: none; transition: opacity .16s, transform .22s var(--ease); }
 /* The bar's popup is one frame: switching widgets moves and resizes it while the contents cross-fade */
 #pop { padding: 0; overflow: hidden; }
+/* Without springs.js (main.js then adds .morph) the stylesheet eases the frame; with it the frame's edges are springs. */
 #pop.morph { transition: opacity .16s, transform .22s var(--ease), left .28s var(--ease), top .28s var(--ease), width .28s var(--ease), height .28s var(--ease); }
+/* A clock digit that is rolling to the next */
+.dg { display: inline-grid; overflow: hidden; vertical-align: bottom; }
+.dg > span { grid-area: 1 / 1; }
 .pane { position: absolute; top: 0; left: 0; width: 300px; padding: 12px 14px 11px; opacity: 0; visibility: hidden; transition: opacity .14s, visibility 0s .14s; }
 .pane[data-id="agenda"] { width: 320px; padding: 6px 10px; }
 .pane.on { opacity: 1; visibility: visible; transition: opacity .2s .08s; }
@@ -526,7 +531,7 @@ main { position: relative; z-index: 1; overflow-x: clip; }
 .snd-pop .lvl { --h: 28px; position: relative; flex: 1; height: var(--h); border-radius: min(var(--pop-radius), calc(var(--h) / 2)); background: var(--track); overflow: hidden; }
 .snd-pop .lvl i { position: absolute; inset: 0 auto 0 0; width: calc(var(--h) + (100% - var(--h)) * var(--f, .5)); border-radius: inherit; background: var(--accent); }
 .snd-pop .lvl svg { position: absolute; left: calc(var(--h) * .27); top: 50%; translate: 0 -50%; width: calc(var(--h) * .46); height: calc(var(--h) * .46); color: var(--accent-text); pointer-events: none; }
-.snd-pop .lvl input { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.snd-pop .lvl input { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; touch-action: pan-y; }
 .snd-pop .lvl input::-webkit-slider-thumb { appearance: none; width: var(--h); height: var(--h); }
 .snd-pop .lvl input::-moz-range-thumb { width: var(--h); height: var(--h); border: 0; }
 .snd-pop .lvl:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
