@@ -356,6 +356,11 @@ final class Autopilot {
     /// Plays the music app Autopilot paused again, unless other music plays by now or the app quit. The mixer may
     /// still hear the paused app for a moment.
     private func play(_ app: String) async {
+        // A reflex that started since this was queued keeps the music paused, and plays it once it stops.
+        if machine.applied[.pauseMedia] != nil {
+            _ = machine.handle(.playDue(app))
+            return
+        }
         guard playingMedia.allSatisfy({ $0 == app }), !NSRunningApplication.runningApplications(withBundleIdentifier: app).isEmpty else { return }
         try? await NowPlaying.play(app)
     }
