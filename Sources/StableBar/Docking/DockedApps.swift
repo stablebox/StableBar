@@ -144,6 +144,7 @@ final class DockedApps {
         for (other, machine) in machines where other != id && machine.mode != .tucked
             && Self.running(machine.settings)?.processIdentifier == pid {
             if let pending = sizeSaves[other] { sizesKept.append(saveSize(of: pending.window, for: other, after: .zero)) }
+            waitingRequests[other] = nil
             reveals.removeValue(forKey: other)?.cancel()
             tucks.removeValue(forKey: other)?.cancel()
             send(.shownElsewhere, to: other)
@@ -188,11 +189,12 @@ final class DockedApps {
     /// that size.
     private func afterSizeSave(of id: String, _ work: @escaping @MainActor () -> Void) {
         waitingRequests[id] = nil
-        guard machines[id]?.isOut == false, let pending = sizeSaves[id]?.task else { return work() }
+        guard machines[id]?.isOut == false, sizeSaves[id] != nil else { return work() }
         let request = UUID()
         waitingRequests[id] = request
         Task { @MainActor [weak self] in
-            await pending.value
+            // A save asked again, such as at once, replaces the one waited for.
+            while let pending = self?.sizeSaves[id]?.task, !pending.isCancelled { await pending.value }
             guard let self, self.waitingRequests[id] == request else { return }
             self.waitingRequests[id] = nil
             work()
