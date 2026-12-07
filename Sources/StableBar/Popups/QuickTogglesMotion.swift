@@ -46,6 +46,8 @@ final class DetailsGrowth {
     private var from = CGRect.zero
     private var to = CGRect.zero
     private let clock: SpringClock
+    /// How the views below the card slide when its slot enters or leaves layout; nil moves them at once.
+    var layoutAnimation: Animation?
 
     init(open: Bool, clock: SpringClock = .shared) {
         self.clock = clock
@@ -126,7 +128,7 @@ final class DetailsGrowth {
         guard !frame.isMoving, !fade.isMoving else { return }
         switch phase {
         case .opening: phase = .open
-        case .closing: phase = .closed
+        case .closing: withAnimation(layoutAnimation) { phase = .closed }
         default: break
         }
     }
@@ -163,6 +165,7 @@ struct ExpandingDetails<Content: View>: View {
     @ViewBuilder let content: Content
     @State private var growth: DetailsGrowth
     @State private var slot: CGRect?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(open: Bool, tile: CGRect?, space: String, appearance: WidgetAppearance, radius: Double,
          @ViewBuilder content: () -> Content) {
@@ -180,7 +183,11 @@ struct ExpandingDetails<Content: View>: View {
             if growth.mounted { card }
         }
         .onChange(of: open) { _, open in
-            if open { growth.open() } else { growth.close(slot: slot, tile: tile) }
+            growth.layoutAnimation = reduceMotion ? nil : WidgetAnimation().value
+            // The slot slides in and out like the details always did; the card's own motion stays on springs.
+            withAnimation(growth.layoutAnimation) {
+                if open { growth.open() } else { growth.close(slot: slot, tile: tile) }
+            }
         }
     }
 
@@ -211,6 +218,7 @@ struct ExpandingDetails<Content: View>: View {
                         .opacity(lift)
                 }
             }
+            .transition(.identity)
             .allowsHitTesting(growth.phase != .closing)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { frame in
                 slot = frame
@@ -224,6 +232,7 @@ private struct TileTiltEffect: ViewModifier {
     @State private var size = CGSize.zero
     @State private var x = Spring(0, role: .press, epsilon: 0.01)
     @State private var y = Spring(0, role: .press, epsilon: 0.01)
+    @GestureState private var pressed = false
 
     func body(content: Content) -> some View {
         content
@@ -231,11 +240,16 @@ private struct TileTiltEffect: ViewModifier {
             .rotation3DEffect(.degrees(y.value), axis: (0, 1, 0), perspective: 0.5)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .simultaneousGesture(DragGesture(minimumDistance: 0)
-                .onChanged { tilt(toward: $0.location) }
-                .onEnded { _ in
-                    x.to(0)
-                    y.to(0)
-                })
+                .updating($pressed) { _, state, _ in state = true }
+                .onChanged { tilt(toward: $0.location) })
+            // SwiftUI skips `onEnded` for a cancelled gesture, but the gesture state still resets.
+            .onChange(of: pressed) { _, down in if !down { level() } }
+            .onDisappear { level() }
+    }
+
+    private func level() {
+        x.to(0)
+        y.to(0)
     }
 
     private func tilt(toward point: CGPoint) {

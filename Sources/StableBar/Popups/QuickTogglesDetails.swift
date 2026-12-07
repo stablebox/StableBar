@@ -159,7 +159,7 @@ struct QuickTogglesDetails: View {
 
     /// Shows or hides the details of Wi-Fi, Bluetooth, the network or Keep awake.
     private func expand(_ tile: QuickTile) {
-        expanded = expanded == tile ? nil : tile
+        withAnimation(reduceMotion ? nil : WidgetAnimation().value) { expanded = expanded == tile ? nil : tile }
         if expanded == .wifi { toggles.showNetworks() }
     }
 
