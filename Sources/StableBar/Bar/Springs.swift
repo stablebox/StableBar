@@ -211,15 +211,19 @@ final class SpringClock: NSObject {
         let substeps = max(1, Int((dt * 600).rounded(.up))), h = dt / Double(substeps)
         var settled: [Spring] = []
         for (id, spring) in springs where springs[id] === spring {
-            let p = constants[spring.role] ?? feel.constants(for: spring.role)
-            constants[spring.role] = p
             var x = spring.value, v = spring.velocity
-            for _ in 0..<substeps {
-                v += (-p.stiffness * (x - spring.target) - p.damping * v) * h
-                x += v * h
+            // Motion reduced while a spring moves puts it on its target, as `to` would have.
+            let jumps = spring.jumps(feel)
+            if !jumps {
+                let p = constants[spring.role] ?? feel.constants(for: spring.role)
+                constants[spring.role] = p
+                for _ in 0..<substeps {
+                    v += (-p.stiffness * (x - spring.target) - p.damping * v) * h
+                    x += v * h
+                }
             }
             // A value that isn't finite never comes within epsilon, so it would keep the clock running.
-            if !x.isFinite || !v.isFinite || abs(x - spring.target) < spring.epsilon && abs(v) < spring.epsilon * 10 {
+            if jumps || !x.isFinite || !v.isFinite || abs(x - spring.target) < spring.epsilon && abs(v) < spring.epsilon * 10 {
                 x = spring.target
                 v = 0
                 springs[id] = nil
@@ -267,7 +271,7 @@ final class Spring {
     func to(_ target: Double, velocity: Double? = nil) {
         guard target.isFinite else { return }
         let velocity = velocity.flatMap { $0.isFinite ? $0 : nil }
-        if clock.drawsStills || clock.feel.reduced && !fades {
+        if jumps(clock.feel) {
             jump(target)
             onSettle?()
             return
@@ -276,6 +280,9 @@ final class Spring {
         if let velocity { self.velocity = velocity }
         clock.add(self)
     }
+
+    /// Whether the spring goes straight to its target rather than moving there.
+    fileprivate func jumps(_ feel: SpringFeel) -> Bool { clock.drawsStills || feel.reduced && !fades }
 
     func jump(_ value: Double) {
         guard value.isFinite else { return }

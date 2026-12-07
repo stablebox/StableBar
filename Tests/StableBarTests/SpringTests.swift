@@ -141,6 +141,32 @@ struct SpringTests {
         #expect(peak <= 1)
     }
 
+    /// Reduce Motion, or motion `none`, coming on while springs move puts them on their targets on the next frame;
+    /// a fade goes on fading.
+    @Test(arguments: [true, false])
+    func reducingMotionMidFlightSettlesMovingSpringsButNotFades(byReduceMotion: Bool) {
+        let clock = SpringClock(manual: true)
+        let spring = Spring(0, clock: clock), fade = Spring(0, role: .press, clock: clock, fades: true)
+        let frame = EdgeFrame(clock: clock)
+        let end = CGRect(x: 0, y: 0, width: 300, height: 40)
+        var settled = 0, frameSettled = 0
+        spring.onSettle = { settled += 1 }
+        frame.onSettle = { frameSettled += 1 }
+        spring.to(100)
+        fade.to(1)
+        frame.to(end, from: .zero)
+        clock.advance(0.05)
+        #expect(spring.value > 0 && spring.value < 100 && frame.isMoving)
+        if byReduceMotion { clock.reduceMotion = true } else { clock.motion = .none }
+        clock.advance(1.0 / 60)
+        #expect(spring.value == 100 && spring.velocity == 0 && !spring.isMoving && settled == 1)
+        #expect(frame.rect == end && !frame.isMoving && frameSettled == 1)
+        #expect(fade.isMoving && fade.value < 1)
+        clock.advance(1)
+        #expect(fade.value == 1 && settled == 1 && frameSettled == 1)
+        #expect(!clock.isRunning)
+    }
+
     @Test func smoothMatchesTheDemoLivelyPreset() {
         let feel = SpringFeel.of(.smooth, reduceMotion: false)
         #expect(feel.response == 0.34)
