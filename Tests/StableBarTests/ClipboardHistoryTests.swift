@@ -95,10 +95,34 @@ private func copy(_ text: String?, _ copy: History.Copy = .init(app: "com.apple.
     let start = Date(timeIntervalSince1970: 0)
     for index in 0..<7 { copy("copy \(index)", into: &history, at: start.addingTimeInterval(Double(index) * 3600)) }
     #expect(history.entries.map(\.text) == ["copy 6", "copy 5", "copy 4", "copy 3", "copy 2"])
+    #expect(!history.expires(at: start.addingTimeInterval(4 * 3600)))
+    #expect(history.expires(at: start.addingTimeInterval(6 * 3600 + 60)))
     _ = history.handle(.expire(start.addingTimeInterval(6 * 3600 + 60)))
     #expect(history.entries.map(\.text) == ["copy 6", "copy 5"])
+    #expect(!history.expires(at: start.addingTimeInterval(6 * 3600 + 60)))
     _ = history.handle(.clear)
     #expect(history.entries.isEmpty && history.mode == .watching)
+}
+
+@MainActor @Test func theClipboardHistoryForgetsOldCopiesWithoutThePaletteOpen() async {
+    var configuration = ClipboardHistoryConfiguration(enabled: true)
+    configuration.hours = 1
+    var machine = watching(configuration)
+    let start = Date(timeIntervalSince1970: 0)
+    copy("old", into: &machine, at: start)
+    copy("new", into: &machine, at: start.addingTimeInterval(1800))
+    let history = ClipboardHistory(machine: machine)
+    // Each poll expires what's past `hours`, and leaves the history untouched while nothing is, so views don't redraw.
+    await confirmation("Nothing to forget yet", expectedCount: 0) { changed in
+        withObservationTracking { _ = history.machine } onChange: { changed() }
+        history.expire(at: start.addingTimeInterval(3000))
+    }
+    #expect(history.entries.count == 2)
+    await confirmation("The old copy goes") { changed in
+        withObservationTracking { _ = history.machine } onChange: { changed() }
+        history.expire(at: start.addingTimeInterval(3700))
+    }
+    #expect(history.entries.map(\.text) == ["new"])
 }
 
 private func image(_ byte: UInt8, bytes: Int = 4, type: String = "public.png") -> ClipboardImage {

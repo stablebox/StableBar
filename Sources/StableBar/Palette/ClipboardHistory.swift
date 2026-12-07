@@ -9,7 +9,7 @@ import ImageIO
 final class ClipboardHistory {
     static var shared = ClipboardHistory()
 
-    private(set) var machine = ClipboardHistoryStateMachine()
+    private(set) var machine: ClipboardHistoryStateMachine
     @ObservationIgnored private var polling: Task<Void, Never>?
     @ObservationIgnored private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     @ObservationIgnored private var lastChange = -1
@@ -20,12 +20,21 @@ final class ClipboardHistory {
 
     var entries: [ClipboardHistoryStateMachine.Entry] { machine.entries }
 
+    init(machine: ClipboardHistoryStateMachine = ClipboardHistoryStateMachine()) {
+        self.machine = machine
+    }
+
     func configure(_ configuration: ClipboardHistoryConfiguration) { perform(machine.handle(.configure(configuration))) }
     func clear() {
         thumbnails = [:]
         perform(machine.handle(.clear))
     }
-    func expire() { perform(machine.handle(.expire(.now))) }
+    /// Forgets the entries older than the configuration keeps them, checked on every poll.
+    func expire(at now: Date = .now) {
+        guard machine.expires(at: now) else { return }
+        perform(machine.handle(.expire(now)))
+        thumbnails = thumbnails.filter { id in entries.contains { $0.id == id.key } }
+    }
     func paste(_ id: Int) { perform(machine.handle(.choose(id, at: .now))) }
 
     /// The image of entry `id`, drawn at most `size` points wide or high.
@@ -108,6 +117,7 @@ final class ClipboardHistory {
     }
 
     private func check() {
+        expire()
         let pasteboard = NSPasteboard.general
         let change = pasteboard.changeCount
         guard change != lastChange else { return }

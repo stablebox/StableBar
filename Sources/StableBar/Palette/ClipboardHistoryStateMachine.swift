@@ -187,10 +187,20 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
             pendingText = nil
             return []
         case let .expire(now):
-            let oldest = now.addingTimeInterval(-Double(configuration.hours) * 3600)
+            let oldest = oldest(at: now)
             entries.removeAll { $0.date < oldest }
             return []
         }
+    }
+
+    /// Whether `expire` at `now` would forget an entry. Its owner asks first, since handling any event wakes the views
+    /// that watch the history.
+    func expires(at now: Date) -> Bool {
+        entries.contains { $0.date < oldest(at: now) }
+    }
+
+    private func oldest(at now: Date) -> Date {
+        now.addingTimeInterval(-Double(configuration.hours) * 3600)
     }
 
     private mutating func keep(text: String?, from copy: Copy, at date: Date) {
