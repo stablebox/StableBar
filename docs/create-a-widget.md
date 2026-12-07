@@ -173,9 +173,9 @@ Script output ignores unknown top-level fields, but styles, animations and menu 
 
 `bar.motion` sets how the bar moves wherever a widget or popup sets no `animation` or `transition` of its own: widget changes such as colors and the workspace highlight, the widgets that slide aside when the active app or an app menu changes width, popups opening and closing, and changing text. Choose it in **Settings → General → Animation**:
 
-- `smooth`, the default: widgets move over 0.35 seconds on a smooth curve, popups fade in over 0.25 seconds, and changing text cross-fades.
+- `smooth`, the default: widgets move over 0.35 seconds on a smooth curve, popups fade in over 0.25 seconds, and changed digits roll while other text cross-fades.
 - `subtle`: widgets ease out over 0.22 seconds, popups fade in over 0.15 seconds, and text changes at once.
-- `snappy`: quick springs with a hint of overshoot, as in iOS. Widgets move over 0.3 seconds, popups zoom out of their widget over 0.35 seconds, and changing text cross-fades.
+- `snappy`: quick springs with a hint of overshoot, as in iOS. Widgets move over 0.3 seconds, popups zoom out of their widget over 0.35 seconds, and changed digits roll while other text cross-fades.
 - `bouncy`: widgets spring with a clear overshoot over 0.45 seconds, popups zoom out of their widget over 0.4 seconds, and changing text rolls up.
 - `none`: everything changes at once.
 
