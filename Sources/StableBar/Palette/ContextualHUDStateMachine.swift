@@ -88,7 +88,8 @@ struct ContextualHUDStateMachine: StateMachine, Equatable {
             self.app = app
             if mode == .dismissed && sameApp { return [] }
             if mode == .dismissed { mode = .hidden }
-            // Another app waits its own settle delay, even for the same strip.
+            // A strip still waiting starts its delay over for another app, even the same strip. One already out stays
+            // out for an app that wants it too, so switching between two browsers doesn't flash it.
             if !sameApp, case .pending = mode { mode = .hidden }
             if let override { return show(override, waits: false) }
             return show(Self.strip(for: app, rules: rules), waits: true)

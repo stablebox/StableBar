@@ -424,6 +424,7 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
     #expect(hud.handle(.frontAppChanged(ContextualHUDApp(bundleID: "com.google.Chrome"))) == [.startSettleTimer(seconds: 0.3, 2)])
     #expect(hud.handle(.settled(1)).isEmpty)
     #expect(hud.handle(.settled(2)) == [.show(browser)])
+    #expect(hud.handle(.frontAppChanged(safari)).isEmpty && hud.strip == browser)
 }
 
 @Test func nothingShowsWithoutAWidgetOnTheBar() {
