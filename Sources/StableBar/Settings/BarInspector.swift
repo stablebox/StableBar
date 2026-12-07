@@ -594,7 +594,8 @@ struct BarInspector: View {
     /// settings.
     private func dockedAppsGroup(_ widget: WidgetConfiguration, apps: [DockedAppSettings]) -> some View {
         func set(_ apps: [DockedAppSettings]) {
-            editor.set(DockStationEdits.edit(station: widget.id, apps: apps, in: store.effectiveDocument).properties!, for: widget.id)
+            do { editor.change(try DockStationEdits.edit(apps, of: widget.id, in: store)) }
+            catch { editor.error = errorMessage(error) }
         }
         // The apps as they are when a change lands: a draft saved as its row goes, or a reload while the app picker is
         // open, would otherwise write back the list drawn before.

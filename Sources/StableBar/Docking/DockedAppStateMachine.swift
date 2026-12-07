@@ -33,7 +33,7 @@ struct DockedAppStateMachine: StateMachine, Equatable {
         case displaysChanged(Set<Int>)
         /// The app quit, which took its window.
         case appTerminated
-        /// The same app came out from another station, which took its window.
+        /// Another station took the app's window: it came out there, or was docked there.
         case shownElsewhere
         case configure(DockedAppSettings)
     }

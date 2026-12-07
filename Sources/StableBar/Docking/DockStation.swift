@@ -128,7 +128,7 @@ final class DockStation {
                                       tone: .warning, bar: bar)
             return
         }
-        app.hide()
+        DockedApps.shared.hide(app)
         greet(DockedApps.entryID(station: station, app: id))
         FeedbackToast.shared.show("Docked \(app.localizedName ?? DockedApps.name(DockedAppSettings(app: id)))",
                                   detail: "Click its icon to slide it out", symbol: "menubar.dock.rectangle", tone: .positive,
@@ -390,18 +390,31 @@ enum DockStationEdits {
         return ConfigurationEdit(action: .set, id: station, properties: properties)
     }
 
-    /// Saves `apps` as the apps of `station` where they come from: the station itself, or a profile of the main file
-    /// that sets them, which would outweigh an edit of the station.
-    @MainActor static func save(_ apps: [DockedAppSettings], of station: String, in store: BarStore) throws {
+    /// Where the apps of a station come from: the file, and the profile of it that sets them, if any.
+    struct Layer: Equatable {
+        let file: String
+        let profile: String?
+    }
+
+    @MainActor static func layer(of station: String, in store: BarStore) -> Layer? {
+        (store.origins["widgets.\(station).apps"] ?? store.origins["widgets.\(station).dock"]).map { Layer(file: $0.file, profile: $0.profile) }
+    }
+
+    /// The edit that saves `apps` as the apps of `station` where they come from: the station itself, or a profile of
+    /// the main file that sets them, which would outweigh an edit of the station.
+    @MainActor static func edit(_ apps: [DockedAppSettings], of station: String, in store: BarStore) throws -> ConfigurationEdit {
         var edit = edit(station: station, apps: apps, in: store.effectiveDocument)
-        let origin = store.origins["widgets.\(station).apps"] ?? store.origins["widgets.\(station).dock"]
-        if let origin, let profile = origin.profile {
-            guard origin.file == store.configurationStore.configurationURL.standardizedFileURL.path else {
-                throw CommandFailure(message: "The profile “\(profile)” in \(URL(filePath: origin.file).lastPathComponent) sets these apps. Change them there.")
+        if let layer = layer(of: station, in: store), let profile = layer.profile {
+            guard layer.file == store.configurationStore.configurationURL.standardizedFileURL.path else {
+                throw CommandFailure(message: "The profile “\(profile)” in \(URL(filePath: layer.file).lastPathComponent) sets these apps. Change them there.")
             }
             edit.profile = profile
         }
-        try store.customizationHistory.change([edit])
+        return edit
+    }
+
+    @MainActor static func save(_ apps: [DockedAppSettings], of station: String, in store: BarStore) throws {
+        try store.customizationHistory.change([edit(apps, of: station, in: store)])
     }
 
     static func usesDock(_ station: String, in document: [String: ConfigurationValue]) -> Bool {

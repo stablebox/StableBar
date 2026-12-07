@@ -36,8 +36,10 @@ final class DockedApps {
     @ObservationIgnored private var resizeObservers: [String: DockedWindowResizeObserver] = [:]
     /// The resize observers starting, each with its own token, so only the latest start for a window takes effect.
     @ObservationIgnored private var startingResizeObservers: [String: UUID] = [:]
-    /// The sizes waiting to be kept, each with the window it reads, by entry ID.
-    @ObservationIgnored private var sizeSaves: [String: (window: DockedWindowElement, task: Task<Void, Never>)] = [:]
+    /// The sizes waiting to be kept, by entry ID.
+    @ObservationIgnored private var sizeSaves: [String: SizeSave] = [:]
+    /// A toggle or reveal waiting for a size to be kept, by entry ID, which a tuck or another click drops.
+    @ObservationIgnored private var waitingRequests: [String: UUID] = [:]
     /// Last user-facing status/error note for a docked app, such as missing Accessibility access.
     private(set) var lastNotice: String?
 
@@ -88,6 +90,7 @@ final class DockedApps {
             names[id] = entry.name
         }
         for id in machines.keys where docked[id] == nil {
+            waitingRequests[id] = nil
             send(.forceTuck, to: id)
             machines[id] = nil
             names[id] = nil
@@ -128,15 +131,31 @@ final class DockedApps {
 
     func isRevealed(_ id: String) -> Bool { machines[id]?.isOut == true }
 
-    /// Whether the app `settings` names is out in any station.
-    private func showsApp(_ settings: DockedAppSettings) -> Bool {
-        let app = Self.identity(settings)
-        return machines.values.contains { $0.isOut && Self.identity($0.settings) == app }
+    /// Whether the app `pid` is out in any station.
+    private func showsApp(_ pid: pid_t) -> Bool {
+        machines.values.contains { $0.isOut && Self.running($0.settings)?.processIdentifier == pid }
     }
 
-    /// The app `settings` names, by its bundle ID when it has one, so a station naming it by path and another by
-    /// bundle ID name the same app.
-    nonisolated static func identity(_ settings: DockedAppSettings) -> String { bundleID(settings) ?? settings.app }
+    /// Marks the stations other than `id` that show the app `pid`, out or sliding back, as tucked: one process has one
+    /// window to show, which another station took. Returns their resizes, kept first.
+    @discardableResult
+    private func letGo(of pid: pid_t, except id: String? = nil) -> [Task<Void, Never>] {
+        var sizesKept: [Task<Void, Never>] = []
+        for (other, machine) in machines where other != id && machine.mode != .tucked
+            && Self.running(machine.settings)?.processIdentifier == pid {
+            if let pending = sizeSaves[other] { sizesKept.append(saveSize(of: pending.window, for: other, after: .zero)) }
+            reveals.removeValue(forKey: other)?.cancel()
+            tucks.removeValue(forKey: other)?.cancel()
+            send(.shownElsewhere, to: other)
+        }
+        return sizesKept
+    }
+
+    /// Hides `app`, such as one just docked in a station, which every station showing it lets go of.
+    func hide(_ app: NSRunningApplication) {
+        letGo(of: app.processIdentifier)
+        app.hide()
+    }
 
     func isRevealing(_ id: String) -> Bool {
         if case .revealing = machines[id]?.mode { true } else { false }
@@ -150,6 +169,8 @@ final class DockedApps {
     /// Slides the app out, or tucks it away when it's out. `anchor` is the icon clicked, if any.
     func toggle(_ id: String, anchor: NSView? = nil) {
         if let anchor { register(anchor: anchor, for: id) }
+        // A second click while the first waits takes it back.
+        if waitingRequests.removeValue(forKey: id) != nil { return }
         afterSizeSave(of: id) { [weak self] in
             guard let self, let placement = self.placement(for: id) else { return }
             self.send(.toggle(placement), to: id)
@@ -166,17 +187,26 @@ final class DockedApps {
     /// Runs `work` once the size that `id`'s window, tucked, was resized to is saved, so the window comes back out at
     /// that size.
     private func afterSizeSave(of id: String, _ work: @escaping @MainActor () -> Void) {
+        waitingRequests[id] = nil
         guard machines[id]?.isOut == false, let pending = sizeSaves[id]?.task else { return work() }
-        Task { @MainActor in
+        let request = UUID()
+        waitingRequests[id] = request
+        Task { @MainActor [weak self] in
             await pending.value
+            guard let self, self.waitingRequests[id] == request else { return }
+            self.waitingRequests[id] = nil
             work()
         }
     }
 
-    func tuck(_ id: String) { send(.tuck, to: id) }
+    func tuck(_ id: String) {
+        waitingRequests[id] = nil
+        send(.tuck, to: id)
+    }
 
     /// Tucks every docked app away, whatever `autoTuck` says, such as for a screen share.
     func tuckAll() {
+        waitingRequests.removeAll()
         for id in machines.keys { send(.forceTuck, to: id) }
     }
 
@@ -241,18 +271,13 @@ final class DockedApps {
                 }
                 let mainHeight = NSScreen.screens.first?.frame.height ?? 0
                 let frame = Self.frameDuration
-                // One process has one window to show, so another station with the same app lets go of it.
-                let app = Self.identity(settings)
-                var sizesKept: [Task<Void, Never>] = []
-                var takesOver = false
-                for (other, machine) in machines where other != id && machine.mode != .tucked && Self.identity(machine.settings) == app {
-                    takesOver = true
-                    // The other station's resize is read before this reveal sizes the window for its own.
-                    if let pending = sizeSaves[other] { sizesKept.append(saveSize(of: pending.window, for: other, after: .zero)) }
-                    reveals.removeValue(forKey: other)?.cancel()
-                    tucks.removeValue(forKey: other)?.cancel()
-                    send(.shownElsewhere, to: other)
-                }
+                // Another station showing the same process lets go of its window, after keeping its resize, which is
+                // read before this reveal sizes the window for its own.
+                let pid = Self.running(settings)?.processIdentifier
+                let takesOver = pid.map { pid in
+                    machines.contains { $0.key != id && $0.value.mode != .tucked && Self.running($0.value.settings)?.processIdentifier == pid }
+                } ?? false
+                let sizesKept = pid.map { letGo(of: $0, except: id) } ?? []
                 for (other, machine) in machines where other != id && machine.isOvertaken(by: placement) { send(.tuck, to: other) }
                 let swaps = machines.contains { $0.key != id && $0.value.givesWay(to: placement) }
                 reveals[id] = Task { [weak self, takesOver] in
@@ -262,7 +287,7 @@ final class DockedApps {
                     guard !Task.isCancelled else {
                         // A reveal started since then shows the same app, here or in another station, so it isn't
                         // hidden from under it.
-                        if let shown = result.shown, self?.showsApp(settings) != true {
+                        if let shown = result.shown, self?.showsApp(shown) != true {
                             NSRunningApplication(processIdentifier: shown)?.hide()
                         }
                         return
@@ -278,7 +303,9 @@ final class DockedApps {
                     self?.send(.revealFinished(succeeded: result.succeeded), to: id)
                     // The station that showed the app let go of it, so the app hides rather than stay out with no
                     // station to tuck it.
-                    if !result.succeeded, takesOver, self?.showsApp(settings) != true { Self.running(settings)?.hide() }
+                    if !result.succeeded, takesOver, let app = Self.running(settings), self?.showsApp(app.processIdentifier) != true {
+                        app.hide()
+                    }
                 }
             case let .tuck(targetSettings, immediate):
                 // A resize still settling is kept now, or a reveal soon after would put back the size saved before it.
@@ -356,9 +383,19 @@ final class DockedApps {
         }
     }
 
+    /// A size waiting to be kept: the window it reads, and where the station's apps came from when it was resized.
+    private struct SizeSave {
+        let window: DockedWindowElement
+        let layer: DockStationEdits.Layer?
+        let task: Task<Void, Never>
+    }
+
     /// Keeps the size of `window`, out for `id`, once `delay` passes without another resize.
     @discardableResult
     private func saveSize(of window: DockedWindowElement, for id: String, after delay: Duration) -> Task<Void, Never> {
+        let layer = if let pending = sizeSaves[id] { pending.layer } else { station(of: id).flatMap { station in
+            store.flatMap { DockStationEdits.layer(of: station.id, in: $0) }
+        } }
         sizeSaves[id]?.task.cancel()
         let task = Task { [weak self] in
             try? await Task.sleep(for: delay)
@@ -367,25 +404,35 @@ final class DockedApps {
             let size = try? await BlockingWork.run { DockedWindow.size(of: window.element) } ?? nil
             guard !Task.isCancelled, let self else { return }
             self.sizeSaves[id] = nil
-            if let size { self.save(size, of: id) }
+            if let size { self.save(size, of: id, layer: layer) }
         }
-        sizeSaves[id] = (window, task)
+        sizeSaves[id] = SizeSave(window: window, layer: layer, task: task)
         return task
     }
 
-    private func save(_ size: CGSize, of id: String) {
-        guard let store, let widgets = store.configuration?.widgets else { return }
-        for widget in widgets {
+    /// The station holding `id`, with its apps as they apply now.
+    private func station(of id: String) -> (id: String, apps: [DockedAppSettings], settings: DockedAppSettings)? {
+        for widget in store?.configuration?.widgets ?? [] {
             guard let apps = widget.dockedApps,
                   let settings = apps.first(where: { Self.entryID(station: widget.id, app: $0.app) == id }) else { continue }
-            guard let resized = DockStationEdits.resizing(settings.app, to: size, in: apps) else { return }
-            do {
-                try DockStationEdits.save(resized, of: widget.id, in: store)
-            } catch {
-                FeedbackToast.shared.show("Couldn’t keep the window’s size", detail: errorMessage(error),
-                                          symbol: "exclamationmark.triangle.fill", tone: .warning)
+            return (widget.id, apps, settings)
+        }
+        return nil
+    }
+
+    /// Saves `size` where the station's apps came from when the window was resized, `layer`.
+    private func save(_ size: CGSize, of id: String, layer: DockStationEdits.Layer?) {
+        guard let store, let station = station(of: id),
+              let resized = DockStationEdits.resizing(station.settings.app, to: size, in: station.apps) else { return }
+        do {
+            // The resize belongs to the profile that set the apps then, not to one that came on since.
+            guard DockStationEdits.layer(of: station.id, in: store) == layer else {
+                throw CommandFailure(message: "Another profile sets these apps since the window was resized.")
             }
-            return
+            try DockStationEdits.save(resized, of: station.id, in: store)
+        } catch {
+            FeedbackToast.shared.show("Couldn’t keep the window’s size", detail: errorMessage(error),
+                                      symbol: "exclamationmark.triangle.fill", tone: .warning)
         }
     }
 
@@ -637,6 +684,8 @@ final class DockedApps {
                 continue
             }
             let docked = Self.running(machine.settings)?.processIdentifier
+            // The app coming back to the front stays out: a swap waiting to hide it is called off.
+            if docked != nil, docked == pid, case .revealed = machine.mode { tucks.removeValue(forKey: id)?.cancel() }
             // StableBar's own windows, such as a popup, don't take the docked app away.
             let own = pid == ProcessInfo.processInfo.processIdentifier
             send(.appActivated(isDockedApp: own || (docked != nil && docked == pid)), to: id)
@@ -644,8 +693,9 @@ final class DockedApps {
     }
 
     /// Hides `id` as soon as the docked app `pid` of the station `incoming`, coming out at `placement`, shows its
-    /// window over `id`'s, so one window replaces the other without the desktop showing between them. A click on `id`
-    /// meanwhile cancels it. With nothing over its window, `id` slides back as it would for any other app.
+    /// window over `id`'s, so one window replaces the other without the desktop showing between them. `id` coming back
+    /// to the front, or a click on it, meanwhile cancels it. With nothing over its window, `id` slides back as it would
+    /// for any other app.
     private func swapOut(_ id: String, for pid: pid_t, from incoming: String, at placement: DockedAppPlacement) {
         tucks[id]?.cancel()
         guard let spot = machines[id]?.placement else { return }
