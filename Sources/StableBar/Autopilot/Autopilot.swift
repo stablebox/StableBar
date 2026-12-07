@@ -43,7 +43,7 @@ final class Autopilot {
     /// Autopilot as a scene draws it: the configuration's reflexes, none running, and nothing followed or changed.
     init(sample configuration: AutopilotConfiguration) {
         self.configuration = configuration
-        _ = machine.handle(.configure(configuration.allReflexes, enabled: configuration.enabled))
+        machine = AutopilotStateMachine(sample: configuration.allReflexes, enabled: configuration.enabled)
     }
 
     func hides(_ widget: String) -> Bool { machine.hiddenWidgets.contains(widget) }

@@ -545,9 +545,13 @@ private final class Log {
 }
 
 @MainActor @Test func aSceneShowsTheReflexesWithoutRunningThem() {
-    let autopilot = Autopilot(sample: AutopilotConfiguration(presets: [.inCall, .portable]))
-    #expect(autopilot.machine.reflexes.map(\.id) == ["inCall", "portable"])
+    // Its triggers hold for the facts a scene starts from, which it never reads.
+    let plugged = reflex("plugged", when: AutopilotTriggers(onBattery: false), actions: AutopilotActions(hideWidgets: ["clock"]))
+    let autopilot = Autopilot(sample: AutopilotConfiguration(presets: [.inCall, .portable], reflexes: [plugged]))
+    #expect(autopilot.machine.reflexes.map(\.id) == ["plugged", "inCall", "portable"])
+    #expect(autopilot.machine.runningIDs.isEmpty && !autopilot.hides("clock"))
     #expect(autopilot.isOn && !autopilot.hasWork)
+    #expect(!Autopilot(sample: AutopilotConfiguration(enabled: false, presets: [.inCall])).isOn)
 }
 
 // MARK: The mixer

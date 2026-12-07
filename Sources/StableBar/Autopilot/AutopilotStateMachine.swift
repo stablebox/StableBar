@@ -227,3 +227,12 @@ struct AutopilotStateMachine: StateMachine, Equatable {
         return effects
     }
 }
+
+extension AutopilotStateMachine {
+    /// The reflexes as a scene shows them: a scene follows nothing, so none runs.
+    init(sample reflexes: [AutopilotReflex], enabled: Bool) {
+        self.init()
+        self.reflexes = reflexes
+        mode = enabled && !reflexes.isEmpty ? .on : .off
+    }
+}
