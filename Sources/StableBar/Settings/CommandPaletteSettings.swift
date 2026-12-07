@@ -6,8 +6,7 @@ import SwiftUI
 struct CommandPaletteSettings: View {
     let editor: ConfigurationEditor
     private var store: BarStore { editor.store }
-    @State private var recording = false
-    @State private var refused = false
+    @State private var recorder = ShortcutRecorderStateMachine()
     @State private var keys: Any?
 
     var body: some View {
@@ -15,9 +14,9 @@ struct CommandPaletteSettings: View {
         let hud = fields("contextualHUD", action: .contextualHUD)
         let shortcut = palette.values["hotkey"].flatMap { try? $0.decoded(String.self) }.flatMap(HotKeyShortcut.init)
         let doublePress = palette.values["doublePress"].flatMap { try? $0.decoded(String.self) }.flatMap(DoublePressKey.init)
-        let hint: String = if refused {
+        let hint: String = if recorder.mode == .recording(refused: true) {
             "Use ⌘, ⌃ or ⌥ with a key, or F1 to F12 alone."
-        } else if recording {
+        } else if recorder.isRecording {
             "Press the keys, such as ⇧⌘Space. Escape stops, Delete removes the shortcut."
         } else if let conflict = CommandPalette.shared.hotkeyConflict {
             conflict
@@ -26,11 +25,11 @@ struct CommandPaletteSettings: View {
         }
         SettingRow(title: "Shortcut", hint: hint) {
             HStack(spacing: 6) {
-                recorder(shortcut)
+                shortcutField(shortcut)
                 Button("Open Palette") { CommandPalette.shared.open() }
             }
         }
-        .onDisappear(perform: stopRecording)
+        .onDisappear { record(.stop) }
         SettingRow(title: "Double-press", hint: AXIsProcessTrusted()
                    ? "Press a modifier key twice on its own to open the palette."
                    : "Press a modifier key twice on its own to open the palette. Needs Accessibility access.") {
@@ -70,10 +69,11 @@ struct CommandPaletteSettings: View {
     }
 
     /// A field that records the next shortcut typed.
-    private func recorder(_ shortcut: HotKeyShortcut?) -> some View {
+    private func shortcutField(_ shortcut: HotKeyShortcut?) -> some View {
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let recording = recorder.isRecording
         return HStack(spacing: 6) {
-            Button(action: { recording ? stopRecording() : startRecording() }) {
+            Button(action: { record(.toggle) }) {
                 HStack(spacing: 6) {
                     Image(systemName: recording ? "record.circle" : "keyboard")
                         .foregroundStyle(recording ? Color.accentColor : .secondary)
@@ -104,47 +104,30 @@ struct CommandPaletteSettings: View {
         }
     }
 
-    private func startRecording() {
-        stopRecording()
-        CommandPalette.shared.pauseShortcuts(true)
-        refused = false
-        recording = true
-        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            let keyCode = event.keyCode
-            let flags = event.modifierFlags
-            MainActor.assumeIsolated { record(keyCode: keyCode, flags: flags) }
-            return nil
-        }
-    }
-
-    private func stopRecording() {
-        if let keys { NSEvent.removeMonitor(keys) }
-        keys = nil
-        recording = false
-        CommandPalette.shared.pauseShortcuts(false)
-    }
-
-    private func record(keyCode: UInt16, flags: NSEvent.ModifierFlags) {
-        let modifiers = (flags.contains(.command) ? HotKeyShortcut.command : 0) | (flags.contains(.shift) ? HotKeyShortcut.shift : 0)
-            | (flags.contains(.option) ? HotKeyShortcut.option : 0) | (flags.contains(.control) ? HotKeyShortcut.control : 0)
-        switch keyCode {
-        case 53 where modifiers == 0:
-            refused = false
-            stopRecording()
-        case 51 where modifiers == 0, 117 where modifiers == 0:
-            refused = false
-            stopRecording()
-            saveHotkey(nil)
-        default:
-            guard let text = HotKeyShortcut.text(keyCode: UInt32(keyCode), modifiers: modifiers) else {
-                refused = true
-                NSSound.beep()
-                return
+    private func record(_ event: ShortcutRecorderStateMachine.Event) {
+        for effect in recorder.handle(event) {
+            switch effect {
+            case .listen:
+                CommandPalette.shared.pauseShortcuts(true)
+                keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                    let keyCode = event.keyCode
+                    let flags = event.modifierFlags
+                    MainActor.assumeIsolated { record(.keyDown(keyCode: keyCode, modifiers: Self.modifiers(flags))) }
+                    return nil
+                }
+            case .stopListening:
+                if let keys { NSEvent.removeMonitor(keys) }
+                keys = nil
+                CommandPalette.shared.pauseShortcuts(false)
+            case let .save(text): saveHotkey(text)
+            case .beep: NSSound.beep()
             }
-            refused = false
-            stopRecording()
-            saveHotkey(text)
         }
+    }
+
+    private static func modifiers(_ flags: NSEvent.ModifierFlags) -> UInt32 {
+        (flags.contains(.command) ? HotKeyShortcut.command : 0) | (flags.contains(.shift) ? HotKeyShortcut.shift : 0)
+            | (flags.contains(.option) ? HotKeyShortcut.option : 0) | (flags.contains(.control) ? HotKeyShortcut.control : 0)
     }
 
     /// No shortcut is saved as null, which also turns off one from an included file.

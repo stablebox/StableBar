@@ -207,6 +207,26 @@ private let sample = [
 
 // MARK: Hotkeys
 
+@Test func theShortcutRecorderSavesRefusesAndStops() {
+    var recorder = ShortcutRecorderStateMachine()
+    #expect(recorder.handle(.keyDown(keyCode: 49, modifiers: HotKeyShortcut.command)).isEmpty)
+    #expect(recorder.handle(.toggle) == [.listen])
+    #expect(recorder.handle(.keyDown(keyCode: 0, modifiers: 0)) == [.beep])
+    #expect(recorder.mode == .recording(refused: true))
+    #expect(recorder.handle(.keyDown(keyCode: 49, modifiers: HotKeyShortcut.command | HotKeyShortcut.shift))
+        == [.stopListening, .save("shift+cmd+space")])
+    #expect(recorder.mode == .idle)
+    _ = recorder.handle(.toggle)
+    #expect(recorder.handle(.keyDown(keyCode: 51, modifiers: 0)) == [.stopListening, .save(nil)])
+    _ = recorder.handle(.toggle)
+    #expect(recorder.handle(.keyDown(keyCode: 53, modifiers: 0)) == [.stopListening])
+    _ = recorder.handle(.toggle)
+    #expect(recorder.handle(.toggle) == [.stopListening])
+    _ = recorder.handle(.toggle)
+    #expect(recorder.handle(.stop) == [.stopListening])
+    #expect(recorder.handle(.stop).isEmpty)
+}
+
 @Test func aHotkeyParsesModifiersAndAKey() throws {
     let space = try #require(HotKeyShortcut("cmd+shift+space"))
     #expect(space.keyCode == 49 && space.modifiers == HotKeyShortcut.command | HotKeyShortcut.shift && space.display == "⇧⌘Space")
