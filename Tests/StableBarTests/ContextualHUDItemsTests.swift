@@ -140,17 +140,20 @@ import Testing
 
 // MARK: Meetings
 
-@MainActor @Test func theMeetingCountdownReadsTheCalendarsTheCalendarProvidersRead() throws {
-    func calendars(_ providers: String) throws -> [String] {
-        HUDMeeting.calendars(in: try JSONDecoder().decode(Configuration.self, from: Data("""
-        {"providers":\(providers),"widgets":[{"id":"clock","type":"text","text":"9:41","position":"right"}]}
+@MainActor @Test func theMeetingCountdownReadsTheCalendarsTheCalendarWidgetsRead() throws {
+    func calendars(_ providers: String, shown: [String]) throws -> [String] {
+        let widgets = shown.map { #"{"id":"\#($0)","type":"provider","provider":"\#($0)","position":"right"}"# }
+        return HUDMeeting.calendars(in: try JSONDecoder().decode(Configuration.self, from: Data("""
+        {"providers":\(providers),"widgets":[{"id":"clock","type":"text","text":"9:41","position":"right"}\(widgets.map { "," + $0 }.joined())]}
         """.utf8)))
     }
-    #expect(try calendars("{}") == [])
-    #expect(try calendars(#"{"work":{"type":"calendar","calendars":["Work","Team"]},"home":{"type":"calendar","calendars":["Home"]}}"#)
-        == ["Home", "Team", "Work"])
-    // A provider that names no calendars reads them all.
-    #expect(try calendars(#"{"work":{"type":"calendar","calendars":["Work"]},"calendar":{"type":"calendar"}}"#) == [])
+    let work = #""work":{"type":"calendar","calendars":["Work","Team"]}"#, home = #""home":{"type":"calendar","calendars":["Home"]}"#
+    #expect(try calendars("{}", shown: []) == [])
+    #expect(try calendars("{\(work),\(home)}", shown: ["work", "home"]) == ["Home", "Team", "Work"])
+    // A provider no widget shows leaves the calendars alone.
+    #expect(try calendars(#"{\#(work),"all":{"type":"calendar"}}"#, shown: ["work"]) == ["Team", "Work"])
+    // A calendar widget that names no calendars reads them all.
+    #expect(try calendars(#"{\#(work),"all":{"type":"calendar"}}"#, shown: ["work", "all"]) == [])
 }
 
 @Test func theMeetingCountdownReadsAgainWhenTheCalendarsChange() {

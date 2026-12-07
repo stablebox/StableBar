@@ -49,21 +49,29 @@ final class HUDMeeting {
         }
     }
 
-    /// The calendars the bar's calendar providers read: every one when a provider names none, or without a provider, as a
-    /// calendar widget added to the bar would.
+    /// The calendars the bar's calendar widgets read: every one when one of them names none, or without one, as a calendar
+    /// widget added to the bar would.
     static func calendars(in configuration: Configuration) -> [String] {
-        let named = configuration.providers.values.filter { $0.type == DataSourceType.calendar.name }.map(\.calendars)
+        let named = configuration.activeProviders.compactMap { configuration.providers[$0] }
+            .filter { $0.type == DataSourceType.calendar.name }.map(\.calendars)
         return named.contains(where: \.isEmpty) ? [] : Set(named.joined()).sorted()
     }
 }
 
-/// Reads the calendars through `BlockingWork`, since a read of a busy calendar can take a while, one read at a time.
+/// Reads the calendars through `BlockingWork`, since a read of a busy calendar can take a while, one read at a time. The
+/// store, slow to make, is made there too, by the first read.
 private final class HUDMeetingReader: Sendable {
-    private let store = OSAllocatedUnfairLock(uncheckedState: EKEventStore())
+    private let store = OSAllocatedUnfairLock<EKEventStore?>(uncheckedState: nil)
 
     func meeting(calendars: [String], at now: Date) async -> HUDMeeting.Meeting? {
         let store = store
-        return (try? await BlockingWork.run { store.withLockUnchecked { Self.meeting(in: $0, calendars: calendars, at: now) } }) ?? nil
+        return (try? await BlockingWork.run {
+            store.withLockUnchecked { store in
+                let events = store ?? EKEventStore()
+                store = events
+                return Self.meeting(in: events, calendars: calendars, at: now)
+            }
+        }) ?? nil
     }
 
     private static func meeting(in store: EKEventStore, calendars: [String], at now: Date) -> HUDMeeting.Meeting? {
