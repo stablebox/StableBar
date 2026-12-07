@@ -90,11 +90,12 @@ struct CommandPaletteSettings: View {
     }
 
     private func saveIgnored(_ apps: [String]) {
-        if apps.isEmpty {
-            editor.change(ConfigurationEdit(action: .unset, properties: ["commandPalette": .object(["clipboard": .object(["ignoreApps": .null])])]))
-        } else {
-            editor.change(ConfigurationEdit(action: .commandPalette, properties: ["clipboard": .object(["ignoreApps": .array(apps.map(ConfigurationValue.string))])]))
-        }
+        editor.change(Self.ignoreApps(apps))
+    }
+
+    /// Saves an empty list too, so a list from an included file doesn't come back.
+    static func ignoreApps(_ apps: [String]) -> ConfigurationEdit {
+        ConfigurationEdit(action: .commandPalette, properties: ["clipboard": .object(["ignoreApps": .array(apps.map(ConfigurationValue.string))])])
     }
 
     private static func appName(_ bundle: String) -> String {

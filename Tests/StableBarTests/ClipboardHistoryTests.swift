@@ -342,6 +342,21 @@ private func copyImage(_ image: ClipboardImage?, text: String? = nil, _ copy: Hi
     #expect(try configuration("right cmd", "right opt", enabled: false).clipboardDoublePress == nil)
 }
 
+@Test func removingTheLastIgnoredAppKeepsAnIncludedListFromComingBack() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try Data(#"{"commandPalette":{"clipboard":{"enabled":true,"ignoreApps":["com.tinyspeck.slackmacgap"]}}}"#.utf8)
+        .write(to: directory.appending(path: "base.json"))
+    var ids: [String] = []
+    let root = try CommandPaletteSettings.ignoreApps([]).applying(to: ["includes": .array([.string("base.json")]), "widgets": .array([])],
+                                                                  widgetIDs: &ids)
+    try JSONEncoder().encode(ConfigurationValue.object(root)).write(to: directory.appending(path: "config.json"))
+    var loader = ConfigurationLoader()
+    let clipboard = try loader.load(directory.appending(path: "config.json")).commandPalette.clipboard
+    #expect(clipboard.enabled && clipboard.ignoreApps.isEmpty)
+}
+
 private extension ClipboardHistoryConfiguration {
     func ignoring(_ apps: [String]) -> Self {
         var configuration = self
