@@ -133,39 +133,37 @@ struct EndStopSliderTrack: Equatable {
 @Observable @MainActor
 final class EndStopSliderModel {
     let motion: SliderMotion
-    /// How far the knob bows the notch's hairline.
-    let bend: Spring
+    let hairline: NotchHairline
 
     init(clock: SpringClock = .shared) {
         motion = SliderMotion(epsilon: 0.05, clock: clock)
-        bend = Spring(0, role: .twang, epsilon: 0.02, clock: clock)
+        hairline = NotchHairline(clock: clock)
     }
 
     var knob: Spring { motion.spring }
     var squash: Spring { motion.squash }
+    /// How far the knob bows the notch's hairline.
+    var bend: Double { hairline.bend(at: knob.value) }
 
     func place(_ rest: Double) { motion.place(rest) }
 
     func drag(track: EndStopSliderTrack, x: Double, from previous: EndStopSliderTrack.Stop, to stop: EndStopSliderTrack.Stop) {
+        // The hairline lets go from where it's drawn, before the knob moves.
         if stop != previous, (stop == .end) != (previous == .end) {
+            hairline.letGo(at: knob.value, velocity: stop == .end ? -40 : 40)
             motion.drag(x: x, target: track.center(of: stop), transition: true)
-            bend.to(0, velocity: stop == .end ? -40 : 40)
             return
         }
         let shown = track.drag(at: x, from: stop, travel: motion.travel)
+        hairline.press(bend: shown.bend, target: shown.center, at: knob.value)
         motion.drag(x: x, target: shown.center, transition: false)
-        if shown.bend != 0 {
-            bend.jump(shown.bend)
-        } else if bend.target != 0 {
-            bend.to(0)
-        }
     }
 
     /// Lets go of the knob: a fast flick from a step lands on the step its speed carries it to, which is never the end
     /// stop; otherwise the knob settles on `shown`.
     func release(track: EndStopSliderTrack, from shown: EndStopSliderTrack.Stop) -> EndStopSliderTrack.Stop {
+        hairline.letGo(at: knob.value)
         let velocity = motion.end(), projected = motion.pointerX + velocity * 0.12
-        if bend.target != 0 { bend.to(0) }
         var landed = shown
         var thrown = false
         if abs(velocity) > 120 {
@@ -182,8 +180,8 @@ final class EndStopSliderModel {
     }
 
     func cancel() {
+        hairline.letGo(at: knob.value)
         motion.cancel()
-        if bend.target != 0 { bend.to(0) }
     }
 }
 
@@ -251,7 +249,7 @@ struct EndStopSlider: View {
             ZStack(alignment: .topLeading) {
                 bar(from: 0, to: track.rangeEnd, middle: middle, fill: .primary.opacity(0.1))
                 bar(from: 0, to: min(knob, track.rangeEnd), middle: middle, fill: fill)
-                BowedLine(x: track.notchCenter, half: metrics.knob.height * 0.3, bend: model.bend.value)
+                BowedLine(x: track.notchCenter, half: metrics.knob.height * 0.3, bend: model.bend)
                     .stroke(.primary.opacity(0.4), lineWidth: 1)
                     .offset(y: middle)
                 bar(from: track.stopStart, to: track.width, middle: middle, fill: shown == .end ? fill : AnyShapeStyle(.primary.opacity(0.1)))
@@ -366,6 +364,45 @@ struct EndStopSlider: View {
         case .end: endStop.value
         case let .value(value): value
         }
+    }
+}
+
+/// The hairline in an end stop's notch: a knob or fill pressing into it bows it, and it twangs as one breaks through.
+@Observable @MainActor
+final class NotchHairline {
+    /// The bow it springs back with once nothing presses it.
+    let spring: Spring
+    /// Where what presses it is headed, and how far it bows the hairline there.
+    private var press: (target: Double, bend: Double)?
+
+    init(clock: SpringClock) {
+        spring = Spring(0, role: .twang, epsilon: 0.02, clock: clock)
+    }
+
+    /// How far it's bowed with what presses it at `position`, which bows it only once it gets there: a knob or fill
+    /// still gliding over to the pointer doesn't yet.
+    func bend(at position: Double) -> Double {
+        guard let press else { return spring.value }
+        let reached = position - (press.target - press.bend)
+        return press.bend > 0 ? min(press.bend, max(reached, 0)) : max(press.bend, min(reached, 0))
+    }
+
+    /// Pressed by a knob or fill headed for `target`, which bows it by `bend` there, now at `position`. A bend of 0
+    /// lets go.
+    func press(bend: Double, target: Double, at position: Double) {
+        guard bend != 0 else { return letGo(at: position) }
+        if press == nil { spring.jump(0) }
+        press = (target, bend)
+    }
+
+    /// Springs back from where it's drawn with what pressed it at `position`, flicked by `velocity` as one breaks
+    /// through.
+    func letGo(at position: Double, velocity: Double? = nil) {
+        if press != nil {
+            spring.jump(bend(at: position))
+            press = nil
+        }
+        if velocity != nil || spring.target != 0 { spring.to(0, velocity: velocity) }
     }
 }
 

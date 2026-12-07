@@ -141,8 +141,9 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
         let next = minutes.stop(at: x, from: stop)
         let crossing = (next == .end) != (stop == .end)
         let pressed = crossing ? nil : minutes.press(at: x, from: next, travel: model.travel)
-        model.drag(x: x, target: pressed?.fill ?? minutes.fillWidth(for: next), transition: crossing)
-        if crossing { model.breakThrough(toEnd: next == .end) } else { model.press(notch: pressed?.bend ?? 0) }
+        let target = pressed?.fill ?? minutes.fillWidth(for: next)
+        if crossing { model.breakThrough(toEnd: next == .end) } else { model.press(notch: pressed?.bend ?? 0, fill: target) }
+        model.drag(x: x, target: target, transition: crossing)
         stop = next
         clock.advance(0.02)
     }
@@ -156,19 +157,46 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
     push(model, clock, &stop, along: [214])
     clock.advance(1)
     push(model, clock, &stop, along: [218])
-    #expect(model.fill.value == minutes.notchCenter && model.bend.value == 0, "The fill rides up to the hairline")
+    #expect(model.fill.value == minutes.notchCenter && model.bend == 0, "The fill rides up to the hairline")
     push(model, clock, &stop, along: [230])
-    #expect(model.bend.value > 0 && abs(model.fill.value - (minutes.notchCenter + model.bend.value)) < 1e-9, "Then presses it")
+    #expect(model.bend > 0 && abs(model.fill.value - (minutes.notchCenter + model.bend)) < 1e-9, "Then presses it")
     push(model, clock, &stop, along: [240])
     #expect(stop == .end)
     var swung = 0.0
     for _ in 0..<30 {
         clock.advance(1.0 / 60)
-        swung = min(swung, model.bend.value)
+        swung = min(swung, model.bend)
     }
     #expect(swung < 0, "Let through, the hairline twangs back past straight")
     clock.advance(2)
-    #expect(abs(model.fill.value - 288) < 0.1 && model.bend.value == 0 && !clock.isRunning)
+    #expect(abs(model.fill.value - 288) < 0.1 && model.bend == 0 && !clock.isRunning)
+}
+
+@Test @MainActor func aPressLandingInTheNotchBowsItOnlyOnceTheFillGetsThere() {
+    let clock = SpringClock(manual: true)
+    let model = FilledSliderModel(clock: clock)
+    var stop = FilledSliderTrack.Stop.value(15)
+    model.place(minutes.fillWidth(for: stop))
+    push(model, clock, &stop, along: [230])
+    #expect(model.bend == 0, "The fill is still gliding over")
+    for _ in 0..<60 {
+        #expect(model.bend <= max(model.fill.value - minutes.notchCenter, 0) + 1e-9)
+        clock.advance(1.0 / 60)
+    }
+    #expect(model.bend > 0 && abs(model.fill.value - (minutes.notchCenter + model.bend)) < 1e-6)
+}
+
+@Test @MainActor func draggedBackOutOfTheNotchTheFillLetsTheHairlineSpringBack() {
+    let clock = SpringClock(manual: true)
+    let model = FilledSliderModel(clock: clock)
+    var stop = FilledSliderTrack.Stop.value(240)
+    model.place(minutes.fillWidth(for: stop))
+    push(model, clock, &stop, along: [214])
+    clock.advance(1)
+    push(model, clock, &stop, along: [230, 200])
+    #expect(model.bend > 0, "It springs back from its bow rather than snapping straight")
+    clock.advance(2)
+    #expect(model.bend == 0)
 }
 
 @Test @MainActor func lettingGoInTheNotchSpringsTheHairlineAndTheFillBack() {
@@ -179,10 +207,10 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
     push(model, clock, &stop, along: [214])
     clock.advance(1)
     push(model, clock, &stop, along: [230])
-    #expect(model.bend.value > 0)
+    #expect(model.bend > 0)
     #expect(model.release(track: minutes, from: stop, flick: false) == .value(240))
     clock.advance(2)
-    #expect(abs(model.fill.value - 234) < 0.1 && model.bend.value == 0 && !clock.isRunning)
+    #expect(abs(model.fill.value - 234) < 0.1 && model.bend == 0 && !clock.isRunning)
 }
 
 @Test @MainActor func underReduceMotionTheFillStopsAtTheHairlineAndBowsNothing() {
@@ -192,9 +220,9 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
     var stop = FilledSliderTrack.Stop.value(240)
     model.place(minutes.fillWidth(for: stop))
     push(model, clock, &stop, along: [214, 230])
-    #expect(model.fill.value == minutes.notchCenter && model.bend.value == 0)
+    #expect(model.fill.value == minutes.notchCenter && model.bend == 0)
     push(model, clock, &stop, along: [240])
-    #expect(stop == .end && model.fill.value == 288 && model.bend.value == 0)
+    #expect(stop == .end && model.fill.value == 288 && model.bend == 0)
     clock.advance(1)
     #expect(!clock.isRunning)
 }

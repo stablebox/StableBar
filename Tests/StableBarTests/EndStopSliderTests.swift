@@ -186,15 +186,44 @@ private struct HostedSliderView: View {
     drag(model, clock, &stop, along: [60])
     clock.advance(1)
     drag(model, clock, &stop, along: [70])
-    #expect(model.knob.value == 70 && model.bend.value == 0)
+    #expect(model.knob.value == 70 && model.bend == 0)
     drag(model, clock, &stop, along: [83])
-    #expect(model.bend.value > 0)
+    #expect(model.bend > 0)
     #expect(model.knob.value < 83, "The notch holds the knob back")
     drag(model, clock, &stop, along: [90])
     #expect(stop == .end)
     clock.advance(2)
-    #expect(model.knob.value == minutes.center(of: .end) && model.bend.value == 0)
+    #expect(model.knob.value == minutes.center(of: .end) && model.bend == 0)
     #expect(!clock.isRunning)
+}
+
+@Test @MainActor func aPressLandingInTheNotchBowsItOnlyOnceTheKnobGetsThere() {
+    let clock = SpringClock(manual: true)
+    let model = EndStopSliderModel(clock: clock)
+    var stop = EndStopSliderTrack.Stop.value(15)
+    model.place(minutes.center(of: stop))
+    drag(model, clock, &stop, along: [83])
+    #expect(model.bend == 0, "The knob is still gliding over")
+    let contact = minutes.notchCenter - minutes.knobWidth / 2
+    for _ in 0..<60 {
+        #expect(model.bend <= max(model.knob.value - contact, 0) + 1e-9)
+        clock.advance(1.0 / 60)
+    }
+    #expect(model.bend > 0 && abs(model.knob.value - (contact + model.bend)) < 1e-6)
+}
+
+@Test @MainActor func draggedBackOutOfTheNotchTheHairlineSpringsBack() {
+    let clock = SpringClock(manual: true)
+    let model = EndStopSliderModel(clock: clock)
+    var stop = EndStopSliderTrack.Stop.value(135)
+    model.place(minutes.center(of: stop))
+    drag(model, clock, &stop, along: [60])
+    clock.advance(1)
+    drag(model, clock, &stop, along: [83])
+    drag(model, clock, &stop, along: [60])
+    #expect(model.bend > 0, "It springs back from its bow rather than snapping straight")
+    clock.advance(2)
+    #expect(model.bend == 0)
 }
 
 @Test @MainActor func aFlickLeavesTheKnobOnAStepAndFlingsItOffTheStart() {
@@ -245,10 +274,10 @@ private struct HostedSliderView: View {
     var stop = EndStopSliderTrack.Stop.value(135)
     model.place(minutes.center(of: stop))
     drag(model, clock, &stop, along: [60, 83])
-    #expect(model.bend.value == 0 && model.knob.value == 79, "The knob stops at the hairline and bows nothing")
+    #expect(model.bend == 0 && model.knob.value == 79, "The knob stops at the hairline and bows nothing")
     drag(model, clock, &stop, along: [90])
     #expect(stop == .end)
-    #expect(model.knob.value == minutes.center(of: .end) && model.bend.value == 0 && model.squash.value == 0)
+    #expect(model.knob.value == minutes.center(of: .end) && model.bend == 0 && model.squash.value == 0)
     clock.advance(1)
     #expect(!clock.isRunning)
 }
@@ -261,9 +290,9 @@ private struct HostedSliderView: View {
     drag(model, clock, &stop, along: [60])
     clock.advance(1)
     drag(model, clock, &stop, along: [83])
-    #expect(model.bend.value > 0)
+    #expect(model.bend > 0)
     model.cancel()
     clock.advance(2)
-    #expect(model.knob.value == minutes.center(of: .value(135)) && model.bend.value == 0)
+    #expect(model.knob.value == minutes.center(of: .value(135)) && model.bend == 0)
     #expect(!clock.isRunning)
 }
