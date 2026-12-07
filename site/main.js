@@ -391,6 +391,8 @@ class Fill {
     try { this.input.setPointerCapture(e.pointerId); } catch {}
     this.rect = this.input.getBoundingClientRect();
     this.dragging = true;
+    // a press takes over from a flick still settling, whose values render() would otherwise go on sending
+    this.driving = false;
     const x = this.last = this.at(e.clientX);
     this.moved = false;
     this.vel.reset(x);
