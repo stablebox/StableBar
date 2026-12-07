@@ -38,13 +38,19 @@ enum PaletteSources {
         }
     }
 
-    /// Numbers each repeat of an id, since two items of a menu can share a title. The first keeps its id, so recents find it.
+    /// Numbers each repeat of an id, since two items of a menu can share a title. The first keeps its id, so recents find it,
+    /// and a number skips ids already taken, such as a title that ends in `#2`.
     nonisolated static func numbered(_ ids: [String]) -> [String] {
+        var taken = Set(ids)
         var seen: [String: Int] = [:]
         return ids.map { id in
             let count = seen[id, default: 0] + 1
             seen[id] = count
-            return count == 1 ? id : "\(id)#\(count)"
+            guard count > 1 else { return id }
+            var number = count
+            while taken.contains("\(id)#\(number)") { number += 1 }
+            taken.insert("\(id)#\(number)")
+            return "\(id)#\(number)"
         }
     }
 

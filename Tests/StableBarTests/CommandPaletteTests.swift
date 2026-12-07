@@ -145,6 +145,7 @@ private let sample = [
 
 @Test func menuItemsWithTheSameTitleGetTheirOwnIDs() {
     #expect(PaletteSources.numbered(["a", "b", "a", "a"]) == ["a", "b", "a#2", "a#3"])
+    #expect(PaletteSources.numbered(["a", "a#2", "a"]) == ["a", "a#2", "a#3"])
 }
 
 @Test func aLateSourceThatPushesTheSelectionOutLeavesNothingSelected() {
