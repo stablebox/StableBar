@@ -77,7 +77,7 @@ struct SpringFeel: Equatable {
 }
 
 /// Steps every moving spring once per display frame and runs delayed work on the same clock.
-/// The display link is paused while nothing is pending.
+/// The display link exists only while something is pending.
 @MainActor
 final class SpringClock: NSObject {
     static let shared = SpringClock(manual: false)
@@ -99,21 +99,26 @@ final class SpringClock: NSObject {
     private var nextID = 0
     private var time: Double = 0
     private var manualNow: Double = 1000
-    private var link: CADisplayLink?
+    /// A screen's display link stops for good once its screen goes away, so each motion starts a link on the screen
+    /// there is then.
+    private(set) var link: CADisplayLink?
     private var last: CFTimeInterval = 0
 
     /// A manual clock moves only on `advance`, so a test draws frames at exact moments.
     init(manual: Bool) {
         self.manual = manual
         super.init()
+        guard !manual else { return }
+        NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
     }
 
     /// Wall-clock time, for pointer speeds and holds.
     var now: Double { manual ? manualNow : CACurrentMediaTime() }
 
-    var isRunning: Bool {
-        manual ? !(springs.isEmpty && tasks.isEmpty && timers.isEmpty) : link.map { !$0.isPaused } ?? false
-    }
+    private var pending: Bool { !(springs.isEmpty && tasks.isEmpty && timers.isEmpty) }
+
+    var isRunning: Bool { manual ? pending : link != nil }
 
     fileprivate func isActive(_ spring: Spring) -> Bool { springs[ObjectIdentifier(spring)] != nil }
     fileprivate func add(_ spring: Spring) { springs[ObjectIdentifier(spring)] = spring; wake() }
@@ -140,24 +145,29 @@ final class SpringClock: NSObject {
     }
 
     private func wake() {
-        guard !manual else { return }
-        if link == nil, let screen = NSScreen.main ?? NSScreen.screens.first {
-            let link = screen.displayLink(target: self, selector: #selector(frame(_:)))
-            link.add(to: .main, forMode: .common)
-            link.isPaused = true
-            self.link = link
-        }
-        if let link, link.isPaused {
-            last = CACurrentMediaTime()
-            link.isPaused = false
-        }
+        guard !manual, link == nil, let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+        last = CACurrentMediaTime()
+        let link = screen.displayLink(target: self, selector: #selector(frame(_:)))
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    private func sleep() {
+        link?.invalidate()
+        link = nil
+    }
+
+    /// Moves what's pending onto a link of the screens there are now; with no screen, it waits for one.
+    @objc func screensChanged() {
+        sleep()
+        if pending { wake() }
     }
 
     @objc private func frame(_ link: CADisplayLink) {
         let now = CACurrentMediaTime()
         step(now - last)
         last = now
-        if springs.isEmpty, tasks.isEmpty, timers.isEmpty { link.isPaused = true }
+        if !pending { sleep() }
     }
 
     /// Moves a manual clock forward in 1/60 s frames.

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 @testable import StableBar
 
@@ -41,6 +41,32 @@ struct SpringTests {
         #expect(clock.isRunning)
         clock.advance(3)
         #expect(!clock.isRunning)
+    }
+
+    @Test func aLiveClockHoldsADisplayLinkOnlyWhileSomethingMovesAndRebuildsItWhenScreensChange() throws {
+        try #require(NSScreen.main ?? NSScreen.screens.first)
+        let clock = SpringClock(manual: false)
+        let spring = Spring(0, clock: clock)
+        #expect(clock.link == nil)
+        spring.to(10)
+        let first = try #require(clock.link)
+        clock.screensChanged()
+        let second = try #require(clock.link, "A moving spring goes on, on a link of the screens there are now")
+        #expect(second !== first)
+        spring.jump(10)
+        clock.screensChanged()
+        #expect(clock.link == nil, "Nothing moves, so no link waits on a screen that may go away")
+        #expect(!clock.isRunning)
+    }
+
+    @Test func screensChangingLeavesAManualClockOnItsOwnTime() {
+        let clock = SpringClock(manual: true)
+        let spring = Spring(0, clock: clock)
+        spring.to(10)
+        clock.screensChanged()
+        #expect(clock.link == nil && clock.isRunning)
+        clock.advance(2)
+        #expect(spring.value == 10 && !clock.isRunning)
     }
 
     @Test func onSettleRunsOnceAfterTheLastStep() {
