@@ -275,3 +275,186 @@ private let now = Date(timeIntervalSince1970: 1_000_000)
     clock.advance(1)
     #expect(growth.phase == .open)
 }
+
+private let detailsSlot = CGRect(x: 0, y: 40, width: 200, height: 120)
+private let detailsTile = CGRect(x: 100, y: 0, width: 100, height: 28)
+/// The tile and the slot in the slot's own space.
+private let tileInSlot = CGRect(x: 100, y: -40, width: 100, height: 28)
+private let slotInSlot = CGRect(x: 0, y: 0, width: 200, height: 120)
+
+/// A state that has measured `detailsSlot` and `detailsTile` and is growing.
+private func growingDetails() -> DetailsGrowthState {
+    var state = DetailsGrowthState(open: false)
+    _ = state.handle(.open(reduced: false))
+    _ = state.handle(.measured(slot: detailsSlot, tile: detailsTile, reduced: false))
+    return state
+}
+
+@Test func closedDetailsWaitForTheirSlotWhenTheyOpen() {
+    var state = DetailsGrowthState(open: false)
+    #expect(state.mode == .closed)
+    #expect(state.handle(.open(reduced: false)) == [])
+    #expect(state.mode == .awaiting)
+}
+
+@Test func detailsOpenWithThePopupStartOpen() {
+    #expect(DetailsGrowthState(open: true).mode == .open)
+}
+
+@Test func measuredDetailsGrowFromTheirTileIntoTheirSlot() {
+    var state = DetailsGrowthState(open: false)
+    _ = state.handle(.open(reduced: false))
+    let effects = state.handle(.measured(slot: detailsSlot, tile: detailsTile, reduced: false))
+    #expect(effects == [.jumpFrame(tileInSlot), .jumpFade(0), .grow(from: tileInSlot, to: slotInSlot), .fadeIn])
+    #expect(state.mode == .opening && state.from == tileInSlot && state.to == slotInSlot)
+}
+
+@Test func underReducedMotionMeasuredDetailsStandInTheirSlotAndOnlyFadeIn() {
+    var state = DetailsGrowthState(open: false)
+    _ = state.handle(.open(reduced: true))
+    let effects = state.handle(.measured(slot: detailsSlot, tile: detailsTile, reduced: true))
+    #expect(effects == [.jumpFrame(slotInSlot), .jumpFade(0), .fadeIn])
+    #expect(state.mode == .opening)
+}
+
+@Test func detailsWhoseTileIsNotFoundShowAtOnce() {
+    var state = DetailsGrowthState(open: false)
+    _ = state.handle(.open(reduced: false))
+    #expect(state.handle(.measured(slot: detailsSlot, tile: nil, reduced: false)) == [.jumpFade(1)])
+    #expect(state.mode == .open)
+}
+
+@Test func detailsClosedBeforeTheirSlotIsKnownCloseAtOnce() {
+    var state = DetailsGrowthState(open: false)
+    _ = state.handle(.open(reduced: false))
+    #expect(state.handle(.close(slot: nil, tile: nil, reduced: false)) == [])
+    #expect(state.mode == .closed)
+}
+
+@Test func growingDetailsOpenOnceTheySettle() {
+    var state = growingDetails()
+    #expect(state.handle(.settled) == [])
+    #expect(state.mode == .open)
+}
+
+@Test func detailsClosedMidGrowShrinkFromWhereTheyAreIntoTheirFirstTile() {
+    var state = growingDetails()
+    let moved = CGRect(x: 0, y: 60, width: 200, height: 120)
+    let effects = state.handle(.close(slot: moved, tile: detailsTile, reduced: false))
+    #expect(effects == [.shrink(to: tileInSlot), .fadeOut])
+    #expect(state.mode == .closing && state.from == tileInSlot)
+}
+
+@Test func openDetailsShrinkIntoTheirTileFromTheSlotAsItIsNow() {
+    var state = growingDetails()
+    _ = state.handle(.settled)
+    let slot = CGRect(x: 0, y: 50, width: 220, height: 100), tile = CGRect(x: 20, y: 10, width: 90, height: 28)
+    let effects = state.handle(.close(slot: slot, tile: tile, reduced: false))
+    let from = CGRect(x: 20, y: -40, width: 90, height: 28), to = CGRect(x: 0, y: 0, width: 220, height: 100)
+    #expect(effects == [.jumpFrame(to), .shrink(to: from), .fadeOut])
+    #expect(state.mode == .closing)
+}
+
+@Test func underReducedMotionClosingDetailsOnlyFadeOut() {
+    var state = growingDetails()
+    _ = state.handle(.settled)
+    #expect(state.handle(.close(slot: detailsSlot, tile: detailsTile, reduced: true)) == [.jumpFrame(slotInSlot), .fadeOut])
+}
+
+@Test func detailsClosedWithoutATileLeaveAtOnce() {
+    var growing = growingDetails()
+    #expect(growing.handle(.close(slot: detailsSlot, tile: nil, reduced: false)) == [])
+    #expect(growing.mode == .closed)
+    var open = DetailsGrowthState(open: true)
+    #expect(open.handle(.close(slot: nil, tile: detailsTile, reduced: false)) == [])
+    #expect(open.mode == .closed)
+}
+
+@Test func shrinkingDetailsLeaveLayoutOnceTheySettle() {
+    var state = growingDetails()
+    _ = state.handle(.close(slot: detailsSlot, tile: detailsTile, reduced: false))
+    #expect(state.handle(.settled) == [.leaveLayout])
+    #expect(state.mode == .closed)
+}
+
+@Test func detailsReopenedMidShrinkGrowBackIntoTheirSlot() {
+    var state = growingDetails()
+    _ = state.handle(.close(slot: detailsSlot, tile: detailsTile, reduced: false))
+    #expect(state.handle(.open(reduced: false)) == [.grow(from: tileInSlot, to: slotInSlot), .fadeIn])
+    #expect(state.mode == .opening)
+    var reduced = growingDetails()
+    _ = reduced.handle(.close(slot: detailsSlot, tile: detailsTile, reduced: true))
+    #expect(reduced.handle(.open(reduced: true)) == [.fadeIn])
+    #expect(reduced.mode == .opening)
+}
+
+@Test func eventsThatDoNotApplyToAModeChangeNothing() {
+    var closed = DetailsGrowthState(open: false)
+    for event in [DetailsGrowthState.Event.settled, .close(slot: detailsSlot, tile: detailsTile, reduced: false),
+                  .measured(slot: detailsSlot, tile: detailsTile, reduced: false)] {
+        #expect(closed.handle(event) == [] && closed.mode == .closed)
+    }
+    var awaiting = DetailsGrowthState(open: false)
+    _ = awaiting.handle(.open(reduced: false))
+    for event in [DetailsGrowthState.Event.open(reduced: false), .settled] {
+        #expect(awaiting.handle(event) == [] && awaiting.mode == .awaiting)
+    }
+    var opening = growingDetails()
+    for event in [DetailsGrowthState.Event.open(reduced: false), .measured(slot: slotInSlot, tile: tileInSlot, reduced: false)] {
+        #expect(opening.handle(event) == [] && opening.mode == .opening && opening.from == tileInSlot)
+    }
+    var open = DetailsGrowthState(open: true)
+    for event in [DetailsGrowthState.Event.open(reduced: false), .settled,
+                  .measured(slot: detailsSlot, tile: detailsTile, reduced: false)] {
+        #expect(open.handle(event) == [] && open.mode == .open)
+    }
+    var closing = growingDetails()
+    _ = closing.handle(.close(slot: detailsSlot, tile: detailsTile, reduced: false))
+    for event in [DetailsGrowthState.Event.close(slot: detailsSlot, tile: detailsTile, reduced: false),
+                  .measured(slot: detailsSlot, tile: detailsTile, reduced: false)] {
+        #expect(closing.handle(event) == [] && closing.mode == .closing)
+    }
+}
+
+@MainActor
+@Test func switchingTilesShrinksOneCardWhileTheOtherGrows() {
+    let clock = SpringClock(manual: true)
+    let wifi = DetailsGrowth(open: true, clock: clock), bluetooth = DetailsGrowth(open: false, clock: clock)
+    let wifiTile = CGRect(x: 0, y: 0, width: 100, height: 28)
+    wifi.close(slot: detailsSlot, tile: wifiTile)
+    bluetooth.open()
+    bluetooth.begin(slot: CGRect(x: 0, y: 80, width: 200, height: 90), tile: detailsTile)
+    clock.advance(0.05)
+    #expect(wifi.phase == .closing && bluetooth.phase == .opening)
+    clock.advance(3)
+    #expect(!wifi.mounted && bluetooth.phase == .open && bluetooth.grow == 1)
+}
+
+@MainActor
+@Test func detailsReopenedMidShrinkSettleOpen() {
+    let clock = SpringClock(manual: true)
+    let growth = DetailsGrowth(open: false, clock: clock)
+    growth.open()
+    growth.begin(slot: detailsSlot, tile: detailsTile)
+    clock.advance(3)
+    growth.close(slot: detailsSlot, tile: detailsTile)
+    clock.advance(0.05)
+    #expect(growth.grow < 1)
+    growth.open()
+    #expect(growth.phase == .opening)
+    clock.advance(3)
+    #expect(growth.phase == .open && growth.mounted && growth.grow == 1 && growth.fade.value == 1)
+}
+
+@MainActor
+@Test func theCardSettlesOnlyOnceItsFadeHasSettledToo() {
+    let clock = SpringClock(manual: true)
+    clock.reduceMotion = true
+    let growth = DetailsGrowth(open: true, clock: clock)
+    growth.close(slot: detailsSlot, tile: detailsTile)
+    #expect(growth.phase == .closing)
+    clock.advance(0.02)
+    #expect(growth.mounted && growth.fade.isMoving)
+    clock.advance(2)
+    #expect(!growth.mounted)
+}

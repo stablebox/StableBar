@@ -17,6 +17,7 @@ struct DetailsReveal {
     /// `grow` is how far the card has grown and `fade` how far its opacity driver has come, both 0...1.
     /// The card and its content arrive together, so neither shows alone; closing, the content fades just ahead of the card.
     /// Reduced, the card covers the tiles a moment before its content fades in, so no text shows twice.
+    /// The details card settles in a slot of its own below its tile, so no tile needs dimming and `tiles` goes unused.
     static func opacities(grow: Double, fade: Double, opening: Bool, reduced: Bool) -> (backing: Double, content: Double, tiles: Double) {
         let closing = opening ? 1 : smoothstep((fade - 0.2) / 0.5)
         let backing = reduced ? smoothstep(fade / 0.45) : smoothstep(grow / 0.3) * (opening ? 1 : smoothstep(fade / 0.5))
@@ -36,22 +37,24 @@ struct DetailsReveal {
 }
 
 /// A details card growing out of its tile and shrinking back into it, in the space the details always reserve.
+/// `DetailsGrowthState` decides; this moves the springs it asks for.
 @Observable @MainActor
 final class DetailsGrowth {
-    enum Phase { case closed, awaiting, opening, open, closing }
+    typealias Phase = DetailsGrowthState.Mode
 
+    /// The state's mode, set once its effects are done, so leaving layout can run under `layoutAnimation`.
     private(set) var phase: Phase
     let frame: EdgeFrame
     let fade: Spring
-    private var from = CGRect.zero
-    private var to = CGRect.zero
+    @ObservationIgnored private var state: DetailsGrowthState
     private let clock: SpringClock
     /// How the views below the card slide when its slot enters or leaves layout; nil moves them at once.
     var layoutAnimation: Animation?
 
     init(open: Bool, clock: SpringClock = .shared) {
         self.clock = clock
-        phase = open ? .open : .closed
+        state = DetailsGrowthState(open: open)
+        phase = state.mode
         frame = EdgeFrame(clock: clock)
         fade = Spring(open ? 1 : 0, role: .press, epsilon: 0.002, clock: clock, fades: true)
         frame.onSettle = { [weak self] in self?.settled() }
@@ -65,71 +68,52 @@ final class DetailsGrowth {
 
     /// The card's rectangle in the slot's space while it moves.
     var rect: CGRect { frame.rect }
-    var grow: Double { DetailsReveal.grow(of: frame.rect, from: from, to: to) }
+    var grow: Double { DetailsReveal.grow(of: frame.rect, from: state.from, to: state.to) }
 
     func open() {
-        switch phase {
-        case .closed: phase = .awaiting
-        case .closing:
-            phase = .opening
-            run()
-        case .awaiting, .opening, .open: break
-        }
+        send(.open(reduced: clock.feel.reduced))
     }
 
     /// Starts the growth once the slot and the tile are known, both in the same space.
     func begin(slot: CGRect, tile: CGRect?) {
-        guard phase == .awaiting else { return }
-        guard let tile else {
-            phase = .open
-            fade.jump(1)
-            return
-        }
-        measure(slot: slot, tile: tile)
-        phase = .opening
-        frame.jump(clock.feel.reduced ? to : from)
-        fade.jump(0)
-        run()
+        send(.measured(slot: slot, tile: tile, reduced: clock.feel.reduced))
     }
 
     func close(slot: CGRect?, tile: CGRect?) {
-        switch phase {
-        case .closed, .closing: return
-        case .awaiting:
-            phase = .closed
-        case .opening, .open:
-            guard let slot, let tile else {
-                phase = .closed
-                return
-            }
-            if phase == .open {
-                measure(slot: slot, tile: tile)
-                frame.jump(to)
-            }
-            phase = .closing
-            if !clock.feel.reduced { frame.to(from, role: .press) }
-            fade.role = .quick
-            fade.to(0)
-        }
-    }
-
-    private func measure(slot: CGRect, tile: CGRect) {
-        from = tile.offsetBy(dx: -slot.minX, dy: -slot.minY)
-        to = CGRect(origin: .zero, size: slot.size)
-    }
-
-    private func run() {
-        fade.role = .press
-        if !clock.feel.reduced { frame.to(to, from: from) }
-        fade.to(1)
+        send(.close(slot: slot, tile: tile, reduced: clock.feel.reduced))
     }
 
     private func settled() {
+        // The frame and the fade each report settling; the card has settled only once neither moves.
         guard !frame.isMoving, !fade.isMoving else { return }
-        switch phase {
-        case .opening: phase = .open
-        case .closing: withAnimation(layoutAnimation) { phase = .closed }
-        default: break
+        send(.settled)
+    }
+
+    private func send(_ event: DetailsGrowthState.Event) {
+        let effects = state.handle(event)
+        for effect in effects { perform(effect) }
+        // A spring that jumps settles at once, so an effect can send `settled` before this one ends.
+        guard phase != state.mode else { return }
+        if effects.contains(.leaveLayout) {
+            withAnimation(layoutAnimation) { phase = state.mode }
+        } else {
+            phase = state.mode
+        }
+    }
+
+    private func perform(_ effect: DetailsGrowthState.Effect) {
+        switch effect {
+        case let .jumpFrame(rect): frame.jump(rect)
+        case let .jumpFade(value): fade.jump(value)
+        case let .grow(from, to): frame.to(to, from: from)
+        case let .shrink(to): frame.to(to, role: .press)
+        case .fadeIn:
+            fade.role = .press
+            fade.to(1)
+        case .fadeOut:
+            fade.role = .quick
+            fade.to(0)
+        case .leaveLayout: break
         }
     }
 }
