@@ -71,11 +71,9 @@ struct DetailsGrowthState: StateMachine, Equatable {
                 return []
             }
             var effects: [Effect] = []
-            // Mid-grow the card shrinks from where it is; open, it starts from the slot as it is now.
-            if mode == .open {
-                measure(slot: slot, tile: tile)
-                effects.append(.jumpFrame(to))
-            }
+            // Mid-grow the card shrinks from where it is, open from the slot; either way into the tile where it sits now.
+            measure(slot: slot, tile: tile)
+            if mode == .open { effects.append(.jumpFrame(to)) }
             mode = .closing
             return effects + (reduced ? [] : [.shrink(to: from)]) + [.fadeOut]
         case (.settled, .opening):

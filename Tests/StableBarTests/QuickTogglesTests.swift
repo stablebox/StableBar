@@ -337,12 +337,13 @@ private func growingDetails() -> DetailsGrowthState {
     #expect(state.mode == .open)
 }
 
-@Test func detailsClosedMidGrowShrinkFromWhereTheyAreIntoTheirFirstTile() {
+@Test func detailsClosedMidGrowShrinkFromWhereTheyAreIntoTheirTileAsItIsNow() {
     var state = growingDetails()
     let moved = CGRect(x: 0, y: 60, width: 200, height: 120)
     let effects = state.handle(.close(slot: moved, tile: detailsTile, reduced: false))
-    #expect(effects == [.shrink(to: tileInSlot), .fadeOut])
-    #expect(state.mode == .closing && state.from == tileInSlot)
+    let tile = CGRect(x: 100, y: -60, width: 100, height: 28)
+    #expect(effects == [.shrink(to: tile), .fadeOut])
+    #expect(state.mode == .closing && state.from == tile && state.to == slotInSlot)
 }
 
 @Test func openDetailsShrinkIntoTheirTileFromTheSlotAsItIsNow() {
