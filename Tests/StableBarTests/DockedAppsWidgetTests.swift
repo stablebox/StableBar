@@ -225,6 +225,35 @@ private func docked(_ apps: String) throws -> Configuration {
     #expect(base.profiles.first?.configuration.widgetOverrides["dock"]?.apps.map(\.app) == ["com.apple.Terminal", "com.apple.Maps"])
 }
 
+/// A resize made while one layer set the station's apps isn't saved once another sets them, and says so, even when
+/// the new layer has that size already or no longer docks the app.
+@MainActor @Test func aResizeIsKeptOnlyWhereTheAppsCameFromWhenItWasMade() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    func resize(profileApps: String, to size: CGSize) throws -> (notice: String?, file: String) {
+        let url = directory.appending(path: "\(UUID().uuidString).json")
+        try Data(#"""
+        {"widgets":[{"id":"dock","type":"dockedApp","position":"right","apps":[{"app":"com.apple.Notes","width":800,"height":500}]}],
+         "profiles":[{"name":"work","configuration":{"widgetOverrides":{"dock":{"apps":\#(profileApps)}}}}]}
+        """#.utf8).write(to: url)
+        let store = BarStore(configurationURL: url, themesDirectory: nil, customizationSaveDelay: .zero)
+        defer { store.stop() }
+        store.configurationStore.reloadConfiguration()
+        let docked = DockedApps()
+        docked.store = store
+        let before = DockStationEdits.Layer(file: url.standardizedFileURL.path, profile: nil)
+        docked.save(size, of: "dock/com.apple.Notes", layer: before)
+        return (docked.lastNotice, try String(contentsOf: url, encoding: .utf8))
+    }
+    let sameSize = try resize(profileApps: #"[{"app":"com.apple.Notes","width":1000,"height":600}]"#, to: CGSize(width: 1000, height: 600))
+    #expect(sameSize.notice != nil)
+    #expect(sameSize.file.contains(#""width":800"#), "The station itself keeps its size.")
+    let gone = try resize(profileApps: #"[{"app":"com.apple.Terminal"}]"#, to: CGSize(width: 1000, height: 600))
+    #expect(gone.notice != nil)
+    #expect(gone.file.contains(#""width":800"#))
+}
+
 private struct DockedFile: Decodable {
     struct Station: Decodable {
         struct App: Decodable { let app: String }

@@ -424,16 +424,17 @@ final class DockedApps {
     }
 
     /// Saves `size` where the station's apps came from when the window was resized, `layer`.
-    private func save(_ size: CGSize, of id: String, layer: DockStationEdits.Layer?) {
-        guard let store, let station = station(of: id),
-              let resized = DockStationEdits.resizing(station.settings.app, to: size, in: station.apps) else { return }
+    func save(_ size: CGSize, of id: String, layer: DockStationEdits.Layer?) {
+        guard let store else { return }
         do {
             // The resize belongs to the profile that set the apps then, not to one that came on since.
-            guard DockStationEdits.layer(of: station.id, in: store) == layer else {
-                throw CommandFailure(message: "Another profile sets these apps since the window was resized.")
+            guard let station = station(of: id), DockStationEdits.layer(of: station.id, in: store) == layer else {
+                throw CommandFailure(message: "The station’s apps changed while the window was resized.")
             }
+            guard let resized = DockStationEdits.resizing(station.settings.app, to: size, in: station.apps) else { return }
             try DockStationEdits.save(resized, of: station.id, in: store)
         } catch {
+            lastNotice = errorMessage(error)
             FeedbackToast.shared.show("Couldn’t keep the window’s size", detail: errorMessage(error),
                                       symbol: "exclamationmark.triangle.fill", tone: .warning)
         }
