@@ -78,23 +78,33 @@ struct EndStopSliderTrack: Equatable {
         return .value(stepped(minimum + fraction * (maximum - minimum)))
     }
 
-    /// Where the knob is drawn for a pointer at `x` while it holds `current`, and how far it bows the notch's hairline
+    /// Where the knob is for a pointer at `x` while it holds `current`, and how far it bows the notch's hairline
     /// (positive toward the end stop, negative back toward the steps). The knob rides freely up to the hairline, then
-    /// presses into it until `stop(at:from:)` lets it through.
+    /// presses into it until `stop(at:from:)` lets it through. Past either end it follows the pointer, and `drawn`
+    /// resists.
     /// `travel` scales every give past a limit, 0 when motion is reduced.
     func drag(at x: Double, from current: Stop, travel: Double = 1) -> (center: Double, bend: Double) {
         if current == .end {
             let contact = notchCenter + knobWidth / 2, end = center(of: .end)
-            if x >= end { return (end + rubberBand(x - end, limit: 10) * travel, 0) }
+            if x >= end { return (end + (x - end) * travel, 0) }
             if x >= contact { return (x, 0) }
             let bend = -rubberBand(contact - x, limit: Self.notch) * travel
             return (contact + bend, bend)
         }
         let contact = notchCenter - knobWidth / 2, first = knobWidth / 2
-        if x < first { return (first + rubberBand(x - first, limit: 12) * travel, 0) }
+        if x < first { return (first + (x - first) * travel, 0) }
         if x <= contact { return (x, 0) }
         let bend = rubberBand(x - contact, limit: Self.notch) * travel
         return (contact + bend, bend)
+    }
+
+    /// Where the knob is drawn for a knob at `center`: past either end, dragged or flung there, it gives with growing
+    /// resistance up to a limit.
+    func drawn(_ center: Double) -> Double {
+        let first = knobWidth / 2, end = self.center(of: .end)
+        if center < first { return first + rubberBand(center - first, limit: 12) }
+        if center > end { return end + rubberBand(center - end, limit: 10) }
+        return center
     }
 
     /// How far the knob bows the notch for a pointer at `x`: 0 until the knob's edge reaches the hairline.
@@ -237,7 +247,7 @@ struct EndStopSlider: View {
             let track = EndStopSliderTrack(width: geometry.size.width, knobWidth: metrics.knob.width,
                                            minimum: minimum, maximum: maximum, step: step)
             let middle = geometry.size.height / 2
-            let knob = model.knob.value
+            let knob = track.drawn(model.knob.value)
             ZStack(alignment: .topLeading) {
                 bar(from: 0, to: track.rangeEnd, middle: middle, fill: .primary.opacity(0.1))
                 bar(from: 0, to: min(knob, track.rangeEnd), middle: middle, fill: fill)

@@ -140,14 +140,25 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
     #expect(SliderDetent.stretch(pull: 0.5) > 2, "It eases out: half the pull gives more than half the stretch.")
 }
 
-@Test func overdragResistsPastEitherEnd() {
-    #expect(bar.overdrag(at: 100) == 0)
-    #expect(bar.overdrag(at: 288 - 20) == 0, "The cap's center at the end is the limit")
-    #expect(bar.overdrag(at: 288 + 200) < 16)
-    #expect(bar.overdrag(at: -200) > -16)
-    #expect(bar.overdrag(at: 288 + 200) > 0 && bar.overdrag(at: -200) < 0)
-    let pulls = [10.0, 40, 100, 400].map { bar.overdrag(at: 268 + $0) }
+@Test func pastEitherEndTheFillStaysInTheBarAndTheSliderStretchesALittle() {
+    #expect(bar.overreach(at: 100) == 0)
+    #expect(bar.overreach(at: 288 - 20) == 0, "The cap's center at the end is the limit")
+    #expect(bar.overreach(at: 288 + 200) == 220 && bar.overreach(at: -200) == -220)
+    let limit = FilledSliderTrack.overdragLimit
+    let past = bar.drawn(288 + bar.overreach(at: 288 + 200)), before = bar.drawn(40 + bar.overreach(at: -200))
+    #expect(past.fill == 288 && past.stretch > 0 && past.stretch < limit)
+    #expect(before.fill == 40 && before.stretch < 0 && before.stretch > -limit)
+    #expect(bar.drawn(164) == (164, 0), "Within the bar nothing stretches")
+    let pulls = [10.0, 40, 100, 400].map { bar.drawn(288 + bar.overreach(at: 268 + $0)).stretch }
     #expect(pulls == pulls.sorted() && Set(pulls).count == pulls.count, "It keeps growing, ever more slowly")
+    #expect(limit <= 8, "A mute button 8 points beside the mixer's sliders stays clear")
+}
+
+@Test func aStretchedSliderGrowsByTheStretchAndThinsALittle() {
+    #expect(FilledSliderTrack.stretchScale(0, width: 200) == (1, 1))
+    let wider = FilledSliderTrack.stretchScale(5, width: 200)
+    #expect(abs(wider.x * 200 - 205) < 1e-9 && wider.y < 1)
+    #expect(FilledSliderTrack.stretchScale(-5, width: 200) == wider)
 }
 
 @Test func aFlickLandsWhereItsSpeedCarriesIt() {
@@ -188,7 +199,7 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
     model.drag(x: 210, target: 230, transition: false)
     model.drag(x: 220, target: 240, transition: false)
     #expect(model.fill.value == 240, "A drag event moves the fill at once")
-    model.release(track: bar, from: .value(0.7), flick: false)
+    _ = model.release(track: bar, from: .value(0.7), flick: false)
     clock.advance(2)
     #expect(!clock.isRunning)
 }
@@ -210,6 +221,26 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
     #expect(!clock.isRunning)
 }
 
+@Test @MainActor func aFlickIntoTheWallStretchesTheSliderNoFurtherThanItsLimit() {
+    let clock = SpringClock(manual: true)
+    let model = FilledSliderModel(clock: clock)
+    model.track = bar
+    model.place(164)
+    hand(model, clock, along: [144, 174, 204, 234, 264])
+    #expect(model.release(track: bar, from: .value(0.9), flick: true) == .value(1))
+    var widest = 0.0, overshot = 0.0
+    for _ in 0..<120 {
+        clock.advance(1.0 / 60)
+        let drawn = bar.drawn(model.width(cap: bar.cap))
+        #expect(drawn.fill <= 288 && drawn.stretch == model.stretch)
+        widest = max(widest, model.stretch)
+        overshot = max(overshot, model.width(cap: bar.cap) - 288)
+    }
+    #expect(overshot > FilledSliderTrack.overdragLimit, "The flick carries the fill well past the wall")
+    #expect(widest > 0 && widest < FilledSliderTrack.overdragLimit, "The slider takes it as a stretch with resistance")
+    #expect(model.stretch == 0 && !clock.isRunning)
+}
+
 @Test @MainActor func aSlowReleaseStaysWhereItLetGo() {
     let clock = SpringClock(manual: true)
     let model = FilledSliderModel(clock: clock)
@@ -225,9 +256,9 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
     model.place(288)
     model.drag(x: 268, target: 288, transition: false)
     clock.advance(0.5)
-    model.drag(x: 400, target: 288 + bar.overdrag(at: 400), transition: false)
+    model.drag(x: 400, target: 288 + bar.overreach(at: 400), transition: false)
     #expect(model.fill.value > 288)
-    model.release(track: bar, from: .value(1), flick: false)
+    _ = model.release(track: bar, from: .value(1), flick: false)
     clock.advance(2)
     #expect(abs(model.fill.value - 288) < 0.1)
 }
@@ -250,7 +281,7 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
     model.place(288)
     model.drag(x: 268, target: 288, transition: false)
     clock.advance(0.5)
-    model.drag(x: 400, target: 288 + bar.overdrag(at: 400), transition: false)
+    model.drag(x: 400, target: 288 + bar.overreach(at: 400), transition: false)
     #expect(model.fill.value > 288)
     model.cancel()
     clock.advance(2)

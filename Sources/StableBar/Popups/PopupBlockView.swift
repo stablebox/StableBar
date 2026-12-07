@@ -203,7 +203,7 @@ struct PopupBlockView: View {
         case .center: .center
         case .trailing: .trailing
         }
-        return Group {
+        let styled = Group {
             if handlesInteraction {
                 boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
             } else if let command = block.onClickField.flatMap({ fields[$0] }) ?? block.onClick {
@@ -278,12 +278,23 @@ struct PopupBlockView: View {
                 RoundedRectangle(cornerRadius: appearance.cornerRadius)
                     .pixelBorder(box.borderColor?.color ?? .clear, width: box.borderWidth ?? 0)
             }
+        return stretchingWithItsSlider(styled)
             .offset(x: box.offsetX ?? 0, y: box.offsetY ?? 0)
             .opacity(box.opacity ?? 1)
             .onHover { pointerInside = $0 }
             .animation(reduceMotion ? nil : block.animation?.value, value: box)
             .animation(reduceMotion ? nil : block.animation?.value, value: hovered)
             .frame(maxWidth: block.fitsWidth && context.fillsWidth ? .infinity : nil, alignment: alignment)
+    }
+
+    /// A filled slider's box is its track when the style gives it a background, so the box stretches with the fill.
+    @ViewBuilder
+    private func stretchingWithItsSlider(_ box: some View) -> some View {
+        switch block.content {
+        case .filledSlider: box.modifier(FilledSliderBox())
+        case .slider where block.automaticallyFillsSlider(roles: context.roles): box.modifier(FilledSliderBox())
+        default: box
+        }
     }
 
     private func resolvedStyle(states: StyleStates) -> BlockStyle {

@@ -207,6 +207,32 @@ private struct HostedSliderView: View {
     #expect(!clock.isRunning)
 }
 
+@Test func pastEitherEndTheKnobIsDrawnWithResistance() {
+    #expect(minutes.drawn(40) == 40)
+    #expect(minutes.drag(at: -60, from: .value(15)).center == -60, "The knob follows the pointer past the start")
+    let pulled = [-5.0, -30, -90, -400].map { minutes.drawn($0) }
+    #expect(pulled == pulled.sorted(by: >) && Set(pulled).count == pulled.count && pulled.allSatisfy { $0 > 5 - 12 })
+    let end = minutes.center(of: .end)
+    #expect(minutes.drawn(end + 400) > end && minutes.drawn(end + 400) < end + 10)
+}
+
+@Test @MainActor func aHardFlickOffTheStartBendsNoFurtherThanADrag() {
+    let clock = SpringClock(manual: true)
+    let model = EndStopSliderModel(clock: clock)
+    var stop = EndStopSliderTrack.Stop.value(135)
+    model.place(minutes.center(of: stop))
+    drag(model, clock, &stop, along: [78, 52, 26, 0])
+    #expect(model.release(track: minutes, from: stop) == .value(15))
+    var farthest = 0.0
+    for _ in 0..<120 {
+        clock.advance(1.0 / 60)
+        farthest = min(farthest, model.knob.value - 5)
+        #expect(minutes.drawn(model.knob.value) > 5 - 12)
+    }
+    #expect(farthest < -12, "The flick carries the knob well past the start")
+    #expect(model.knob.value == 5 && !clock.isRunning)
+}
+
 @Test @MainActor func underReduceMotionTheKnobJumpsToItsStop() {
     let clock = SpringClock(manual: true)
     clock.reduceMotion = true

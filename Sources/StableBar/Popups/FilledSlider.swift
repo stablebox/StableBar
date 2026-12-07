@@ -55,16 +55,30 @@ struct FilledSliderTrack: Equatable {
         return .value(stepped(minimum + fraction * (maximum - minimum)))
     }
 
-    /// The fill's extra width for a pointer at `x`, which holds the cap's center: past an end the fill stretches with
-    /// growing resistance, outward at the trailing end (positive) and at the leading end (negative).
-    func overdrag(at x: Double) -> Double {
+    /// How far a pointer at `x`, which holds the cap's center, is past the trailing end (positive) or the leading end
+    /// (negative).
+    func overreach(at x: Double) -> Double {
         let past = x - (width - cap / 2)
-        if past > 0 { return rubberBand(past, limit: Self.overdragLimit) }
-        let before = x - cap / 2
-        return before < 0 ? rubberBand(before, limit: Self.overdragLimit) : 0
+        if past > 0 { return past }
+        return min(x - cap / 2, 0)
     }
 
-    static let overdragLimit = 16.0
+    /// The fill as drawn for a fill `width` wide, which stays within the bar, and how far the whole slider stretches for
+    /// what's past an end: with growing resistance, outward at the trailing end (positive) and at the leading end
+    /// (negative).
+    func drawn(_ width: Double) -> (fill: Double, stretch: Double) {
+        let fill = min(max(width, cap), self.width)
+        return (fill, rubberBand(width - fill, limit: Self.overdragLimit))
+    }
+
+    /// The scale that stretches a slider `width` wide by `stretch` points, thinning it a little as rubber thins.
+    static func stretchScale(_ stretch: Double, width: Double) -> (x: Double, y: Double) {
+        let x = 1 + abs(stretch) / max(width, 1)
+        return (x, 1 / x.squareRoot())
+    }
+
+    /// Small enough that a stretched slider stays clear of a mute button beside it and within the popup's padding.
+    static let overdragLimit = 6.0
     /// How many seconds of its speed a flick carries on after the pointer lets go.
     static let flickTime = 0.16
 
@@ -116,6 +130,8 @@ final class FilledSliderModel {
     let motion: SliderMotion
     /// Extra width while the fill hits a wall, which is gone as it springs back.
     let bump: Spring
+    /// The bar the fill is drawn in, which `stretch` measures against.
+    @ObservationIgnored var track: FilledSliderTrack?
     @ObservationIgnored private let clock: SpringClock
 
     init(clock: SpringClock = .shared) {
@@ -129,6 +145,15 @@ final class FilledSliderModel {
     var squash: Spring { motion.squash }
     /// 1 normally, 0 when motion is reduced.
     var travel: Double { motion.travel }
+
+    /// The fill's width before it's kept within the bar.
+    func width(cap: Double) -> Double { fill.value + bump.value + squash.value * cap }
+
+    /// How far the whole slider stretches while the fill is past an end.
+    var stretch: Double {
+        guard let track else { return 0 }
+        return track.drawn(width(cap: track.cap)).stretch
+    }
 
     func place(_ rest: Double) { motion.place(rest) }
 
@@ -154,6 +179,29 @@ final class FilledSliderModel {
         guard compression > 0 else { return }
         bump.jump(speed > 0 ? -compression : compression)
         bump.to(0)
+    }
+}
+
+/// Stretches what it's applied to while `model`'s fill is past an end, anchored at the far end.
+struct FilledSliderStretch: ViewModifier {
+    let model: FilledSliderModel?
+
+    func body(content: Content) -> some View {
+        let stretch = model?.stretch ?? 0
+        content.visualEffect { view, geometry in
+            let scale = FilledSliderTrack.stretchScale(stretch, width: geometry.size.width)
+            return view.scaleEffect(x: scale.x, y: scale.y, anchor: stretch < 0 ? .trailing : .leading)
+        }
+    }
+}
+
+/// A filled slider's block, box and all, which holds the slider's motion so the box stretches with the fill, since the
+/// box can be the slider's track.
+struct FilledSliderBox: ViewModifier {
+    @State private var model = FilledSliderModel()
+
+    func body(content: Content) -> some View {
+        content.environment(model).modifier(FilledSliderStretch(model: model))
     }
 }
 
@@ -183,8 +231,12 @@ struct FilledSlider: View {
     @State private var reach: Double?
     /// Resets however the drag ends, unlike `onEnded`, which a cancelled drag skips.
     @GestureState private var dragging = false
-    @State private var model = FilledSliderModel()
+    @State private var ownModel = FilledSliderModel()
+    /// The motion of the block the slider is drawn in, which stretches with it.
+    @Environment(FilledSliderModel.self) private var boxModel: FilledSliderModel?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var model: FilledSliderModel { boxModel ?? ownModel }
 
     private var stored: FilledSliderTrack.Stop {
         if let endStop, abs(value - endStop.value) < 1e-9 { return .end }
@@ -208,11 +260,8 @@ struct FilledSlider: View {
                     RoundedRectangle(cornerRadius: radius).fill(appearance.foreground.opacity(0.12))
                 }
                 let pull = reach.flatMap { detent?.pull($0, range: maximum - minimum) } ?? 0
-                // Past the leading end the fill grows out to the left, keeping its cap where it is.
-                let base = model.fill.value + model.bump.value + model.squash.value * track.cap
-                let pulled = base + SliderDetent.stretch(pull: pull) * model.travel
-                let stretched = max(pulled, track.cap) + max(track.cap - pulled, 0)
-                let outside = max(track.cap - pulled, 0)
+                // Past an end the fill stops at it and the whole slider stretches instead.
+                let fill = track.drawn(model.width(cap: track.cap) + SliderDetent.stretch(pull: pull) * model.travel).fill
                 // Pulled past the detent, a faint fill reaches to the pointer; pulled back, the held part of the fill pales.
                 if let reach, pull > 0 {
                     RoundedRectangle(cornerRadius: radius)
@@ -221,18 +270,17 @@ struct FilledSlider: View {
                 }
                 RoundedRectangle(cornerRadius: radius)
                     .fill(appearance.accent)
-                    .frame(width: stretched)
+                    .frame(width: fill)
                     .overlay(alignment: .leading) {
                         if let reach, pull < 0 {
                             let start = track.fillWidth(for: .value(reach))
                             Rectangle()
                                 .fill(appearance.accentText.opacity(0.12 + 0.2 * -pull))
-                                .frame(width: max(stretched - start, 0))
+                                .frame(width: max(fill - start, 0))
                                 .offset(x: start)
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: radius))
-                    .offset(x: -outside)
                 if let endStop {
                     let filled = shown == .end
                     Rectangle()
@@ -256,6 +304,7 @@ struct FilledSlider: View {
                 }
             }
             .frame(width: geometry.size.width, height: height, alignment: .topLeading)
+            .onChange(of: track, initial: true) { _, track in model.track = track }
             .onChange(of: track.fillWidth(for: shown), initial: true) { _, rest in model.place(rest) }
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
@@ -264,8 +313,8 @@ struct FilledSlider: View {
                     let pointer = track.stop(at: drag.location.x, from: shown)
                     let stop = detained(pointer)
                     let previous = shown
-                    // The fill follows the pointer, stretching past an end, unless a detent or the end stop holds it.
-                    let stretch = held(stop) ? 0 : track.overdrag(at: drag.location.x) * model.travel
+                    // The fill follows the pointer, past an end too, unless a detent or the end stop holds it.
+                    let stretch = held(stop) ? 0 : track.overreach(at: drag.location.x) * model.travel
                     model.drag(x: drag.location.x, target: track.fillWidth(for: stop) + stretch,
                                transition: held(stop) != held(previous) || (stop == .end) != (previous == .end))
                     move(to: stop)
@@ -280,6 +329,8 @@ struct FilledSlider: View {
         // An ideal width rather than a minimum, which would clamp an explicit narrower width before the track sees it.
         .frame(idealWidth: FilledSliderTrack.minimumWidth(height: height, endStop: endStop != nil), maxWidth: .infinity)
         .frame(height: height)
+        // Drawn on its own, the slider stretches by itself.
+        .modifier(FilledSliderStretch(model: boxModel == nil ? ownModel : nil))
         .focusable(interactions: .activate)
         .modifier(FocusRing { FocusRingShape(shape: RoundedRectangle(cornerRadius: radius + 4)) })
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
