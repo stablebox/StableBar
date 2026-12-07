@@ -225,12 +225,14 @@ private func docked(_ apps: String) throws -> Configuration {
     #expect(base.profiles.first?.configuration.widgetOverrides["dock"]?.apps.map(\.app) == ["com.apple.Terminal", "com.apple.Maps"])
 }
 
+/// Arrows and dragging in a docked window's size field step between the default, 0, and 200.
 @Test func aSizeStepInSettingsCrossesTheGapBetweenTheDefaultAnd200() {
-    #expect(DockedAppSettings.size(50, after: nil) == 200)
-    #expect(DockedAppSettings.size(150, after: 200) == nil)
-    #expect(DockedAppSettings.size(0, after: 900) == nil)
-    #expect(DockedAppSettings.size(250.4, after: 200) == 250)
-    #expect(DockedAppSettings.size(850, after: 900) == 850)
+    let range = 0.0...10_000
+    #expect(range.stepped(50, from: 0, smallest: 200) == 200)
+    #expect(range.stepped(150, from: 200, smallest: 200) == 0)
+    #expect(range.stepped(100, from: 300, smallest: 200) == 0)
+    #expect(range.stepped(250, from: 200, smallest: 200) == 250)
+    #expect(range.stepped(50, from: 0, smallest: nil) == 50)
 }
 
 /// A size typed into Settings is saved at once without taking the keyboard from its field; other edits still end editing.

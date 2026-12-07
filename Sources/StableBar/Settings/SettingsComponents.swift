@@ -32,6 +32,16 @@ struct Scrub {
     let value: Binding<Double>
     let range: ClosedRange<Double>
     var step: Double = 1
+    var smallest: Double?
+}
+
+extension ClosedRange<Double> {
+    /// `value`, or when it lands strictly between the lower bound and `smallest`, whichever of the two it moved toward
+    /// from `start`.
+    func stepped(_ value: Double, from start: Double, smallest: Double?) -> Double {
+        guard let smallest, value > lowerBound, value < smallest else { return value }
+        return value > start ? smallest : lowerBound
+    }
 }
 
 private struct ScrubModifier: ViewModifier {
@@ -49,7 +59,8 @@ private struct ScrubModifier: ViewModifier {
                     let origin = start ?? scrub.value.wrappedValue
                     start = origin
                     let steps = (drag.translation.width / 3).rounded() * (NSEvent.modifierFlags.contains(.shift) ? 10 : 1)
-                    let value = min(max(origin + steps * scrub.step, scrub.range.lowerBound), scrub.range.upperBound)
+                    let moved = min(max(origin + steps * scrub.step, scrub.range.lowerBound), scrub.range.upperBound)
+                    let value = scrub.range.stepped(moved, from: origin, smallest: scrub.smallest)
                     if value != scrub.value.wrappedValue { scrub.value.wrappedValue = value }
                 }
                 .onEnded { _ in start = nil })
@@ -196,6 +207,9 @@ struct NumberField: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     var step: Double = 1
+    /// The smallest value above the range's lower bound, which then means unset: arrows and dragging skip the values
+    /// between. A number typed there is left as it is.
+    var smallest: Double?
     var unit = "pt"
     var slider = false
     var symbol = "arrow.left.and.right"
@@ -213,7 +227,7 @@ struct NumberField: View {
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.tertiary)
                     .frame(width: 20, height: 22)
-                    .scrubbing(Scrub(value: $value, range: range, step: step))
+                    .scrubbing(Scrub(value: $value, range: range, step: step, smallest: smallest))
                     .help("Drag to change. Hold Shift for steps of 10.")
                 TextField(title, text: $text)
                     .textFieldStyle(.plain)
@@ -253,7 +267,8 @@ struct NumberField: View {
     }
 
     private func nudge(_ direction: Double) -> KeyPress.Result {
-        let next = min(max(value + direction * step * (NSEvent.modifierFlags.contains(.shift) ? 10 : 1), range.lowerBound), range.upperBound)
+        let moved = min(max(value + direction * step * (NSEvent.modifierFlags.contains(.shift) ? 10 : 1), range.lowerBound), range.upperBound)
+        let next = range.stepped(moved, from: value, smallest: smallest)
         if next != value { value = next }
         text = formatted(next)
         return .handled

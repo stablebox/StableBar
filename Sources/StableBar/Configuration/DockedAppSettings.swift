@@ -21,14 +21,6 @@ struct DockedAppSettings: Decodable, Equatable, Sendable {
     var placement = Placement.pill
 
     enum CodingKeys: String, CodingKey, CaseIterable { case app, width, height, autoTuck, tuckOnEscape, placement }
-
-    /// A width or height entered in Settings, where 0 is the default size. Under 200 isn't a size, so a step up from
-    /// the default lands on 200 and a step down from 200 on the default.
-    static func size(_ size: Double, after current: Double?) -> Double? {
-        if size >= 200 { return size.rounded() }
-        return size > (current ?? 0) ? 200 : nil
-    }
-
     init(app: String, width: Double? = nil, height: Double? = nil, autoTuck: Bool = true, tuckOnEscape: Bool = false,
          placement: Placement = .pill) {
         self.app = app
