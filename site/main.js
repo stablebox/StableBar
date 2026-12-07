@@ -244,7 +244,8 @@ function fadePanes(r) {
   const c = coverage(r, morph.from, morph.to);
   const into = SP.smooth((c - 0.35) / 0.5), out = 1 - SP.smooth(c / 0.6);
   for (const [p, alpha] of morph.panes) {
-    p.style.opacity = p === morph.into ? into : alpha * out;
+    // a pane that comes back before it faded out holds what it showed instead of dropping to nothing
+    p.style.opacity = p === morph.into ? Math.max(into, alpha) : alpha * out;
     p.style.translate = `${(r.width - morph.widths.get(p)) / 2}px 0`;
   }
 }
@@ -391,12 +392,14 @@ class Fill {
     this.rect = this.input.getBoundingClientRect();
     this.dragging = true;
     const x = this.last = this.at(e.clientX);
+    this.moved = false;
     this.vel.reset(x);
     this.pos.role = "snap";
     this.pos.to(clamp(x, 0, 1));
   }
   move(e) {
     if (!this.dragging) return;
+    this.moved = true;
     const x = this.last = this.at(e.clientX);
     this.vel.push(x);
     this.pos.jump(x);
@@ -404,10 +407,15 @@ class Fill {
   up() {
     if (!this.dragging) return;
     this.dragging = false;
+    this.pos.role = "snap";
+    // A tap sends the pressed value once, which desktop browsers' range input already did on the press, and the fill
+    // lands on it. Committing the spring's way there would send the old value back first.
+    if (!this.moved) {
+      this.commit(this.last);
+      return void this.pos.to(this.input.value / 100);
+    }
     const v = SP.reduced() ? 0 : this.vel.get();
     this.driving = true;
-    this.pos.role = "snap";
-    // from the last pointer position, so a tap that never moved lands on what was clicked
     this.pos.to(clamp(this.last + v * 0.16, 0, 1), Math.abs(v) > 0.4 ? v : undefined);
   }
   // the input's value changed from outside the drag: the keyboard, or the other linked volume
@@ -519,8 +527,11 @@ function devList(list) {
     row.addEventListener("pointerenter", () => hover(row));
     row.addEventListener("focus", () => { if (row.matches(":focus-visible")) hover(row); });
   }
-  // a click focuses its row too, so only a keyboard's focus keeps the lens once the pointer leaves
-  list.addEventListener("pointerleave", () => { if (!list.querySelector(":focus-visible")) st.shown.to(0); });
+  // a click focuses its row too, so only a keyboard's focus keeps the lens, on its row, once the pointer leaves
+  list.addEventListener("pointerleave", () => {
+    const focused = list.querySelector(":focus-visible");
+    if (focused) hover(focused); else st.shown.to(0);
+  });
   list.addEventListener("focusout", e => { if (!list.contains(e.relatedTarget)) st.shown.to(0); });
   devLists.set(list, st);
   return st;
