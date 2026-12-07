@@ -61,8 +61,9 @@ function paintClock(c, lead, text) {
   const st = clockState.get(c) || {};
   clockState.set(c, st);
   const before = st.text;
-  if (before === text && st.rolling) return;
+  if (before === text && st.lead === lead) return;
   st.text = text;
+  st.lead = lead;
   st.rolling = false;
   st.roll?.jump(1);
   if (!SP || SP.reduced() || before === undefined || before.length !== text.length || !c.isConnected) {
@@ -70,7 +71,7 @@ function paintClock(c, lead, text) {
     return;
   }
   const spans = [...text].map((ch, i) => ch === before[i] ? ch
-    : `<span class="dg"><span>${before[i]}</span><span>${ch}</span></span>`).join("");
+    : `<span class="dg"><span aria-hidden="true">${before[i]}</span><span>${ch}</span></span>`).join("");
   c.innerHTML = lead + spans;
   const digits = [...c.querySelectorAll(".dg")];
   const owner = {
@@ -370,14 +371,14 @@ class Fill {
     try { this.input.setPointerCapture(e.pointerId); } catch {}
     this.rect = this.input.getBoundingClientRect();
     this.dragging = true;
-    const x = this.at(e.clientX);
+    const x = this.last = this.at(e.clientX);
     this.vel.reset(x);
     this.pos.role = "snap";
     this.pos.to(clamp(x, 0, 1));
   }
   move(e) {
     if (!this.dragging) return;
-    const x = this.at(e.clientX);
+    const x = this.last = this.at(e.clientX);
     this.vel.push(x);
     this.pos.jump(x);
   }
@@ -387,7 +388,8 @@ class Fill {
     const v = SP.reduced() ? 0 : this.vel.get();
     this.driving = true;
     this.pos.role = "snap";
-    this.pos.to(clamp(this.pos.value + v * 0.16, 0, 1), Math.abs(v) > 0.4 ? v : undefined);
+    // from the last pointer position, so a tap that never moved lands on what was clicked
+    this.pos.to(clamp(this.last + v * 0.16, 0, 1), Math.abs(v) > 0.4 ? v : undefined);
   }
   // the input's value changed from outside the drag: the keyboard, or the other linked volume
   sync() {
