@@ -244,8 +244,8 @@ final class Autopilot {
                 _ = machine.handle(.yielded(actuator))
                 return
             }
-            // A reflex that starts and asks for the value already set has nothing to change unless the person did.
-            if !changed && previous == value { return }
+            // A reflex that just started sets its value even when it's the one already set: the person may have changed
+            // what Autopilot can't read back, such as music they played again.
             if changed { _ = machine.handle(.captured(actuator, current(actuator))) }
         }
         let changes = snapshot == nil
