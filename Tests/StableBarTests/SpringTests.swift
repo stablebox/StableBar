@@ -46,7 +46,8 @@ struct SpringTests {
     @Test func aLiveClockHoldsADisplayLinkOnlyWhileSomethingMovesAndRebuildsItWhenScreensChange() throws {
         try #require(NSScreen.main ?? NSScreen.screens.first)
         let clock = SpringClock(manual: false)
-        let spring = Spring(0, clock: clock)
+        // A live clock reads Reduce Motion from the system, which jumps any spring but a fade.
+        let spring = Spring(0, clock: clock, fades: true)
         #expect(clock.link == nil)
         spring.to(10)
         let first = try #require(clock.link)
