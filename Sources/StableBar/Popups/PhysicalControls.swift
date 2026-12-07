@@ -209,6 +209,15 @@ final class PhysicalCheckboxModel {
 
     /// A value from outside replaces the user's choice.
     func reset() { chosen = nil }
+
+    /// How the box looks `on` of the way to checked: the fill grows and fades in and the tick draws on. With motion
+    /// reduced, nothing grows or draws: the fill and the whole tick fade.
+    nonisolated static func look(on: Double, feel: SpringFeel)
+        -> (fillScale: Double, fillOpacity: Double, tick: Double, tickOpacity: Double) {
+        let drawn = min(max(on, 0), 1), fade = min(max(on * 2, 0), 1)
+        if feel.reduced { return (1, fade, 1, fade) }
+        return (1 - 0.6 * (1 - drawn), fade, drawn, smoothstep(drawn / 0.15))
+    }
 }
 
 /// The pill of a segmented control: its front edge leads and its back edge trails, and a drag carries it across the
@@ -562,17 +571,18 @@ struct PhysicalCheckbox: View {
     private var shown: Bool { model.shown(isOn) }
 
     var body: some View {
-        let on = model.on.value, drawn = min(max(on, 0), 1)
-        let squash = PressSink.look(amount: model.press.value, depth: 0.14, feel: SpringClock.shared.feel)
+        let feel = SpringClock.shared.feel
+        let look = PhysicalCheckboxModel.look(on: model.on.value, feel: feel)
+        let squash = PressSink.look(amount: model.press.value, depth: 0.14, feel: feel)
         HStack(spacing: 6) {
             ZStack {
                 RoundedRectangle(cornerRadius: 5, style: .continuous).pixelBorder(appearance.outline(contrast, faint: 0.5), width: 1.5)
                 RoundedRectangle(cornerRadius: 5, style: .continuous).fill(appearance.accent)
-                    .scaleEffect(1 - 0.6 * (1 - min(max(on, 0), 1)) * motionScale)
-                    .opacity(min(max(on * 2, 0), 1))
-                CheckShape().trim(from: 0, to: drawn)
+                    .scaleEffect(look.fillScale)
+                    .opacity(look.fillOpacity)
+                CheckShape().trim(from: 0, to: look.tick)
                     .stroke(appearance.accentText, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
-                    .opacity(smoothstep(drawn / 0.15))
+                    .opacity(look.tickOpacity)
             }
             .frame(width: 18, height: 18)
             .scaleEffect(squash.scale)
@@ -608,8 +618,6 @@ struct PhysicalCheckbox: View {
         .accessibilityAddTraits(.isToggle)
         .accessibilityAction { toggle() }
     }
-
-    private var motionScale: Double { SpringClock.shared.feel.travel }
 
     private func toggle() { onChange(model.toggle(from: isOn)) }
 }

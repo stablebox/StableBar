@@ -200,6 +200,18 @@ private func steppedModel(_ clock: SpringClock) -> PhysicalStepModel {
     #expect(!clock.isRunning)
 }
 
+@Test func underReducedMotionTheTickFadesInWholeInsteadOfDrawing() {
+    let smooth = PhysicalCheckboxModel.look(on: 0.3, feel: .of(.smooth, reduceMotion: false))
+    #expect(smooth.tick == 0.3 && smooth.fillScale < 1)
+    for reduced in [SpringFeel.of(.smooth, reduceMotion: true), .of(.none, reduceMotion: false)] {
+        let look = PhysicalCheckboxModel.look(on: 0.3, feel: reduced)
+        #expect(look.tick == 1 && look.fillScale == 1, "Nothing draws or grows")
+        #expect(look.tickOpacity > 0 && look.tickOpacity < 1 && look.fillOpacity == look.tickOpacity, "Both fade")
+        #expect(PhysicalCheckboxModel.look(on: 0, feel: reduced).tickOpacity == 0)
+        #expect(PhysicalCheckboxModel.look(on: 1, feel: reduced).tickOpacity == 1)
+    }
+}
+
 @MainActor @Test func togglingTheCheckboxSendsTheValueItNowShows() {
     let model = PhysicalCheckboxModel(on: false, clock: SpringClock(manual: true))
     #expect(model.toggle(from: false) == true)
