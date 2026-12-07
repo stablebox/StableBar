@@ -155,7 +155,9 @@ final class PhysicalStepModel {
         return landed
     }
 
+    /// The press was cancelled: the knob goes back quietly, since the way back isn't the user's change.
     func cancel() {
+        driven = false
         motion.cancel()
         lift.to(0)
     }
