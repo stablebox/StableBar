@@ -19,6 +19,8 @@ struct ShortcutRecorderStateMachine: StateMachine, Equatable {
         /// A click on a target's field, which starts or stops recording it.
         case toggle(Target)
         case stop
+        /// A target's field went away, such as the clipboard's when its history is turned off, which stops recording it.
+        case removed(Target)
         /// `modifiers` as `HotKeyShortcut` writes them.
         case keyDown(keyCode: UInt16, modifiers: UInt32)
     }
@@ -51,6 +53,10 @@ struct ShortcutRecorderStateMachine: StateMachine, Equatable {
             mode = .recording(target, refused: false)
             return []
         case (.recording, .stop):
+            mode = .idle
+            return [.stopListening]
+        case let (.recording(current, _), .removed(target)):
+            guard target == current else { return [] }
             mode = .idle
             return [.stopListening]
         case (.idle, _):

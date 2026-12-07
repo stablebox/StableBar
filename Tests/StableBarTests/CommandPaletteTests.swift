@@ -259,6 +259,16 @@ private let sample = [
         == [.stopListening, .save("shift+cmd+v", .clipboard)])
 }
 
+@Test func aShortcutFieldThatGoesAwayStopsRecording() {
+    var recorder = ShortcutRecorderStateMachine()
+    _ = recorder.handle(.toggle(.palette))
+    // The clipboard's field going away leaves the palette's recording.
+    #expect(recorder.handle(.removed(.clipboard)).isEmpty && recorder.isRecording(.palette))
+    _ = recorder.handle(.toggle(.clipboard))
+    #expect(recorder.handle(.removed(.clipboard)) == [.stopListening] && recorder.mode == .idle)
+    #expect(recorder.handle(.removed(.clipboard)).isEmpty)
+}
+
 @Test func aHotkeyParsesModifiersAndAKey() throws {
     let space = try #require(HotKeyShortcut("cmd+shift+space"))
     #expect(space.keyCode == 49 && space.modifiers == HotKeyShortcut.command | HotKeyShortcut.shift && space.display == "⇧⌘Space")

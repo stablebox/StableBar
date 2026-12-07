@@ -51,6 +51,7 @@ struct CommandPaletteSettings: View {
         shortcutRow(.clipboard, clipboard, hint: "Opens the clipboard history in any app.", conflict: CommandPalette.shared.clipboardHotkeyConflict) {
             Button("Open History") { CommandPalette.shared.open(.clipboard) }
         }
+        .onDisappear { record(.removed(.clipboard)) }
         doublePressRow(.clipboard, clipboard, hint: "Press a modifier key twice on its own to open the clipboard history.")
         clipboard.number("Copies", "limit", default: 50, in: 5...500, step: 5, unit: "")
         clipboard.number("Keep for", "hours", default: 24, in: 1...168, step: 1, unit: "h")
