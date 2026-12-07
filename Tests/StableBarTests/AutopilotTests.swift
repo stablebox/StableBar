@@ -415,6 +415,21 @@ private func decode(_ json: String) throws -> AutopilotConfiguration {
     }
 }
 
+@Test func pausedMusicPlaysAgainOnceNoReflexPausesIt() {
+    var autopilot = machine([reflex("call", actions: AutopilotActions(pauseMedia: true))])
+    #expect(autopilot.handle(.factsChanged(inCall)).first == .apply(.pauseMedia, .on, captures: true))
+    _ = autopilot.handle(.captured(.pauseMedia, .on))
+    // The pause went out during the call, which plays the app again once it ends.
+    #expect(autopilot.handle(.playDue("com.spotify.client")).isEmpty)
+    #expect(autopilot.handle(.factsChanged(idle)).first == .restore(.pauseMedia, snapshot: .text("com.spotify.client"), applied: .on))
+    // Another call starts before that turn comes, so the music stays paused until it ends.
+    _ = autopilot.handle(.factsChanged(inCall))
+    _ = autopilot.handle(.captured(.pauseMedia, .on))
+    #expect(autopilot.handle(.playDue("com.spotify.client")).isEmpty)
+    #expect(autopilot.handle(.factsChanged(idle)).first == .restore(.pauseMedia, snapshot: .text("com.spotify.client"), applied: .on))
+    #expect(autopilot.handle(.playDue("com.spotify.client")) == [.play("com.spotify.client")])
+}
+
 @Test func aValueThePersonChangedStaysTheirsUntilNoReflexAsksForIt() {
     let low = reflex("low", priority: 10, when: AutopilotTriggers(onBattery: true), actions: AutopilotActions(brightness: 0.4))
     let high = reflex("high", priority: 20, when: AutopilotTriggers(screenSharing: true), actions: AutopilotActions(brightness: 0.8))

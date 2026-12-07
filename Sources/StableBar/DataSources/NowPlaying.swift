@@ -17,9 +17,16 @@ enum NowPlaying {
         _ = try await runCommand("/usr/bin/perl", arguments: [script, library, "send", command.rawValue])
     }
 
-    /// Plays or pauses `app` while it's the app Now Playing follows, and leaves any other app alone.
-    static func setPlaying(_ playing: Bool, app: String) async throws {
-        _ = try await runCommand("/usr/bin/perl", arguments: [script, library, "send", playing ? "play" : "pause", app])
+    /// Plays `app` while it's the app Now Playing follows, and leaves any other app alone.
+    static func play(_ app: String) async throws {
+        _ = try await runCommand("/usr/bin/perl", arguments: [script, library, "send", "play", app])
+    }
+
+    /// Pauses the app Now Playing follows while it plays and is one of `apps`, and returns it; nil when nothing paused.
+    static func pause(oneOf apps: [String]) async -> String? {
+        guard let output = try? await runCommand("/usr/bin/perl", arguments: [script, library, "send", "pause"] + apps) else { return nil }
+        let app = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return app.isEmpty ? nil : app
     }
 
     private static var script: String { Bundle.main.bundleURL.appending(path: "Contents/Resources/now-playing.pl").path }

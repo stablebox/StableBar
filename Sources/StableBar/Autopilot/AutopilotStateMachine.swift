@@ -66,6 +66,8 @@ struct AutopilotStateMachine: StateMachine, Equatable {
         case yielded(AutopilotActuator)
         /// StableBar quits: stops every reflex for good.
         case stop
+        /// The music app Autopilot paused for a reflex, once the pause has gone out, or a reflex that paused it stopped.
+        case playDue(String)
     }
 
     enum Effect: Equatable, Sendable {
@@ -79,6 +81,8 @@ struct AutopilotStateMachine: StateMachine, Equatable {
         case setHiddenWidgets([String])
         case run(String, reflex: String)
         case reflexesChanged(started: [String], stopped: [String])
+        /// Plays the music app Autopilot paused again, unless other music plays by then.
+        case play(String)
     }
 
     private(set) var mode = Mode.off
@@ -136,6 +140,11 @@ struct AutopilotStateMachine: StateMachine, Equatable {
         case .stop:
             mode = .stopped
             overrides = [:]
+        case let .playDue(app):
+            // While a reflex pauses music, the app stays paused, and plays once that reflex stops.
+            guard applied[.pauseMedia] != nil else { return [.play(app)] }
+            if snapshots[.pauseMedia] == nil || snapshots[.pauseMedia] == .on { snapshots[.pauseMedia] = .text(app) }
+            return []
         }
         return reconcile()
     }

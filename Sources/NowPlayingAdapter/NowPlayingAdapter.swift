@@ -21,6 +21,7 @@ private func constant(_ name: String) -> String {
 
 typealias InfoCall = @convention(c) (DispatchQueue, @escaping @convention(block) (NSDictionary?) -> Void) -> Void
 typealias AppCall = @convention(c) (DispatchQueue, @escaping @convention(block) (NSString?) -> Void) -> Void
+typealias PlayingCall = @convention(c) (DispatchQueue, @escaping @convention(block) (Bool) -> Void) -> Void
 
 /// Prints StableBar's output for what plays now, then again each time it changes and each second while it plays, until
 /// perl is stopped. The output has the track's `title`, `artist` and `album`, and `line` with both; the playing app's
@@ -47,9 +48,10 @@ public func watch() {
     dispatchMain()
 }
 
-/// Sends the command named last in perl's arguments to the app that plays now: `togglePlayPause`, `nextTrack`,
-/// `previousTrack`, or `skipBackward` and `skipForward`, which move the position by 15 seconds; or `play` or `pause`
-/// followed by an app's bundle ID, which reach that app only while Now Playing follows it.
+/// Sends the command that follows `send` in perl's arguments to the app that plays now: `togglePlayPause`,
+/// `nextTrack`, `previousTrack`, or `skipBackward` and `skipForward`, which move the position by 15 seconds. `play APP`
+/// plays APP only while Now Playing follows it, and `pause APP...` pauses the app Now Playing follows only while it
+/// plays and is one of those apps, then prints its bundle ID.
 @_cdecl("stablebar_now_playing_send")
 public func send() {
     let send = function("MRMediaRemoteSendCommand", as: (@convention(c) (Int32, CFDictionary?) -> Bool).self)
@@ -58,16 +60,24 @@ public func send() {
         Thread.sleep(forTimeInterval: 0.2)
         exit(sent ? 0 : 1)
     }
-    let arguments = CommandLine.arguments
-    if arguments.count >= 2, let number: Int32 = ["play": 0, "pause": 1][arguments[arguments.count - 2]] {
-        let app = arguments[arguments.count - 1]
+    let arguments = Array(CommandLine.arguments.drop { $0 != "send" }.dropFirst())
+    switch arguments.first {
+    case "play" where arguments.count == 2:
         let queue = DispatchQueue(label: "StableBar.NowPlaying")
-        function("MRMediaRemoteGetNowPlayingApplicationDisplayID", as: AppCall.self)(queue) { playing in
-            finish(playing as String? == app && send(number, nil))
+        function("MRMediaRemoteGetNowPlayingApplicationDisplayID", as: AppCall.self)(queue) { app in
+            finish(app as String? == arguments[1] && send(0, nil))
         }
         dispatchMain()
-    }
-    switch arguments.last {
+    case "pause" where arguments.count >= 2:
+        let queue = DispatchQueue(label: "StableBar.NowPlaying")
+        function("MRMediaRemoteGetNowPlayingApplicationIsPlaying", as: PlayingCall.self)(queue) { playing in
+            function("MRMediaRemoteGetNowPlayingApplicationDisplayID", as: AppCall.self)(queue) { app in
+                guard playing, let app = app as String?, arguments.dropFirst().contains(app) else { exit(1) }
+                print(app)
+                finish(send(1, nil))
+            }
+        }
+        dispatchMain()
     case "togglePlayPause": finish(send(2, nil))
     case "nextTrack": finish(send(4, nil))
     case "previousTrack": finish(send(5, nil))
@@ -93,10 +103,9 @@ private func position(_ info: [String: Any]) -> Double? {
 }
 
 private func read(on queue: DispatchQueue) {
-    typealias Playing = @convention(c) (DispatchQueue, @escaping @convention(block) (Bool) -> Void) -> Void
     typealias Commands = @convention(c) (DispatchQueue, @escaping @convention(block) (NSArray?) -> Void) -> Void
     function("MRMediaRemoteGetNowPlayingInfo", as: InfoCall.self)(queue) { info in
-        function("MRMediaRemoteGetNowPlayingApplicationIsPlaying", as: Playing.self)(queue) { playing in
+        function("MRMediaRemoteGetNowPlayingApplicationIsPlaying", as: PlayingCall.self)(queue) { playing in
             function("MRMediaRemoteGetNowPlayingApplicationDisplayID", as: AppCall.self)(queue) { app in
                 function("MRMediaRemoteCopySupportedCommands", as: Commands.self)(queue) { commands in
                     Latest.state = (info as? [String: Any] ?? [:], playing, app as String?, commands)

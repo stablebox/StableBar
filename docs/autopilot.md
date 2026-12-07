@@ -50,7 +50,7 @@ A trigger that holds or doesn't takes `true` or `false`, such as `"onBattery": f
 
 | Action | While the reflex runs |
 | --- | --- |
-| `pauseMedia` | Pauses the music app that plays, and plays it again after, unless another music app plays by then or Now Playing has moved on to another app. |
+| `pauseMedia` | Pauses the music app that Now Playing follows while it plays, and plays it again after, unless another music app plays by then or Now Playing has moved on to another app. A reflex that starts by then keeps it paused until it stops. |
 | `duck` | Ducks the apps `audio.ducking.apps` lists, even while ducking is off. |
 | `muteApps` | Mutes these apps in the mixer. |
 | `rewind` | Keeps these apps' last seconds for a replay; `callApp` is the call app that runs. With `clearRewind`, the sound is forgotten after. |
@@ -69,7 +69,7 @@ Muting, ducking, rewind and pausing music go through the [mixer](widgets.md#soun
 
 ### Priority
 
-When two running reflexes change the same thing, such as the output or the brightness, the one with the higher `priority` wins, and among equals the one listed first. When it stops, the other's value applies, and once neither runs, the value from before the first comes back. If you change that value yourself meanwhile, Autopilot leaves it to you until no running reflex asks for it. Changes that are only on or off, such as muting an app, last until the last reflex that asks for them stops. Every running reflex's profile and hidden widgets apply together: the profiles on top of those whose conditions match, the higher priority's last, so its values win.
+When two running reflexes change the same thing, such as the output or the brightness, the one with the higher `priority` wins, and among equals the one listed first. When it stops, the other's value applies, and once neither runs, the value from before the first comes back. If you change that value yourself meanwhile, Autopilot leaves it to you while those reflexes run; a reflex that starts after takes it, and your value comes back once none asks for it. Changes that are only on or off, such as muting an app, last until the last reflex that asks for them stops. Every running reflex's profile and hidden widgets apply together: the profiles on top of those whose conditions match, the higher priority's last, so its values win.
 
 A profile that Autopilot uses can't change `autopilot` itself. A profile you pin with `profile` wins over Autopilot's.
 

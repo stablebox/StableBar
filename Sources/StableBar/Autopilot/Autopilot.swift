@@ -187,6 +187,8 @@ final class Autopilot {
                 store?.barPresentation.updatePresentations()
             case let .run(command, reflex):
                 run(command, reflex: reflex)
+            case let .play(app):
+                media.enqueue { [weak self] in await self?.play(app) }
             case let .reflexesChanged(started, stopped):
                 guard announce, store?.managesConnections == true else { break }
                 if let first = started.first, let reflex = reflex(first) {
@@ -204,10 +206,8 @@ final class Autopilot {
     /// prior value/identity to restore later.
     private func current(_ actuator: AutopilotActuator) -> AutopilotValue? {
         switch actuator {
-        case .pauseMedia:
-            // Capture the playing music app's bundle ID so restore only resumes that same app; `.on` means already silent.
-            if let playing = playingMedia.first { return .text(playing) }
-            return .on
+        // The pause tells what it paused, with `playDue`, once it has gone out.
+        case .pauseMedia: return .on
         case .ducking:
             return AudioMixer.shared.ducking.override.map { .text($0.rawValue) }
         case let .mute(app):
@@ -239,9 +239,7 @@ final class Autopilot {
         let changes = snapshot == nil
         switch (actuator, value) {
         case (.pauseMedia, _):
-            if case let .text(app) = snapshot {
-                media.enqueue { try? await NowPlaying.setPlaying(false, app: app) }
-            }
+            media.enqueue { [weak self] in await self?.pauseMedia() }
         case (.ducking, _): AudioMixer.shared.setDuckingOverride(.duck)
         case let (.mute(app), _):
             if changes { AudioMixer.shared.setTemporaryMuted(true, for: app) }
@@ -281,12 +279,11 @@ final class Autopilot {
         let changed = snapshot == nil
         switch actuator {
         case .pauseMedia:
+            // Decided in turn, after the pause has gone out, since a reflex that starts by then keeps the music paused.
             guard case let .text(pausedApp) = snapshot else { break }
-            // Decided after the pause has gone out, and the mixer may still hear the paused app for a moment.
             media.enqueue { [weak self] in
-                guard let self, playingMedia.allSatisfy({ $0 == pausedApp }),
-                      !NSRunningApplication.runningApplications(withBundleIdentifier: pausedApp).isEmpty else { return }
-                try? await NowPlaying.setPlaying(true, app: pausedApp)
+                guard let self else { return }
+                perform(machine.handle(.playDue(pausedApp)))
             }
         case .ducking:
             if AudioMixer.shared.ducking.override == .duck {
@@ -338,6 +335,20 @@ final class Autopilot {
                 _ = await task.value
             }
         }
+    }
+
+    /// Pauses the music app Now Playing follows, while a reflex still asks for it and the mixer hears it play.
+    private func pauseMedia() async {
+        let playing = playingMedia
+        guard machine.applied[.pauseMedia] != nil, !playing.isEmpty, let app = await NowPlaying.pause(oneOf: playing) else { return }
+        perform(machine.handle(.playDue(app)))
+    }
+
+    /// Plays the music app Autopilot paused again, unless other music plays by now or the app quit. The mixer may
+    /// still hear the paused app for a moment.
+    private func play(_ app: String) async {
+        guard playingMedia.allSatisfy({ $0 == app }), !NSRunningApplication.runningApplications(withBundleIdentifier: app).isEmpty else { return }
+        try? await NowPlaying.play(app)
     }
 
     /// The music apps that play now, as the mixer sees them; none when it can't tell, so Autopilot never starts music.
