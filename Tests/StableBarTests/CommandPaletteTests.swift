@@ -557,8 +557,9 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
 // MARK: Settings
 
 /// Applies `edits` one after another, as a slider dragged in Settings makes them, and returns how many undo steps there
-/// were during the burst and once it's saved.
-@MainActor func undoSteps(afterBurstOf edits: [ConfigurationEdit]) async throws -> (during: Int, after: Int) {
+/// were during the burst and once it's saved, and the file saved.
+@MainActor func undoSteps(afterBurstOf edits: [ConfigurationEdit]) async throws
+    -> (during: Int, after: Int, saved: [String: ConfigurationValue]) {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let url = directory.appending(path: "config.json")
@@ -576,7 +577,8 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
         during = max(during, history.undoSteps.count)
     }
     await history.writeTask?.value
-    return (during, history.undoSteps.count)
+    let saved = try JSONDecoder().decode([String: ConfigurationValue].self, from: Data(contentsOf: url))
+    return (during, history.undoSteps.count, saved)
 }
 
 @MainActor @Test func aBurstOfPaletteOrHUDEditsSavesOnceAsOneUndoStep() async throws {
@@ -586,5 +588,6 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
             ConfigurationEdit(action: action, properties: [key: .number($0)])
         })
         #expect(steps.during == 0 && steps.after == 1, "\(action)")
+        #expect(steps.saved[action.rawValue] == .object([key: .number(values[2])]), "\(action)")
     }
 }
