@@ -594,7 +594,8 @@ struct BarInspector: View {
     /// settings.
     private func dockedAppsGroup(_ widget: WidgetConfiguration, apps: [DockedAppSettings]) -> some View {
         func set(_ apps: [DockedAppSettings]) {
-            do { editor.change(try DockStationEdits.edit(apps, of: widget.id, in: store)) }
+            // Saved at once, as docking does, so a profile that comes on meanwhile doesn't take a pending edit's place.
+            do { editor.change([try DockStationEdits.edit(apps, of: widget.id, in: store)]) }
             catch { editor.error = errorMessage(error) }
         }
         // The apps as they are when a change lands: a draft saved as its row goes, or a reload while the app picker is
@@ -654,7 +655,7 @@ struct BarInspector: View {
                             change(settings.app) { $0[keyPath: path] = size < 200 ? nil : size.rounded() }
                         })
                         NumberDraft(value: value) { value in
-                            SettingRow(title: title, hint: "0 fits the window to the screen") {
+                            SettingRow(title: title, hint: "0 uses the default size") {
                                 NumberField(title: title, value: value, range: 0...10_000, step: 50)
                             }
                         }

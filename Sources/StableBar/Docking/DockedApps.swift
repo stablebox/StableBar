@@ -141,10 +141,11 @@ final class DockedApps {
     @discardableResult
     private func letGo(of pid: pid_t, except id: String? = nil) -> [Task<Void, Never>] {
         var sizesKept: [Task<Void, Never>] = []
-        for (other, machine) in machines where other != id && machine.mode != .tucked
-            && Self.running(machine.settings)?.processIdentifier == pid {
-            if let pending = sizeSaves[other] { sizesKept.append(saveSize(of: pending.window, for: other, after: .zero)) }
+        for (other, machine) in machines where other != id && Self.running(machine.settings)?.processIdentifier == pid {
+            // A reveal still waiting there, even while that station is tucked, would take the window back.
             waitingRequests[other] = nil
+            guard machine.mode != .tucked else { continue }
+            if let pending = sizeSaves[other] { sizesKept.append(saveSize(of: pending.window, for: other, after: .zero)) }
             reveals.removeValue(forKey: other)?.cancel()
             tucks.removeValue(forKey: other)?.cancel()
             send(.shownElsewhere, to: other)
