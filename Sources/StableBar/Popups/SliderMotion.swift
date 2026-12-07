@@ -48,7 +48,8 @@ final class SliderMotion {
     }
 
     /// A drag event: `target` is where the thing belongs for this pointer. It jumps there, unless this is the first
-    /// event, which glides to a click, or a `transition` such as reaching the end stop, which glides until it settles.
+    /// event, which glides to a click, or a `transition` such as reaching the end stop: either glides until it's within a
+    /// point of the target or `glideTime` passes.
     func drag(x: Double, target: Double, transition: Bool) {
         let starting = !dragging
         if starting {

@@ -72,7 +72,7 @@ StableBar should feel like the Dock: what the user touches responds at once, mov
 
 - **React before the pointer arrives.** Hover and drop targets respond as the pointer nears, not only once it's exactly on them: neighbors start making room while a dragged item is still on its way, and a widget answers hover before the click.
 - **Pick up, carry, set down.** A dragged item lifts, as a slightly larger image (`BarEditDragSourceView.lift`), and follows the pointer without lag. On drop it glides into its slot from where it was let go; on cancel it goes back to where it came from. Nothing teleports or pops in.
-- **Springs, not timers.** Motion the user drives uses springs (SwiftUI's `.spring`, `.snappy` or `.interactiveSpring`, or `CASpringAnimation`) and can be interrupted: it carries on from where it is and never restarts. Fixed-length curves are for changes the user didn't start.
+- **Springs, not timers.** Motion the user drives uses springs (SwiftUI's `.spring`, `.snappy` or `.interactiveSpring`, or `CASpringAnimation`) and can be interrupted: it carries on from where it is and never restarts. Popup controls use the shared spring clock in `Springs.swift` (`Spring`, `EdgeFrame`). Fixed-length curves are for changes the user didn't start.
 - **Edges push back.** Past a limit, motion resists, then snaps, with a haptic tick where macOS gives one, as `EndStopSlider` does at its end stop.
 - **A change of state is a transition.** Widgets that appear, leave, reorder or resize animate between states, and a changing value moves instead of jumping.
 - **Work shows while it runs.** Work the user waits for shows progress beside the control that started it, and a failure says on screen what went wrong, never only in the log.
