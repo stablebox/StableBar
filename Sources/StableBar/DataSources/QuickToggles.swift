@@ -146,9 +146,9 @@ final class QuickToggles {
         return network(ipv4.local, router: ipv4.router)
     }
 
-    /// Turns `tile` off when `on`, as it shows now, or on.
+    /// Turns `tile` off when `on`, as it shows now, or on. Its work ends with why it failed, if it did.
     @discardableResult
-    func toggle(_ tile: QuickTile, from on: Bool) -> Task<Void, Never>? {
+    func toggle(_ tile: QuickTile, from on: Bool) -> Task<String?, Never>? {
         guard acts, !running.contains(tile) else { return nil }
         states[tile] = !on
         return run(tile) { try await self.set(tile, !on) }
@@ -225,14 +225,15 @@ final class QuickToggles {
         }
     }
 
-    /// Runs a tool, and returns its work when it can fail.
+    /// Runs a tool, and returns its work when it can fail, which ends with why it failed, if it did.
     @discardableResult
-    func press(_ tile: QuickTile) -> Task<Void, Never>? {
+    func press(_ tile: QuickTile) -> Task<String?, Never>? {
         guard acts, !running.contains(tile) else { return nil }
         switch tile {
         case .lockScreen:
-            error = lockScreen()
-            return Task {}
+            let failure = lockScreen()
+            error = failure
+            return Task { failure }
         case .sleepDisplay:
             return run(tile) { _ = try await runCommand("/usr/bin/pmset", arguments: ["displaysleepnow"]) }
         case .screenSaver:
@@ -306,21 +307,25 @@ final class QuickToggles {
         }
     }
 
-    /// Runs `work` for `tile`, shows why it failed, and reads again once it's done.
+    /// Runs `work` for `tile`, shows why it failed, and reads again once it's done. The task ends with why it failed, if
+    /// it did, since `error` may have changed by the time its caller looks.
     @discardableResult
-    private func run(_ tile: QuickTile, _ work: @escaping () async throws -> Void) -> Task<Void, Never> {
+    private func run(_ tile: QuickTile, _ work: @escaping () async throws -> Void) -> Task<String?, Never> {
         running.insert(tile)
         return Task {
+            var failure: String?
             do {
                 try await work()
                 error = nil
                 if tile.group == .tools { flash(tile) }
-            } catch let failure {
-                error = errorMessage(failure)
+            } catch let caught {
+                failure = errorMessage(caught)
+                error = failure
             }
             running.remove(tile)
             read()
             if tile == .ejectDisks { readEjectable() }
+            return failure
         }
     }
 

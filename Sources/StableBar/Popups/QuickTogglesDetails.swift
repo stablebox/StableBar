@@ -144,7 +144,7 @@ struct QuickTogglesDetails: View {
             }
             let change = toggles.toggle(.bluetooth, from: isOn(.bluetooth))
             Task {
-                await change?.value
+                _ = await change?.value
                 context.refreshProvider(DataSourceType.bluetooth.name)
                 if toggles.bluetoothAccess == .denied { withAnimation(reduceMotion ? nil : WidgetAnimation().value) { explainsBluetooth = true } }
             }

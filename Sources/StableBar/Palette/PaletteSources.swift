@@ -214,12 +214,11 @@ enum PaletteSources {
 
     /// Shows why a quick toggle failed once its work is done, as the palette is gone by then and the Quick toggles panel
     /// shows its errors only while it's open.
-    private static func warnIfFails(_ tile: QuickTile, _ work: Task<Void, Never>?) {
+    private static func warnIfFails(_ tile: QuickTile, _ work: Task<String?, Never>?) {
         guard let work else { return }
         Task {
-            await work.value
-            guard let error = QuickToggles.shared.error else { return }
-            FeedbackToast.shared.show(tile.title, detail: error, symbol: "exclamationmark.triangle.fill", tone: .warning)
+            guard let failure = await work.value else { return }
+            FeedbackToast.shared.show(tile.title, detail: failure, symbol: "exclamationmark.triangle.fill", tone: .warning)
         }
     }
 
