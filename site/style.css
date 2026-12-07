@@ -539,8 +539,9 @@ main { position: relative; z-index: 1; overflow-x: clip; }
 .snd-pop .devs[hidden] { display: none; }
 .snd-pop .devs button { position: relative; display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: var(--card-r); font-size: 12px; line-height: 15px; text-align: left; transition: background .15s ease-out; }
 .snd-pop .devs button:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); transition-duration: .08s; }
-/* The chosen device's tint, drawn under the rows by the springs */
-.snd-pop .devs .pick { position: absolute; inset: 0 0 auto; height: 0; border-radius: var(--card-r); background: color-mix(in srgb, var(--accent) 16%, transparent); pointer-events: none; }
+/* With the springs, one lens under the rows follows the pointer instead of each row filling */
+.springs .snd-pop .devs button:hover { background: none; }
+.snd-pop .devs .lens { position: absolute; inset: 0 0 auto; height: 25px; border-radius: var(--card-r); background: color-mix(in srgb, var(--fg) 10%, transparent); opacity: 0; pointer-events: none; }
 .snd-pop .devs svg { width: 13px; height: 13px; flex: none; }
 .snd-pop .devs .y, .snd-pop .devs [aria-pressed="true"] .n { display: none; }
 .snd-pop .devs [aria-pressed="true"] .y { display: block; color: var(--accent); }

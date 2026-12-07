@@ -465,17 +465,17 @@ for (const b of soundPane.querySelectorAll(".rb[aria-pressed]")) b.addEventListe
   b.setAttribute("aria-pressed", on);
   b.closest(".app")?.classList.toggle("muted", on);
 });
-/* A device list grows open and shut on a spring, the popup following its height. The chosen device's tint slides to the
-   next one with its far edge trailing, and its check pops in. */
+/* A device list grows open and shut on a spring, the popup following its height. One lens follows the pointer from row to
+   row, stretching with its speed, and a newly chosen device's check pops in. */
 const devLists = new WeakMap();
 function devList(list) {
   if (!SP) return null;
   if (devLists.has(list)) return devLists.get(list);
-  const pick = document.createElement("i");
-  pick.className = "pick";
-  pick.setAttribute("aria-hidden", "true");
-  list.prepend(pick);
-  const st = { full: 0, pick, placed: false, checks: new WeakMap() };
+  const lens = document.createElement("i");
+  lens.className = "lens";
+  lens.setAttribute("aria-hidden", "true");
+  list.prepend(lens);
+  const st = { full: 0, checks: new WeakMap() };
   st.grow = new SP.Spring({ render() {
     const p = st.grow.value;
     if (st.grow.moving) {
@@ -491,30 +491,30 @@ function devList(list) {
     }
     place();
   } }, 0, "morph", 0.002);
-  const edges = { render() {
-    pick.style.top = `${st.top.value}px`;
-    pick.style.height = `${Math.max(0, st.bottom.value - st.top.value)}px`;
+  const look = { render() {
+    // the faster it travels, the taller and narrower it gets
+    const stretch = Math.min(Math.abs(st.y.v) * 0.0005, 0.3);
+    lens.style.transform = `translateY(${st.y.value}px) scale(${1 - stretch * 0.1}, ${1 + stretch})`;
+    lens.style.opacity = String(clamp(st.shown.value, 0, 1));
   } };
-  st.top = new SP.Spring(edges, 0, "snap", 0.05);
-  st.bottom = new SP.Spring(edges, 0, "snap", 0.05);
+  st.y = new SP.Spring(look, 0, "snap", 0.05);
+  st.shown = new SP.Spring(look, 0, "press", 0.005);
+  const rows = [...list.querySelectorAll("button")];
+  const hover = row => {
+    lens.style.height = `${row.offsetHeight}px`;
+    // it appears where the pointer comes in, and only travels once it's showing
+    if (st.shown.value < 0.05) st.y.jump(row.offsetTop); else st.y.to(row.offsetTop);
+    st.shown.to(1);
+  };
+  for (const row of rows) {
+    row.addEventListener("pointerenter", () => hover(row));
+    row.addEventListener("focus", () => { if (row.matches(":focus-visible")) hover(row); });
+  }
+  // a click focuses its row too, so only a keyboard's focus keeps the lens once the pointer leaves
+  list.addEventListener("pointerleave", () => { if (!list.querySelector(":focus-visible")) st.shown.to(0); });
+  list.addEventListener("focusout", e => { if (!list.contains(e.relatedTarget)) st.shown.to(0); });
   devLists.set(list, st);
   return st;
-}
-function placePick(list, animate) {
-  const st = devList(list), on = list.querySelector('[aria-pressed="true"]');
-  if (!st || !on) return;
-  const t = on.offsetTop, b = t + on.offsetHeight;
-  if (!st.placed || !animate) {
-    st.placed = true;
-    st.top.jump(t);
-    st.bottom.jump(b);
-    return;
-  }
-  const down = t > st.top.target;
-  st.top.role = down ? "trail" : "lead";
-  st.bottom.role = down ? "lead" : "trail";
-  st.top.to(t);
-  st.bottom.to(b);
 }
 function popCheck(list, button) {
   const st = devList(list), check = button.querySelector(".y");
@@ -525,6 +525,7 @@ function popCheck(list, button) {
   } }, 1, "snap", 0.002));
   st.checks.get(check).jump(0.4).to(1);
 }
+for (const list of soundPane.querySelectorAll(".devs")) devList(list);
 for (const c of soundPane.querySelectorAll(".chev")) c.addEventListener("click", () => {
   const list = c.closest(".card").querySelector(".devs"), st = devList(list);
   const open = st ? st.grow.target !== 1 : list.hidden;
@@ -536,7 +537,6 @@ for (const c of soundPane.querySelectorAll(".chev")) c.addEventListener("click",
   if (!st.grow.moving) {
     list.hidden = false;
     st.full = list.scrollHeight;
-    if (open) placePick(list, false);
   }
   st.grow.to(open ? 1 : 0);
   // draws the first step now, so an opening list doesn't flash at full height before the next frame
@@ -546,9 +546,7 @@ for (const d of soundPane.querySelectorAll(".devs button")) d.addEventListener("
   const list = d.parentElement, was = list.querySelector('[aria-pressed="true"]');
   for (const o of list.querySelectorAll("button")) o.setAttribute("aria-pressed", o === d);
   d.closest(".card").querySelector(".dn").textContent = d.textContent;
-  if (was === d) return;
-  placePick(list, true);
-  popCheck(list, d);
+  if (was !== d) popCheck(list, d);
 });
 /* Each app's output button opens a menu of the outputs, with Default Output first */
 const OUTPUTS = ["", "MacBook Pro Speakers", "AirPods Pro", "Studio Display"];
