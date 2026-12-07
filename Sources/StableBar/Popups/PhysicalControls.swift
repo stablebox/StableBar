@@ -184,12 +184,26 @@ final class PhysicalCheckboxModel {
     let on: Spring
     let press: Spring
     let hover: Spring
+    /// What the user chose, shown until a value arrives from outside.
+    private(set) var chosen: Bool?
 
     init(on: Bool, clock: SpringClock = .shared) {
         self.on = Spring(on ? 1 : 0, role: .draw, epsilon: 0.002, clock: clock, fades: true)
         press = Spring(0, role: .press, epsilon: 0.002, clock: clock, fades: true)
         hover = Spring(0, role: .press, epsilon: 0.002, clock: clock, fades: true)
     }
+
+    func shown(_ isOn: Bool) -> Bool { chosen ?? isOn }
+
+    /// Flips what the box shows, and returns the new value to send.
+    func toggle(from isOn: Bool) -> Bool {
+        let next = !shown(isOn)
+        chosen = next
+        return next
+    }
+
+    /// A value from outside replaces the user's choice.
+    func reset() { chosen = nil }
 }
 
 /// The pill of a segmented control: its front edge leads and its back edge trails, and a drag carries it across the
@@ -529,7 +543,6 @@ struct PhysicalCheckbox: View {
     let isOn: Bool
     let appearance: WidgetAppearance
     let onChange: (Bool) -> Void
-    @State private var local: Bool?
     @State private var model: PhysicalCheckboxModel
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -541,7 +554,7 @@ struct PhysicalCheckbox: View {
         _model = State(initialValue: PhysicalCheckboxModel(on: isOn))
     }
 
-    private var shown: Bool { local ?? isOn }
+    private var shown: Bool { model.shown(isOn) }
 
     var body: some View {
         let on = model.on.value, drawn = min(max(on, 0), 1)
@@ -583,7 +596,7 @@ struct PhysicalCheckbox: View {
             return .handled
         }
         .onChange(of: shown, initial: true) { _, on in model.on.to(on ? 1 : 0) }
-        .onChange(of: isOn) { local = nil }
+        .onChange(of: isOn) { model.reset() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue(shown ? "On" : "Off")
@@ -593,10 +606,7 @@ struct PhysicalCheckbox: View {
 
     private var motionScale: Double { SpringClock.shared.feel.travel }
 
-    private func toggle() {
-        local = !shown
-        onChange(!shown)
-    }
+    private func toggle() { onChange(model.toggle(from: isOn)) }
 }
 
 // MARK: - Segmented

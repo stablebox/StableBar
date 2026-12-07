@@ -172,6 +172,18 @@ private func steppedModel(_ clock: SpringClock) -> PhysicalStepModel {
     #expect(!clock.isRunning)
 }
 
+@MainActor @Test func togglingTheCheckboxSendsTheValueItNowShows() {
+    let model = PhysicalCheckboxModel(on: false, clock: SpringClock(manual: true))
+    #expect(model.toggle(from: false) == true)
+    #expect(model.shown(false) == true)
+    #expect(model.toggle(from: false) == false)
+    #expect(model.shown(false) == false)
+    model.reset()
+    #expect(model.shown(true) == true, "A value from outside replaces the user's")
+    #expect(model.toggle(from: true) == false)
+    #expect(model.shown(true) == false)
+}
+
 @MainActor
 private func segmentModel(_ clock: SpringClock, selected: Int = 0) -> PhysicalSegmentModel {
     let model = PhysicalSegmentModel(selected: selected, clock: clock)
