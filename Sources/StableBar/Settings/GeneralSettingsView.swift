@@ -75,7 +75,9 @@ struct GeneralSettingsView: View {
                             set: { editor.change(ConfigurationEdit(action: .bar, properties: $0)) },
                             unset: { editor.change(ConfigurationEdit(action: .unset, properties: ["bar": .object($0)])) })
                         let motion = (try? bar.values["motion"]?.decoded(BarMotion.self)) ?? .smooth
-                        bar.choice("Motion", "motion", choices: BarMotion.allCases.map(\.rawValue), default: BarMotion.smooth.rawValue)
+                        bar.row("Motion", "motion") { _ in
+                            MotionPicker(selection: bar.stringBinding("motion", default: BarMotion.smooth.rawValue))
+                        }
                         bar.choice("Popups", "popupTransition", choices: PopupTransition.allCases.map(\.rawValue), default: motion.popupTransition.rawValue)
                         bar.toggle("Morph between popups", "morphPopups", default: true,
                                    hint: "Opening another widget's popup or tooltip moves the open one into it.")
@@ -215,5 +217,41 @@ struct SettingsSectionTitle: View {
 
     var body: some View {
         Text(title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary)
+    }
+}
+
+/// The bar's motion as a segmented control, with the spring that popups and their controls move on under it.
+private struct MotionPicker: View {
+    @Binding var selection: String
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 5) {
+            // Where the five segments would leave the row's title no room, the menu other choices use takes their place.
+            ViewThatFits(in: .horizontal) {
+                picker.pickerStyle(.segmented).labelsHidden().fixedSize()
+                SettingsMenu(title: "Motion", selectedTitle: selection.capitalized) { picker.pickerStyle(.inline) }
+            }
+            if let spring {
+                Text(spring).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading).fixedSize().textSelection(.enabled)
+            } else {
+                Text(reduceMotion ? "Reduce Motion is on in macOS" : "Everything changes at once").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var picker: some View {
+        Picker("Motion", selection: $selection) {
+            ForEach(BarMotion.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0.rawValue) }
+        }
+    }
+
+    /// The spring as SwiftUI writes it, nil when nothing springs.
+    private var spring: String? {
+        guard !reduceMotion, let motion = BarMotion(rawValue: selection), motion != .none else { return nil }
+        let feel = SpringFeel.of(motion, reduceMotion: false)
+        // A period whatever the locale, as in code.
+        return String(format: ".spring(response: %.2f,\n        dampingFraction: %.2f)", feel.response, feel.damping)
     }
 }
