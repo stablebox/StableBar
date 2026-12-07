@@ -2,22 +2,30 @@ import CoreGraphics
 
 /// How the two contents of a popup morph fade while the card travels from the old popup's box to the new one's.
 struct MorphFade {
-    /// How far the card has come: the mean progress of the edges that move more than 1 pt, each clamped to 0…1, or 1
-    /// when none move.
-    static func coverage(frame: CGRect, from: CGRect, to: CGRect) -> Double {
-        let edges = [(frame.minX, from.minX, to.minX), (frame.minY, from.minY, to.minY),
-                     (frame.maxX, from.maxX, to.maxX), (frame.maxY, from.maxY, to.maxY)]
-        let progress = edges.filter { abs($0.2 - $0.1) > 1 }.map { min(1, max(0, Double(($0.0 - $0.1) / ($0.2 - $0.1)))) }
-        return progress.isEmpty ? 1 : progress.reduce(0, +) / Double(progress.count)
+    /// How far the card has come: the mean progress of the edges that move more than 1 pt, each clamped to 0…1. When
+    /// none move, the card can't say, so it's `still`, a progress the caller moves on its own.
+    static func coverage(frame: CGRect, from: CGRect, to: CGRect, still: Double = 1) -> Double {
+        let progress = movingEdges(of: frame, from: from, to: to).map { min(1, max(0, Double(($0.0 - $0.1) / ($0.2 - $0.1)))) }
+        return progress.isEmpty ? min(1, max(0, still)) : progress.reduce(0, +) / Double(progress.count)
+    }
+
+    /// Whether no edge moves more than 1 pt between the two boxes, so the card's coverage is the caller's `still`.
+    static func isStill(from: CGRect, to: CGRect) -> Bool {
+        movingEdges(of: from, from: from, to: to).isEmpty
     }
 
     /// The old content fades as soon as the card leaves, and the new one waits until the card mostly covers it.
     /// When `reduced`, nothing travels: the caller moves `frame` from `from` to `to` on the clock's time, and the two
     /// contents cross-fade evenly with it.
-    static func opacities(frame: CGRect, from: CGRect, to: CGRect, reduced: Bool) -> (outgoing: Double, incoming: Double) {
-        let coverage = coverage(frame: frame, from: from, to: to)
+    static func opacities(frame: CGRect, from: CGRect, to: CGRect, reduced: Bool, still: Double = 1) -> (outgoing: Double, incoming: Double) {
+        let coverage = coverage(frame: frame, from: from, to: to, still: still)
         if reduced { return (1 - coverage, coverage) }
         return (1 - smoothstep(coverage / 0.6), smoothstep((coverage - 0.35) / 0.5))
+    }
+
+    private static func movingEdges(of frame: CGRect, from: CGRect, to: CGRect) -> [(CGFloat, CGFloat, CGFloat)] {
+        [(frame.minX, from.minX, to.minX), (frame.minY, from.minY, to.minY),
+         (frame.maxX, from.maxX, to.maxX), (frame.maxY, from.maxY, to.maxY)].filter { abs($0.2 - $0.1) > 1 }
     }
 }
 

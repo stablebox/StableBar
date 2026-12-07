@@ -115,6 +115,8 @@ final class WidgetPopup {
     private let springClock: SpringClock
     /// The card's edges, kept from one morph to the next so a morph taken over mid-flight goes on at its speed.
     private let morphFrame: EdgeFrame
+    /// How far a morph whose card stays put has come, which none of its edges can say, so its contents still cross-fade.
+    private let morphFade: Spring
     private var panel: PopupPanel?
     private(set) var shadowWindow: NSPanel?
     private var widgetID: String?
@@ -159,8 +161,14 @@ final class WidgetPopup {
         self.clock = clock
         self.springClock = springClock
         morphFrame = EdgeFrame(clock: springClock)
+        morphFade = Spring(0, role: .morph, epsilon: 0.002, clock: springClock, fades: true)
         morphFrame.onUpdate = { [weak self] in self?.applyMorph() }
-        morphFrame.onSettle = { [weak self] in self?.finishMorph() }
+        morphFade.onUpdate = { [weak self] in
+            guard let self else { return }
+            springClock.afterSprings(of: morphFade) { [weak self] in self?.applyMorph() }
+        }
+        morphFrame.onSettle = { [weak self] in self?.morphSettled() }
+        morphFade.onSettle = { [weak self] in self?.morphSettled() }
     }
 
     var isOpen: Bool { panel != nil }
@@ -612,6 +620,7 @@ final class WidgetPopup {
         }
         let link = morph.displayLink(target: morph, selector: #selector(NSWindow.invalidateShadow))
         link.add(to: .main, forMode: .common)
+        morphFade.jump(0)
         self.morph = Morph(window: morph, link: link, from: from.panel, into: panel, layers: layers, boxes: (from.box, toBox),
                            radii: radii, fromOpacity: from.panel.contentView!.alphaValue)
         backgrounds.hidden = true
@@ -630,6 +639,7 @@ final class WidgetPopup {
         // A morph taken over mid-flight left the springs moving: the card goes on from where it is, at its speed.
         if !morphFrame.isMoving { morphFrame.jump(from.box) }
         morphFrame.to(toBox, from: from.box)
+        if MorphFade.isStill(from: from.box, to: toBox) { morphFade.to(1) }
     }
 
     /// Shapes the card in each window where the springs have it, and fades the contents by how much of the way it has come.
@@ -637,7 +647,7 @@ final class WidgetPopup {
         guard let morph else { return }
         let frame = morphFrame.rect
         let radius = morph.cornerRadius(at: frame)
-        let fade = MorphFade.opacities(frame: frame, from: morph.boxes.from, to: morph.boxes.to, reduced: false)
+        let fade = MorphFade.opacities(frame: frame, from: morph.boxes.from, to: morph.boxes.to, reduced: false, still: morphFade.value)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (layer, window) in morph.layers {
@@ -884,11 +894,18 @@ final class WidgetPopup {
         }
     }
 
+    /// Ends the morph once its card and its fade have both come to rest.
+    private func morphSettled() {
+        guard !morphFrame.isMoving, !morphFade.isMoving else { return }
+        finishMorph()
+    }
+
     private func finishMorph() {
         guard let morph else { return }
         self.morph = nil
         // A close or a pin mid-flight stops the card where it is, so no spring goes on moving it.
         if morphFrame.isMoving { morphFrame.jump(morphFrame.rect) }
+        if morphFade.isMoving { morphFade.jump(morphFade.value) }
         backgrounds.hidden = false
         if let panel {
             panel.contentView!.layer!.mask = nil

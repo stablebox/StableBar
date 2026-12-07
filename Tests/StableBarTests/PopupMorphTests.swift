@@ -46,6 +46,24 @@ struct PopupMorphTests {
         #expect(MorphFade.coverage(frame: CGRect(x: 10, y: 10, width: 230, height: 40), from: box, to: wider) == 1)
     }
 
+    @Test func aCardThatStaysPutFadesByTheProgressItIsGiven() {
+        let box = CGRect(x: 10, y: 10, width: 100, height: 40)
+        #expect(MorphFade.isStill(from: box, to: box.offsetBy(dx: 0.5, dy: -0.5)))
+        #expect(!MorphFade.isStill(from: box, to: box.insetBy(dx: -2, dy: 0)))
+        #expect(MorphFade.opacities(frame: box, from: box, to: box, reduced: false, still: 0) == (1, 0))
+        #expect(MorphFade.opacities(frame: box, from: box, to: box, reduced: false, still: 1) == (0, 1))
+        #expect(MorphFade.opacities(frame: box, from: box, to: box, reduced: false, still: 1.1) == (0, 1))
+        var last = (outgoing: 1.0, incoming: 0.0)
+        for step in 0...20 {
+            let fade = MorphFade.opacities(frame: box, from: box, to: box, reduced: false, still: Double(step) / 20)
+            #expect(fade.outgoing <= last.outgoing && fade.incoming >= last.incoming)
+            last = fade
+        }
+        // A card that moves takes its progress from its edges, whatever it's given.
+        let wider = CGRect(x: 10, y: 10, width: 200, height: 40)
+        #expect(MorphFade.coverage(frame: box, from: box, to: wider, still: 1) == 0)
+    }
+
     @Test func aReducedMorphCrossFadesEvenly() {
         let from = CGRect(x: 120, y: 176, width: 60, height: 24)
         let to = CGRect(x: 0, y: 0, width: 300, height: 200)
@@ -231,5 +249,48 @@ struct PopupMorphTests {
         try await awaitCondition { closed.contains(secondCardID) && closed.contains(ObjectIdentifier(agenda)) }
         // A display link keeps its target until it's invalidated, so a released card shows its link was.
         try await awaitCondition { firstCard == nil && secondCard == nil }
+    }
+
+    /// Popups that open in the same box still cross-fade, though no edge of the card moves.
+    @Test(.enabled(if: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "A Mac with Reduce Motion on never morphs"))
+    func popupsInTheSameBoxStillCrossFade() async throws {
+        let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
+        {"widgets":[
+          {"id":"agenda","type":"text","text":"Agenda","position":"left","popup":{"style":{"width":300},"layout":{"type":"text","text":"Today"}}},
+          {"id":"clock","type":"text","text":"Clock","position":"right","popup":{"style":{"width":300},"layout":{"type":"text","text":"Noon"}}}]}
+        """#.utf8))
+        let springs = SpringClock(manual: true)
+        var presented: [PopupPanel] = []
+        let popup = WidgetPopup(present: { panel, _ in presented.append(panel) }, springClock: springs)
+        let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), popup: popup)
+        store.configuration = configuration
+        store.barPresentation.preparePresentations()
+        defer { store.stop() }
+        let bar = OffscreenBar(configuration: configuration,
+                               display: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil), width: 1000, sharedStore: store)
+        defer { bar.close() }
+        await bar.settle()
+        defer { popup.close() }
+        // Both open under the agenda, so the clock's popup takes the agenda's box.
+        let anchor = try #require(bar.anchors("agenda").first)
+        for widget in configuration.widgets {
+            popup.open(try #require(widget.popup), widget: widget, defaults: configuration.defaults, store: store, anchor: anchor, onHover: true)
+        }
+        try #require(presented.count == 2)
+        let (agenda, clock) = (presented[0], presented[1])
+        let widget = configuration.widgets[1]
+        let to = box(of: clock, style: try #require(widget.popup).baseStyle(widget: widget, defaults: configuration.defaults))
+        try #require(MorphFade.isStill(from: try #require(popup.morphCard).frame, to: to))
+
+        springs.advance(1.0 / 60)
+        #expect(popup.morphCard != nil)
+        #expect(agenda.contentView!.alphaValue > 0.5)
+        #expect(clock.contentView!.alphaValue < 0.5)
+        springs.advance(0.1)
+        #expect(agenda.contentView!.alphaValue < 0.5)
+        springs.advance(3)
+        #expect(popup.morphCard == nil)
+        #expect(!springs.isRunning)
+        #expect(clock.contentView?.alphaValue == 1)
     }
 }
