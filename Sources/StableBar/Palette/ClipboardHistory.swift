@@ -13,6 +13,8 @@ final class ClipboardHistory {
     @ObservationIgnored private var polling: Task<Void, Never>?
     @ObservationIgnored private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     @ObservationIgnored private var lastChange = -1
+    /// The apps in front since the clipboard was last checked, any of which may have made a change.
+    @ObservationIgnored private var inFront: Set<String> = []
     /// The change StableBar made itself by putting an entry back, which isn't a new copy.
     @ObservationIgnored private var ownChange: Int?
     /// Small copies of the images kept, by entry, for the palette's rows.
@@ -80,8 +82,9 @@ final class ClipboardHistory {
     }
 
     private func start() {
-        // The first check takes what's on the clipboard already.
-        lastChange = -1
+        // Who copied what's on the clipboard already can't be known, so only later copies are kept.
+        lastChange = NSPasteboard.general.changeCount
+        inFront = Set([NSWorkspace.shared.frontmostApplication?.bundleIdentifier].compactMap { $0 })
         polling = Task { [weak self] in
             while !Task.isCancelled {
                 self?.check()
@@ -95,6 +98,10 @@ final class ClipboardHistory {
                 .addObserver(forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main, using: forget)),
             (workspace, workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main, using: forget)),
             (workspace, workspace.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main, using: forget)),
+            (workspace, workspace.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { note in
+                let app = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+                MainActor.assumeIsolated { if let app { ClipboardHistory.shared.inFront.insert(app) } }
+            }),
         ]
     }
 
@@ -118,6 +125,9 @@ final class ClipboardHistory {
 
     private func check() {
         expire()
+        let front = NSWorkspace.shared.frontmostApplication
+        let others = inFront.subtracting([front?.bundleIdentifier].compactMap { $0 })
+        inFront = Set([front?.bundleIdentifier].compactMap { $0 })
         let pasteboard = NSPasteboard.general
         let change = pasteboard.changeCount
         guard change != lastChange else {
@@ -128,11 +138,10 @@ final class ClipboardHistory {
         }
         lastChange = change
         guard change != ownChange else { return }
-        let front = NSWorkspace.shared.frontmostApplication
         let access = Self.access
         // Nothing but the change count is touched while macOS would ask before each read.
         let types = access == .allowed ? pasteboard.types?.map(\.rawValue) ?? [] : []
-        perform(machine.handle(.changed(.init(types: types, app: front?.bundleIdentifier, appName: front?.localizedName,
+        perform(machine.handle(.changed(.init(types: types, app: front?.bundleIdentifier, appName: front?.localizedName, alsoInFront: others,
                                               secureInput: IsSecureEventInputEnabled(), access: access))))
     }
 

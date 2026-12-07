@@ -65,6 +65,17 @@ private func copy(_ text: String?, _ copy: History.Copy = .init(app: "com.apple.
     #expect(history.entries.map(\.text) == ["ghp_abcdefghijklmnopqrstuvwxyz0123456789"])
 }
 
+@Test func aCopyAnyIgnoredAppMayHaveMadeIsLeftOut() {
+    var history = watching(ClipboardHistoryConfiguration(enabled: true).ignoring(["com.tinyspeck.slackmacgap"]))
+    // Copied in an ignored app or a password manager, then Safari came to the front before the clipboard was checked.
+    #expect(copy("dm", .init(app: "com.apple.Safari", alsoInFront: ["com.tinyspeck.slackmacgap"]), into: &history).isEmpty)
+    #expect(copy("hunter2", .init(app: "com.apple.Safari", alsoInFront: ["com.bitwarden.desktop"]), into: &history).isEmpty)
+    #expect(history.entries.isEmpty)
+    // Neither app is left out, so it's kept, without saying which app made it.
+    copy("notes", .init(app: "com.apple.Safari", appName: "Safari", alsoInFront: ["com.apple.Notes"]), into: &history)
+    #expect(history.entries.map(\.text) == ["notes"] && history.entries[0].app == nil && history.entries[0].appName == nil)
+}
+
 @Test func theClipboardHistoryWaitsWhileMacOSAsksBeforeEachRead() {
     var history = watching()
     // macOS asks before each read: nothing is read, and the person is told once.

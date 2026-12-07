@@ -1,10 +1,10 @@
 import Foundation
 
 /// The clipboard history: the text and images copied lately, newest first, kept in memory only. It leaves out what
-/// password managers mark as secret, what's copied while macOS's secure input is on and what the ignored apps copy, and
-/// forgets everything when its owner clears it, such as when the screen locks. While macOS asks before each read, it
-/// reads nothing until StableBar may paste from other apps, then reads the copy it couldn't. Its owner, `ClipboardHistory`, watches the clipboard, reads
-/// a copy when told to and pastes the entry chosen.
+/// password managers mark as secret, what's copied while macOS's secure input is on and what the ignored apps may have
+/// copied, and forgets everything when its owner clears it, such as when the screen locks. While macOS asks before each
+/// read, it reads nothing until StableBar may paste from other apps, then reads the copy it couldn't. Its owner,
+/// `ClipboardHistory`, watches the clipboard, reads a copy when told to and pastes the entry chosen.
 struct ClipboardHistoryStateMachine: StateMachine, Equatable {
     enum Mode: Equatable, Sendable {
         case off
@@ -29,6 +29,9 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
         /// The bundle identifier and name of the app in front.
         var app: String?
         var appName: String?
+        /// The other apps in front since the clipboard was last checked, any of which may have made the copy instead,
+        /// since macOS doesn't say which did.
+        var alsoInFront: Set<String> = []
         var secureInput = false
         var access = Access.allowed
     }
@@ -149,8 +152,9 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
             }
             mode = .watching
             waiting = nil
+            let apps = copy.alsoInFront.union([copy.app].compactMap { $0 })
             guard !copy.secureInput, copy.types.allSatisfy({ !Self.secretTypes.contains($0) }),
-                  copy.app.map({ !Self.passwordManagers.contains($0) && !configuration.ignoreApps.contains($0) }) ?? true
+                  apps.isDisjoint(with: Self.passwordManagers), apps.isDisjoint(with: configuration.ignoreApps)
             else { return [] }
             pending = copy
             return [.read]
@@ -227,7 +231,9 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
 
     private mutating func keep(_ content: Content, from copy: Copy, at date: Date) {
         entries.removeAll { $0.content == content }
-        entries.insert(Entry(id: nextID, content: content, app: copy.app, appName: copy.appName, date: date), at: 0)
+        let known = copy.alsoInFront.isEmpty
+        entries.insert(Entry(id: nextID, content: content, app: known ? copy.app : nil, appName: known ? copy.appName : nil, date: date),
+                       at: 0)
         nextID += 1
         entries = Array(entries.prefix(configuration.limit))
     }
