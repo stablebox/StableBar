@@ -289,6 +289,12 @@ private func copyImage(_ image: ClipboardImage?, text: String? = nil, _ copy: Hi
     #expect(PaletteSources.clipboard(history, sharing: true).isEmpty)
     let commands = PaletteSources.clipboardCommands(history, sharing: true)
     #expect(commands.map(\.command.id) == ["stablebar:clipboard"] && commands[0].command.subtitle == nil)
+    // An open palette swaps only these, keeping the menus it read around them, so the command selected stays.
+    let menu = { (id: String) in PaletteEntry(command: PaletteCommand(id: id, title: id, kind: .menu)) {} }
+    let listed = [menu("menu:a")] + PaletteSources.clipboardCommands(history, sharing: false) + [menu("menu:b")]
+    #expect(PaletteSources.replacingClipboardCommands(in: listed, with: commands).map(\.command.id)
+        == ["menu:a", "stablebar:clipboard", "menu:b"])
+    #expect(PaletteSources.replacingClipboardCommands(in: [menu("menu:a")], with: commands).map(\.command.id) == ["menu:a"])
 }
 
 @MainActor @Test func returnPastesACopyAndRunsTheClipboardsOtherRows() {
