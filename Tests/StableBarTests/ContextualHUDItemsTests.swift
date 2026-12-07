@@ -108,3 +108,18 @@ import Testing
     // A quote or backslash in the script stays inside its AppleScript string.
     #expect(BrowserScripting.quoted(#"a "b" \c"#) == #""a \"b\" \\c""#)
 }
+
+// MARK: Meetings
+
+@MainActor @Test func theMeetingCountdownReadsTheCalendarsTheCalendarProvidersRead() throws {
+    func calendars(_ providers: String) throws -> [String] {
+        HUDMeeting.calendars(in: try JSONDecoder().decode(Configuration.self, from: Data("""
+        {"providers":\(providers),"widgets":[{"id":"clock","type":"text","text":"9:41","position":"right"}]}
+        """.utf8)))
+    }
+    #expect(try calendars("{}") == [])
+    #expect(try calendars(#"{"work":{"type":"calendar","calendars":["Work","Team"]},"home":{"type":"calendar","calendars":["Home"]}}"#)
+        == ["Home", "Team", "Work"])
+    // A provider that names no calendars reads them all.
+    #expect(try calendars(#"{"work":{"type":"calendar","calendars":["Work"]},"calendar":{"type":"calendar"}}"#) == [])
+}

@@ -41,6 +41,7 @@ final class ContextualHUD {
             settleTimer?.cancel()
             settleTimer = nil
         }
+        meeting.calendars = store?.configuration.map(HUDMeeting.calendars(in:)) ?? []
         perform(machine.handle(.configure(rules: configuration.allRules, settle: configuration.settle, active: active)))
     }
 
