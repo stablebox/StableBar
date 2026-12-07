@@ -210,55 +210,55 @@ struct PopupBlockView: View {
                 Button { context.runAction(.command(command), [:]) } label: {
                     boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
                 }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressButtonStyle(depth: 0.02))
                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             } else if let value = block.openField.flatMap({ fields[$0] }) ?? block.open {
                 Button { if let target = OpenTarget(value) { context.open(target) } } label: {
                     boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
                 }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressButtonStyle(depth: 0.02))
                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             } else if let pid = block.quitField.flatMap({ fields[$0] }).flatMap({ pid_t($0) }) {
                 Button { context.quit(pid) } label: {
                     boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
                 }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressButtonStyle(depth: 0.02))
                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             } else if let reference = block.openMenuBarItem {
                 Button { context.pressMenuBarItem(reference) } label: {
                     boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
                 }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressButtonStyle(depth: 0.02))
                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             } else if let id = block.selectInputSourceField.flatMap({ fields[$0] }) {
                 Button { context.selectInputSource(id) } label: {
                     boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
                 }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressButtonStyle(depth: 0.02))
                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             } else if let id = block.selectOutputDeviceField.flatMap({ fields[$0] }) {
                 Button { context.selectAudioDevice(id, false) } label: {
                     boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
                 }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressButtonStyle(depth: 0.02))
                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             } else if let id = block.selectInputDeviceField.flatMap({ fields[$0] }) {
                 Button { context.selectAudioDevice(id, true) } label: {
                     boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
                 }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressButtonStyle(depth: 0.02))
                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             } else if let command = block.nowPlayingCommand {
                 Button { context.runAction(.nowPlaying(command), [:]) } label: {
                     boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
                 }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressButtonStyle(depth: 0.02))
                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             } else if let view = block.view {
                 Button { context.openView(view) } label: {
                     boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
                 }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressButtonStyle(depth: 0.02))
                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             } else if block.keepsLineHeight {
                 boxed(ZStack {
@@ -443,7 +443,7 @@ struct PopupBlockView: View {
             Button { context.runAction(.command(command), [:]) } label: {
                 Text(title).frame(maxWidth: .infinity).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressButtonStyle())
             .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
         case let .slider(title, source, minimum, maximum, step, endStop, action):
             let value = context.values[source] ?? Double(fields[source] ?? "") ?? minimum
