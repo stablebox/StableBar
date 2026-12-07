@@ -101,8 +101,9 @@ enum PaletteRanking {
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
         return commands.lazy.filter { command in
             words.allSatisfy { word in
+                // NSString searches a long text, such as a whole copy, many times faster than String does.
                 command.title.range(of: word, options: options) != nil
-                    || command.keywords.contains { $0.range(of: word, options: options) != nil }
+                    || command.keywords.contains { ($0 as NSString).range(of: word, options: options).location != NSNotFound }
             }
         }
         .prefix(limit)

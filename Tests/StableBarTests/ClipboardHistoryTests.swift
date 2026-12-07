@@ -254,6 +254,14 @@ private func copyImage(_ image: ClipboardImage?, text: String? = nil, _ copy: Hi
     #expect(commands.map(\.command.id) == ["stablebar:clipboard"] && commands[0].command.subtitle == nil)
 }
 
+@MainActor @Test func theClipboardScopeSearchesTheWholeOfALongCopy() {
+    var machine = watching()
+    copy(String(repeating: "a", count: 40_000) + " Unique-Tail", into: &machine, at: .now)
+    copy("short", into: &machine, at: .now)
+    let commands = PaletteSources.clipboard(ClipboardHistory(machine: machine), sharing: false).map(\.command)
+    #expect(PaletteRanking.filter(commands, query: "unique-tail", limit: 10).map(\.command.id) == ["clipboard:1"])
+}
+
 @Test func thePaletteDecodesItsClipboardHistory() throws {
     let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
     {"commandPalette":{"clipboard":{"enabled":true,"hotkey":"cmd+shift+v","doublePress":"right opt","limit":100,"hours":8,

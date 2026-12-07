@@ -124,7 +124,7 @@ enum PaletteSources {
             let when = entry.date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated))
             let (title, details, keywords): (String, [String?], [String]) = switch entry.content {
             case let .text(text):
-                (ClipboardPreview.title(text), [entry.appName, when, ClipboardPreview.lines(text)], [String(text.prefix(20_000))])
+                (ClipboardPreview.title(text), [entry.appName, when, ClipboardPreview.lines(text)], [text])
             case let .image(image):
                 ("Image, \(image.width) × \(image.height)",
                  [entry.appName, when, (UTType(image.type)?.preferredFilenameExtension?.uppercased() ?? "Image") + ", "
