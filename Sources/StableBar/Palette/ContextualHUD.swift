@@ -307,15 +307,34 @@ struct ContextualHUDStripView: View {
 
     var body: some View {
         if let strip = hud.strip {
+            let shown = strip.items.filter(hud.shows)
             HStack(spacing: max(appearance.spacing, 3)) {
-                ForEach(Array(strip.items.filter(hud.shows).enumerated()), id: \.offset) { _, item in
-                    ContextualHUDButton(item: item, widget: widget, appearance: appearance)
+                ForEach(Shown.keyed(shown)) { shown in
+                    ContextualHUDButton(item: shown.item, widget: widget, appearance: appearance)
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
                 }
             }
+            // A branch, a CI run or a meeting that turns up or goes away moves the buttons beside it.
+            .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOutCubic(duration: 0.24), value: shown)
             .id(strip.id)
             .padding(padding)
             .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.94)))
             .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOutCubic(duration: 0.24), value: strip.id)
+        }
+    }
+
+    /// A button with an id that holds while the buttons beside it come and go; the same item twice gets one each.
+    struct Shown: Identifiable {
+        let id: String
+        let item: ContextualHUDItem
+
+        static func keyed(_ items: [ContextualHUDItem]) -> [Shown] {
+            var seen: [String: Int] = [:]
+            return items.map { item in
+                let key = String(describing: item)
+                seen[key, default: 0] += 1
+                return Shown(id: "\(key)#\(seen[key]!)", item: item)
+            }
         }
     }
 }
