@@ -200,6 +200,16 @@ private func steppedModel(_ clock: SpringClock) -> PhysicalStepModel {
     #expect(!clock.isRunning)
 }
 
+@Test func aLevelBarsFillEndsAtItsLevelOfTheLevelsItHasNow() {
+    let three = LevelBarFill(index: 1, count: 3, width: 300)
+    let four = LevelBarFill(index: 1, count: 4, width: 300)
+    #expect(three.end == 200 && four.end == 150)
+    #expect(four != three, "Another number of levels moves the edge")
+    #expect(!four.springs(from: three), "It jumps there, as for another width")
+    #expect(!LevelBarFill(index: 1, count: 3, width: 240).springs(from: three))
+    #expect(LevelBarFill(index: 2, count: 3, width: 300).springs(from: three), "Another level springs there")
+}
+
 @Test func underReducedMotionTheTickFadesInWholeInsteadOfDrawing() {
     let smooth = PhysicalCheckboxModel.look(on: 0.3, feel: .of(.smooth, reduceMotion: false))
     #expect(smooth.tick == 0.3 && smooth.fillScale < 1)

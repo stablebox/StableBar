@@ -492,6 +492,18 @@ private struct ChooserRow<Label: View>: View {
     }
 }
 
+/// Where a level bar's fill ends: after level `index` of `count` in a bar `width` wide.
+struct LevelBarFill: Equatable {
+    var index: Int
+    var count: Int
+    var width: Double
+
+    var end: Double { width / Double(max(count, 1)) * Double(index + 1) }
+
+    /// Whether the edge springs here from `old`, for another level; for other levels or another width it jumps.
+    func springs(from old: LevelBarFill) -> Bool { old != self && old.count == count && old.width == width }
+}
+
 /// Levels side by side in a bar that fills up to the chosen one, its edge springing to each level. Click or drag along
 /// it to choose; the pointer previews the level under it.
 private struct LevelBar: View {
@@ -502,12 +514,6 @@ private struct LevelBar: View {
     @State private var dragged: Int?
     @State private var hovered: Int?
     @State private var edge = Spring(0, role: .lead, epsilon: 0.05)
-
-    /// Where the filled part ends, and the width it was measured at.
-    private struct Fill: Equatable {
-        var index: Int
-        var width: Double
-    }
 
     var body: some View {
         let index = dragged ?? levels.firstIndex { $0["value"] == chosen } ?? 0
@@ -538,13 +544,12 @@ private struct LevelBar: View {
             .onContinuousHover { phase in
                 if case let .active(point) = phase { hovered = position(point.x) } else { hovered = nil }
             }
-            .onChange(of: Fill(index: index, width: proxy.size.width), initial: true) { old, new in
-                let end = frame(new.index, width: new.width).maxX
-                if old == new || old.width != new.width {
-                    edge.jump(end)
-                } else {
+            .onChange(of: LevelBarFill(index: index, count: levels.count, width: proxy.size.width), initial: true) { old, new in
+                if new.springs(from: old) {
                     edge.role = new.index > old.index ? .lead : .trail
-                    edge.to(end)
+                    edge.to(new.end)
+                } else {
+                    edge.jump(new.end)
                 }
             }
         }
