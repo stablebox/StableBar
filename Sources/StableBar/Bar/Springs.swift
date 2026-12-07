@@ -204,7 +204,8 @@ final class SpringClock: NSObject {
                 v += (-p.stiffness * (x - spring.target) - p.damping * v) * h
                 x += v * h
             }
-            if abs(x - spring.target) < spring.epsilon, abs(v) < spring.epsilon * 10 {
+            // A value that isn't finite never comes within epsilon, so it would keep the clock running.
+            if !x.isFinite || !v.isFinite || abs(x - spring.target) < spring.epsilon && abs(v) < spring.epsilon * 10 {
                 x = spring.target
                 v = 0
                 springs[id] = nil
@@ -248,7 +249,10 @@ final class Spring {
 
     var isMoving: Bool { clock.isActive(self) }
 
+    /// A target or speed that isn't finite is ignored.
     func to(_ target: Double, velocity: Double? = nil) {
+        guard target.isFinite else { return }
+        let velocity = velocity.flatMap { $0.isFinite ? $0 : nil }
         if clock.feel.reduced, !fades {
             jump(target)
             onSettle?()
@@ -260,6 +264,7 @@ final class Spring {
     }
 
     func jump(_ value: Double) {
+        guard value.isFinite else { return }
         self.value = value
         target = value
         velocity = 0
@@ -268,6 +273,7 @@ final class Spring {
     }
 
     func kick(_ velocity: Double) {
+        guard velocity.isFinite else { return }
         self.velocity += velocity
         clock.add(self)
     }

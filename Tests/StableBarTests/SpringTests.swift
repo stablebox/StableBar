@@ -69,6 +69,22 @@ struct SpringTests {
         #expect(spring.value == 10 && !clock.isRunning)
     }
 
+    @Test func aValueThatIsNotFiniteNeverKeepsTheClockRunning() {
+        let clock = SpringClock(manual: true)
+        let spring = Spring(5, clock: clock)
+        for bad in [Double.nan, .infinity, -.infinity] {
+            spring.to(bad)
+            spring.jump(bad)
+            spring.kick(bad)
+            #expect(spring.value == 5 && spring.velocity == 0)
+            #expect(!clock.isRunning)
+        }
+        spring.to(10, velocity: .nan)
+        clock.advance(2)
+        #expect(spring.value == 10 && spring.velocity == 0)
+        #expect(!clock.isRunning)
+    }
+
     @Test func onSettleRunsOnceAfterTheLastStep() {
         let clock = SpringClock(manual: true)
         let spring = Spring(0, clock: clock)

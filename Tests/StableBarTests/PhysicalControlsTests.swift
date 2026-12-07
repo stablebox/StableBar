@@ -43,6 +43,17 @@ private let segments = SegmentGeometry(frames: (0..<3).map { CGRect(x: Double($0
     #expect(segments.pill(from: 1, to: 1, progress: 1, trail: 1) == segments.frames[1])
 }
 
+@Test func aPillOverSegmentsWhoseMiddlesCoincideStaysFinite() {
+    let stacked = SegmentGeometry(frames: [CGRect(x: 0, y: 0, width: 60, height: 24), CGRect(x: 0, y: 0, width: 60, height: 24)])
+    for center in [-20.0, 30, 80] {
+        let pill = stacked.pill(centeredAt: center)
+        let edges = [pill.minX, pill.minY, pill.width, pill.height]
+        #expect(edges.allSatisfy { $0.isFinite })
+    }
+    let unlaid = SegmentGeometry(frames: [.zero, .zero, .zero])
+    #expect(unlaid.pill(centeredAt: 0) == .zero)
+}
+
 @Test func thePillTrailsWithItsBackEdgeWhenGoingBackward() {
     let pill = segments.pill(from: 2, to: 0, progress: 0.5, trail: 0.2)
     #expect(pill.minX < segments.frames[1].midX)

@@ -75,7 +75,9 @@ struct SegmentGeometry: Equatable {
         let held = min(max(center, low), high)
         var rect = first
         if frames.count > 1, let i = (0..<(frames.count - 1)).first(where: { held <= frames[$0 + 1].midX }) {
-            let fraction = (held - frames[i].midX) / (frames[i + 1].midX - frames[i].midX)
+            let span = frames[i + 1].midX - frames[i].midX
+            // Segments whose middles coincide, as before they're laid out, leave nothing to divide.
+            let fraction = span > 0 ? min(max((held - frames[i].midX) / span, 0), 1) : 0
             rect = pill(from: i, to: i + 1, progress: fraction, trail: fraction)
         } else {
             rect = last
