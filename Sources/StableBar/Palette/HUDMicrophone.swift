@@ -86,10 +86,15 @@ final class HUDMicrophone {
     private nonisolated static func tap() -> AVAudioNodeTapBlock {
         { buffer, _ in
             guard let channels = buffer.floatChannelData, buffer.frameLength > 0 else { return }
-            var sum: Float = 0
-            let samples = channels[0]
-            for index in 0..<Int(buffer.frameLength) { sum += samples[index] * samples[index] }
-            let rms = (sum / Float(buffer.frameLength)).squareRoot()
+            let frames = Int(buffer.frameLength)
+            // The loudest channel, since a multichannel interface may carry the voice on any one of them.
+            var rms: Float = 0
+            for channel in 0..<Int(buffer.format.channelCount) {
+                let samples = channels[channel]
+                var sum: Float = 0
+                for index in 0..<frames { sum += samples[index] * samples[index] }
+                rms = max(rms, (sum / Float(frames)).squareRoot())
+            }
             let decibels = 20 * log10(max(Double(rms), 1e-6))
             let level = min(max((decibels + 50) / 50, 0), 1)
             DispatchQueue.main.async { MainActor.assumeIsolated { ContextualHUD.shared.microphoneLevel.heard(level) } }
