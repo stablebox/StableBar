@@ -305,7 +305,12 @@ private struct PhysicalPress: ViewModifier {
                     }
                 }
                 .onEnded { drag in finish(drag.location, cancelled: false) })
-            .onChange(of: active) { _, on in if !on { finish(last, cancelled: true) } }
+            // Whether `onEnded` ran before this change is up to SwiftUI, so decide on the next turn: a press still down
+            // by then was cancelled.
+            .onChange(of: active) { _, on in
+                guard !on else { return }
+                Task { @MainActor in finish(last, cancelled: true) }
+            }
     }
 
     private func finish(_ point: CGPoint, cancelled: Bool) {
@@ -620,16 +625,8 @@ struct PhysicalSegmented: View {
                 return .handled
             }
             .onChange(of: index) { _, i in if i != model.selected { model.select(i) } }
-            .accessibilityElement(children: .ignore)
+            .accessibilityElement(children: .contain)
             .accessibilityLabel(title)
-            .accessibilityValue(options.indices.contains(index) ? options[index].title : "")
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: choose(index + 1)
-                case .decrement: choose(index - 1)
-                @unknown default: break
-                }
-            }
     }
 
     private func labels(_ color: Color, measuring: Bool) -> some View {
@@ -646,6 +643,10 @@ struct PhysicalSegmented: View {
                         frames[i] = frame
                         if frames.count == options.count { model.measured(SegmentGeometry(frames: options.indices.compactMap { frames[$0] })) }
                     }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(option.title)
+                    .accessibilityAddTraits(i == index ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { choose(i) }
             }
         }
         .allowsHitTesting(false)

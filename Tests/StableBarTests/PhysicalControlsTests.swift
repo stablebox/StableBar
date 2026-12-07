@@ -104,3 +104,102 @@ private func steppedModel(_ clock: SpringClock) -> PhysicalStepModel {
     #expect(model.on.value == 1 && model.press.value == 0)
     #expect(!clock.isRunning)
 }
+
+@MainActor
+private func segmentModel(_ clock: SpringClock, selected: Int = 0) -> PhysicalSegmentModel {
+    let model = PhysicalSegmentModel(selected: selected, clock: clock)
+    model.measured(segments)
+    return model
+}
+
+@MainActor @Test func clickingAnotherSegmentSelectsItAndThePillSettlesOnIt() {
+    let clock = SpringClock(manual: true)
+    let model = segmentModel(clock)
+    model.begin(150)
+    #expect(model.end() == 2)
+    #expect(model.selected == 2)
+    clock.advance(3)
+    #expect(model.pill == segments.frames[2])
+    #expect(!clock.isRunning)
+}
+
+@MainActor @Test func draggingThePillAcrossSegmentsSelectsTheOneUnderThePointerOnRelease() {
+    let clock = SpringClock(manual: true)
+    let model = segmentModel(clock)
+    model.begin(30)
+    for x in stride(from: 40.0, through: 100, by: 10) {
+        clock.advance(0.1)
+        model.move(x)
+    }
+    #expect(model.dragging)
+    #expect(model.pill?.midX == 100)
+    #expect(model.end() == 1)
+    clock.advance(3)
+    #expect(model.selected == 1)
+    #expect(model.pill == segments.frames[1])
+}
+
+@MainActor @Test func aMoveOfThreePointsOrLessIsAClick() {
+    let clock = SpringClock(manual: true)
+    let model = segmentModel(clock, selected: 1)
+    model.begin(90)
+    model.move(93)
+    #expect(!model.dragging)
+    model.move(94)
+    #expect(model.dragging)
+    model.cancel()
+
+    model.begin(150)
+    model.move(152)
+    #expect(!model.dragging)
+    #expect(model.end() == 2)
+}
+
+@MainActor @Test func draggingPastEitherEndStretchesThePillOnlyALittleAndItSettlesBack() {
+    let clock = SpringClock(manual: true)
+    let model = segmentModel(clock)
+    model.begin(30)
+    model.move(-300)
+    let low = model.pill!
+    #expect(low.minX < segments.frames[0].minX)
+    #expect(low.minX >= segments.frames[0].minX - SegmentGeometry.overdragLimit)
+    #expect(model.end() == 0)
+    clock.advance(3)
+    #expect(model.pill == segments.frames[0])
+
+    let high = segments.pill(centeredAt: 1000)
+    #expect(high.maxX > segments.frames[2].maxX)
+    #expect(high.maxX <= segments.frames[2].maxX + SegmentGeometry.overdragLimit)
+}
+
+@MainActor @Test func cancellingADragSendsThePillBackWithoutChangingTheSelection() {
+    let clock = SpringClock(manual: true)
+    let model = segmentModel(clock)
+    model.begin(30)
+    model.move(100)
+    #expect(model.pill?.midX == 100)
+    model.cancel()
+    clock.advance(3)
+    #expect(model.selected == 0)
+    #expect(model.pill == segments.frames[0])
+    #expect(!clock.isRunning)
+}
+
+@MainActor @Test func placingTheKnobAtWhereAFlickIsHeadedLeavesTheFlickAlone() {
+    let clock = SpringClock(manual: true)
+    let model = steppedModel(clock)
+    model.drag(x: track.x(of: 2))
+    clock.advance(0.3)
+    for step in 0...6 {
+        model.drag(x: track.x(of: 2) + Double(step) * 12)
+        clock.advance(0.016)
+    }
+    let landed = model.release()
+    let rest = track.x(of: landed)
+    let velocity = model.motion.spring.velocity
+    model.place(rest)
+    #expect(model.motion.spring.target == rest)
+    #expect(model.motion.spring.velocity == velocity)
+    clock.advance(3)
+    #expect(model.knobX == rest)
+}
