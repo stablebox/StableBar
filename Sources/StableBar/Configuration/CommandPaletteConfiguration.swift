@@ -33,7 +33,7 @@ struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
         if let text = try values.decodeIfPresent(String.self, forKey: .doublePress) {
             guard let key = DoublePressKey(text) else {
                 throw DecodingError.dataCorruptedError(forKey: .doublePress, in: values,
-                    debugDescription: "doublePress is a modifier key, cmd, opt, ctrl, shift or fn, with left or right before it for one side, such as right cmd.")
+                    debugDescription: "doublePress is a modifier key, cmd, opt, ctrl, shift or fn, with left or right before any but fn for one side, such as right cmd.")
             }
             doublePress = key
         }

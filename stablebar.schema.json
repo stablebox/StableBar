@@ -2916,7 +2916,7 @@
         },
         "doublePress": {
           "$ref": "#/definitions/string",
-          "description": "A modifier key pressed twice on its own that opens the palette too: cmd, opt, ctrl, shift or fn, with left or right before it for one side, such as right cmd. Needs Accessibility access."
+          "description": "A modifier key pressed twice on its own that opens the palette too: cmd, opt, ctrl, shift or fn, with left or right before any but fn for one side, such as right cmd. Needs Accessibility access."
         },
         "sources": {
           "type": "array",
