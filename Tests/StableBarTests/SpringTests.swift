@@ -4,6 +4,14 @@ import Testing
 
 @MainActor
 struct SpringTests {
+    @Test func smoothAndSnappyRollChangedDigits() {
+        #expect(BarMotion.smooth.transition == .numeric)
+        #expect(BarMotion.snappy.transition == .numeric)
+        #expect(BarMotion.bouncy.transition == .roll)
+        #expect(BarMotion.subtle.transition == WidgetTransition.none)
+        #expect(BarMotion.none.transition == WidgetTransition.none)
+    }
+
     @Test func springSettlesOnItsTarget() {
         let clock = SpringClock(manual: true)
         let spring = Spring(0, clock: clock)

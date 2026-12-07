@@ -104,7 +104,7 @@ enum BarMotion: String, Decodable, CaseIterable, Sendable {
     var transition: WidgetTransition {
         switch self {
         case .none, .subtle: .none
-        case .smooth, .snappy: .fade
+        case .smooth, .snappy: .numeric
         case .bouncy: .roll
         }
     }
