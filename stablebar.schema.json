@@ -2996,6 +2996,10 @@
         "id",
         "items"
       ],
+      "anyOf": [
+        { "required": ["apps"], "properties": { "apps": { "minItems": 1 } } },
+        { "required": ["categories"], "properties": { "categories": { "minItems": 1 } } }
+      ],
       "description": "A strip for apps by bundle identifier, with * at the end for any that begins so, or by App Store category, such as developer-tools.",
       "properties": {
         "id": {
@@ -3043,6 +3047,10 @@
       "additionalProperties": false,
       "required": [
         "title"
+      ],
+      "oneOf": [
+        { "required": ["command"] },
+        { "required": ["menu"] }
       ],
       "description": "A button of your own: it runs command, or presses menu, a menu item of the app in front such as File › Export….",
       "properties": {
