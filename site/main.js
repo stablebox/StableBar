@@ -308,36 +308,45 @@ document.addEventListener("keydown", e => {
 
 /* Workspaces: the focus highlight slides to the one you click, as on the real bar.
    The postcard's large widget is the same four workspaces, and the drawing's beach huts follow. */
-const ind = bar.querySelector(".ind");
-/* The highlight's edges are two springs: the one heading toward the new workspace leads, the other trails, so it stretches */
-const indEdges = SP && (() => {
-  const owner = { render() {
-    ind.style.setProperty("--x", `${left.value}px`);
-    ind.style.setProperty("--w", `${Math.max(0, right.value - left.value)}px`);
-  } };
+/* A highlight whose edges are two springs: the one heading toward the new workspace leads, the other trails, so it stretches */
+function wsHighlight(scope, ind) {
+  const draw = (x, w) => { ind.style.setProperty("--x", `${x}px`); ind.style.setProperty("--w", `${Math.max(0, w)}px`); };
+  if (!SP) return () => { const on = scope.querySelector(".wsi.on"); draw(on.offsetLeft, on.offsetWidth); };
+  const owner = { render() { draw(left.value, right.value - left.value); } };
   const left = new SP.Spring(owner, 0, "snap", 0.05), right = new SP.Spring(owner, 0, "snap", 0.05);
-  return { left, right, placed: false };
-})();
+  let placed = false;
+  return animate => {
+    const on = scope.querySelector(".wsi.on"), l = on.offsetLeft, r = l + on.offsetWidth;
+    if (!placed || !(animate || left.moving || right.moving)) {
+      placed = true;
+      left.jump(l);
+      right.jump(r);
+      return;
+    }
+    if (l !== left.target) {
+      left.role = l > left.target ? "trail" : "lead";
+      right.role = l > left.target ? "lead" : "trail";
+    }
+    left.to(l);
+    right.to(r);
+  };
+}
+const slideBar = wsHighlight(bar, bar.querySelector(".ind"));
+/* The postcard's widget fills its focused workspace from CSS; with the springs it gets a sliding highlight too */
+const card = document.querySelector(".ws-big");
+let slideCard = () => {};
+if (SP && card) {
+  const ind = document.createElement("span");
+  ind.className = "ind";
+  ind.setAttribute("aria-hidden", "true");
+  card.prepend(ind);
+  slideCard = wsHighlight(card, ind);
+  // its workspaces change width when the icons hide on a narrow screen and when the font loads
+  new ResizeObserver(() => slideCard()).observe(card);
+}
 function slide(animate = false) {
-  const on = bar.querySelector(".wsi.on");
-  if (!indEdges) {
-    ind.style.setProperty("--x", `${on.offsetLeft}px`);
-    ind.style.setProperty("--w", `${on.offsetWidth}px`);
-    return;
-  }
-  const { left, right } = indEdges, l = on.offsetLeft, r = l + on.offsetWidth;
-  if (!indEdges.placed || !(animate || left.moving || right.moving)) {
-    indEdges.placed = true;
-    left.jump(l);
-    right.jump(r);
-    return;
-  }
-  if (l !== left.target) {
-    left.role = l > left.target ? "trail" : "lead";
-    right.role = l > left.target ? "lead" : "trail";
-  }
-  left.to(l);
-  right.to(r);
+  slideBar(animate);
+  slideCard(animate);
 }
 function focusWorkspace(n) {
   for (const e of document.querySelectorAll(".wsi[data-ws]")) {

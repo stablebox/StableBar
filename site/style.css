@@ -866,6 +866,10 @@ h3 { font: 800 22px/1.2 var(--display); font-variation-settings: "INFM" 70, "BNC
   color: var(--fg); font: var(--bar-font); -webkit-font-smoothing: auto;
 }
 .ws-big .wsi { height: 26px; }
+/* the springs' sliding highlight, drawn behind the workspaces in place of each one's own fill */
+.ws-big { position: relative; }
+.ws-big .ind { top: 4px; height: 26px; }
+.springs .ws-big .wsi.on { background: none; }
 .pc-foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 20px; margin-top: 18px !important; }
 .note .pc-foot .cap { margin-top: 0; }
 
