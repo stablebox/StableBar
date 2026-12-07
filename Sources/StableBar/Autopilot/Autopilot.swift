@@ -171,9 +171,9 @@ final class Autopilot {
         defer { isPerforming = wasPerforming }
         for effect in effects {
             switch effect {
-            case let .apply(actuator, value, captures, previous):
+            case let .apply(actuator, value, captures, previous, takesOver):
                 if captures { _ = machine.handle(.captured(actuator, current(actuator))) }
-                apply(actuator, value, snapshot: machine.snapshots[actuator], previous: previous)
+                apply(actuator, value, snapshot: machine.snapshots[actuator], previous: previous, takesOver: takesOver)
             case let .restore(actuator, snapshot, applied):
                 restore(actuator, snapshot: snapshot, applied: applied)
             case .setProfiles:
@@ -234,11 +234,16 @@ final class Autopilot {
         }
     }
 
-    private func apply(_ actuator: AutopilotActuator, _ value: AutopilotValue, snapshot: AutopilotValue?, previous: AutopilotValue?) {
-        // On a reflex-to-reflex handoff, respect manual user adjustments made since `previous`.
+    private func apply(_ actuator: AutopilotActuator, _ value: AutopilotValue, snapshot: AutopilotValue?, previous: AutopilotValue?,
+                       takesOver: Bool) {
+        // On a handoff to a reflex that was running, respect manual user adjustments made since `previous`; one that
+        // just started takes the value, and the person's comes back once no reflex asks for it.
         if let previous, userChanged(actuator, since: previous) {
-            _ = machine.handle(.yielded(actuator))
-            return
+            guard takesOver else {
+                _ = machine.handle(.yielded(actuator))
+                return
+            }
+            _ = machine.handle(.captured(actuator, current(actuator)))
         }
         let changes = snapshot == nil
         switch (actuator, value) {

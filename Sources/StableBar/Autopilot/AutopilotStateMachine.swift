@@ -73,7 +73,9 @@ struct AutopilotStateMachine: StateMachine, Equatable {
     enum Effect: Equatable, Sendable {
         /// Sets the actuator, after reading how it is now and sending `captured` when `captures`. When handing off from
         /// another reflex, `previous` is the value the previous reflex applied so the owner can detect manual changes.
-        case apply(AutopilotActuator, AutopilotValue, captures: Bool, previous: AutopilotValue? = nil)
+        /// With `takesOver`, the reflex that claims it just started: it sets its value over the person's, which it notes
+        /// to put back, instead of yielding to it.
+        case apply(AutopilotActuator, AutopilotValue, captures: Bool, previous: AutopilotValue? = nil, takesOver: Bool = false)
         /// Puts the actuator back as `snapshot` says, unless it's no longer as `applied` left it.
         case restore(AutopilotActuator, snapshot: AutopilotValue?, applied: AutopilotValue)
         /// The profiles the running reflexes use, which the bar applies on top of those whose conditions match.
@@ -210,7 +212,8 @@ struct AutopilotStateMachine: StateMachine, Equatable {
         effects += stopped.compactMap { reflex in reflex.actions.revertCommand.map { .revert($0, reflex: reflex.id) } }
         for (actuator, value) in wanted.sorted(by: { $0.key < $1.key }) where applied[actuator] != value && !yielded.contains(actuator) {
             let previous = applied[actuator]
-            effects.append(.apply(actuator, value, captures: previous == nil, previous: previous))
+            let takesOver = previous != nil && started.contains { $0.id == owners[actuator] }
+            effects.append(.apply(actuator, value, captures: previous == nil, previous: previous, takesOver: takesOver))
             applied[actuator] = value
         }
         let profiles = ordered.compactMap(\.actions.profile).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }

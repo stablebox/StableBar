@@ -59,7 +59,8 @@ private func decode(_ json: String) throws -> AutopilotConfiguration {
     _ = autopilot.handle(.captured(.audioOutput, .text("42")))
     var both = inCall
     both.onBattery = true
-    #expect(autopilot.handle(.factsChanged(both)).first == .apply(.audioOutput, .text("Headset"), captures: false, previous: .text("Speakers")))
+    #expect(autopilot.handle(.factsChanged(both)).first
+        == .apply(.audioOutput, .text("Headset"), captures: false, previous: .text("Speakers"), takesOver: true))
     #expect(autopilot.runningIDs == ["high", "low"])
     #expect(autopilot.handle(.factsChanged(battery)).first == .apply(.audioOutput, .text("Speakers"), captures: false, previous: .text("Headset")))
     #expect(autopilot.handle(.factsChanged(idle)).first == .restore(.audioOutput, snapshot: .text("42"), applied: .text("Speakers")))
@@ -444,13 +445,29 @@ private func decode(_ json: String) throws -> AutopilotConfiguration {
     #expect(autopilot.handle(.factsChanged(idle)).first == .restore(.pauseMedia, snapshot: .text("com.apple.Music"), applied: .on))
 }
 
+@Test func aReflexThatStartsTakesAValueThePersonChangedAndPutsTheirsBack() {
+    let low = reflex("low", priority: 10, when: AutopilotTriggers(onBattery: true), actions: AutopilotActions(brightness: 0.3))
+    let high = reflex("high", priority: 20, when: AutopilotTriggers(screenSharing: true), actions: AutopilotActions(brightness: 0.9))
+    var autopilot = machine([low, high])
+    _ = autopilot.handle(.factsChanged(AutopilotFacts(onBattery: true)))
+    _ = autopilot.handle(.captured(.brightness, .number(1)))
+    // The person sets 0.6 while low runs, then high starts: it takes the value instead of yielding.
+    #expect(autopilot.handle(.factsChanged(AutopilotFacts(screenSharing: true, onBattery: true))).first
+        == .apply(.brightness, .number(0.9), captures: false, previous: .number(0.3), takesOver: true))
+    _ = autopilot.handle(.captured(.brightness, .number(0.6)))
+    // Low takes over again once high stops, as a handoff that yields to a change the person makes meanwhile.
+    #expect(autopilot.handle(.factsChanged(AutopilotFacts(onBattery: true))).first
+        == .apply(.brightness, .number(0.3), captures: false, previous: .number(0.9)))
+    #expect(autopilot.handle(.factsChanged(idle)).first == .restore(.brightness, snapshot: .number(0.6), applied: .number(0.3)))
+}
+
 @Test func aValueThePersonChangedStaysTheirsUntilNoReflexAsksForIt() {
     let low = reflex("low", priority: 10, when: AutopilotTriggers(onBattery: true), actions: AutopilotActions(brightness: 0.4))
     let high = reflex("high", priority: 20, when: AutopilotTriggers(screenSharing: true), actions: AutopilotActions(brightness: 0.8))
     var autopilot = machine([low, high])
     let touchesBrightness = { (effect: AutopilotStateMachine.Effect) in
         switch effect {
-        case .apply(.brightness, _, _, _), .restore(.brightness, _, _): true
+        case .apply(.brightness, _, _, _, _), .restore(.brightness, _, _): true
         default: false
         }
     }
