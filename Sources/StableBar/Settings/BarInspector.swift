@@ -652,7 +652,9 @@ struct BarInspector: View {
                     }
                     ForEach([("Width", \DockedAppSettings.width), ("Height", \DockedAppSettings.height)], id: \.0) { title, path in
                         let value = Binding(get: { settings[keyPath: path] ?? 0 }, set: { size in
-                            change(settings.app, typing: true) { $0[keyPath: path] = size < 200 ? nil : size.rounded() }
+                            change(settings.app, typing: true) {
+                                $0[keyPath: path] = DockedAppSettings.size(size, after: $0[keyPath: path])
+                            }
                         })
                         NumberDraft(value: value) { value in
                             SettingRow(title: title, hint: "0 uses the default size") {

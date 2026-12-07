@@ -225,6 +225,14 @@ private func docked(_ apps: String) throws -> Configuration {
     #expect(base.profiles.first?.configuration.widgetOverrides["dock"]?.apps.map(\.app) == ["com.apple.Terminal", "com.apple.Maps"])
 }
 
+@Test func aSizeStepInSettingsCrossesTheGapBetweenTheDefaultAnd200() {
+    #expect(DockedAppSettings.size(50, after: nil) == 200)
+    #expect(DockedAppSettings.size(150, after: 200) == nil)
+    #expect(DockedAppSettings.size(0, after: 900) == nil)
+    #expect(DockedAppSettings.size(250.4, after: 200) == 250)
+    #expect(DockedAppSettings.size(850, after: 900) == 850)
+}
+
 /// A size typed into Settings is saved at once without taking the keyboard from its field; other edits still end editing.
 @MainActor @Test func aSizeTypedInSettingsIsSavedAtOnceAndKeepsTheField() throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
