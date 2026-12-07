@@ -258,15 +258,28 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
     #expect(!clock.isRunning)
 }
 
-@Test @MainActor func afterATransitionEveryDragEventStillJumpsToThePointer() {
+@Test @MainActor func aDetentCaptureKeepsGlidingWhileThePointerMoves() {
     let clock = SpringClock(manual: true)
     let model = FilledSliderModel(clock: clock)
     model.place(164)
     model.drag(x: 144, target: 164, transition: false)
     clock.advance(0.5)
-    model.drag(x: 150, target: 170, transition: true)
+    model.drag(x: 150, target: 200, transition: true)
     clock.advance(0.02)
-    #expect(model.fill.isMoving)
+    model.drag(x: 155, target: 200, transition: false)
+    #expect(model.fill.value < 200 && model.fill.isMoving, "The next event doesn't cut the glide short")
+    clock.advance(1)
+    #expect(model.fill.value == 200)
+}
+
+@Test @MainActor func onceTheTransitionSettlesDragEventsJumpToThePointer() {
+    let clock = SpringClock(manual: true)
+    let model = FilledSliderModel(clock: clock)
+    model.place(164)
+    model.drag(x: 144, target: 164, transition: false)
+    clock.advance(0.5)
+    model.drag(x: 150, target: 200, transition: true)
+    clock.advance(1)
     model.drag(x: 250, target: 270, transition: false)
-    #expect(model.fill.value == 270, "A fast drag doesn't lag behind the pointer")
+    #expect(model.fill.value == 270, "Ordinary dragging doesn't lag")
 }

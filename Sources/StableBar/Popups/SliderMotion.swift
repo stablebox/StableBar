@@ -12,6 +12,8 @@ final class SliderMotion {
     @ObservationIgnored private(set) var pointerX = 0.0
     @ObservationIgnored private var placed = false
     @ObservationIgnored private var rest = 0.0
+    /// Set from a transition until the spring settles: drag events retarget it instead of jumping to the pointer.
+    @ObservationIgnored private var gliding = false
     @ObservationIgnored private var pointer: PointerVelocity
     @ObservationIgnored private let clock: SpringClock
     @ObservationIgnored private var idle: Int?
@@ -41,7 +43,7 @@ final class SliderMotion {
     }
 
     /// A drag event: `target` is where the thing belongs for this pointer. It jumps there, unless this is the first
-    /// event, which glides to a click, or a `transition` such as reaching the end stop.
+    /// event, which glides to a click, or a `transition` such as reaching the end stop, which glides until it settles.
     func drag(x: Double, target: Double, transition: Bool) {
         let starting = !dragging
         if starting {
@@ -52,8 +54,9 @@ final class SliderMotion {
             pointer.push(x)
         }
         pointerX = x
-        if starting || transition {
-            spring.role = .snap
+        if starting || transition || gliding {
+            gliding = true
+            spring.role = .quick
             spring.to(target)
         } else {
             spring.jump(target)
@@ -104,6 +107,7 @@ final class SliderMotion {
     }
 
     private func settle() {
+        gliding = false
         guard !dragging else { return }
         wall = nil
         if squash.value != 0 { squash.jump(0) }
