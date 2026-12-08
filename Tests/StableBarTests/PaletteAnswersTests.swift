@@ -189,7 +189,7 @@ func shortcutsNormalize(query: String, expected: String) {
     #expect(PaletteShortcutQuery(query)?.text == expected, "\(query)")
 }
 
-@Test(arguments: ["command", "option", "shift", "cmd", "⌘", "⌘⇧", "cmd shift", "k", "save", "cmd save", "cmd k j", "shift tabs", "f", "f21", "fn"])
+@Test(arguments: ["command", "option", "shift", "cmd", "⌘", "⌘⇧", "cmd shift", "k", "save", "cmd save", "cmd k j", "shift tabs", "f", "f21", "fn", "enter", "return", "space"])
 func ordinaryWordsAreNoShortcut(query: String) {
     #expect(PaletteShortcutQuery(query) == nil, "\(query)")
 }

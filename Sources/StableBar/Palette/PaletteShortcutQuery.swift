@@ -27,7 +27,8 @@ struct PaletteShortcutQuery: Equatable, Sendable {
     ]
 
     /// The shortcut `text` names: modifiers and then one key, or a function key on its own, such as F5; nil for anything
-    /// else, such as a letter or a lone modifier word like "command" or "shift".
+    /// else, such as a letter, a lone modifier word like "command", or a key's name like "enter", which titles such as
+    /// Enter Full Screen use.
     init?(_ text: String) {
         // Modifier symbols stand apart from what follows them, so ⌘⇧K reads as ⌘ ⇧ K.
         var spaced = ""

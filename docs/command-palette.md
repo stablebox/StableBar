@@ -28,7 +28,7 @@ Type a sum, a conversion, a number in another base or a color, and the palette w
 - **Bases**: `0xff`, `0b1010` or `0o755` shows the number in decimal with its other bases below, and `255 in hex`, `bin`, `oct` or `dec` converts a whole number, up to 64 bits.
 - **Colors**: `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb(255, 136, 0)` or `hsl(32, 100%, 50%)` shows the color as a swatch with its hex, RGB, HSL and OKLCH notations; add `in hex`, `in rgb`, `in hsl` or `in oklch` to choose the one copied.
 
-Type a keyboard shortcut to find the command it runs: `⌘⇧K`, `cmd shift k`, `cmd+shift+k` or `opt+cmd+e`, in any order, lists the commands with that shortcut first, and so does a function key on its own, such as `f5`. `enter` finds shortcuts with Return or keypad Enter. A modifier's name on its own, such as `command` or `shift`, is still a search.
+Type a keyboard shortcut to find the command it runs: `⌘⇧K`, `cmd shift k`, `cmd+shift+k` or `opt+cmd+e`, in any order, lists the commands with that shortcut first, and so does a function key on its own, such as `f5`. `cmd enter` finds both ⌘↩ and ⌘⌤, keypad Enter. A modifier's or a key's name on its own, such as `command`, `shift` or `enter`, is still a search, so `enter` finds **Enter Full Screen**.
 
 ### Clipboard history
 
