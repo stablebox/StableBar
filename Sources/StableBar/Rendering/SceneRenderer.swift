@@ -497,7 +497,8 @@ enum SceneRenderer {
                                shortcut: command.shortcut, symbol: command.symbol, isEnabled: command.enabled)
             }, query: sample.query)
             try await OffscreenSnapshot.write(CommandPaletteView(palette: palette, focusOnAppear: false).padding(24).background { backdrop(wallpaper, dark: dark) },
-                                              size: NSSize(width: CommandPalettePanel.size.width + 48, height: CommandPalettePanel.size.height + 48),
+                                              size: NSSize(width: CGFloat(scene.width ?? CommandPalettePanel.size.width + 48),
+                                                           height: CGFloat(scene.height ?? CommandPalettePanel.size.height + 48)),
                                               dark: dark, to: url)
         case .setup:
             try await drawSetup(scene.setup ?? SceneFile.Setup(), move: scene.applicationMove, store: store, macOSVersion: macOSVersion,
