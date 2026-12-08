@@ -74,13 +74,15 @@ enum PaletteColors {
 
     private static func hex(_ digits: String) -> PaletteAnswer.Swatch? {
         // Four digits would be #rgba, left out so an issue number such as #1040 stays a search.
-        guard [3, 6, 8].contains(digits.count), digits.allSatisfy(\.isHexDigit) else { return nil }
+        // isHexDigit takes fullwidth forms too, such as ｆ, which UInt8(_:radix:) doesn't read.
+        guard [3, 6, 8].contains(digits.count), digits.allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
         let full = digits.count == 3 ? digits.map { "\($0)\($0)" }.joined() : digits
         var values: [Double] = []
         var index = full.startIndex
         while index < full.endIndex {
             let next = full.index(index, offsetBy: 2)
-            values.append(Double(UInt8(full[index..<next], radix: 16)!) / 255)
+            guard let byte = UInt8(full[index..<next], radix: 16) else { return nil }
+            values.append(Double(byte) / 255)
             index = next
         }
         return PaletteAnswer.Swatch(red: values[0], green: values[1], blue: values[2], alpha: values.count == 4 ? values[3] : 1)

@@ -136,7 +136,8 @@ final class ClipboardHistory {
         let change = pasteboard.changeCount
         guard change != lastChange else {
             if machine.mode == .needsAccess, Self.access == .allowed {
-                perform(machine.handle(.allowed(pasteboard.types?.map(\.rawValue) ?? [])))
+                // StableBar's own copy, such as a palette answer, may have taken the place of the copy that waited.
+                perform(machine.handle(.allowed(change == ownChange ? nil : pasteboard.types?.map(\.rawValue) ?? [])))
             }
             return
         }

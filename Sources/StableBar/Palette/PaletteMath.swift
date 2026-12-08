@@ -81,7 +81,7 @@ enum PaletteMath {
            let radix = ["x": 16, "b": 2, "o": 8][characters[start + 1].lowercased()] {
             var end = start + 2
             var digits = ""
-            while end < characters.count, characters[end].isHexDigit || characters[end] == "_" {
+            while end < characters.count, characters[end].isASCII && characters[end].isHexDigit || characters[end] == "_" {
                 if characters[end] != "_" { digits.append(characters[end]) }
                 end += 1
             }

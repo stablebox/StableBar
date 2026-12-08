@@ -62,7 +62,8 @@ enum PaletteNumberFormat {
     static func string(_ value: Double, significant: Int = 12) -> String {
         guard value.isFinite else { return value.isNaN ? "NaN" : value < 0 ? "-∞" : "∞" }
         if value == 0 { return "0" }
-        if value.rounded() == value, abs(value) < 1e15 { return String(Int64(value)) }
+        // A Double holds every whole number up to 2^53 exactly; past it, the last digits would be noise.
+        if value.rounded() == value, abs(value) <= 9_007_199_254_740_992 { return String(Int64(value)) }
         let magnitude = abs(value)
         if magnitude >= 1e15 || magnitude < 1e-6 {
             let text = String(format: "%.\(max(significant - 1, 0))e", locale: Locale(identifier: "en_US_POSIX"), value).lowercased()

@@ -16,6 +16,9 @@ private func value(_ query: String, ans: Double? = nil) -> String? {
     ("floor(2.7)", "2"), ("ceil(2.1)", "3"), ("sin(0)", "0"), ("cos(0)", "1"), ("tan(0)", "0"), ("ln(e)", "1"),
     ("log(1000)", "3"), ("sqrt(16)^2", "16"), ("1.5e3 + 1", "1501"), ("1_000 * 2", "2000"), ("1 000 000 / 4", "250000"),
     ("0.1 + 0.2", "0.3"), ("1 / 3", "0.333333333333"), ("2.50 * 2", "5"), ("0xff + 1", "256"),
+    ("2^50", "1125899906842624"), ("10^15 + 1", "1000000000000001"), ("2^53", "9007199254740992"),
+    // A percent sign before a sign is a percentage, as in 240 + 15% - 10; parentheses make it a remainder.
+    ("240 + 15% - 10", "266"), ("10 % (-3)", "1"),
 ] as [(String, String)])
 func mathEvaluates(query: String, expected: String) {
     #expect(value(query) == expected, "\(query)")
@@ -36,7 +39,7 @@ func aPercentageOfANumber(query: String) {
 @Test(arguments: [
     "42", "-5", "3.14", "(42)", "50%", "150%", "pi", "e", "ans", "", "  ", "1 +", "* 2", "(1 + 2", "1 + 2)", "sqrt(", "sqrt", "2 3",
     "1 / 0", "5 % 0", "sqrt(-1)", "ln(0)", "10 ^ 400", "192.168.1.1", "1.2.3", "export", "log out", "save as",
-    "2024", "x", "cmd shift k", "e mail", "#1040", "1e300 * 1e10", "0x1_",
+    "2024", "x", "cmd shift k", "e mail", "#1040", "1e300 * 1e10", "0x1_", "0xｆｆ + 1",
 ])
 func notAnExpression(query: String) {
     #expect(PaletteAnswers.evaluate(query) == nil, "\(query)")
@@ -67,6 +70,8 @@ func notAnExpression(query: String) {
     #expect(PaletteNumberFormat.string(-0.0) == "0")
     #expect(PaletteNumberFormat.string(0.1 + 0.2) == "0.3")
     #expect(PaletteNumberFormat.string(1e20) == "1e20")
+    #expect(PaletteNumberFormat.string(9_007_199_254_740_992) == "9007199254740992")
+    #expect(PaletteNumberFormat.string(1e17) == "1e17")
     #expect(PaletteNumberFormat.string(1.5e-9) == "1.5e-9")
     #expect(PaletteNumberFormat.string(-2.25) == "-2.25")
     #expect(PaletteNumberFormat.string(123_456_789) == "123456789")
@@ -155,9 +160,11 @@ func colorsConvert(query: String, expected: String) {
     #expect(value(query) == expected, "\(query)")
 }
 
-@Test(arguments: ["#ff88", "#ggg", "#12345", "rgb(256, 0, 0)", "rgb(1, 2)", "hsl(30, 100, 50)", "hsl(1deg2, 100%, 50%)", "#ff8800 in cmyk", "#", "rgb("])
+@Test(arguments: ["#ff88", "#ggg", "#12345", "rgb(256, 0, 0)", "rgb(1, 2)", "hsl(30, 100, 50)", "hsl(1deg2, 100%, 50%)", "#ff8800 in cmyk", "#", "rgb(",
+                  "#ｆｆｆ", "#ＦＦ８８００"])
 func malformedColorsAreNoAnswer(query: String) {
-    #expect(PaletteColors.parse(query) == nil || PaletteAnswers.evaluate(query) == nil, "\(query)")
+    #expect(PaletteColors.parse(query) == nil, "\(query)")
+    #expect(PaletteAnswers.evaluate(query) == nil, "\(query)")
 }
 
 @Test func okLCHMatchesTheReferenceValues() {
