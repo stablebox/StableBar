@@ -81,7 +81,9 @@ final class CommandPalette {
             return
         }
         if activation == nil {
-            noteFront(NSWorkspace.shared.frontmostApplication)
+            let previous = Self.previousApp(front: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                                            windowOwners: Self.windowOwners())
+            lastApp = previous.flatMap(NSRunningApplication.init(processIdentifier:))
             activation = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
                                                                            object: nil, queue: .main) { note in
                 let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
@@ -121,6 +123,21 @@ final class CommandPalette {
     private func noteFront(_ app: NSRunningApplication?) {
         guard let app, app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
         lastApp = app
+    }
+
+    /// The app whose menus the palette lists from StableBar's own windows, when it starts following the app in front:
+    /// the app in front, or while StableBar is, such as after turning the palette on in Settings, the owner of the
+    /// frontmost window that isn't StableBar's. `windowOwners` lists the owners of the windows on screen, front first.
+    static func previousApp(front: pid_t?, windowOwners: @autoclosure () -> [pid_t],
+                            ours: pid_t = ProcessInfo.processInfo.processIdentifier) -> pid_t? {
+        guard front == ours else { return front }
+        return windowOwners().first { $0 != ours }
+    }
+
+    /// The owners of the ordinary windows on screen, front first.
+    private static func windowOwners() -> [pid_t] {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return windows.filter { $0[kCGWindowLayer as String] as? Int == 0 }.compactMap { $0[kCGWindowOwnerPID as String] as? pid_t }
     }
 
     /// Adds commands from elsewhere in StableBar, such as Autopilot's reflexes, read each time the palette opens.

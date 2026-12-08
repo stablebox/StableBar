@@ -606,6 +606,13 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
     #expect(!palette.isEnabled && !hud.shows(.builtIn(.palette)))
 }
 
+@MainActor @Test func turnedOnFromStableBarThePaletteListsTheMenusOfTheAppBehindIt() {
+    #expect(CommandPalette.previousApp(front: 7, windowOwners: [1, 9], ours: 1) == 7)
+    #expect(CommandPalette.previousApp(front: 1, windowOwners: [1, 1, 9, 7], ours: 1) == 9)
+    #expect(CommandPalette.previousApp(front: 1, windowOwners: [1], ours: 1) == nil)
+    #expect(CommandPalette.previousApp(front: nil, windowOwners: [9], ours: 1) == nil)
+}
+
 @MainActor @Test func theCommandLineCantOpenAPaletteThatsOff() throws {
     let fixture = try ThemeGalleryFixture(#"{"widgets":[]}"#)
     defer { fixture.close() }
