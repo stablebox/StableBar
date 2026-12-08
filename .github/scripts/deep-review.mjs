@@ -248,10 +248,18 @@ async function maybeLabelPullRequest({ github, owner, repo, pr, now, core }) {
     isBotAuthor ? Promise.resolve([]) : listReviewThreads(github, owner, repo, pr.number),
   ]);
   if (!isReadyForDeepReview({ checkRuns, reviewThreads, isBotAuthor, now })) return false;
+  if (!await isStillAt(github, owner, repo, pr)) return false;
 
   core.info(`Adding deep-review label to #${pr.number}.`);
   await github.rest.issues.addLabels({ owner, repo, issue_number: pr.number, labels: ["deep-review"] });
   return true;
+}
+
+// The checks were read for the head the pull request had when it was listed. After a push, the
+// label would start a review of a head whose Test hasn't passed; the next run decides that one.
+async function isStillAt(github, owner, repo, pr) {
+  const { data } = await github.rest.pulls.get({ owner, repo, pull_number: pr.number });
+  return data.state === "open" && !data.draft && data.head.sha === pr.head.sha;
 }
 
 async function isPullRequestReady({ github, owner, repo, pr, checkRuns, now }) {
@@ -316,6 +324,7 @@ async function maybeFollowUpPullRequest({ github, owner, repo, pr, checkRuns, no
   })) return false;
 
   if (!await isPullRequestReady({ github, owner, repo, pr, checkRuns, now })) return false;
+  if (!await isStillAt(github, owner, repo, pr)) return false;
 
   core.info(`Triggering follow-up CodeRabbit review on #${pr.number}.`);
   await toggleDeepReviewLabel(github, owner, repo, pr.number);
@@ -381,6 +390,7 @@ export async function sweepOpenPullRequests({ github, owner, repo, now = Date.no
     if ((triggered.get(author) ?? 0) >= MAX_TRIGGERS_PER_AUTHOR) continue;
     // The notice can be from an earlier head: CodeRabbit doesn't retry on a push by itself.
     if (!await isPullRequestReady({ github, owner, repo, pr, checkRuns, now })) continue;
+    if (!await isStillAt(github, owner, repo, pr)) continue;
 
     triggered.set(author, (triggered.get(author) ?? 0) + 1);
     retried++;

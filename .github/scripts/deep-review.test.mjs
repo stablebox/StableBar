@@ -281,7 +281,7 @@ test("a merge from the base branch counts only the pull request's own commits to
 
 function mockGitHub({
   pulls, filesByPr = {}, commentsByPr = {}, checksBySha = {}, threadsByPr = {}, reviewsByPr = {}, compareByBasehead = {},
-  filesBySha = {},
+  filesBySha = {}, currentByPr = {},
 }) {
   const actions = [];
   const commitsRead = [];
@@ -289,6 +289,8 @@ function mockGitHub({
     rest: {
       pulls: {
         list: Symbol("pulls.list"), listFiles: Symbol("pulls.listFiles"), listReviews: Symbol("pulls.listReviews"),
+        get: async ({ pull_number }) =>
+          ({ data: currentByPr[pull_number] ?? { state: "open", ...pulls.find((pr) => pr.number === pull_number) } }),
       },
       checks: { listForRef: Symbol("checks.listForRef") },
       repos: {
@@ -434,12 +436,21 @@ test("sweepOpenPullRequests caps retries, follow-ups and new labels at two per a
       { number: 23, draft: false, head: { sha: "s23" }, labels: [], user: { login: "bob", type: "User" } },
       // Carol's notice expired, but it's from an earlier head and Test failed on the current one.
       { number: 30, draft: false, head: { sha: "s30" }, labels: [{ name: "deep-review" }], user: { login: "carol", type: "User" } },
+      // Dave's PR got a push after the sweep listed it, and Erin's was closed.
+      { number: 40, draft: false, head: { sha: "s40" }, labels: [], user: { login: "dave", type: "User" } },
+      { number: 50, draft: false, head: { sha: "s50" }, labels: [], user: { login: "erin", type: "User" } },
     ],
+    currentByPr: {
+      40: { state: "open", draft: false, head: { sha: "s40-pushed" } },
+      50: { state: "closed", draft: false, head: { sha: "s50" } },
+    },
     filesByPr: {
       11: [file("Sources/StableBar/System/PrivateAPI.swift", 5)],
       21: [file("Sources/StableBar/Docking/DockedApps.swift", 600)],
       22: [file("Sources/StableBar/Docking/DockedApps.swift", 600)],
       23: [file("Sources/StableBar/System/PrivateAPI.swift", 5)],
+      40: [file("Sources/StableBar/System/PrivateAPI.swift", 5)],
+      50: [file("Sources/StableBar/System/PrivateAPI.swift", 5)],
     },
     reviewsByPr: {
       21: [{ user: { login: "coderabbitai[bot]" }, commit_id: "s21-gone", submitted_at: "2026-12-08T11:00:00Z" }],
@@ -465,7 +476,7 @@ test("sweepOpenPullRequests caps retries, follow-ups and new labels at two per a
     },
     checksBySha: {
       s10: readyChecks, s11: readyChecks, s20: readyChecks, s21: readyChecks, s22: readyChecks, s23: readyChecks,
-      s30: [{ ...readyChecks[0], conclusion: "failure" }, readyChecks[1]],
+      s30: [{ ...readyChecks[0], conclusion: "failure" }, readyChecks[1]], s40: readyChecks, s50: readyChecks,
     },
   });
 
