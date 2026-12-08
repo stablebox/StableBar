@@ -8,6 +8,12 @@ import SwiftUI
 @MainActor
 final class PanelMotion {
     private var generation = 0
+    /// How long showing and hiding fade, without moving, while Reduce Motion is on; 0 shows and hides at once.
+    private let reducedMotionFade: Double
+
+    init(reducedMotionFade: Double = 0) {
+        self.reducedMotionFade = reducedMotionFade
+    }
 
     /// Slides `panel` into `targetFrame` from `travel` points away (positive moves downward into place, negative moves
     /// upward) while fading its alpha in.
@@ -15,7 +21,9 @@ final class PanelMotion {
               makeKey: Bool = false) {
         generation += 1
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if reduceMotion || duration <= 0 {
+        let travel = reduceMotion ? 0 : travel
+        let duration = reduceMotion ? reducedMotionFade : duration
+        if duration <= 0 {
             panel.setFrame(targetFrame, display: true)
             panel.alphaValue = 1
             if makeKey { panel.makeKeyAndOrderFront(nil) } else { panel.orderFrontRegardless() }
@@ -57,12 +65,14 @@ final class PanelMotion {
         generation += 1
         let token = generation
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let travel = reduceMotion ? 0 : travel
+        let duration = reduceMotion ? reducedMotionFade : duration
         guard panel.isVisible else {
             panel.orderOut(nil)
             completion?(true)
             return
         }
-        if reduceMotion || duration <= 0 {
+        if duration <= 0 {
             panel.alphaValue = 0
             panel.orderOut(nil)
             completion?(true)

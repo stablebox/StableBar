@@ -27,13 +27,15 @@ final class DropZone {
     @ObservationIgnored private var shelf: DropShelfPanel?
     @ObservationIgnored private var edgeTab: DropShelfEdgeTabPanel?
     @ObservationIgnored private let overlayMotion = PanelMotion()
-    @ObservationIgnored private let shelfMotion = PanelMotion()
-    @ObservationIgnored private let edgeTabMotion = PanelMotion()
+    @ObservationIgnored private let shelfMotion = PanelMotion(reducedMotionFade: 0.12)
+    @ObservationIgnored private let edgeTabMotion = PanelMotion(reducedMotionFade: 0.12)
     @ObservationIgnored private var overlayAtBottom = false
     @ObservationIgnored private var edgeTabAtBottom = false
     /// Horizontal screen coordinate of the most recent drop overlay or edge tab, so the shelf stays aligned with it.
     @ObservationIgnored private var lastDropX: CGFloat?
     @ObservationIgnored private weak var bar: NSWindow?
+    /// The bar the finished drop landed on; a later drag may have moved `bar` to another display meanwhile.
+    @ObservationIgnored private weak var droppedOnBar: NSWindow?
     @ObservationIgnored private weak var shelfAnchor: NSView?
     @ObservationIgnored private var graceTimer: Task<Void, Never>?
     @ObservationIgnored private var outsideClicks: [Any] = []
@@ -42,12 +44,11 @@ final class DropZone {
         watchShelfStore()
     }
 
-    func configure(_ configuration: DropZoneConfiguration, hasShelfWidget: Bool? = nil) {
+    func configure(_ configuration: DropZoneConfiguration) {
         self.configuration = configuration
         watchShelfStore()
-        let widgetPresent = hasShelfWidget ?? hasShelfWidgetOnScreen(bar?.screen)
         perform(machine.handle(.configure(overlay: configuration.enabled)))
-        perform(machine.handle(.shelfWidgetChanged(widgetPresent)))
+        perform(machine.handle(.shelfWidgetChanged(hasShelfWidgetOnScreen(edgeTabScreen))))
         perform(machine.handle(.shelfItemsChanged(!DropShelfStore.shared.items.isEmpty)))
         if machine.edgeTabOut { showEdgeTab() }
     }
@@ -94,15 +95,23 @@ final class DropZone {
         if machine.mode == .shelfOpen { resizeShelfIfNeeded() }
     }
 
+    /// Whether the bar on `screen` shows a Shelf widget, judged as the bar judges it, with its display rules.
     private func hasShelfWidgetOnScreen(_ screen: NSScreen?) -> Bool {
-        guard let configuration = store?.configuration else { return false }
-        if let screen {
-            let display = BarDisplay(screen: screen)
-            return configuration.onScreen(ScreenKind(display)).widgets.contains {
-                $0.enabled && $0.content == .dropShelf && $0.display.includes(display, activeID: display.id)
-            }
+        guard let store, let configuration = store.configuration else { return false }
+        guard let screen else { return configuration.widgets.contains { $0.enabled && $0.content == .dropShelf } }
+        let display = BarDisplay(screen: screen)
+        return configuration.onScreen(ScreenKind(display)).widgets.contains {
+            $0.enabled && $0.content == .dropShelf && !store.barEditing.visibility(of: $0, on: display).reasons.contains(.display)
         }
-        return configuration.widgets.contains { $0.enabled && $0.content == .dropShelf }
+    }
+
+    /// The screen the edge tab shows on: the bar's last drag, else the one under the pointer.
+    private var edgeTabScreen: NSScreen? {
+        guard NSApp != nil else { return nil }
+        let mouse = NSEvent.mouseLocation
+        return (bar?.isVisible == true ? bar?.screen : nil)
+            ?? NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
+            ?? NSScreen.main
     }
 
     // MARK: Drags
@@ -172,6 +181,8 @@ final class DropZone {
         guard !DropShelfStore.shared.isMasked else { return false }
         let payload = Self.payload(from: info.draggingPasteboard)
         guard !payload.isEmpty else { return false }
+        // The drag may have armed the zone on its way past the bar; disarm it so the shelf can open after the add.
+        perform(machine.handle(.dragEnded))
         if let edgeTab { lastDropX = edgeTab.frame.midX }
         let bar = bar
         Task { [weak self] in
@@ -243,10 +254,11 @@ final class DropZone {
                 Task { [weak self] in
                     let opensShelf = await self?.run(slot, target: target, payload: payload, bar: bar) ?? false
                     guard let self else { return }
+                    droppedOnBar = bar
                     perform(machine.handle(opensShelf ? .shelfDropFinished : .processingFinished))
                 }
-            case .showShelf: showShelf(morphFromOverlay: false)
-            case .morphOverlayToShelf: showShelf(morphFromOverlay: true)
+            case .showShelf: showShelf(drop: nil)
+            case let .showDroppedShelf(fromOverlay): showShelf(drop: (droppedOnBar, fromOverlay))
             case .hideShelf: hideShelf()
             case .showEdgeTab: showEdgeTab()
             case .hideEdgeTab: hideEdgeTab()
@@ -348,8 +360,11 @@ final class DropZone {
         overlayMotion.show(overlay, frame: frame, travel: atBottom ? -10 : 10, duration: 0.2)
     }
 
-    private func showShelf(morphFromOverlay: Bool) {
+    /// Opens the shelf under its widget, or, for a finished `drop`, where the drop landed: out of the overlay, or under
+    /// the Shelf pill or pointer on the bar dropped on.
+    private func showShelf(drop: (bar: NSWindow?, fromOverlay: Bool)?) {
         guard NSApp != nil, !NSScreen.screens.isEmpty else { return }
+        let morphFromOverlay = drop?.fromOverlay == true
         if morphFromOverlay, let overlay {
             lastDropX = overlay.frame.midX
             overlayMotion.hide(overlay, travel: 0, duration: 0.14)
@@ -358,11 +373,15 @@ final class DropZone {
         self.shelf = shelf
         let size = DropShelfPanel.size(itemCount: DropShelfStore.shared.items.count)
         let mouse = NSEvent.mouseLocation
-        let widgetAnchor = !morphFromOverlay && machine.hasShelfWidget && shelfAnchor?.window?.isVisible == true ? shelfAnchor : nil
+        let dropBar = drop.map { $0.bar?.isVisible == true ? $0.bar : nil } ?? (bar?.isVisible == true ? bar : nil)
+        let visibleAnchor = machine.hasShelfWidget && shelfAnchor?.window?.isVisible == true ? shelfAnchor : nil
+        let widgetAnchor: NSView? = switch drop {
+        case nil: visibleAnchor
+        case let drop?: !drop.fromOverlay && visibleAnchor?.window === dropBar ? visibleAnchor : nil
+        }
         let anchorWindow = widgetAnchor?.window
-        let dropBar = bar?.isVisible == true ? bar : nil
         let screen = anchorWindow?.screen
-            ?? (morphFromOverlay ? dropBar?.screen : nil)
+            ?? (drop != nil ? dropBar?.screen : nil)
             ?? edgeTab?.screen
             ?? NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
             ?? dropBar?.screen
@@ -376,7 +395,7 @@ final class DropZone {
         let barFrame = barWindow?.frame
         let atBottom = (barFrame?.midY ?? anchor?.midY).map { $0 < screen.frame.midY } ?? false
         shelfAtBottom = atBottom
-        let midX = anchor?.midX ?? lastDropX ?? mouse.x
+        let midX = anchor?.midX ?? (drop == nil || morphFromOverlay ? lastDropX : nil) ?? mouse.x
         let x = min(max(midX - size.width / 2, screen.visibleFrame.minX + 8), screen.visibleFrame.maxX - size.width - 8)
         let rawY: CGFloat = if atBottom {
             (anchor?.maxY ?? barFrame?.maxY ?? screen.visibleFrame.minY) + 6
@@ -424,10 +443,8 @@ final class DropZone {
     }
 
     private func showEdgeTab() {
-        guard NSApp != nil, !NSScreen.screens.isEmpty else { return }
-        let mouse = NSEvent.mouseLocation
+        guard NSApp != nil, !NSScreen.screens.isEmpty, let screen = edgeTabScreen else { return }
         let dropBar = bar?.isVisible == true ? bar : nil
-        guard let screen = dropBar?.screen ?? NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main else { return }
         let display = BarDisplay(screen: screen)
         let barWindow = (dropBar?.screen === screen ? dropBar : nil) ?? store?.barPanel(display.id)
         let barSettings = store?.configuration?.onScreen(ScreenKind(display)).bar

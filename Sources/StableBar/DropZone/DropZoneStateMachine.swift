@@ -59,8 +59,8 @@ struct DropZoneStateMachine: StateMachine, Equatable {
         case startGraceTimer(seconds: Double, Int)
         case run(DropSlot)
         case showShelf
-        /// Transitions directly from the drop overlay into the open shelf right where the drop landed.
-        case morphOverlayToShelf
+        /// Opens the shelf where a drop landed: out of the overlay when it showed, otherwise at the bar dropped on.
+        case showDroppedShelf(fromOverlay: Bool)
         case hideShelf
         case showEdgeTab
         case hideEdgeTab
@@ -176,7 +176,7 @@ struct DropZoneStateMachine: StateMachine, Equatable {
             overlayOut = false
             mode = .shelfOpen
             pressedOutsideAt = nil
-            return [hadOverlay ? .morphOverlayToShelf : .showShelf]
+            return [.showDroppedShelf(fromOverlay: hadOverlay)]
         case .openShelf:
             guard mode == .idle else { return [] }
             mode = .shelfOpen

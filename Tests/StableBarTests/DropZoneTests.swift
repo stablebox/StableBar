@@ -176,7 +176,7 @@ private func armed(overlay: Bool = true) -> DropZoneStateMachine {
     _ = zone.handle(.dragMoved(shelf))
     #expect(zone.handle(.dropped(shelf)) == [.run(shelf)])
     #expect(zone.handle(.shelfItemsChanged(true)).isEmpty)
-    #expect(zone.handle(.shelfDropFinished) == [.morphOverlayToShelf])
+    #expect(zone.handle(.shelfDropFinished) == [.showDroppedShelf(fromOverlay: true)])
     #expect(zone.mode == .shelfOpen && !zone.edgeTabOut)
 
     // Clicking outside tucks the shelf into the bar-edge tab while items remain.
@@ -202,13 +202,23 @@ private func armed(overlay: Bool = true) -> DropZoneStateMachine {
     #expect(!zone.edgeTabOut)
 }
 
+@Test func aDropOnTheEdgeTabAfterCrossingTheBarStillOpensTheShelf() {
+    // The drag armed the zone on its way to the tab; the tab's drop ends it before adding, as DropZone does.
+    var zone = armed()
+    _ = zone.handle(.dragExited)
+    #expect(zone.handle(.dragEnded) == [.hideOverlay])
+    _ = zone.handle(.shelfItemsChanged(true))
+    #expect(zone.handle(.openShelf) == [.showShelf, .hideEdgeTab])
+    #expect(zone.mode == .shelfOpen)
+}
+
 @Test func aShelfWidgetSuppressesTheEdgeTabAndRemovingItBringsItBack() {
     var zone = armed(overlay: false)
     _ = zone.handle(.shelfWidgetChanged(true))
     _ = zone.handle(.dragMoved(shelf))
     _ = zone.handle(.dropped(shelf))
     _ = zone.handle(.shelfItemsChanged(true))
-    #expect(zone.handle(.shelfDropFinished) == [.showShelf])
+    #expect(zone.handle(.shelfDropFinished) == [.showDroppedShelf(fromOverlay: false)])
     #expect(zone.handle(.closeShelf) == [.hideShelf])
     #expect(!zone.edgeTabOut)
 
