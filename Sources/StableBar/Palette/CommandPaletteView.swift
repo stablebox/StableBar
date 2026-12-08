@@ -95,6 +95,7 @@ struct CommandPaletteView: View {
         .frame(width: insetsForMotion ? PaletteCardLayout.panelSize.width : PaletteCardLayout.width,
                height: insetsForMotion ? PaletteCardLayout.panelSize.height : PaletteCardLayout.maxHeight, alignment: .top)
         .onAppear { if focusOnAppear { focused = true } }
+        .onChange(of: palette.mode) { _, _ in palette.followTheme() }
         .onChange(of: machine.mode) { _, mode in
             if mode == .open {
                 focused = true

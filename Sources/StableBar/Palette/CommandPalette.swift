@@ -81,11 +81,14 @@ final class CommandPalette {
         followFrontApp(configuration.enabled)
     }
 
+    /// The bar's mode on the palette's screen, whose `mode` states restyle it; the panel follows it while open.
+    var mode: ModePresentation { store?.barPresentation.modePresentation(on: lookScreen) ?? ModePresentation() }
+
     /// Wears the bar theme's popup style on `screen`, or on the screen it last opened on.
-    private func followTheme(on screen: NSScreen? = nil) {
+    func followTheme(on screen: NSScreen? = nil) {
         if let screen { lookScreen = ScreenKind(BarDisplay(screen: screen)) }
-        look = PaletteLook(store?.configuration, on: lookScreen,
-                           mode: store?.barPresentation.modePresentation(on: lookScreen) ?? ModePresentation())
+        guard store != nil else { return }
+        look = PaletteLook(store?.configuration, on: lookScreen, mode: mode)
         panel?.appearance = look.windowAppearance
     }
 
