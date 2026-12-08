@@ -268,9 +268,10 @@ final class CommandPalette {
 
     private func publish(_ entries: [PaletteEntry], finished: Bool) {
         // The history's commands as they are now, since a load still reading menus took them when it started; StableBar's
-        // own commands, which they belong to, list them.
-        let lists = machine.scope == .everything && configuration.sources.contains(.stableBar) && store != nil
-        let entries = lists ? PaletteSources.replacingClipboardCommands(in: entries, with: PaletteSources.clipboardCommands()) : entries
+        // own commands, which they belong to, list them, and none are left once those aren't listed.
+        let lists = configuration.sources.contains(.stableBar) && store != nil
+        let entries = machine.scope == .everything
+            ? PaletteSources.replacingClipboardCommands(in: entries, with: lists ? PaletteSources.clipboardCommands() : []) : entries
         // Only everything is kept, which holds no copy: the clipboard scope's rows carry whole copies, which go when cleared.
         published = machine.scope == .everything ? entries : []
         var seen = Set<String>()

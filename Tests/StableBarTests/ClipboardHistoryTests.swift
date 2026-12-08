@@ -294,6 +294,8 @@ private func copyImage(_ image: ClipboardImage?, text: String? = nil, _ copy: Hi
     let listed = [menu("menu:a")] + PaletteSources.clipboardCommands(history, sharing: false) + [menu("menu:b")]
     #expect(PaletteSources.replacingClipboardCommands(in: listed, with: commands).map(\.command.id)
         == ["menu:a", "stablebar:clipboard", "menu:b"])
+    // Without StableBar's own commands listed, none are left.
+    #expect(PaletteSources.replacingClipboardCommands(in: listed, with: []).map(\.command.id) == ["menu:a", "menu:b"])
     // Turned off and on again while the palette is open, they come back after the rest.
     #expect(PaletteSources.replacingClipboardCommands(in: [menu("menu:a")], with: commands).map(\.command.id)
         == ["menu:a", "stablebar:clipboard"])
