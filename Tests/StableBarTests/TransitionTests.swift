@@ -197,5 +197,6 @@ private struct Probe: View {
 }
 
 @Test func theBarMeasuresWidgetsInTheMeasuringCopy() {
-    #expect(String(reflecting: PlacedUnits.Body.self).contains("MeasuringCopy"))
+    #expect(String(reflecting: PlacedUnits.Body.self).contains("BarMeasuringOverlay"))
+    #expect(String(reflecting: BarMeasuringOverlay.Body.self).contains("MeasuringCopy"))
 }

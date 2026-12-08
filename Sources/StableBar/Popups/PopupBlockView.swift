@@ -288,7 +288,7 @@ struct PopupBlockView: View {
             .offset(x: box.offsetX ?? 0, y: box.offsetY ?? 0)
             .opacity(box.opacity ?? 1)
             .modifier(OptionalBlockHover(enabled: context.tracksHover && !measuring) { pointerInside = $0 })
-            .modifier(OptionalBlockAnimation(animation: reduceMotion || measuring ? nil : block.animation, box: box, hovered: hovered))
+            .modifier(OptionalBlockAnimation(enabled: !measuring, animation: reduceMotion ? nil : block.animation, box: box, hovered: hovered))
             .frame(maxWidth: block.fitsWidth && context.fillsWidth ? .infinity : nil, alignment: alignment)
     }
 
@@ -722,18 +722,20 @@ private struct OptionalBlockHover: ViewModifier {
     }
 }
 
-/// Attaches block style and hover animation modifiers only when the block actually configures an animation.
+/// The block's own animation for its style and hover; without one, `nil` keeps the widget's style animation off the
+/// block. The measuring copy draws nothing, so it skips both.
 private struct OptionalBlockAnimation: ViewModifier {
+    let enabled: Bool
     let animation: WidgetAnimation?
     let box: WidgetStyle
     let hovered: Bool
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if let animation {
+        if enabled {
             content
-                .animation(animation.value, value: box)
-                .animation(animation.value, value: hovered)
+                .animation(animation?.value, value: box)
+                .animation(animation?.value, value: hovered)
         } else {
             content
         }

@@ -114,7 +114,7 @@ final class DockedApps {
     private struct AppMetadataCache: @unchecked Sendable {
         var icons: [String: NSImage] = [:]
         var names: [String: String] = [:]
-        var bundleIDs: [String: String?] = [:]
+        var bundleIDs: [String: String] = [:]
     }
 
     private nonisolated static let metadataCache = OSAllocatedUnfairLock(initialState: AppMetadataCache())
@@ -123,7 +123,8 @@ final class DockedApps {
     nonisolated static func bundleID(_ settings: DockedAppSettings) -> String? {
         guard settings.isPath else { return settings.app }
         if let cached = metadataCache.withLock({ $0.bundleIDs[settings.app] }) { return cached }
-        let id = applicationURL(settings).flatMap { Bundle(url: $0)?.bundleIdentifier }
+        // An app that isn't installed yet isn't cached, so it gets its bundle ID once it is.
+        guard let id = applicationURL(settings).flatMap({ Bundle(url: $0)?.bundleIdentifier }) else { return nil }
         metadataCache.withLock { cache in
             if cache.bundleIDs.count >= 128 { cache.bundleIDs.removeAll(keepingCapacity: true) }
             cache.bundleIDs[settings.app] = id
@@ -660,8 +661,9 @@ final class DockedApps {
     /// The app's icon, or a generic one while it isn't installed.
     nonisolated static func icon(_ settings: DockedAppSettings) -> NSImage {
         if let cached = metadataCache.withLock({ $0.icons[settings.app] }) { return cached }
-        let image = running(settings)?.icon ?? applicationURL(settings).map { NSWorkspace.shared.icon(forFile: $0.path) }
-            ?? NSWorkspace.shared.icon(for: .application)
+        guard let image = running(settings)?.icon ?? applicationURL(settings).map({ NSWorkspace.shared.icon(forFile: $0.path) }) else {
+            return NSWorkspace.shared.icon(for: .application)
+        }
         metadataCache.withLock { cache in
             if cache.icons.count >= 128 { cache.icons.removeAll(keepingCapacity: true) }
             cache.icons[settings.app] = image
@@ -897,12 +899,8 @@ extension DockedApps {
     /// The app's name, or the end of its bundle ID while it isn't installed.
     nonisolated static func name(_ settings: DockedAppSettings) -> String {
         if let cached = metadataCache.withLock({ $0.names[settings.app] }) { return cached }
-        let resolved: String
-        if let url = applicationURL(settings) {
-            resolved = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
-        } else {
-            resolved = settings.app.split(separator: ".").last.map(String.init) ?? settings.app
-        }
+        guard let url = applicationURL(settings) else { return settings.app.split(separator: ".").last.map(String.init) ?? settings.app }
+        let resolved = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
         metadataCache.withLock { cache in
             if cache.names.count >= 128 { cache.names.removeAll(keepingCapacity: true) }
             cache.names[settings.app] = resolved

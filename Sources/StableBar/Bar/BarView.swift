@@ -141,13 +141,32 @@ struct PlacedUnits: View {
     /// Only the view in a bar's own panel follows `--focus`, not Settings' or the setup's.
     private var focusesWidgets: Bool { nativeDecorations && store.barPanel(display.id)?.focusesWidgets == true }
     let editWidths: BarRestingWidths
-    @State private var measuredWidths: [String: CGFloat] = [:]
-    @State private var measuredUnits: Set<String> = []
-    @State private var restingWidths: [String: CGFloat] = [:]
+    @State private var measuredWidths: [String: CGFloat]
+    @State private var measuredUnits: Set<String>
+    @State private var restingWidths: [String: CGFloat]
     /// Each unit with App menus measured with only the app name and », by unit ID.
-    @State private var narrowestWidths: [String: CGFloat] = [:]
+    @State private var narrowestWidths: [String: CGFloat]
     @FocusState.Binding var focusedWidget: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Starts from the widths `editWidths` kept, so a bar coming back from editing places every unit at its size at once.
+    init(store: BarStore, display: BarDisplay, nativeDecorations: Bool, preview: Bool, config: Configuration, units: [BarUnit],
+         scale: CGFloat, notch: ClosedRange<CGFloat>?, editWidths: BarRestingWidths, focusedWidget: FocusState<String?>.Binding) {
+        self.store = store
+        self.display = display
+        self.nativeDecorations = nativeDecorations
+        self.preview = preview
+        self.config = config
+        self.units = units
+        self.scale = scale
+        self.notch = notch
+        self.editWidths = editWidths
+        _measuredWidths = State(initialValue: editWidths.measured)
+        _measuredUnits = State(initialValue: editWidths.measuredUnits)
+        _restingWidths = State(initialValue: editWidths.values)
+        _narrowestWidths = State(initialValue: editWidths.narrowest)
+        _focusedWidget = focusedWidget
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -221,6 +240,7 @@ struct PlacedUnits: View {
             .overlay {
                 BarMeasuringOverlay(units: units, config: config, store: store, displayID: display.id)
                     .onPreferenceChange(BarNarrowestWidthPreference.self) { widths in
+                        editWidths.narrowest = widths
                         if widths != narrowestWidths { narrowestWidths = widths }
                     }
             }
@@ -229,6 +249,7 @@ struct PlacedUnits: View {
                 let animates = BarUnit.animatesResize(units, measured: measuredUnits, from: measuredWidths, to: widths,
                                                       reduceMotion: reduceMotion, providerType: config.providerType(of:))
                 let nextUnits = Set(widths.keys)
+                editWidths.measuredUnits = nextUnits
                 if nextUnits != measuredUnits { measuredUnits = nextUnits }
                 let expanded = Set(units.filter { unit in
                     unit.widgets.contains { store.barPresentation.presentations[$0.id]?.expandedDisplays.contains(display.id) == true }
@@ -241,6 +262,7 @@ struct PlacedUnits: View {
                 }
                 guard nextMeasured != measuredWidths || nextResting != restingWidths else { return }
                 editWidths.values = nextResting
+                editWidths.measured = nextMeasured
                 withAnimation(animates ? config.bar.animation.value : nil) {
                     if nextMeasured != measuredWidths { measuredWidths = nextMeasured }
                     if nextResting != restingWidths { restingWidths = nextResting }
@@ -265,15 +287,19 @@ struct PlacedUnits: View {
     }
 }
 
-/// Holds a bar's resting unit widths outside SwiftUI's observation graph for `BarEditStart`.
+/// A bar's last measured unit widths, kept outside SwiftUI's observation so measuring never redraws `BarView`. The edit
+/// bar starts from `values`, and `PlacedUnits` starts from all of them when it comes back.
 @MainActor
 final class BarRestingWidths {
     var values: [String: CGFloat] = [:]
+    var measured: [String: CGFloat] = [:]
+    var measuredUnits: Set<String> = []
+    var narrowest: [String: CGFloat] = [:]
 }
 
 /// Hidden copy of the bar's units that measures widths, isolated from `PlacedUnits`'s layout state
 /// so width updates don't re-evaluate the measuring subtree.
-private struct BarMeasuringOverlay: View {
+struct BarMeasuringOverlay: View {
     let units: [BarUnit]
     let config: Configuration
     let store: BarStore

@@ -304,23 +304,15 @@ private final class FakeBackgroundMonitor: ChangeMonitor {
     #expect(monitor.readsOnMainThread.allSatisfy { !$0 })
 }
 
-@Test @MainActor func wifiMonitorIgnoresTransmitRateJitterWhenRSSIIsUnchanged() async throws {
+@Test @MainActor func wifiMonitorIgnoresTransmitRateJitterWhenRSSIIsUnchanged() {
+    // Not started, so the Mac's own Wi-Fi events can't reach the monitor.
     let monitor = WiFiMonitor(monitorLinkQuality: true)
-    defer { monitor.stop() }
-    let notifications = OSAllocatedUnfairLock(initialState: 0)
-    // Start with a relay by simulating link quality callbacks after hooking up `relay`.
-    // `start(changed:)` may fail in sandboxed environments without a Wi-Fi interface, so only run if it succeeds.
-    guard (try? monitor.start(changed: { notifications.withLock { $0 += 1 } })) != nil else { return }
-    monitor.linkQualityDidChangeForWiFiInterface(withName: "en0", rssi: -55, transmitRate: 866)
-    try await awaitCondition { notifications.withLock { $0 } >= 1 }
-    let afterFirst = notifications.withLock { $0 }
-    // Same RSSI with different transmit rate should not trigger another notification.
-    monitor.linkQualityDidChangeForWiFiInterface(withName: "en0", rssi: -55, transmitRate: 780)
-    try await Task.sleep(for: .milliseconds(30))
-    #expect(notifications.withLock { $0 } == afterFirst)
-    // Different RSSI triggers a notification.
-    monitor.linkQualityDidChangeForWiFiInterface(withName: "en0", rssi: -60, transmitRate: 780)
-    try await awaitCondition { notifications.withLock { $0 } > afterFirst }
+    #expect(monitor.linkQualityChanged(rssi: -55))
+    #expect(!monitor.linkQualityChanged(rssi: -55))
+    #expect(monitor.linkQualityChanged(rssi: -60))
+    // A new network or link reads again even at the same RSSI.
+    monitor.ssidDidChangeForWiFiInterface(withName: "en0")
+    #expect(monitor.linkQualityChanged(rssi: -60))
 }
 
 @Test func nativeMetricsSystemReadsOffMainActorThroughBlockingWork() async throws {

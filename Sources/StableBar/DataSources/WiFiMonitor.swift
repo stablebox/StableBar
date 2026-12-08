@@ -102,13 +102,16 @@ final class WiFiMonitor: NSObject, ChangeMonitor, CWEventDelegate, CLLocationMan
         relay.notify()
     }
     func linkQualityDidChangeForWiFiInterface(withName interfaceName: String, rssi: Int, transmitRate: Double) {
-        // WiFiState reports only RSSI, so transmit-rate jitter without an RSSI change needs no read.
-        let changed = lastRSSI.withLock { previous in
+        guard linkQualityChanged(rssi: rssi) else { return }
+        relay.notify()
+    }
+
+    /// Whether a link quality change needs a read: `WiFiState` reports only the RSSI, so transmit-rate jitter doesn't.
+    func linkQualityChanged(rssi: Int) -> Bool {
+        lastRSSI.withLock { previous in
             defer { previous = rssi }
             return previous != rssi
         }
-        guard changed else { return }
-        relay.notify()
     }
     func powerStateDidChangeForWiFiInterface(withName interfaceName: String) {
         lastRSSI.withLock { $0 = nil }

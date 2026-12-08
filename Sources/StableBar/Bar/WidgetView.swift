@@ -603,7 +603,8 @@ struct WidgetBlocks: View {
     var block: PopupBlock?
     /// On the bar; otherwise in a hover tooltip under the widget.
     var inline = true
-    var date = Date.distantPast
+    /// The time a clock or Keep awake shows; without one, the time the blocks are drawn. Script output ignores it.
+    var date: Date?
     var fillsWidth = false
     var motion = BlockMotion()
     var accessibilityName: String? = nil
@@ -655,7 +656,7 @@ struct WidgetBlocks: View {
                 }
             }
         } else {
-            let label = store.label(for: widget, date: date).overlaid(by: temporaryFields)
+            let label = store.label(for: widget, date: date ?? .now).overlaid(by: temporaryFields)
             let appIcon = widget.content == .activeApp ? store.appWatcher.activeApp?.icon : nil
             if let layout = block ?? widget.layout ?? widget.defaultLayout(label, output: script?.output, appIcon: appIcon != nil, providerType: providerType) {
                 let blockView = PopupBlockView(block: layout, inheritedStyle: style.inherited, fields: label.fields,
