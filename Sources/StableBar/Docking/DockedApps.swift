@@ -120,7 +120,8 @@ final class DockedApps {
 
         mutating func remember(_ url: URL?, for app: String) {
             guard let url else { return }
-            if urls.count >= 128 { urls.removeAll(keepingCapacity: true) }
+            // Everything goes at once, so no icon or name outlives the place that tells whether its app is still there.
+            if urls.count >= 128 { self = AppMetadataCache() }
             urls[app] = url
         }
 

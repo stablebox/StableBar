@@ -17,6 +17,7 @@ struct ProgressRule: View {
     private struct TargetRun: Equatable {
         var value: Double
         var target: Double
+        var animation: WidgetAnimation
     }
 
     /// Whether moving from `current` to `next` across a `width`-point rule changes at least half a
@@ -24,7 +25,7 @@ struct ProgressRule: View {
     static func isVisiblyDifferent(from current: Double, to next: Double, width: CGFloat) -> Bool {
         if current == next { return false }
         if next == 0 || next == 1 { return true }
-        let threshold = width > 0 ? max(0.002, 0.25 / Double(width)) : 0.005
+        let threshold = width > 0 ? 0.25 / Double(width) : 0.005
         return abs(next - current) >= threshold
     }
 
@@ -41,11 +42,17 @@ struct ProgressRule: View {
                     .frame(width: geometry.size.width * min(max(displayed, 0), 1))
             }
             .onAppear { barWidth = geometry.size.width }
-            .onChange(of: geometry.size.width) { _, width in barWidth = width }
+            .onChange(of: geometry.size.width) { _, width in
+                barWidth = width
+                // A change too small to see on the narrower rule can show on the wider one.
+                if target == nil, let current = fraction, Self.isVisiblyDifferent(from: current, to: clamped, width: width) {
+                    fraction = clamped
+                }
+            }
         }
         .task(id: ProgressUpdate(value: clamped, target: clampedTarget, animation: animation, reduceMotion: still)) {
             if let clampedTarget, !still {
-                if let run = targetRun,
+                if let run = targetRun, run.animation == animation,
                    !Self.isVisiblyDifferent(from: run.value, to: clamped, width: barWidth),
                    !Self.isVisiblyDifferent(from: run.target, to: clampedTarget, width: barWidth) { return }
                 // Remembered only once its animation has started: a refresh that cancels it meanwhile starts over.
@@ -56,7 +63,7 @@ struct ProgressRule: View {
                     guard !Task.isCancelled else { return }
                     withAnimation(animation.value) { fraction = clampedTarget }
                 }
-                targetRun = TargetRun(value: clamped, target: clampedTarget)
+                targetRun = TargetRun(value: clamped, target: clampedTarget, animation: animation)
             } else if let current = fraction {
                 targetRun = nil
                 guard Self.isVisiblyDifferent(from: current, to: clamped, width: barWidth) else { return }
@@ -82,7 +89,8 @@ struct ProgressRing: View {
     @Environment(\.measuringBarWidths) private var measuring
 
     var body: some View {
-        let fraction = quantizedProgress(value, step: 0.005)
+        // A step of 0.1% stays under a point along rings up to about a hundred points across.
+        let fraction = quantizedProgress(value, step: 0.001)
         let arc = 1 - gap / 360
         ZStack {
             Circle().inset(by: lineWidth / 2).trim(from: 0, to: arc)

@@ -214,6 +214,7 @@ import Testing
     #expect(!ProgressRule.isVisiblyDifferent(from: 0.6412, to: 0.6418, width: 40))
     #expect(ProgressRule.isVisiblyDifferent(from: 0.64, to: 0.66, width: 40))
     #expect(ProgressRule.isVisiblyDifferent(from: 0.64, to: 0.645, width: 280))
+    #expect(ProgressRule.isVisiblyDifferent(from: 0.640, to: 0.641, width: 400))
     #expect(ProgressRule.isVisiblyDifferent(from: 0.001, to: 0, width: 40))
     #expect(ProgressRule.isVisiblyDifferent(from: 0.999, to: 1, width: 40))
     #expect(!ProgressRule.isVisiblyDifferent(from: 0.5, to: 0.5, width: 40))
@@ -315,7 +316,8 @@ private final class FakeBackgroundMonitor: ChangeMonitor {
     #expect(monitor.linkQualityChanged(rssi: -60))
 }
 
-@Test func nativeMetricsSystemReadsOffMainActorThroughBlockingWork() async throws {
+/// The system provider reads through `BlockingWork`, so its reader has to work away from the main thread.
+@Test func nativeMetricsReadTheSystemAwayFromTheMainThread() async throws {
     let metrics = NativeMetrics()
     let provider = try ConfigurationValue.object(["type": .string("system")]).decoded(ProviderConfiguration.self)
     let (onMain, output) = try await BlockingWork.run {

@@ -170,7 +170,9 @@ final class AutopilotSensors {
                     Self.readSlowFacts(wifi: watchWiFi, privacy: watchPrivacy)
                 })
                 guard !Task.isCancelled, self.slowGeneration == generation else { break }
-                if let next, next != self.slowFacts {
+                // While the microphone or camera is in use, the change can be a call app that started or quit, which
+                // the facts don't hold: sense again so the call app is read anew.
+                if let next, next != self.slowFacts || next.microphone || next.camera {
                     self.slowFacts = self.isFollowed(next) ? next : nil
                     self.changed()
                 }

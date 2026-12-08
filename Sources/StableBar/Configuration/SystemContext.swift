@@ -120,6 +120,10 @@ final class SystemContext {
         }
         forgetSlowReads()
         scheduleSlowCheck()
+        // A check whose monitor didn't start has no background read, so a refresh reads it once the reload is done.
+        if (checks.wifi && !watchesWiFi) || (checks.privacy && !watchesPrivacy) {
+            DispatchQueue.main.async { [weak self] in self?.changed() }
+        }
     }
 
     /// Drops what was read for the previous watch and the read still running for it.

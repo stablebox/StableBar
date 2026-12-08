@@ -31,6 +31,13 @@ final class WiFiMonitor: NSObject, ChangeMonitor, CWEventDelegate, CLLocationMan
         Self.access.requestWhenInUseAuthorization()
         return manager
     }()
+    /// Follows Location access without asking for it, for callers that only read the network's name: macOS gives the
+    /// name only with that access, so a change of access changes what they read.
+    private lazy var accessObserver: CLLocationManager = {
+        let manager = CLLocationManager()
+        manager.delegate = self
+        return manager
+    }()
     /// Asks for Location access and lives as long as the app: macOS withdraws its prompt when the manager that asked
     /// goes away, and a monitor goes away whenever its provider stops, such as when the Quick toggles panel closes.
     nonisolated(unsafe) private static let access = CLLocationManager()
@@ -69,7 +76,10 @@ final class WiFiMonitor: NSObject, ChangeMonitor, CWEventDelegate, CLLocationMan
 
     func start(changed: @escaping @Sendable () -> Void) throws {
         stop()
-        if monitorLinkQuality {
+        // On the main actor, where the managers deliver their changes. Access is asked for only on a Mac with Wi-Fi.
+        if !monitorLinkQuality {
+            _ = accessObserver
+        } else if client.interface() != nil {
             let status = location.authorizationStatus
             authorization.withLock { $0 = status }
         }
