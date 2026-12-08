@@ -47,12 +47,15 @@ struct ProgressRule: View {
                 if let run = targetRun,
                    !Self.isVisiblyDifferent(from: run.value, to: clamped, width: barWidth),
                    !Self.isVisiblyDifferent(from: run.target, to: clampedTarget, width: barWidth) { return }
-                targetRun = TargetRun(value: clamped, target: clampedTarget)
+                // Remembered only once its animation has started: a refresh that cancels it meanwhile starts over.
+                targetRun = nil
                 withAnimation(nil) { fraction = clamped }
                 if clampedTarget != clamped {
                     await Task.yield()
-                    if !Task.isCancelled { withAnimation(animation.value) { fraction = clampedTarget } }
+                    guard !Task.isCancelled else { return }
+                    withAnimation(animation.value) { fraction = clampedTarget }
                 }
+                targetRun = TargetRun(value: clamped, target: clampedTarget)
             } else if let current = fraction {
                 targetRun = nil
                 guard Self.isVisiblyDifferent(from: current, to: clamped, width: barWidth) else { return }
