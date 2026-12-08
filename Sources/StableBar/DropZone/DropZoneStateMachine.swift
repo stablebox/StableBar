@@ -43,6 +43,8 @@ struct DropZoneStateMachine: StateMachine, Equatable {
         /// A drop that put items on the shelf finished, so open the shelf right away.
         case shelfDropFinished
         case openShelf
+        /// Items dropped on the edge tab finished going onto the shelf: open it now, or once a newer drag is done.
+        case edgeTabDropAdded
         case closeShelf
         case toggleShelf
         /// The left button went down or up outside the shelf: a click closes it, but a press that became a drag, such
@@ -79,6 +81,8 @@ struct DropZoneStateMachine: StateMachine, Equatable {
     /// The drop still running when the zone was masked, which unmasking waits for, so its end can't finish a later one.
     private var runningWhileMasked: DropSlot?
     private var pressedOutsideAt: CGPoint?
+    /// An edge-tab drop finished while a newer drag held the zone; the shelf opens when the zone is idle again.
+    private var opensShelfWhenIdle = false
 
     /// Whether a drop now lands on a slot.
     var slot: DropSlot? {
@@ -174,11 +178,20 @@ struct DropZoneStateMachine: StateMachine, Equatable {
             timers += 1
             let hadOverlay = overlayOut
             overlayOut = false
+            opensShelfWhenIdle = false
             mode = .shelfOpen
             pressedOutsideAt = nil
             return [.showDroppedShelf(fromOverlay: hadOverlay)]
+        case .edgeTabDropAdded:
+            switch mode {
+            case .idle: return transition(.openShelf)
+            case .armed, .hoveringSlot, .processing: opensShelfWhenIdle = true
+            case .shelfOpen, .masked: break
+            }
+            return []
         case .openShelf:
             guard mode == .idle else { return [] }
+            opensShelfWhenIdle = false
             mode = .shelfOpen
             pressedOutsideAt = nil
             return [.showShelf]
@@ -198,6 +211,7 @@ struct DropZoneStateMachine: StateMachine, Equatable {
         case let .mask(masked):
             if masked {
                 guard mode != .masked else { return [] }
+                opensShelfWhenIdle = false
                 var effects: [Effect] = []
                 if overlayOut { effects.append(.hideOverlay) }
                 if mode == .shelfOpen { effects.append(.hideShelf) }
@@ -223,9 +237,12 @@ struct DropZoneStateMachine: StateMachine, Equatable {
     private mutating func disarm() -> [Effect] {
         timers += 1
         mode = .idle
-        guard overlayOut else { return [] }
-        overlayOut = false
-        return [.hideOverlay]
+        var effects: [Effect] = []
+        if overlayOut {
+            overlayOut = false
+            effects.append(.hideOverlay)
+        }
+        return opensShelfWhenIdle ? effects + transition(.openShelf) : effects
     }
 }
 

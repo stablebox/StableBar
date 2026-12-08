@@ -212,6 +212,25 @@ private func armed(overlay: Bool = true) -> DropZoneStateMachine {
     #expect(zone.mode == .shelfOpen)
 }
 
+@Test func anEdgeTabDropThatFinishesDuringANewerDragOpensTheShelfOnceThatDragEnds() {
+    var zone = DropZoneStateMachine()
+    _ = zone.handle(.configure(overlay: true))
+    _ = zone.handle(.shelfItemsChanged(true))
+    _ = zone.handle(.dragEntered)
+    #expect(zone.handle(.edgeTabDropAdded).isEmpty)
+    #expect(zone.handle(.dragEnded) == [.hideOverlay, .showShelf])
+    #expect(zone.mode == .shelfOpen)
+
+    // Masking drops the waiting opening.
+    _ = zone.handle(.closeShelf)
+    _ = zone.handle(.dragEntered)
+    _ = zone.handle(.edgeTabDropAdded)
+    _ = zone.handle(.mask(true))
+    _ = zone.handle(.mask(false))
+    _ = zone.handle(.dragEntered)
+    #expect(!zone.handle(.dragEnded).contains(.showShelf))
+}
+
 @Test func aShelfWidgetSuppressesTheEdgeTabAndRemovingItBringsItBack() {
     var zone = armed(overlay: false)
     _ = zone.handle(.shelfWidgetChanged(true))

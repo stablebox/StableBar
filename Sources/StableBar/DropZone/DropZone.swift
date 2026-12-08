@@ -39,6 +39,8 @@ final class DropZone {
     /// Where the pointer let go of the finished drop; it may have moved on while the target ran.
     @ObservationIgnored private var droppedAtX: CGFloat?
     @ObservationIgnored private weak var shelfAnchor: NSView?
+    /// Whether the shelf opens from the edge tab, at the tab, rather than under a Shelf pill.
+    @ObservationIgnored private var opensAtEdgeTab = false
     @ObservationIgnored private var graceTimer: Task<Void, Never>?
     @ObservationIgnored private var outsideClicks: [Any] = []
 
@@ -70,11 +72,13 @@ final class DropZone {
 
     func toggleShelf(anchor: NSView?) {
         if let anchor { shelfAnchor = anchor }
+        opensAtEdgeTab = false
         perform(machine.handle(.toggleShelf))
     }
 
     func openShelfFromEdgeTab() {
         if let edgeTab { lastDropX = edgeTab.frame.midX }
+        opensAtEdgeTab = true
         perform(machine.handle(.openShelf))
     }
 
@@ -140,7 +144,11 @@ final class DropZone {
 
     /// The bar's part of a drag: it arms the zone and reports the docked app's icon or the shelf pill under the pointer.
     func barDragUpdated(_ info: any NSDraggingInfo, slot: DropSlot?, bar: NSWindow) -> NSDragOperation {
-        self.bar = bar
+        if self.bar !== bar {
+            self.bar = bar
+            // The edge tab follows the bar dragged over, so judge that display's Shelf widget.
+            perform(machine.handle(.shelfWidgetChanged(hasShelfWidgetOnScreen(bar.screen))))
+        }
         payload = Self.payload(from: info.draggingPasteboard)
         let accepted = slot.flatMap { accepts($0) ? $0 : nil }
         perform(machine.handle(.dragMoved(accepted)))
@@ -191,7 +199,8 @@ final class DropZone {
             do {
                 try await DropShelfStore.shared.add(payload)
                 guard let self else { return }
-                if !isShelfOpen { perform(machine.handle(.openShelf)) }
+                opensAtEdgeTab = true
+                perform(machine.handle(.edgeTabDropAdded))
             } catch {
                 NSSound.beep()
                 let message = errorMessage(error)
@@ -378,9 +387,9 @@ final class DropZone {
         let size = DropShelfPanel.size(itemCount: DropShelfStore.shared.items.count)
         let mouse = NSEvent.mouseLocation
         let dropBar = drop.map { $0.bar?.isVisible == true ? $0.bar : nil } ?? (bar?.isVisible == true ? bar : nil)
-        let visibleAnchor = machine.hasShelfWidget && shelfAnchor?.window?.isVisible == true ? shelfAnchor : nil
+        let visibleAnchor = shelfAnchor?.window?.isVisible == true ? shelfAnchor : nil
         let widgetAnchor: NSView? = switch drop {
-        case nil: visibleAnchor
+        case nil: opensAtEdgeTab ? nil : visibleAnchor
         case let drop?: !drop.fromOverlay && visibleAnchor?.window === dropBar ? visibleAnchor : nil
         }
         let anchorWindow = widgetAnchor?.window

@@ -32,7 +32,8 @@ final class PanelMotion {
         var startFrame = targetFrame
         startFrame.origin.y += travel
         panel.setFrame(startFrame, display: false)
-        panel.alphaValue = 0
+        // A fade that replaced the slide continues from where an interrupted hide left the alpha.
+        if !(reduceMotion && panel.isVisible) { panel.alphaValue = 0 }
         if makeKey { panel.makeKeyAndOrderFront(nil) } else { panel.orderFrontRegardless() }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
