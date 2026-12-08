@@ -27,6 +27,8 @@ final class CommandPalette {
     @ObservationIgnored private var panel: CommandPalettePanel?
     @ObservationIgnored private let panelMotion = PanelMotion()
     @ObservationIgnored private var loading: Task<Void, Never>?
+    /// The entries last listed, so the clipboard history's commands can change without reading the rest again.
+    @ObservationIgnored private var published: [PaletteEntry] = []
     @ObservationIgnored private var launchDelay: Task<Void, Never>?
     @ObservationIgnored private var keys: Any?
     @ObservationIgnored private let hotKey = PaletteHotKeyRegistration(id: 1)
@@ -130,10 +132,13 @@ final class CommandPalette {
         sources[id] = nil
     }
 
-    /// Lists the clipboard history again while the palette shows it, so it hides once the screen is shared.
+    /// Lists the clipboard history again while the palette is open, after it changed on its own, such as when the screen
+    /// is shared or a copy expires, so neither scope shows copies or a count it no longer should. Everything only swaps
+    /// the history's commands, keeping the menus it read and the command selected.
     func reloadClipboard() {
-        guard isOpen, machine.scope == .clipboard else { return }
-        load()
+        guard isOpen else { return }
+        guard machine.scope == .everything else { return load() }
+        publish(published, finished: !machine.isLoading)
     }
 
     func open(_ scope: CommandPaletteStateMachine.Scope = .everything) { perform(machine.handle(.open(scope))) }
@@ -276,6 +281,13 @@ final class CommandPalette {
     }
 
     private func publish(_ entries: [PaletteEntry], finished: Bool) {
+        // The history's commands as they are now, since a load still reading menus took them when it started; StableBar's
+        // own commands, which they belong to, list them, and none are left once those aren't listed.
+        let lists = configuration.sources.contains(.stableBar) && store != nil
+        let entries = machine.scope == .everything
+            ? PaletteSources.replacingClipboardCommands(in: entries, with: lists ? PaletteSources.clipboardCommands() : []) : entries
+        // Only everything is kept, which holds no copy: the clipboard scope's rows carry whole copies, which go when cleared.
+        published = machine.scope == .everything ? entries : []
         var seen = Set<String>()
         let unique = entries.filter { seen.insert($0.command.id).inserted }
         actions = Dictionary(unique.map { ($0.command.id, $0.run) }) { first, _ in first }

@@ -1,0 +1,170 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "providers": {
+      "swiss": {
+        "type": "inputSource",
+        "label": "icon"
+      },
+      "hiragana": {
+        "type": "inputSource",
+        "label": "icon"
+      },
+      "katakana": {
+        "type": "inputSource",
+        "label": "icon"
+      },
+      "fullRoman": {
+        "type": "inputSource",
+        "label": "icon"
+      },
+      "halfKana": {
+        "type": "inputSource",
+        "label": "icon"
+      },
+      "language": {
+        "type": "inputSource"
+      },
+      "korean": {
+        "type": "inputSource",
+        "label": "icon"
+      }
+    },
+    "widgets": [
+      {
+        "id": "swiss",
+        "type": "provider",
+        "provider": "swiss",
+        "position": "right"
+      },
+      {
+        "id": "hiragana",
+        "type": "provider",
+        "provider": "hiragana",
+        "position": "right"
+      },
+      {
+        "id": "katakana",
+        "type": "provider",
+        "provider": "katakana",
+        "position": "right"
+      },
+      {
+        "id": "fullRoman",
+        "type": "provider",
+        "provider": "fullRoman",
+        "position": "right"
+      },
+      {
+        "id": "halfKana",
+        "type": "provider",
+        "provider": "halfKana",
+        "position": "right"
+      },
+      {
+        "id": "korean",
+        "type": "provider",
+        "provider": "korean",
+        "position": "right"
+      },
+      {
+        "id": "language",
+        "type": "provider",
+        "provider": "language",
+        "position": "right"
+      }
+    ]
+  },
+  "outputs": {
+    "swiss": {
+      "text": "FR",
+      "icon": "keyboard",
+      "fields": {
+        "name": "Swiss French",
+        "id": "com.apple.keylayout.SwissFrench",
+        "language": "fr",
+        "mode": "",
+        "image": "",
+        "label": "icon"
+      }
+    },
+    "hiragana": {
+      "text": "Hiragana",
+      "icon": "keyboard",
+      "fields": {
+        "name": "Hiragana",
+        "id": "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese",
+        "language": "ja",
+        "mode": "com.apple.inputmethod.Japanese",
+        "image": "/System/Library/Input Methods/JapaneseIM-RomajiTyping.app/Contents/PlugIns/JapaneseIM-RomajiTyping.appex/Contents/Resources/Hiragana.tiff",
+        "label": "icon"
+      }
+    },
+    "katakana": {
+      "text": "Katakana",
+      "icon": "keyboard",
+      "fields": {
+        "name": "Katakana",
+        "id": "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese.Katakana",
+        "language": "ja",
+        "mode": "com.apple.inputmethod.Japanese.Katakana",
+        "image": "/System/Library/Input Methods/JapaneseIM-RomajiTyping.app/Contents/PlugIns/JapaneseIM-RomajiTyping.appex/Contents/Resources/Katakana.tiff",
+        "label": "icon"
+      }
+    },
+    "fullRoman": {
+      "text": "Full-width Romaji",
+      "icon": "keyboard",
+      "fields": {
+        "name": "Full-width Romaji",
+        "id": "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese.FullWidthRoman",
+        "language": "ja",
+        "mode": "com.apple.inputmethod.Japanese.FullWidthRoman",
+        "image": "/System/Library/Input Methods/JapaneseIM-RomajiTyping.app/Contents/PlugIns/JapaneseIM-RomajiTyping.appex/Contents/Resources/FullRoman.tiff",
+        "label": "icon"
+      }
+    },
+    "halfKana": {
+      "text": "Half-width Katakana",
+      "icon": "keyboard",
+      "fields": {
+        "name": "Half-width Katakana",
+        "id": "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese.HalfWidthKana",
+        "language": "ja",
+        "mode": "com.apple.inputmethod.Japanese.HalfWidthKana",
+        "image": "/System/Library/Input Methods/JapaneseIM-RomajiTyping.app/Contents/PlugIns/JapaneseIM-RomajiTyping.appex/Contents/Resources/HalfKatakana.tiff",
+        "label": "icon"
+      }
+    },
+    "language": {
+      "text": "JA",
+      "icon": "keyboard",
+      "fields": {
+        "name": "Hiragana",
+        "id": "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese",
+        "language": "ja",
+        "mode": "com.apple.inputmethod.Japanese",
+        "image": "/System/Library/Input Methods/JapaneseIM-RomajiTyping.app/Contents/PlugIns/JapaneseIM-RomajiTyping.appex/Contents/Resources/Hiragana.tiff",
+        "label": "language"
+      }
+    },
+    "korean": {
+      "text": "2-Set Korean",
+      "icon": "keyboard",
+      "fields": {
+        "name": "2-Set Korean",
+        "id": "com.apple.inputmethod.Korean.2SetKorean",
+        "language": "ko",
+        "mode": "com.apple.inputmethod.Korean.2SetKorean",
+        "image": "/System/Library/Input Methods/KoreanIM.app/Contents/PlugIns/KIM_Extension.appex/Contents/Resources/2SetKorean.tiff",
+        "label": "icon"
+      }
+    }
+  },
+  "appearances": [
+    "dark",
+    "light"
+  ],
+  "draw": "bar",
+  "width": 580
+}

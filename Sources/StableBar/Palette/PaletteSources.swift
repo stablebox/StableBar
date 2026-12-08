@@ -86,6 +86,18 @@ enum PaletteSources {
         ] + shelf() + clipboardCommands()
     }
 
+    /// The ids of the commands `clipboardCommands` lists.
+    static let clipboardCommandIDs: Set = ["stablebar:clipboard", "stablebar:clearClipboard"]
+
+    /// `entries` with the clipboard history's commands swapped for `current`, since they change while the palette is
+    /// open: where they're listed, or after the rest when they aren't, such as after the history was turned off and on.
+    static func replacingClipboardCommands(in entries: [PaletteEntry], with current: [PaletteEntry]) -> [PaletteEntry] {
+        let index = entries.firstIndex { clipboardCommandIDs.contains($0.command.id) }
+        var kept = entries.filter { !clipboardCommandIDs.contains($0.command.id) }
+        kept.insert(contentsOf: current, at: min(index ?? kept.count, kept.count))
+        return kept
+    }
+
     /// The commands that open and clear the clipboard history; while the screen is shared, only the first, without a count.
     static func clipboardCommands(_ history: ClipboardHistory = .shared, sharing: Bool = Autopilot.shared.screenSharing) -> [PaletteEntry] {
         guard history.machine.mode != .off else { return [] }

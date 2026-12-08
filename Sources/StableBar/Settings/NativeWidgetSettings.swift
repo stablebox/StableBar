@@ -39,6 +39,18 @@ struct NativeWidgetSettings: View {
                         .labelsHidden().frame(width: 190)
                     }
                 }
+            case "inputSource":
+                SettingsGroup("Input source") {
+                    SettingRow(title: "Show", hint: "Sources without an icon in the Input menu show their language") {
+                        Picker("Show", selection: Binding(get: { provider.label }, set: {
+                            editor.setProvider(["label": .string($0.rawValue)], for: widget)
+                        })) {
+                            Text("Language · FR, JA").tag(InputSourceLabel.language)
+                            Text("Icon · as in the Input menu").tag(InputSourceLabel.icon)
+                        }
+                        .labelsHidden().frame(width: 190)
+                    }
+                }
             case "disk":
                 SettingsGroup("Disk") {
                     number("Refresh every", "interval", provider.interval, in: 10...600, unit: "s")
@@ -73,7 +85,7 @@ struct NativeWidgetSettings: View {
                 }
             default: EmptyView()
             }
-            if ["system", "network", "disk", "calendar"].contains(provider.type),
+            if ["system", "network", "inputSource", "disk", "calendar"].contains(provider.type),
                editor.store.configuration!.widgets.filter({ editor.store.configuration!.providerNames(readBy: $0).contains(widget.providerName!) }).count > 1 {
                 SettingsCallout(systemImage: "link", text: Text("These data settings apply to every widget using **\(widget.providerName!)**."))
                     .padding(.top, 12)

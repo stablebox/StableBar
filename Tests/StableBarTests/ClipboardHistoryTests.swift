@@ -143,12 +143,13 @@ private func copy(_ text: String?, _ copy: History.Copy = .init(app: "com.apple.
     // Each poll expires what's past `hours`, and leaves the history untouched while nothing is, so views don't redraw.
     await confirmation("Nothing to forget yet", expectedCount: 0) { changed in
         withObservationTracking { _ = history.machine } onChange: { changed() }
-        history.expire(at: start.addingTimeInterval(3000))
+        #expect(!history.expire(at: start.addingTimeInterval(3000)))
     }
     #expect(history.entries.count == 2)
     await confirmation("The old copy goes") { changed in
         withObservationTracking { _ = history.machine } onChange: { changed() }
-        history.expire(at: start.addingTimeInterval(3700))
+        // It says so, which tells the poll to list the open palette's commands again.
+        #expect(history.expire(at: start.addingTimeInterval(3700)))
     }
     #expect(history.entries.map(\.text) == ["new"])
 }
@@ -288,6 +289,16 @@ private func copyImage(_ image: ClipboardImage?, text: String? = nil, _ copy: Hi
     #expect(PaletteSources.clipboard(history, sharing: true).isEmpty)
     let commands = PaletteSources.clipboardCommands(history, sharing: true)
     #expect(commands.map(\.command.id) == ["stablebar:clipboard"] && commands[0].command.subtitle == nil)
+    // An open palette swaps only these, keeping the menus it read around them, so the command selected stays.
+    let menu = { (id: String) in PaletteEntry(command: PaletteCommand(id: id, title: id, kind: .menu)) {} }
+    let listed = [menu("menu:a")] + PaletteSources.clipboardCommands(history, sharing: false) + [menu("menu:b")]
+    #expect(PaletteSources.replacingClipboardCommands(in: listed, with: commands).map(\.command.id)
+        == ["menu:a", "stablebar:clipboard", "menu:b"])
+    // Without StableBar's own commands listed, none are left.
+    #expect(PaletteSources.replacingClipboardCommands(in: listed, with: []).map(\.command.id) == ["menu:a", "menu:b"])
+    // Turned off and on again while the palette is open, they come back after the rest.
+    #expect(PaletteSources.replacingClipboardCommands(in: [menu("menu:a")], with: commands).map(\.command.id)
+        == ["menu:a", "stablebar:clipboard"])
 }
 
 @MainActor @Test func returnPastesACopyAndRunsTheClipboardsOtherRows() {

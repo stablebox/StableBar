@@ -2073,6 +2073,22 @@
             { "type": "null" }
           ]
         },
+        "label": {
+          "default": "language",
+          "description": "How an inputSource widget shows the selected source: its language, such as FR, or the icon the Input menu shows for it, with its language when macOS has no icon file for it.",
+          "anyOf": [
+            {
+              "enum": [
+                "language",
+                "icon"
+              ]
+            },
+            {
+              "$ref": "#/definitions/reference"
+            },
+            { "type": "null" }
+          ]
+        },
         "cpuWarning": {
           "default": 0.9,
           "description": "System warning threshold from 0 to 1; above 1 disables this threshold.",

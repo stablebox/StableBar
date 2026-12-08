@@ -135,6 +135,9 @@ indirect enum PopupContent: Sendable {
     case battery(source: String)
     /// The frontmost app's icon, drawn by an active-app widget's default layout. Configurations can't use it.
     case appIcon
+    /// The icon the Input menu shows for the selected input source, from the path in `fields[source]`, drawn by an input
+    /// source widget's default layout. Configurations can't use it.
+    case inputSourceIcon(source: String)
     /// The update on offer and its download button, drawn by the update tile's popup. Configurations can't use it.
     case appUpdate
     /// An app's menu, drawn by an app menu widget's popup. Configurations can't use it.

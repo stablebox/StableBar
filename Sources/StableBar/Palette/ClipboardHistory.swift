@@ -33,11 +33,13 @@ final class ClipboardHistory {
         lastChange = NSPasteboard.general.changeCount
         perform(machine.handle(.clear))
     }
-    /// Forgets the entries older than the configuration keeps them, checked on every poll.
-    func expire(at now: Date = .now) {
-        guard machine.expires(at: now) else { return }
+    /// Forgets the entries older than the configuration keeps them, checked on every poll; true when it forgot any.
+    @discardableResult
+    func expire(at now: Date = .now) -> Bool {
+        guard machine.expires(at: now) else { return false }
         perform(machine.handle(.expire(now)))
         thumbnails = thumbnails.filter { id in entries.contains { $0.id == id.key } }
+        return true
     }
     func paste(_ id: Int) { perform(machine.handle(.choose(id, at: .now))) }
 
@@ -126,7 +128,7 @@ final class ClipboardHistory {
     }
 
     private func check() {
-        expire()
+        if expire() { CommandPalette.shared.reloadClipboard() }
         let front = NSWorkspace.shared.frontmostApplication
         let others = inFront.subtracting([front?.bundleIdentifier].compactMap { $0 })
         inFront = Set([front?.bundleIdentifier].compactMap { $0 })
