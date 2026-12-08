@@ -252,7 +252,7 @@ enum PaletteSources {
             let name = app.localizedName!
             let sole = window(app)
             let title = sole.map(\.window.title).flatMap { $0.isEmpty || $0 == name ? nil : $0 }
-            let subtitle = sole.flatMap { sole in title.map { "\($0) · \(sole.workspace.label)" } } ?? "Switch to app"
+            let subtitle = sole.map { "\(title ?? "Switch to app") · \($0.workspace.label)" } ?? "Switch to app"
             return PaletteEntry(command: PaletteCommand(id: "app:\(app.bundleIdentifier ?? String(app.processIdentifier))", title: name,
                                                         kind: .app, subtitle: subtitle, keywords: ["switch"] + [title].compactMap(\.self),
                                                         appIcon: app.bundleIdentifier)) {
