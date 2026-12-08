@@ -10,6 +10,7 @@ import {
   needsDeepReview,
   needsFollowUpReview,
   needsRetry,
+  ownCommitsIn,
   parseRetryWaitMs,
   reconcileWorkflowRun,
   summarizeCodeRabbitReviews,
@@ -248,19 +249,56 @@ test("needsFollowUpReview triggers one follow-up pass only for substantial PR-sc
   }), false);
 });
 
+test("a merge from the base branch counts only the pull request's own commits toward a follow-up", () => {
+  const reviews = [{ user: { login: "coderabbitai[bot]" }, commit_id: "c1", submitted_at: "2026-12-08T10:00:00Z" }];
+  const prFiles = [file("Sources/StableBar/Docking/DockedApps.swift", 800), file(".github/workflows/ci.yml", 3)];
+  const comparison = {
+    status: "ahead",
+    files: [file("Sources/StableBar/Docking/DockedApps.swift", 320), file(".github/workflows/ci.yml", 40)],
+    commits: [
+      { sha: "main1", parents: [{ sha: "main0" }] },
+      { sha: "own1", parents: [{ sha: "c1" }] },
+      { sha: "merge", parents: [{ sha: "own1" }, { sha: "main1" }] },
+      { sha: "own2", parents: [{ sha: "merge" }] },
+    ],
+  };
+  assert.deepEqual(ownCommitsIn(comparison, new Set(["c1", "own1", "merge", "own2"])), ["own1", "own2"]);
+  assert.deepEqual(ownCommitsIn({ status: "ahead" }, new Set(["c1"])), []);
+
+  // The comparison alone qualifies, but the pull request's own commits changed 30 lines.
+  assert.equal(needsFollowUpReview({ reviews, headSha: "own2", comparison, prFiles }), true);
+  assert.equal(needsFollowUpReview({
+    reviews, headSha: "own2", comparison, prFiles,
+    ownCommitFiles: [file("Sources/StableBar/Docking/DockedApps.swift", 10), file("Sources/StableBar/Docking/DockedApps.swift", 20)],
+  }), false);
+  assert.equal(needsFollowUpReview({
+    reviews, headSha: "own2", comparison, prFiles,
+    ownCommitFiles: [file("Sources/StableBar/Docking/DockedApps.swift", 150), file("Sources/StableBar/Docking/DockedApps.swift", 60)],
+  }), true);
+});
+
 function mockGitHub({
   pulls, filesByPr = {}, commentsByPr = {}, checksBySha = {}, threadsByPr = {}, reviewsByPr = {}, compareByBasehead = {},
+  commitsByPr = {}, filesBySha = {},
 }) {
   const actions = [];
+  const commitsRead = [];
   const github = {
     rest: {
-      pulls: { list: Symbol("pulls.list"), listFiles: Symbol("pulls.listFiles"), listReviews: Symbol("pulls.listReviews") },
+      pulls: {
+        list: Symbol("pulls.list"), listFiles: Symbol("pulls.listFiles"),
+        listReviews: Symbol("pulls.listReviews"), listCommits: Symbol("pulls.listCommits"),
+      },
       checks: { listForRef: Symbol("checks.listForRef") },
       repos: {
         compareCommitsWithBasehead: async ({ basehead }) => {
           const entry = compareByBasehead[basehead];
           if (entry instanceof Error) throw entry;
           return { data: entry ?? { status: "identical", files: [] } };
+        },
+        getCommit: async ({ ref }) => {
+          commitsRead.push(ref);
+          return { data: { files: filesBySha[ref] ?? [] } };
         },
       },
       issues: {
@@ -273,6 +311,7 @@ function mockGitHub({
       if (endpoint === github.rest.pulls.list) return pulls;
       if (endpoint === github.rest.pulls.listFiles) return filesByPr[params.pull_number] ?? [];
       if (endpoint === github.rest.pulls.listReviews) return reviewsByPr[params.pull_number] ?? [];
+      if (endpoint === github.rest.pulls.listCommits) return commitsByPr[params.pull_number] ?? [];
       if (endpoint === github.rest.checks.listForRef) return checksBySha[params.ref] ?? [];
       if (endpoint === github.rest.issues.listComments) return commentsByPr[params.issue_number] ?? [];
       throw new Error("Unexpected endpoint");
@@ -288,7 +327,7 @@ function mockGitHub({
       },
     }),
   };
-  return { github, actions, core: { info: () => {} } };
+  return { github, actions, commitsRead, core: { info: () => {} } };
 }
 
 test("reconcileWorkflowRun labels ready PRs and triggers one follow-up on large post-review rewrites", async () => {
@@ -329,6 +368,54 @@ test("reconcileWorkflowRun labels ready PRs and triggers one follow-up on large 
     { op: "add", pr: 1, labels: ["deep-review"] },
     { op: "remove", pr: 2, name: "deep-review" },
     { op: "add", pr: 2, labels: ["deep-review"] },
+  ]);
+});
+
+test("reconcileWorkflowRun leaves out changes merged in from the base branch", async () => {
+  const readyChecks = [
+    { id: 1, app: { slug: "github-actions" }, name: "Test", status: "completed", conclusion: "success", completed_at: "2026-12-08T12:00:00Z" },
+    { id: 2, app: { slug: "cubic-dev-ai" }, name: "cubic · AI code reviewer", status: "completed", conclusion: "success", completed_at: "2026-12-08T12:00:00Z" },
+  ];
+  const mergedFromMain = (sha, old) => ({
+    status: "ahead",
+    files: [file("Sources/StableBar/Docking/DockedApps.swift", 330)],
+    commits: [
+      { sha: `${sha}-main`, parents: [{ sha: "main0" }] },
+      { sha: `${sha}-merge`, parents: [{ sha: old }, { sha: `${sha}-main` }] },
+      { sha, parents: [{ sha: `${sha}-merge` }] },
+    ],
+  });
+  const reviewed = (sha) => [{ user: { login: "coderabbitai[bot]" }, commit_id: sha, submitted_at: "2026-12-08T11:00:00Z" }];
+  const pr = (number, sha) =>
+    ({ number, draft: false, head: { sha }, labels: [{ name: "deep-review" }], user: { login: "alice", type: "User" } });
+  const { github, actions, commitsRead, core } = mockGitHub({
+    pulls: [pr(3, "s3"), pr(4, "s4")],
+    filesByPr: {
+      3: [file("Sources/StableBar/Docking/DockedApps.swift", 800)],
+      4: [file("Sources/StableBar/Docking/DockedApps.swift", 800)],
+    },
+    reviewsByPr: { 3: reviewed("s3-old"), 4: reviewed("s4-old") },
+    compareByBasehead: { "s3-old...s3": mergedFromMain("s3", "s3-old"), "s4-old...s4": mergedFromMain("s4", "s4-old") },
+    commitsByPr: {
+      3: [{ sha: "s3-old" }, { sha: "s3-merge" }, { sha: "s3" }],
+      4: [{ sha: "s4-old" }, { sha: "s4-merge" }, { sha: "s4" }],
+    },
+    filesBySha: {
+      s3: [file("Sources/StableBar/Docking/DockedApps.swift", 25)],
+      s4: [file("Sources/StableBar/Docking/DockedApps.swift", 240)],
+    },
+    checksBySha: { s3: readyChecks, s4: readyChecks },
+  });
+  const now = Date.parse("2026-12-08T12:05:00Z");
+
+  assert.deepEqual(await reconcileWorkflowRun({ github, owner: "stablebox", repo: "StableBar", headSha: "s3", now, core }),
+    { checked: 1, labeled: 0, followedUp: 0 });
+  assert.deepEqual(await reconcileWorkflowRun({ github, owner: "stablebox", repo: "StableBar", headSha: "s4", now, core }),
+    { checked: 1, labeled: 0, followedUp: 1 });
+  assert.deepEqual(commitsRead, ["s3", "s4"]);
+  assert.deepEqual(actions, [
+    { op: "remove", pr: 4, name: "deep-review" },
+    { op: "add", pr: 4, labels: ["deep-review"] },
   ]);
 });
 

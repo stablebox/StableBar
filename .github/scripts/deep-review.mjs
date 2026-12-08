@@ -13,6 +13,7 @@ export const deepReviewPaths = readFileSync(new URL("../deep-review-paths", impo
 export const LINE_THRESHOLD = 400;
 export const FOLLOW_UP_LINE_THRESHOLD = 200;
 export const MAX_AUTO_REVIEWS = 2;
+export const MAX_FOLLOW_UP_COMMITS = 20;
 export const UNCOUNTED_LINE_PATHS = ["Tests/**", "scenes/**", "docs/**", "examples/**"];
 export const CUBIC_GRACE_MS = 30 * 60 * 1000;
 export const DEFAULT_RETRY_WAIT_MS = 30 * 60 * 1000;
@@ -73,8 +74,9 @@ export function summarizeCodeRabbitReviews(reviews) {
 }
 
 // One automatic follow-up pass when post-review commits rewrite a substantial slice of the PR
-// (> 200 production lines or a deep-review path), filtering out unrelated files merged from base.
-export function needsFollowUpReview({ reviews, headSha, comparison, prFiles }) {
+// (> 200 production lines or a deep-review path). `ownCommitFiles`, when given, replaces the
+// comparison's files: a merge from the base branch puts the base's changes into the comparison.
+export function needsFollowUpReview({ reviews, headSha, comparison, prFiles, ownCommitFiles }) {
   const { reviewedCommitCount, lastReviewedSha } = summarizeCodeRabbitReviews(reviews);
   if (reviewedCommitCount === 0 || reviewedCommitCount >= MAX_AUTO_REVIEWS) return false;
   if (!lastReviewedSha || lastReviewedSha === headSha) return false;
@@ -82,9 +84,17 @@ export function needsFollowUpReview({ reviews, headSha, comparison, prFiles }) {
 
   const prPaths = new Set(prFiles.flatMap((file) =>
     file.previous_filename ? [file.filename, file.previous_filename] : [file.filename]));
-  const deltaFiles = (comparison.files ?? []).filter((file) =>
+  const deltaFiles = (ownCommitFiles ?? comparison.files ?? []).filter((file) =>
     prPaths.has(file.filename) || (file.previous_filename ? prPaths.has(file.previous_filename) : false));
   return needsDeepReview(deltaFiles, FOLLOW_UP_LINE_THRESHOLD);
+}
+
+// The pull request's own commits in a comparison. A merge from the base branch adds the base's
+// commits, which aren't the pull request's, and a merge commit whose diff carries their changes.
+export function ownCommitsIn(comparison, prCommitShas) {
+  return (comparison?.commits ?? [])
+    .filter((commit) => prCommitShas.has(commit.sha) && (commit.parents?.length ?? 1) < 2)
+    .map((commit) => commit.sha);
 }
 
 function checkRunTimestamp(run) {
@@ -262,6 +272,24 @@ async function compareCommits(github, owner, repo, baseSha, headSha) {
   }
 }
 
+// The comparison alone decides unless it includes commits merged in from the base branch; then
+// only the pull request's own commits count, reading at most MAX_FOLLOW_UP_COMMITS of them.
+async function ownCommitsNeedFollowUp({ github, owner, repo, pr, reviews, comparison, prFiles }) {
+  const prCommits = await github.paginate(github.rest.pulls.listCommits, {
+    owner, repo, pull_number: pr.number, per_page: 100,
+  });
+  const prCommitShas = new Set(prCommits.map((commit) => commit.sha));
+  if ((comparison.commits ?? []).every((commit) => prCommitShas.has(commit.sha))) return true;
+
+  const ownCommitFiles = [];
+  for (const ref of ownCommitsIn(comparison, prCommitShas).slice(-MAX_FOLLOW_UP_COMMITS)) {
+    const { data } = await github.rest.repos.getCommit({ owner, repo, ref });
+    ownCommitFiles.push(...(data.files ?? []));
+    if (needsFollowUpReview({ reviews, headSha: pr.head.sha, comparison, prFiles, ownCommitFiles })) return true;
+  }
+  return false;
+}
+
 async function maybeFollowUpPullRequest({ github, owner, repo, pr, checkRuns, now, core }) {
   const reviews = await github.paginate(github.rest.pulls.listReviews, {
     owner, repo, pull_number: pr.number, per_page: 100,
@@ -275,6 +303,7 @@ async function maybeFollowUpPullRequest({ github, owner, repo, pr, checkRuns, no
     github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: pr.number, per_page: 100 }),
   ]);
   if (!needsFollowUpReview({ reviews, headSha: pr.head.sha, comparison, prFiles })) return false;
+  if (!await ownCommitsNeedFollowUp({ github, owner, repo, pr, reviews, comparison, prFiles })) return false;
 
   const isBotAuthor = isBotUser(pr.user);
   const reviewThreads = isBotAuthor ? [] : await listReviewThreads(github, owner, repo, pr.number);
