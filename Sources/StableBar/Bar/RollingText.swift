@@ -193,13 +193,13 @@ enum RollingTextPlan: Equatable, Sendable {
         return directions
     }
 
-    /// True when `index` is the fractional part of a decimal number (`0.9`), not a multi-dot version (`1.2.9`).
+    /// True when `index` is the fractional part of a decimal number (`0.9`, `0.9.`), not a multi-dot version (`1.2.9`).
     private static func isDecimalFraction(_ index: Int, in segments: [Segment]) -> Bool {
         guard index >= 2,
               case .literal(_, ".") = segments[index - 1],
               case .digits = segments[index - 2] else { return false }
-        if index >= 4, case .literal(_, ".") = segments[index - 3] { return false }
-        if index + 1 < segments.count, case .literal(_, ".") = segments[index + 1] { return false }
+        if index >= 4, case .literal(_, ".") = segments[index - 3], case .digits = segments[index - 4] { return false }
+        if index + 2 < segments.count, case .literal(_, ".") = segments[index + 1], case .digits = segments[index + 2] { return false }
         return true
     }
 
@@ -308,7 +308,7 @@ struct RollingText: View {
                 Text(text).lineLimit(1)
             }
         }
-        if transition == .none || offscreen || text.contains(where: \.isNewline) {
+        if transition == .none || offscreen {
             base
         } else {
             base
@@ -542,7 +542,8 @@ final class RollingTextNSView: NSView {
 
         let oldText = previous!.text
         let oldLayers = activeLayers
-        let plan: RollingTextPlan = if renderedWholeLine || layout.wholeLine != nil {
+        let plan: RollingTextPlan = if renderedWholeLine || layout.wholeLine != nil
+            || oldLayers.count != RollingTextPlan.units(of: oldText).count {
             next.transition == .roll ? .rollUp : .crossFade
         } else {
             RollingTextPlan.plan(from: oldText, to: next.text, transition: next.transition)
@@ -627,24 +628,34 @@ final class RollingTextNSView: NSView {
             positionTracks.removeValue(forKey: ObjectIdentifier(layer))
             layer.removeFromSuperlayer()
         }
-        activeLayers = buildLayers(for: config, layout: layout)
-        for layer in activeLayers { clipLayer.addSublayer(layer) }
-        renderedWholeLine = layout.wholeLine != nil
+        if let built = buildLayers(for: config, layout: layout) {
+            activeLayers = built
+            for layer in activeLayers { clipLayer.addSublayer(layer) }
+            renderedWholeLine = layout.wholeLine != nil
+        } else {
+            activeLayers = []
+            rendered = nil
+            renderedSize = .zero
+            renderedWholeLine = false
+        }
         CATransaction.commit()
     }
 
-    private func buildLayers(for config: Configuration, layout: LineLayout) -> [CALayer] {
+    private func buildLayers(for config: Configuration, layout: LineLayout) -> [CALayer]? {
         if let wholeLine = layout.wholeLine {
             let font = RollingGlyphCache.shared.font(for: config.fontSpec)
             guard let entry = RollingGlyphCache.renderLine(wholeLine, font: font, scale: config.scale,
-                                                           maxWidth: layout.maxWidth) else { return [] }
+                                                           maxWidth: layout.maxWidth) else { return nil }
             return [makeLayer(entry: entry, x: layout.originX, scale: config.scale)]
         }
-        return layout.units.compactMap { item in
+        var layers: [CALayer] = []
+        layers.reserveCapacity(layout.units.count)
+        for item in layout.units {
             guard let entry = RollingGlyphCache.shared.glyph(for: item.text, fontSpec: config.fontSpec,
                                                              color: config.color, scale: config.scale) else { return nil }
-            return makeLayer(entry: entry, x: layout.originX + item.x, scale: config.scale)
+            layers.append(makeLayer(entry: entry, x: layout.originX + item.x, scale: config.scale))
         }
+        return layers
     }
 
     private func makeLayer(entry: RollingGlyphCache.Entry, x: CGFloat, scale: CGFloat) -> CALayer {
@@ -688,6 +699,7 @@ final class RollingTextNSView: NSView {
         }
 
         var nextActive: [CALayer] = []
+        var baselineComplete = true
         switch plan {
         case .unchanged:
             nextActive = oldLayers
@@ -699,10 +711,14 @@ final class RollingTextNSView: NSView {
                        animation: motionAnimation, fullFade: true, at: now)
                 batchExiting.append(old)
             }
-            nextActive = buildLayers(for: config, layout: layout)
-            for layer in nextActive {
-                clipLayer.addSublayer(layer)
-                enter(layer, fromPosition: layer.position, fromScale: 1, animation: motionAnimation, fullFade: true, at: now)
+            if let built = buildLayers(for: config, layout: layout) {
+                nextActive = built
+                for layer in nextActive {
+                    clipLayer.addSublayer(layer)
+                    enter(layer, fromPosition: layer.position, fromScale: 1, animation: motionAnimation, fullFade: true, at: now)
+                }
+            } else {
+                baselineComplete = false
             }
         case .rollUp:
             let rollTravel = max(bounds.height, travel)
@@ -713,11 +729,15 @@ final class RollingTextNSView: NSView {
                        velocity: velocity, scale: 0.92, animation: motionAnimation, at: now)
                 batchExiting.append(old)
             }
-            nextActive = buildLayers(for: config, layout: layout)
-            for layer in nextActive {
-                clipLayer.addSublayer(layer)
-                let start = CGPoint(x: layer.position.x, y: layer.position.y + rollTravel)
-                enter(layer, fromPosition: start, fromScale: 0.92, animation: motionAnimation, at: now)
+            if let built = buildLayers(for: config, layout: layout) {
+                nextActive = built
+                for layer in nextActive {
+                    clipLayer.addSublayer(layer)
+                    let start = CGPoint(x: layer.position.x, y: layer.position.y + rollTravel)
+                    enter(layer, fromPosition: start, fromScale: 0.92, animation: motionAnimation, at: now)
+                }
+            } else {
+                baselineComplete = false
             }
         case let .numeric(items):
             var slots = [CALayer?](repeating: nil, count: layout.units.count)
@@ -749,7 +769,7 @@ final class RollingTextNSView: NSView {
                         addScaleAnimation(to: layer, from: liveScale, to: 1, animation: motionAnimation)
                     }
                     if abs(liveOpacity - 1) > 0.005 {
-                        addOpacityAnimation(to: layer, from: liveOpacity, to: 1, duration: motionAnimation.duration * 0.85)
+                        addOpacityAnimation(to: layer, from: liveOpacity, to: 1, duration: max(motionAnimation.duration * 0.85, 0.05))
                     }
                     slots[newIndex] = layer
 
@@ -798,12 +818,28 @@ final class RollingTextNSView: NSView {
                     slots[newIndex] = layer
                 }
             }
-            nextActive = slots.compactMap { $0 }
+            if slots.contains(where: { $0 == nil }) {
+                for layer in slots.compactMap({ $0 }) {
+                    positionTracks.removeValue(forKey: ObjectIdentifier(layer))
+                    layer.removeAllAnimations()
+                    layer.removeFromSuperlayer()
+                }
+                baselineComplete = false
+            } else {
+                nextActive = slots.compactMap { $0 }
+            }
         }
 
         exitingLayers.formUnion(batchExiting)
-        activeLayers = nextActive
-        renderedWholeLine = layout.wholeLine != nil
+        if baselineComplete {
+            activeLayers = nextActive
+            renderedWholeLine = layout.wholeLine != nil
+        } else {
+            activeLayers = []
+            rendered = nil
+            renderedSize = .zero
+            renderedWholeLine = false
+        }
         CATransaction.commit()
     }
 
@@ -854,7 +890,7 @@ final class RollingTextNSView: NSView {
             addScaleAnimation(to: layer, from: fromScale, to: scale, animation: animation)
         }
         addOpacityAnimation(to: layer, from: fromOpacity, to: 0,
-                            duration: fullFade ? animation.duration : animation.duration * 0.85,
+                            duration: fullFade ? animation.duration : max(animation.duration * 0.85, 0.05),
                             timingFunction: fullFade ? animation.timingFunction : CAMediaTimingFunction(name: .easeOut))
     }
 
@@ -868,7 +904,7 @@ final class RollingTextNSView: NSView {
             addScaleAnimation(to: layer, from: fromScale, to: 1, animation: animation)
         }
         addOpacityAnimation(to: layer, from: 0, to: 1,
-                            duration: fullFade ? animation.duration : animation.duration * 0.85,
+                            duration: fullFade ? animation.duration : max(animation.duration * 0.85, 0.05),
                             timingFunction: fullFade ? animation.timingFunction : CAMediaTimingFunction(name: .easeOut))
     }
 
@@ -920,7 +956,7 @@ final class RollingTextNSView: NSView {
         let anim = CABasicAnimation(keyPath: "opacity")
         anim.fromValue = from
         anim.toValue = to
-        anim.duration = max(duration, 0.05)
+        anim.duration = duration
         anim.timingFunction = timingFunction
         layer.add(anim, forKey: "opacity")
     }

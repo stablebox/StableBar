@@ -77,6 +77,14 @@ import Testing
         .replace(oldIndex: 2, newIndex: 2, direction: .up),
         .remove(oldIndex: 3, direction: .up)
     ]))
+    // Trailing punctuation does not turn a decimal fraction into a multi-dot version.
+    #expect(RollingTextPlan.plan(from: "0.9.", to: "0.10.", transition: .numeric) == .numeric([
+        .keep(oldIndex: 0, newIndex: 0),
+        .keep(oldIndex: 1, newIndex: 1),
+        .replace(oldIndex: 2, newIndex: 2, direction: .down),
+        .insert(newIndex: 3, direction: .down),
+        .keep(oldIndex: 3, newIndex: 4)
+    ]))
     // Multi-dot version strings keep integer right-alignment (1.2.9 < 1.2.10 rolls up).
     #expect(RollingTextPlan.plan(from: "1.2.9", to: "1.2.10", transition: .numeric) == .numeric([
         .keep(oldIndex: 0, newIndex: 0),
@@ -105,7 +113,7 @@ import Testing
     view.configure(text: "24%", fontSpec: spec, color: color, alignment: .trailing,
                    transition: .numeric, animation: animation, scale: 2)
     view.layoutSubtreeIfNeeded()
-    #expect(view.activeLayers.count == 3)
+    try #require(view.activeLayers.count == 3)
     let layerTwo = view.activeLayers[0]
     let layerFour = view.activeLayers[1]
     let layerPercent = view.activeLayers[2]
@@ -117,7 +125,7 @@ import Testing
     view.configure(text: "25%", fontSpec: spec, color: color, alignment: .trailing,
                    transition: .numeric, animation: animation, scale: 2)
     view.layoutSubtreeIfNeeded()
-    #expect(view.activeLayers.count == 3)
+    try #require(view.activeLayers.count == 3)
     #expect(view.activeLayers[0] === layerTwo)
     #expect(view.activeLayers[2] === layerPercent)
     #expect(view.activeLayers[1] !== layerFour)
@@ -139,6 +147,7 @@ import Testing
     view.configure(text: "24%", fontSpec: spec, color: color, alignment: .trailing,
                    transition: .numeric, animation: animation, scale: 2)
     view.layoutSubtreeIfNeeded()
+    try #require(view.activeLayers.count == 3)
     let enteringDown = try #require(view.activeLayers[1].animation(forKey: "position.y") as? CABasicAnimation)
     let enterDownFrom = try #require(enteringDown.fromValue as? CGFloat)
     let enterDownTo = try #require(enteringDown.toValue as? CGFloat)
@@ -218,7 +227,7 @@ import Testing
     #expect(image.width <= 24, "Narrow field bitmap width at 2x must stay bounded (got \(image.width))")
 }
 
-@Test @MainActor func trailingAlignedGrowthKeepsSuffixAnchored() {
+@Test @MainActor func trailingAlignedGrowthKeepsSuffixAnchored() throws {
     let view = RollingTextNSView(frame: NSRect(x: 0, y: 0, width: 22, height: 18))
     let spec = RollingFontSpec(name: "system", size: 13, weight: "regular", monospacedDigits: true)
     let color = Color.white.resolve(in: EnvironmentValues())
@@ -227,6 +236,7 @@ import Testing
     view.configure(text: "9%", fontSpec: spec, color: color, alignment: .trailing,
                    transition: .numeric, animation: animation, scale: 2)
     view.layoutSubtreeIfNeeded()
+    try #require(view.activeLayers.count == 2)
     let percentLayer = view.activeLayers[1]
 
     // Simulate SwiftUI widening the trailing-aligned view when "9%" grows to "10%".
@@ -235,7 +245,7 @@ import Testing
                    transition: .numeric, animation: animation, scale: 2)
     view.layoutSubtreeIfNeeded()
 
-    #expect(view.activeLayers.count == 3)
+    try #require(view.activeLayers.count == 3)
     #expect(view.activeLayers[2] === percentLayer)
     #expect(percentLayer.animation(forKey: "position.x") == nil && percentLayer.animation(forKey: "position.y") == nil,
             "Trailing-aligned '%' stays locked to its screen position without horizontal drift")
@@ -384,7 +394,7 @@ private final class LayoutCountingHostingView<Content: View>: NSHostingView<Cont
     return nil
 }
 
-@Test @MainActor func immediateRebuildClearsInFlightExitingLayers() {
+@Test @MainActor func immediateRebuildClearsInFlightExitingLayers() throws {
     let view = RollingTextNSView(frame: NSRect(x: 0, y: 0, width: 60, height: 18))
     let spec = RollingFontSpec(name: "system", size: 13, weight: "regular", monospacedDigits: true)
     let white = Color.white.resolve(in: EnvironmentValues())
@@ -397,8 +407,7 @@ private final class LayoutCountingHostingView<Content: View>: NSHostingView<Cont
     view.configure(text: "25%", fontSpec: spec, color: white, alignment: .trailing,
                    transition: .numeric, animation: animation, scale: 2)
     view.layoutSubtreeIfNeeded()
-    #expect(!view.exitingLayers.isEmpty)
-    let staleOutgoing = view.exitingLayers.first!
+    let staleOutgoing = try #require(view.exitingLayers.first)
 
     // A color change mid-roll triggers an immediate rebuild and must detach stale outgoing layers.
     view.configure(text: "25%", fontSpec: spec, color: red, alignment: .trailing,
@@ -417,6 +426,7 @@ private final class LayoutCountingHostingView<Content: View>: NSHostingView<Cont
     view.configure(text: "12", fontSpec: spec, color: color, alignment: .trailing,
                    transition: .numeric, animation: animation, scale: 2)
     view.layoutSubtreeIfNeeded()
+    try #require(view.activeLayers.count == 2)
     let originalFirst = view.activeLayers[0]
 
     // Receiving "34" while collapsed to zero width must not advance the rendered baseline.
@@ -430,10 +440,11 @@ private final class LayoutCountingHostingView<Content: View>: NSHostingView<Cont
     view.configure(text: "35", fontSpec: spec, color: color, alignment: .trailing,
                    transition: .numeric, animation: animation, scale: 2)
     view.layoutSubtreeIfNeeded()
-    #expect(view.activeLayers.count == 2)
+    try #require(view.activeLayers.count == 2)
     #expect(view.activeLayers[0] !== originalFirst, "First digit must update to '3' instead of keeping stale '1'")
     let expectedThree = try #require(RollingGlyphCache.shared.glyph(for: "3", fontSpec: spec, color: color, scale: 2))
-    #expect((view.activeLayers[0].contents as! CGImage) === expectedThree.image)
+    let renderedContents = try #require(view.activeLayers[0].contents)
+    #expect((renderedContents as! CGImage) === expectedThree.image)
 }
 
 @Test @MainActor func contextualShapingPreservesWholeShapedLinesAndLiteralRuns() {
@@ -473,6 +484,7 @@ private final class LayoutCountingHostingView<Content: View>: NSHostingView<Cont
     view.configure(text: "25%", fontSpec: spec, color: color, alignment: .trailing,
                    transition: .numeric, animation: animation, scale: 2)
     view.layoutSubtreeIfNeeded()
+    try #require(view.activeLayers.count == 3)
     let layerFive = view.activeLayers[1]
 
     // Advance 50ms into the upward roll, then interrupt by rolling to '6'.
@@ -486,6 +498,7 @@ private final class LayoutCountingHostingView<Content: View>: NSHostingView<Cont
             "Interrupting an upward-moving digit to keep exiting upward must preserve positive spring velocity (got \(retargeted.initialVelocity))")
 
     // Reversing direction mid-roll (26% -> 25%) carries negative normalized velocity so the spring arcs smoothly.
+    try #require(view.activeLayers.count == 3)
     let layerSix = view.activeLayers[1]
     clock += 0.05
     view.configure(text: "25%", fontSpec: spec, color: color, alignment: .trailing,
@@ -561,6 +574,7 @@ private final class LayoutCountingHostingView<Content: View>: NSHostingView<Cont
     view.configure(text: "8%", fontSpec: spec, color: color, alignment: .trailing,
                    transition: .numeric, animation: animation, scale: 2)
     view.layoutSubtreeIfNeeded()
+    try #require(view.activeLayers.count == 2)
     let layerEight = view.activeLayers[0]
 
     // 8% -> 9%: '8' begins rolling out.
@@ -605,33 +619,66 @@ private final class LayoutCountingHostingView<Content: View>: NSHostingView<Cont
     #expect(inAnim.duration == 1.0)
     #expect(outAnim.timingFunction == CAMediaTimingFunction(name: .linear))
     #expect(inAnim.timingFunction == CAMediaTimingFunction(name: .linear))
+
+    // Explicit fades below 50 ms honor their configured positive duration instead of clamping to 0.05s.
+    let shortLinear = WidgetAnimation(curve: .linear, duration: 0.02)
+    view.configure(text: "Gamma", fontSpec: spec, color: color, alignment: .leading,
+                   transition: .fade, animation: shortLinear, scale: 2)
+    view.layoutSubtreeIfNeeded()
+    let shortIncoming = try #require(view.activeLayers.first)
+    let shortOut = try #require(incoming.animation(forKey: "opacity") as? CABasicAnimation)
+    let shortIn = try #require(shortIncoming.animation(forKey: "opacity") as? CABasicAnimation)
+    #expect(abs(shortOut.duration - 0.02) < 1e-6)
+    #expect(abs(shortIn.duration - 0.02) < 1e-6)
+    #expect(shortOut.timingFunction == CAMediaTimingFunction(name: .linear))
+    #expect(shortIn.timingFunction == CAMediaTimingFunction(name: .linear))
 }
 
-@Test @MainActor func newlineFieldsStayOnFirstLineAndFallBackToSwiftUI() async throws {
-    // Live RollingText keeps multiline strings on SwiftUI's Text path so `A\nB` renders like `A…`.
-    let spec = RollingFontSpec(name: "system", size: 13, weight: "regular", monospacedDigits: false)
-    let host = NSHostingView(rootView: RollingText(text: "A\nB", fontSpec: spec, foreground: .white, alignment: .leading,
-                                                   transition: .numeric, animation: WidgetAnimation()).frame(width: 60, height: 20))
-    host.frame = NSRect(x: 0, y: 0, width: 60, height: 20)
-    let window = NSWindow(contentRect: NSRect(x: -9000, y: -6000, width: 60, height: 20),
+@Test @MainActor func newlineFieldsStayOnFirstLineAndKeepTransitionAcrossBoundaries() async throws {
+    let model = CounterModel()
+    model.text = "Ready"
+    struct Probe: View {
+        let model: CounterModel
+        let spec = RollingFontSpec(name: "system", size: 13, weight: "regular", monospacedDigits: false)
+        var body: some View {
+            RollingText(text: model.text, fontSpec: spec, foreground: .white, alignment: .leading,
+                        transition: .roll, animation: WidgetAnimation(curve: .smooth, duration: 0.25))
+                .font(.system(size: 13))
+                .frame(width: 120, height: 20, alignment: .leading)
+        }
+    }
+
+    let host = NSHostingView(rootView: Probe(model: model))
+    host.frame = NSRect(x: 0, y: 0, width: 120, height: 20)
+    let window = NSWindow(contentRect: NSRect(x: -9000, y: -6000, width: 120, height: 20),
                           styleMask: [.borderless], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = host
     window.orderFrontRegardless()
     defer { window.orderOut(nil) }
-    try await Task.sleep(for: .milliseconds(30))
-    host.layoutSubtreeIfNeeded()
-    #expect(findRollingNSView(in: host) == nil, "Fields containing newlines stay on SwiftUI Text")
 
-    // Even if RollingTextNSView is called directly with a newline, it never draws text from the second line.
-    let color = Color.white.resolve(in: EnvironmentValues())
-    let direct = RollingTextNSView(frame: NSRect(x: 0, y: 0, width: 120, height: 20))
-    direct.configure(text: "A\nWideSecondLine", fontSpec: spec, color: color, alignment: .leading,
-                     transition: .numeric, animation: WidgetAnimation(), scale: 2)
-    direct.layoutSubtreeIfNeeded()
-    #expect(direct.activeLayers.count == 1)
-    let layer = try #require(direct.activeLayers.first)
-    #expect(layer.bounds.width < 40, "Second line must not be laid out on line one (width=\(layer.bounds.width))")
+    try await awaitCondition {
+        host.layoutSubtreeIfNeeded()
+        return findRollingNSView(in: host)?.activeLayers.count == 1
+    }
+    let rollingView = try #require(findRollingNSView(in: host))
+
+    // Crossing into and back out of a newline value keeps the same view identity and animates both updates.
+    model.text = "A\nWideSecondLine"
+    try await awaitCondition {
+        host.layoutSubtreeIfNeeded()
+        return rollingView.transitionCount == 1
+    }
+    #expect(findRollingNSView(in: host) === rollingView)
+    let multilineLayer = try #require(rollingView.activeLayers.first)
+    #expect(multilineLayer.bounds.width < 40, "Second line must not be laid out on line one (width=\(multilineLayer.bounds.width))")
+
+    model.text = "Done"
+    try await awaitCondition {
+        host.layoutSubtreeIfNeeded()
+        return rollingView.transitionCount == 2
+    }
+    #expect(findRollingNSView(in: host) === rollingView)
 }
 
 @Test func bezierAxisMotionTracksEasedVelocity() {
