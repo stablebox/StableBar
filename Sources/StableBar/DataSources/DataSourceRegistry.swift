@@ -171,8 +171,11 @@ extension DataSourceType {
                     guard status == 200 else {
                         return .output(.failure(CommandFailure(message: "The server answered with HTTP status \(status).")), process: body)
                     }
-                    return .output(Result { provider.output!.output(from: try JSONDecoder().decode(ConfigurationValue.self, from: data)) },
-                                   process: body)
+                    let mapping = provider.output!
+                    let output = await Task.detached(priority: .utility) {
+                        Result { mapping.output(from: try JSONDecoder().decode(ConfigurationValue.self, from: data)) }
+                    }.value
+                    return .output(output, process: body)
                 } catch {
                     return .output(.failure(error))
                 }
@@ -204,12 +207,14 @@ extension DataSourceType {
         let processes = ProcessMetrics()
         return PollingSource { _ in
             let lists = provider.processes > 0 ? await processes.lists(count: provider.processes) : nil
-            return .output(Result {
-                var output = try metrics.system(provider)
+            do {
+                var output = try await BlockingWork.run { try metrics.system(provider) }
                 output.lists = lists
                 output.lists?["apps"] = lists?[provider.sortBy.rawValue]
-                return output
-            })
+                return .output(.success(output))
+            } catch {
+                return .output(.failure(error))
+            }
         }
     }
 
@@ -217,11 +222,14 @@ extension DataSourceType {
                                         changeNotifications: [NetworkConnection.changedNotification]) { provider, _ in
         let metrics = NativeMetrics()
         return PollingSource { _ in
-            .output(Result {
-                var output = try metrics.networkRates(units: provider.units)
-                output.fields!.merge(NetworkConnection.shared.fields) { $1 }
-                return output
-            })
+            let connectionFields = NetworkConnection.shared.fields
+            do {
+                var output = try await BlockingWork.run { try metrics.networkRates(units: provider.units) }
+                output.fields!.merge(connectionFields) { $1 }
+                return .output(.success(output))
+            } catch {
+                return .output(.failure(error))
+            }
         }
     }
 

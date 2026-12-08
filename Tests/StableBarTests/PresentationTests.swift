@@ -135,6 +135,10 @@ private func output(_ json: String) throws -> ScriptOutput {
         ($0.id, WidgetView(widget: $0, defaults: configuration.defaults, popupDefaults: configuration.popupDefaults, store: store,
                            monitor: 1, defaultAnimation: WidgetAnimation(duration: 0.2), defaultTransition: .none))
     })
+    let blocks = Dictionary(uniqueKeysWithValues: configuration.widgets.map {
+        ($0.id, WidgetBlocks(widget: $0, store: store, style: LayoutStyle(inherited: configuration.defaults, states: StyleStates(), tracksHover: false),
+                             runAction: { _, _ in }))
+    })
     var updates = 0
     func invalidated(by extra: String) throws -> [String] {
         let views = OSAllocatedUnfairLock(initialState: [String]())
@@ -143,6 +147,9 @@ private func output(_ json: String) throws -> ScriptOutput {
         for (id, view) in widgets {
             withObservationTracking { _ = view.body } onChange: { views.withLock { $0.append(id) } }
         }
+        for (id, view) in blocks {
+            withObservationTracking { _ = view.body } onChange: { views.withLock { $0.append("\(id).blocks") } }
+        }
         updates += 1
         try a.accept(output(#"{"text":"\#(updates)"\#(extra)}"#))
         return views.withLock { $0 }.sorted()
@@ -150,12 +157,13 @@ private func output(_ json: String) throws -> ScriptOutput {
     let style = ##","style":{"foreground":"#ff0000"}"##
     let widgetStyles = ##","widgetStyles":{"c":{"background":"#00ff00"}}"##
     let barStyle = ##","barStyle":{"background":"#0000ff"}"##
-    #expect(try invalidated(by: "") == ["a"])
-    #expect(try invalidated(by: style) == ["a"])
-    #expect(try invalidated(by: style + widgetStyles) == ["a", "c"])
-    #expect(try invalidated(by: style + widgetStyles + barStyle) == ["a", "decoration"])
-    #expect(try invalidated(by: style + widgetStyles + barStyle + #","hidden":true"#) == ["a", "bar"])
-    #expect(try invalidated(by: style + widgetStyles + barStyle + #","display":"main""#) == ["a", "bar"])
+    // Text-only updates invalidate only `a`'s content blocks, leaving its tile chrome untouched.
+    #expect(try invalidated(by: "") == ["a.blocks"])
+    #expect(try invalidated(by: style) == ["a", "a.blocks"])
+    #expect(try invalidated(by: style + widgetStyles) == ["a.blocks", "c"])
+    #expect(try invalidated(by: style + widgetStyles + barStyle) == ["a.blocks", "decoration"])
+    #expect(try invalidated(by: style + widgetStyles + barStyle + #","hidden":true"#) == ["a.blocks", "bar"])
+    #expect(try invalidated(by: style + widgetStyles + barStyle + #","display":"main""#) == ["a.blocks", "bar"])
 }
 
 @Test @MainActor func aFailureBringsAHiddenWidgetBack() async throws {

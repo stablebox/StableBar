@@ -4,12 +4,21 @@ import IOKit.ps
 
 @MainActor
 final class SystemContext {
+    private struct SlowState: Equatable, Sendable {
+        var wifi: String?
+        var camera = false
+        var microphone = false
+    }
+
     private var powerSource: CFRunLoopSource?
     private var appearanceObserver: NSObjectProtocol?
-    private let wifi = WiFiMonitor()
+    private let wifi = WiFiMonitor(monitorLinkQuality: false)
     private let privacy = PrivacyMonitor()
     private var watchesWiFi = false
     private var watchesPrivacy = false
+    private var lastSlow: SlowState?
+    private var slowTask: Task<Void, Never>?
+    private var slowPending = false
     let changed: () -> Void
 
     init(changed: @escaping () -> Void) { self.changed = changed }
@@ -35,7 +44,7 @@ final class SystemContext {
     }
 
     /// The Wi-Fi network's name, as the `wifi` provider reads it, without asking for Location access.
-    static func wifiNetwork() -> String? {
+    nonisolated static func wifiNetwork() -> String? {
         CWWiFiClient.shared().interface()?.ssid()
     }
 
@@ -62,14 +71,53 @@ final class SystemContext {
     func watch(_ profiles: [ConfigurationProfile]) {
         let checks = Self.checks(profiles)
         let starts = (checks.wifi && !watchesWiFi) || (checks.privacy && !watchesPrivacy)
-        let changed: @Sendable () -> Void = { [weak self] in MainActor.assumeIsolated { self?.changed() } }
+        let slowChanged: @Sendable () -> Void = { [weak self] in MainActor.assumeIsolated { self?.scheduleSlowCheck() } }
         if checks.wifi != watchesWiFi {
-            if checks.wifi { watchesWiFi = (try? wifi.start(changed: changed)) != nil } else { wifi.stop(); watchesWiFi = false }
+            lastSlow = nil
+            if checks.wifi { watchesWiFi = (try? wifi.start(changed: slowChanged)) != nil } else { wifi.stop(); watchesWiFi = false }
         }
         if checks.privacy != watchesPrivacy {
-            if checks.privacy { watchesPrivacy = (try? privacy.start(changed: changed)) != nil } else { privacy.stop(); watchesPrivacy = false }
+            lastSlow = nil
+            if checks.privacy { watchesPrivacy = (try? privacy.start(changed: slowChanged)) != nil } else { privacy.stop(); watchesPrivacy = false }
         }
-        if starts { DispatchQueue.main.async(execute: changed) }
+        if !watchesWiFi && !watchesPrivacy {
+            slowTask?.cancel()
+            slowTask = nil
+            slowPending = false
+        }
+        if starts { scheduleSlowCheck() }
+    }
+
+    private func scheduleSlowCheck() {
+        guard watchesWiFi || watchesPrivacy else { return }
+        if slowTask != nil {
+            slowPending = true
+            return
+        }
+        slowPending = false
+        slowTask = Task { [weak self] in
+            while let self, !Task.isCancelled {
+                let readWiFi = self.watchesWiFi
+                let readPrivacy = self.watchesPrivacy ? self.privacy : nil
+                let next = try? await BlockingWork.run { () -> SlowState in
+                    var state = SlowState()
+                    if readWiFi { state.wifi = Self.wifiNetwork() }
+                    if let readPrivacy, let fields = try? readPrivacy.read().fields {
+                        state.camera = fields["camera"] == "true"
+                        state.microphone = fields["microphone"] == "true"
+                    }
+                    return state
+                }
+                guard !Task.isCancelled else { break }
+                if let next, next != self.lastSlow {
+                    self.lastSlow = next
+                    self.changed()
+                }
+                if !self.slowPending { break }
+                self.slowPending = false
+            }
+            self?.slowTask = nil
+        }
     }
 
     func stop() {
@@ -77,6 +125,10 @@ final class SystemContext {
         if let appearanceObserver { DistributedNotificationCenter.default().removeObserver(appearanceObserver) }
         powerSource = nil
         appearanceObserver = nil
+        slowTask?.cancel()
+        slowTask = nil
+        slowPending = false
+        lastSlow = nil
         wifi.stop()
         privacy.stop()
         watchesWiFi = false

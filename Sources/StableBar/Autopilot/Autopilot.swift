@@ -163,7 +163,10 @@ final class Autopilot {
     // MARK: Effects
 
     private func sense(announce: Bool = true) {
-        perform(machine.handle(.factsChanged(sensors.read())), announce: announce && hasConfigured)
+        var next = machine
+        let effects = next.handle(.factsChanged(sensors.read()))
+        if next != machine { machine = next }
+        perform(effects, announce: announce && hasConfigured)
     }
 
     private func perform(_ effects: [AutopilotStateMachine.Effect], announce: Bool = true) {

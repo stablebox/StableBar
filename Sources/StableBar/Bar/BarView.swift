@@ -43,11 +43,9 @@ struct BarView: View {
     let display: BarDisplay
     var nativeDecorations = false
     var preview = false
-    @State private var measuredWidths: [String: CGFloat] = [:]
-    @State private var measuredUnits: Set<String> = []
-    @State private var restingWidths: [String: CGFloat] = [:]
-    /// Each unit with App menus measured with only the app name and », by unit ID.
-    @State private var narrowestWidths: [String: CGFloat] = [:]
+    /// Last measured resting widths, read only when entering edit mode so layout measurement
+    /// never invalidates `BarView.body`.
+    @State private var editWidths = BarRestingWidths()
     @FocusState private var focusedWidget: String?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.menuBarScheme) private var menuBarScheme
@@ -63,7 +61,7 @@ struct BarView: View {
         ZStack(alignment: .top) {
             // The edit bar starts from the widths this bar measured, so switching draws every widget where it was.
             if store.barEditing.isActive && !preview {
-                BarEditStart(store: store, display: display, widths: $restingWidths)
+                BarEditStart(store: store, display: display, widths: editWidths.values)
             } else if store.barEditing.setupCoversDisplay == display.id && !preview {
                 EmptyView()
             } else if let config = store.configuration?.onScreen(ScreenKind(display)) {
@@ -73,8 +71,7 @@ struct BarView: View {
                 let widgets = store.barEditing.widgets(on: display, sampleAppMenus: !sampleAppMenus.isEmpty)
                 let units = BarUnit.make(widgets: widgets + [store.update?.widget, store.packageLibrary.updateWidget].compactMap { $0 }, groups: config.groups)
                 PlacedUnits(store: store, display: display, nativeDecorations: nativeDecorations, preview: preview, config: config,
-                            units: units, scale: scale, notch: notch, measuredWidths: $measuredWidths, measuredUnits: $measuredUnits,
-                            restingWidths: $restingWidths, narrowestWidths: $narrowestWidths, focusedWidget: $focusedWidget)
+                            units: units, scale: scale, notch: notch, editWidths: editWidths, focusedWidget: $focusedWidget)
                 .background(alignment: .topLeading) {
                     if config.bar.fillNotch, !config.bar.belowMenuBar, let notch = config.bar.notch(on: display) {
                         UnevenRoundedRectangle(bottomLeadingRadius: 11, bottomTrailingRadius: 11)
@@ -143,10 +140,12 @@ struct PlacedUnits: View {
     let notch: ClosedRange<CGFloat>?
     /// Only the view in a bar's own panel follows `--focus`, not Settings' or the setup's.
     private var focusesWidgets: Bool { nativeDecorations && store.barPanel(display.id)?.focusesWidgets == true }
-    @Binding var measuredWidths: [String: CGFloat]
-    @Binding var measuredUnits: Set<String>
-    @Binding var restingWidths: [String: CGFloat]
-    @Binding var narrowestWidths: [String: CGFloat]
+    let editWidths: BarRestingWidths
+    @State private var measuredWidths: [String: CGFloat] = [:]
+    @State private var measuredUnits: Set<String> = []
+    @State private var restingWidths: [String: CGFloat] = [:]
+    /// Each unit with App menus measured with only the app name and », by unit ID.
+    @State private var narrowestWidths: [String: CGFloat] = [:]
     @FocusState.Binding var focusedWidget: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -220,36 +219,10 @@ struct PlacedUnits: View {
                 focusedWidget = focusesWidgets ? BarView.focusTarget(from: nil, moving: .right, units: units, placements: plan.placements) : nil
             }
             .overlay {
-                HStack(spacing: 0) {
-                    ForEach(units + [BarView.moreWidgetsUnit]) { unit in
-                        BarUnitView(unit: unit, config: config, store: store, display: display.id)
-                            .fixedSize()
-                            .background {
-                                GeometryReader { proxy in
-                                    Color.clear.preference(key: BarWidthPreference.self, value: [unit.id: proxy.size.width])
-                                }
-                            }
+                BarMeasuringOverlay(units: units, config: config, store: store, displayID: display.id)
+                    .onPreferenceChange(BarNarrowestWidthPreference.self) { widths in
+                        if widths != narrowestWidths { narrowestWidths = widths }
                     }
-                    // Units with App menus again, down to the app name and », as narrow as they get.
-                    ForEach(units.filter(\.hasShrinkingAppMenus)) { unit in
-                        BarUnitView(unit: unit, config: config, store: store, display: display.id)
-                            .environment(\.appMenuShrink, .greatestFiniteMagnitude)
-                            .fixedSize()
-                            .background {
-                                GeometryReader { proxy in
-                                    Color.clear.preference(key: BarNarrowestWidthPreference.self, value: [unit.id: proxy.size.width])
-                                }
-                            }
-                    }
-                }
-                .fixedSize()
-                .hidden()
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-                .modifier(MeasuringCopy())
-                .onPreferenceChange(BarNarrowestWidthPreference.self) { widths in
-                    if widths != narrowestWidths { narrowestWidths = widths }
-                }
             }
             // Keeps the last width of units that leave, so a returning widget is planned at its size.
             .onPreferenceChange(BarWidthPreference.self) { widths in
@@ -267,6 +240,7 @@ struct PlacedUnits: View {
                     nextResting[key] = value
                 }
                 guard nextMeasured != measuredWidths || nextResting != restingWidths else { return }
+                editWidths.values = nextResting
                 withAnimation(animates ? config.bar.animation.value : nil) {
                     if nextMeasured != measuredWidths { measuredWidths = nextMeasured }
                     if nextResting != restingWidths { restingWidths = nextResting }
@@ -291,10 +265,55 @@ struct PlacedUnits: View {
     }
 }
 
+/// Holds a bar's resting unit widths outside SwiftUI's observation graph for `BarEditStart`.
+@MainActor
+final class BarRestingWidths {
+    var values: [String: CGFloat] = [:]
+}
+
+/// Hidden copy of the bar's units that measures widths, isolated from `PlacedUnits`'s layout state
+/// so width updates don't re-evaluate the measuring subtree.
+private struct BarMeasuringOverlay: View {
+    let units: [BarUnit]
+    let config: Configuration
+    let store: BarStore
+    let displayID: Int
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(units + [BarView.moreWidgetsUnit]) { unit in
+                BarUnitView(unit: unit, config: config, store: store, display: displayID)
+                    .fixedSize()
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: BarWidthPreference.self, value: [unit.id: proxy.size.width])
+                        }
+                    }
+            }
+            // Units with App menus again, down to the app name and », as narrow as they get.
+            ForEach(units.filter(\.hasShrinkingAppMenus)) { unit in
+                BarUnitView(unit: unit, config: config, store: store, display: displayID)
+                    .environment(\.appMenuShrink, .greatestFiniteMagnitude)
+                    .fixedSize()
+                    .background {
+                        GeometryReader { proxy in
+                            Color.clear.preference(key: BarNarrowestWidthPreference.self, value: [unit.id: proxy.size.width])
+                        }
+                    }
+            }
+        }
+        .fixedSize()
+        .hidden()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .modifier(MeasuringCopy())
+    }
+}
+
 private struct BarEditStart: View {
     let store: BarStore
     let display: BarDisplay
-    @Binding var widths: [String: CGFloat]
+    let widths: [String: CGFloat]
 
     var body: some View {
         BarEditView(store: store, display: display, widths: widths)

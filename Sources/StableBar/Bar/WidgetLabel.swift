@@ -194,6 +194,60 @@ extension WidgetConfiguration {
             return nil
         }
     }
+
+    /// The default layout for a `.script` or `.provider` widget, observing only the output slices that
+    /// choose its structure instead of the whole `ScriptOutput`.
+    @MainActor
+    func defaultLayout(script: ScriptWidget?, providerType: String? = nil, temporaryFields: [String: String]? = nil) -> PopupBlock? {
+        guard let script else { return nil }
+        let resolvedIcon: String? = if let temporary = temporaryFields?["icon"] {
+            temporary.isEmpty ? nil : temporary
+        } else {
+            script.icon ?? self.icon
+        }
+        let icon = resolvedIcon.map { _ in PopupBlock(content: .symbol(name: "", source: "icon")) }
+        let text = PopupBlock(content: .field("text"), hideWhenEmpty: "text")
+        let type = providerType ?? providerName
+        switch content {
+        case .provider where type == DataSourceType.audio.name:
+            let field = AudioMonitor.changedVolumeField
+            let volume = PopupBlock(content: .field(field), hideWhenEmpty: field, transition: transition == nil ? .numeric : nil)
+            let speaker = resolvedIcon.map { _ in PopupBlock(content: .symbol(name: "", source: "icon"), widestSymbol: AudioMonitor.widestIcon) }
+            return PopupBlock(content: .row([speaker, volume].compactMap { $0 }), keepsLineHeight: true)
+        case .provider where type == DataSourceType.privacy.name:
+            let muted = script.field("muted") == "true"
+            let icons = [("microphone", muted ? "mic.slash" : "mic", Self.microphoneColor), ("camera", "video", Self.cameraColor)]
+                .compactMap { field, symbol, color -> PopupBlock? in
+                    let inUse = script.field(field) == "true"
+                    guard inUse || !hideWhenIdle else { return nil }
+                    return PopupBlock(content: .symbol(name: symbol, source: nil), style: inUse ? WidgetStyle(foreground: color) : WidgetStyle(opacity: 0.5))
+                }
+            return PopupBlock(content: .row(icons), keepsLineHeight: true)
+        case .provider where type == DataSourceType.battery.name && script.field("present") != "false":
+            return PopupBlock(content: .row([PopupBlock(content: .battery(source: "percent"))]), keepsLineHeight: true)
+        case .provider where type == DataSourceType.inputSource.name
+            && script.field("label") == InputSourceLabel.icon.rawValue && script.field("image")?.isEmpty == false:
+            return PopupBlock(content: .row([PopupBlock(content: .inputSourceIcon(source: "image"))]), keepsLineHeight: true)
+        case .provider where type == "calendar" && details:
+            let symbol = PopupBlock(content: .symbol(name: "calendar", source: nil))
+            guard script.field("phase") != "none" else { return PopupBlock(content: .row([symbol]), keepsLineHeight: true) }
+            return PopupBlock(content: .row([
+                symbol,
+                PopupBlock(content: .row([
+                    PopupBlock(content: .field("text"), style: WidgetStyle(maxWidth: 180), monospacedDigits: false, fitsWidth: true),
+                    PopupBlock(content: .text("·"), hideWhenEmpty: "countdown"),
+                    PopupBlock(content: .field("countdown"), hideWhenEmpty: "countdown")
+                ]), style: WidgetStyle(spacing: 3))
+            ]), keepsLineHeight: true)
+        case .script, .provider:
+            let graph = !script.hasValue || type == "battery" ? nil
+                : PopupBlock(content: .graph(height: 16, source: nil, lineWidth: 1.2), style: WidgetStyle(width: 40))
+            let label = PopupBlock(content: .row([icon, text].compactMap { $0 }), keepsLineHeight: true)
+            return PopupBlock(content: .row([graph, label].compactMap { $0 }))
+        default:
+            return nil
+        }
+    }
 }
 
 extension WidgetLabel {

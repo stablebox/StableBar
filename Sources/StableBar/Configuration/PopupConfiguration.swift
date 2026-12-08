@@ -500,6 +500,112 @@ extension PopupBlock {
         guard !isHidden(fields: fields, values: values), case let .column(children) = content, case .text? = children.first?.content else { return false }
         return true
     }
+
+    /// The output keys this block tree reads directly when graphs, progress bars and rings observe their own live slices.
+    func dataNeeds(liveLeaves: Bool = true) -> BlockDataNeeds {
+        var needs = BlockDataNeeds()
+        collectDataNeeds(into: &needs, liveLeaves: liveLeaves, insideListRow: false)
+        return needs
+    }
+
+    private func collectDataNeeds(into needs: inout BlockDataNeeds, liveLeaves: Bool, insideListRow: Bool) {
+        if !insideListRow {
+            if let field = hideWhenEmpty { needs.fields.insert(field) }
+            for condition in (showWhen ?? []) + (hideWhen ?? []) {
+                if let field = condition.field { needs.fields.insert(field) }
+                if let value = condition.value { needs.values.insert(value) }
+            }
+            if let field = styleField { needs.fields.insert(field); needs.readsStyles = true }
+            if let field = onClickField { needs.fields.insert(field) }
+            if let field = openField { needs.fields.insert(field) }
+            if let field = quitField { needs.fields.insert(field) }
+            if let field = selectInputSourceField { needs.fields.insert(field) }
+            if let field = selectOutputDeviceField { needs.fields.insert(field) }
+            if let field = selectInputDeviceField { needs.fields.insert(field) }
+        } else {
+            if styleField != nil { needs.readsStyles = true }
+            for condition in (showWhen ?? []) + (hideWhen ?? []) {
+                if let value = condition.value { needs.values.insert(value) }
+            }
+        }
+        if styleSource != nil { needs.readsStyles = true }
+        switch content {
+        case let .row(children), let .column(children):
+            for child in children { child.collectDataNeeds(into: &needs, liveLeaves: liveLeaves, insideListRow: insideListRow) }
+        case .text, .button, .divider, .appIcon, .appUpdate, .appMenu, .menuBarItems:
+            break
+        case let .field(name):
+            if !insideListRow { needs.fields.insert(name) }
+        case let .graph(_, source, _):
+            if !liveLeaves || insideListRow {
+                if let source { needs.series.insert(source) } else { needs.readsSamples = true }
+            }
+        case let .list(source, row, _):
+            needs.lists.insert(source)
+            row.collectDataNeeds(into: &needs, liveLeaves: false, insideListRow: true)
+        case let .slider(_, source, _, _, _, _, _), let .filledSlider(_, source, _, _, _, _, _, _), let .toggle(_, source, _):
+            needs.values.insert(source)
+            if !insideListRow { needs.fields.insert(source) }
+        case let .segmented(_, source, _, _):
+            if !insideListRow { needs.fields.insert(source) }
+        case let .chooser(_, source, groupsSource, optionsSource, levelsSource, stars, _):
+            if !insideListRow { needs.fields.insert(source) }
+            needs.lists.insert(groupsSource)
+            needs.lists.insert(optionsSource)
+            if let levelsSource { needs.lists.insert(levelsSource) }
+            if let stars { needs.lists.insert(stars.source) }
+        case let .search(_, source, _, row):
+            needs.lists.insert(source)
+            row.collectDataNeeds(into: &needs, liveLeaves: false, insideListRow: true)
+        case let .input(_, _, _, _, stop, _):
+            if let busy = stop?.busy, !insideListRow { needs.fields.insert(busy) }
+        case .menu:
+            needs.readsMenu = true
+        case let .image(_, source, _, _), let .symbol(_, source):
+            if let source, !insideListRow { needs.fields.insert(source) }
+        case let .progress(source, _, segments):
+            if !liveLeaves || insideListRow {
+                needs.values.insert(source)
+                if segments == nil { needs.targets.insert(source) }
+                if !insideListRow { needs.fields.insert(source) }
+            }
+        case let .ring(source, _, _, children):
+            if !liveLeaves || insideListRow {
+                needs.values.insert(source)
+                if !insideListRow { needs.fields.insert(source) }
+            }
+            for child in children { child.collectDataNeeds(into: &needs, liveLeaves: liveLeaves, insideListRow: insideListRow) }
+        case let .equalizer(source, _):
+            if let source {
+                needs.values.insert(source)
+                if !insideListRow { needs.fields.insert(source) }
+            }
+        case let .battery(source):
+            needs.values.insert(source)
+            if !insideListRow {
+                needs.fields.insert(source)
+                needs.fields.insert("state")
+                needs.fields.insert("health")
+            }
+        case let .inputSourceIcon(source):
+            if !insideListRow { needs.fields.insert(source) }
+        case .essentials, .quickToggles:
+            needs.readsAll = true
+        }
+    }
+}
+
+/// The slices of a `ScriptWidget`'s output that a `PopupBlock` tree reads.
+struct BlockDataNeeds: Equatable, Sendable {
+    var fields: Set<String> = []
+    var values: Set<String> = []
+    var targets: Set<String> = []
+    var series: Set<String> = []
+    var lists: Set<String> = []
+    var readsSamples = false
+    var readsStyles = false
+    var readsMenu = false
+    var readsAll = false
 }
 
 enum ListOrientation: String, Decodable, Sendable {

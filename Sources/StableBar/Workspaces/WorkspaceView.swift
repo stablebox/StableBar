@@ -115,8 +115,8 @@ struct WorkspaceView: View {
                             .allowsHitTesting(false)
                     }
                 }
-                .animation(.interactiveSpring(response: 0.3, dampingFraction: 0.8), value: room?.width)
-                .animation(reduceMotion ? nil : .interactiveSpring(response: 0.3, dampingFraction: 0.8),
+                .animation(measuring ? nil : .interactiveSpring(response: 0.3, dampingFraction: 0.8), value: room?.width)
+                .animation(reduceMotion || measuring ? nil : .interactiveSpring(response: 0.3, dampingFraction: 0.8),
                            value: left)
                 .font(WidgetAppearance(style, defaults: defaults).font)
                 .foregroundStyle(textColor)
@@ -193,7 +193,7 @@ struct WorkspaceView: View {
                         animation: animation)])
                 }
                 .onHover { hoveredWorkspace = $0 ? workspace.name : nil }
-                .animation(hoverAnimation(hovered, reduceMotion: reduceMotion), value: hovered)
+                .animation(measuring ? nil : hoverAnimation(hovered, reduceMotion: reduceMotion), value: hovered)
             }
             if let error = workspaceStore.error {
                 Image(systemName: "exclamationmark.triangle").padding(padding).help(error)
@@ -207,7 +207,7 @@ struct WorkspaceView: View {
             if dragging { magnifier.track(.ended) }
         }
         .fixedSize(horizontal: true, vertical: false)
-        .animation(reduceMotion ? nil : animation.value, value: workspaces)
+        .animation(reduceMotion || measuring ? nil : animation.value, value: workspaces)
     }
 
     private var magnification: CGFloat? { configuration?.magnification.map { CGFloat($0) } }
@@ -263,7 +263,7 @@ struct WorkspaceView: View {
     }
 
     private func badgeValue(for app: WorkspaceApp) -> String {
-        guard configuration?.badges != nil, let label = workspaceStore.dockBadges.labels[app.bundleID] else { return "" }
+        guard configuration?.badges != nil, let label = workspaceStore.dockBadges.label(for: app.bundleID) else { return "" }
         return "Badge \(label)"
     }
 
@@ -290,7 +290,7 @@ struct WorkspaceView: View {
         // Inside the icon, so magnification zooms and slides the highlight with it.
         .background { highlight }
         .overlay(alignment: .topTrailing) {
-            if let badges = configuration?.badges, let label = workspaceStore.dockBadges.labels[app.bundleID] {
+            if let badges = configuration?.badges, let label = workspaceStore.dockBadges.label(for: app.bundleID) {
                 DockBadge(style: badges, label: label, iconHeight: style.height ?? 14)
             }
         }

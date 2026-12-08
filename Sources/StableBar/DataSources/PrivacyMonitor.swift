@@ -3,15 +3,16 @@ import Foundation
 /// Whether an app uses the microphone or a camera, as macOS's privacy indicators show it: the
 /// default input device's use and mute state from `AudioMonitor`, and the cameras' from `CameraMonitor`.
 final class PrivacyMonitor: ChangeMonitor, @unchecked Sendable {
+    var readsOffMainActor: Bool { true }
     private let microphone = AudioMonitor(input: true)
     private let camera = CameraMonitor()
 
     func read() throws -> ScriptOutput {
-        let input = try microphone.read()
-        let microphone = input.fields?["inUse"] == "true"
+        let input = try microphone.readInputStatus()
+        let microphone = input.inUse
         let camera = try camera.inUse()
         var fields = ["microphone": String(microphone), "camera": String(camera)]
-        fields["muted"] = input.fields?["muted"]
+        if let muted = input.muted { fields["muted"] = String(muted) }
         return ScriptOutput(text: "", tooltip: Self.tooltip(microphone: microphone, camera: camera), fields: fields)
     }
 

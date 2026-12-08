@@ -91,12 +91,25 @@ final class PollingSource: DataSource {
 
 extension PollingSource {
     /// A shell command run once per refresh, for script widgets and `command` providers.
+    /// Decodes off the main actor and reuses the previous output when stdout bytes are unchanged.
     static func command(_ command: String, timeout: Double, environment: [String: String]) -> PollingSource {
-        PollingSource { event in
+        let cache = OSAllocatedUnfairLock<(stdout: Data, output: ScriptOutput)?>(initialState: nil)
+        return PollingSource { event in
             do {
+                let variables = await event.commandEnvironment(environment)
                 let result = try await runCommandResult("/bin/zsh", arguments: ["-c", command], timeout: timeout,
-                                                        environment: event.commandEnvironment(environment))
-                return .output(Result { try ScriptOutput.read(result.stdout) }, process: result)
+                                                        environment: variables)
+                let output = await Task.detached(priority: .utility) {
+                    if let cached = cache.withLock({ $0 }), cached.stdout == result.stdout {
+                        return Result<ScriptOutput, any Error>.success(cached.output)
+                    }
+                    let decoded = Result { try ScriptOutput.read(result.stdout) }
+                    if case let .success(value) = decoded {
+                        cache.withLock { $0 = (result.stdout, value) }
+                    }
+                    return decoded
+                }.value
+                return .output(output, process: result)
             } catch {
                 return .output(.failure(error))
             }
@@ -124,11 +137,24 @@ final class StreamSource: DataSource {
 
     func refresh(event: ScriptEvent) {
         task?.cancel()
-        task = Task { [command, environment, emit] in
+        task = Task.detached(priority: .utility) { [command, environment, emit] in
+            var lastBytes: Data?
+            var lastOutput: ScriptOutput?
+            let decoder = JSONDecoder()
             do {
-                for try await line in await commandLines("/bin/zsh", arguments: ["-c", command],
-                                                         environment: event.commandEnvironment(environment)) {
-                    let output = Result { try JSONDecoder().decode(ScriptOutput.self, from: line.stdout) }
+                let variables = await event.commandEnvironment(environment)
+                for try await line in commandLines("/bin/zsh", arguments: ["-c", command], environment: variables) {
+                    if Task.isCancelled { return }
+                    let output: Result<ScriptOutput, any Error>
+                    if let lastBytes, let lastOutput, line.stdout == lastBytes {
+                        output = .success(lastOutput)
+                    } else {
+                        output = Result { try decoder.decode(ScriptOutput.self, from: line.stdout) }
+                        if case let .success(decoded) = output {
+                            lastBytes = line.stdout
+                            lastOutput = decoded
+                        }
+                    }
                     emit?(.output(output, process: line))
                     if case .failure = output { return }
                 }
@@ -151,7 +177,10 @@ final class StreamSource: DataSource {
 /// Native data that macOS reports changes to, such as the battery or the default audio device.
 /// A push source reads it once per change. Tests replace it with a fake.
 protocol ChangeMonitor: AnyObject, Sendable {
-    /// Reads the current state. Called on the main actor.
+    /// Whether `read()` is safe to run on PushSource's serial background queue so blocking IPC
+    /// (CoreWLAN, CoreAudio, CoreMediaIO, IOKit) stays off the main thread.
+    var readsOffMainActor: Bool { get }
+    /// Reads the current state. Called on the main actor unless `readsOffMainActor` is true.
     func read() throws -> ScriptOutput
     /// Calls `changed` on the main actor whenever the state may have changed, until `stop()`. A
     /// monitor that hears of changes on another thread hops to the main actor first, so that a
@@ -160,6 +189,10 @@ protocol ChangeMonitor: AnyObject, Sendable {
     /// started again after it stops.
     func start(changed: @escaping @Sendable () -> Void) throws
     func stop()
+}
+
+extension ChangeMonitor {
+    var readsOffMainActor: Bool { false }
 }
 
 /// Hands a monitor's changes from the thread that hears of them to the main queue. At most one hop
@@ -240,19 +273,47 @@ final class QueueReader<Value: Equatable & Sendable>: @unchecked Sendable {
 /// once when it starts and again after each change, and sends only reads that differ.
 @MainActor
 final class PushSource: DataSource {
+    private struct BackgroundState {
+        var run = 0
+        var emit: (@Sendable (SourceUpdate) -> Void)?
+        var last: ScriptOutput?
+        var waiting = false
+        var force = false
+    }
+
     private let monitor: any ChangeMonitor
-    /// The last output read, so a notification that changes nothing sends nothing. Only read on the
-    /// main actor, where a monitor delivers changes; the lock lets the `@Sendable` closure share it.
+    /// The last output read on the synchronous main-actor path, so a notification that changes nothing sends nothing.
     private let last = OSAllocatedUnfairLock<ScriptOutput?>(initialState: nil)
+    private let background = OSAllocatedUnfairLock(initialState: BackgroundState())
+    private let queue: DispatchQueue?
     private var emit: (@Sendable (SourceUpdate) -> Void)?
 
     init(monitor: any ChangeMonitor) {
         self.monitor = monitor
+        queue = monitor.readsOffMainActor ? DispatchQueue(label: "StableBar.PushSource.\(type(of: monitor))") : nil
     }
 
     func start(emit: @escaping @Sendable (SourceUpdate) -> Void) {
         self.emit = emit
         let monitor = monitor
+        if let queue {
+            let background = background
+            background.withLock { state in
+                state.run += 1
+                state.emit = emit
+                state.last = nil
+                state.waiting = false
+                state.force = false
+            }
+            do {
+                try monitor.start { [weak self] in
+                    self?.scheduleBackgroundRead(force: false, queue: queue, background: background, monitor: monitor)
+                }
+            } catch {
+                emit(.output(.failure(error)))
+            }
+            return
+        }
         let last = last
         do {
             try monitor.start {
@@ -272,14 +333,58 @@ final class PushSource: DataSource {
     }
 
     func refresh(event: ScriptEvent) {
+        if let queue {
+            scheduleBackgroundRead(force: true, queue: queue, background: background, monitor: monitor)
+            return
+        }
         let output = Result { try monitor.read() }
         if case let .success(next) = output { last.withLock { $0 = next } }
         emit?(.output(output))
     }
 
     func stop() {
+        background.withLock { state in
+            state.run += 1
+            state.emit = nil
+            state.waiting = false
+            state.force = false
+        }
         monitor.stop()
         emit = nil
+    }
+
+    private nonisolated func scheduleBackgroundRead(force: Bool, queue: DispatchQueue,
+                                                    background: OSAllocatedUnfairLock<BackgroundState>,
+                                                    monitor: any ChangeMonitor) {
+        let run: Int? = background.withLock { state in
+            guard state.emit != nil else { return nil }
+            if force { state.force = true }
+            guard !state.waiting else { return nil }
+            state.waiting = true
+            return state.run
+        }
+        guard let run else { return }
+        queue.async {
+            let active: (emit: @Sendable (SourceUpdate) -> Void, force: Bool)? = background.withLock { state in
+                guard state.run == run, let emit = state.emit else { return nil }
+                state.waiting = false
+                let force = state.force
+                state.force = false
+                return (emit, force)
+            }
+            guard let active else { return }
+            let output = Result { try monitor.read() }
+            let shouldSend: (@Sendable (SourceUpdate) -> Void)? = background.withLock { state in
+                guard state.run == run, let emit = state.emit else { return nil }
+                if case let .success(next) = output {
+                    let changed = active.force || state.last != next
+                    state.last = next
+                    return changed ? emit : nil
+                }
+                return emit
+            }
+            shouldSend?(.output(output))
+        }
     }
 }
 

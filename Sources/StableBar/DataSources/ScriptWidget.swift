@@ -106,12 +106,138 @@ struct TemporaryOutput: Decodable, Equatable, Sendable {
     }
 }
 
+/// One observable value that notifies observers only when its value changes.
+@MainActor @Observable
+final class ObservableCell<Value: Equatable> {
+    private(set) var value: Value
+
+    init(_ value: Value) {
+        self.value = value
+    }
+
+    func set(_ next: Value) {
+        if value != next { value = next }
+    }
+}
+
+/// Output properties that affect a widget's tile chrome and clicks, observed separately from its data.
+struct WidgetChrome: Equatable, Sendable {
+    var tooltip: String?
+    var animation: WidgetAnimation?
+    var onClick: String?
+    var menu: [WidgetMenuItem]?
+
+    init(_ output: ScriptOutput? = nil) {
+        tooltip = output?.tooltip
+        animation = output?.animation
+        onClick = output?.onClick
+        menu = output?.menu
+    }
+}
+
+/// Per-key observable projections of a `ScriptWidget`'s output so a bar widget only re-renders when
+/// a field, value, series or list it actually draws changes.
+@MainActor
+final class ScriptOutputSlices {
+    private var current: ScriptOutput
+    let text: ObservableCell<String>
+    let icon: ObservableCell<String?>
+    let hasValue: ObservableCell<Bool>
+    let valuePercent: ObservableCell<String>
+    let chrome: ObservableCell<WidgetChrome>
+    let styles: ObservableCell<[String: WidgetStyle]>
+    private var fields: [String: ObservableCell<String?>] = [:]
+    private var values: [String: ObservableCell<Double?>] = [:]
+    private var targets: [String: ObservableCell<Double?>] = [:]
+    private var series: [String: ObservableCell<[Double]?>] = [:]
+    private var lists: [String: ObservableCell<[[String: String]]?>] = [:]
+
+    init(_ initial: ScriptOutput) {
+        current = initial
+        text = ObservableCell(initial.text)
+        icon = ObservableCell(initial.icon)
+        hasValue = ObservableCell(initial.value != nil)
+        valuePercent = ObservableCell(Self.percentString(initial.value))
+        chrome = ObservableCell(WidgetChrome(initial))
+        styles = ObservableCell(initial.styles ?? [:])
+    }
+
+    func update(_ next: ScriptOutput) {
+        current = next
+        text.set(next.text)
+        icon.set(next.icon)
+        hasValue.set(next.value != nil)
+        valuePercent.set(Self.percentString(next.value))
+        chrome.set(WidgetChrome(next))
+        styles.set(next.styles ?? [:])
+        for (key, cell) in fields { cell.set(next.fields?[key]) }
+        for (key, cell) in values { cell.set(next.values?[key]) }
+        for (key, cell) in targets { cell.set(next.targets?[key]) }
+        for (key, cell) in series { cell.set(next.series?[key]) }
+        for (key, cell) in lists { cell.set(next.lists?[key]) }
+    }
+
+    func field(_ name: String) -> String? {
+        if let cell = fields[name] { return cell.value }
+        let cell = ObservableCell(current.fields?[name])
+        fields[name] = cell
+        return cell.value
+    }
+
+    func value(_ name: String) -> Double? {
+        if let cell = values[name] { return cell.value }
+        let cell = ObservableCell(current.values?[name])
+        values[name] = cell
+        return cell.value
+    }
+
+    func target(_ name: String) -> Double? {
+        if let cell = targets[name] { return cell.value }
+        let cell = ObservableCell(current.targets?[name])
+        targets[name] = cell
+        return cell.value
+    }
+
+    func series(_ name: String) -> [Double]? {
+        if let cell = series[name] { return cell.value }
+        let cell = ObservableCell(current.series?[name])
+        series[name] = cell
+        return cell.value
+    }
+
+    func list(_ name: String) -> [[String: String]]? {
+        if let cell = lists[name] { return cell.value }
+        let cell = ObservableCell(current.lists?[name])
+        lists[name] = cell
+        return cell.value
+    }
+
+    private static func percentString(_ value: Double?) -> String {
+        value?.formatted(.percent.precision(.fractionLength(0))) ?? ""
+    }
+}
+
 @MainActor @Observable
 final class ScriptWidget {
-    var output = ScriptOutput(text: "…")
+    var output = ScriptOutput(text: "…") {
+        didSet { slices.update(output) }
+    }
     var error: String?
     var samples: [Double] = []
     var diagnostics = ScriptDiagnostics()
+    @ObservationIgnored private let slices = ScriptOutputSlices(ScriptOutput(text: "…"))
+
+    var chrome: WidgetChrome { slices.chrome.value }
+    var text: String { slices.text.value }
+    var icon: String? { slices.icon.value }
+    var hasValue: Bool { slices.hasValue.value }
+    var valuePercent: String { slices.valuePercent.value }
+    var outputStyles: [String: WidgetStyle] { slices.styles.value }
+    func field(_ name: String) -> String? { slices.field(name) }
+    func value(_ name: String) -> Double? { slices.value(name) }
+    func target(_ name: String) -> Double? { slices.target(name) }
+    func series(_ name: String) -> [Double]? { slices.series(name) }
+    func list(_ name: String) -> [[String: String]]? { slices.list(name) }
     /// Called when the output or the error changes, so the store can re-resolve the styles it affects,
     /// and for each output with a `temporary`, which the store shows again after it ran out.
     @ObservationIgnored var onUpdate: (() -> Void)?

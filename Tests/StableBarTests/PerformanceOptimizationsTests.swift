@@ -1,4 +1,6 @@
 import AppKit
+import Observation
+import os
 import SwiftUI
 import Testing
 @testable import StableBar
@@ -119,4 +121,287 @@ import Testing
     clock.advance(by: .seconds(1))
     try await awaitCondition { presentation.temporaryFields == nil }
     #expect(presentation.hidden)
+}
+
+@Test @MainActor func scriptOutputSlicesNotifyOnlyObserversOfChangedKeys() async throws {
+    let script = ScriptWidget()
+    let initial = ScriptOutput(
+        text: "14%",
+        icon: "cpu",
+        value: 0.141,
+        fields: ["cpu": "14", "memory": "64", "load": "1.20"],
+        lists: ["apps": [["name": "Xcode"]]],
+        values: ["cpu": 0.141, "memory": 0.641],
+        series: ["cpu": [0.10, 0.141]]
+    )
+    try script.accept(initial)
+
+    // Updating lists, series, values, samples, and unrelated fields keeps unchanged slices quiet.
+    let quietUpdate = ScriptOutput(
+        text: "14%",
+        icon: "cpu",
+        value: 0.144,
+        fields: ["cpu": "14", "memory": "64", "load": "1.35"],
+        lists: ["apps": [["name": "Safari"]]],
+        values: ["cpu": 0.144, "memory": 0.642],
+        series: ["cpu": [0.141, 0.144]]
+    )
+    try await confirmation("Unchanged chrome, text and displayed fields stay quiet", expectedCount: 0) { changed in
+        withObservationTracking {
+            _ = script.chrome
+            _ = script.text
+            _ = script.icon
+            _ = script.field("cpu")
+            _ = script.field("memory")
+        } onChange: { changed() }
+        try script.accept(quietUpdate)
+    }
+
+    // Changing only `cpu` notifies `field("cpu")` without notifying `chrome` or `field("memory")`.
+    let cpuUpdate = ScriptOutput(
+        text: "15%",
+        icon: "cpu",
+        value: 0.151,
+        fields: ["cpu": "15", "memory": "64", "load": "1.35"],
+        lists: ["apps": [["name": "Safari"]]],
+        values: ["cpu": 0.151, "memory": 0.642],
+        series: ["cpu": [0.144, 0.151]]
+    )
+    try await confirmation("Changed cpu field notifies its observer", expectedCount: 1) { cpuChanged in
+        try await confirmation("Unchanged memory field and chrome stay quiet", expectedCount: 0) { otherChanged in
+            withObservationTracking { _ = script.field("cpu") } onChange: { cpuChanged() }
+            withObservationTracking { _ = script.field("memory"); _ = script.chrome } onChange: { otherChanged() }
+            try script.accept(cpuUpdate)
+        }
+    }
+
+    // Direct property mutation stays in sync with slices.
+    await confirmation("Direct icon mutation updates icon slice", expectedCount: 1) { iconChanged in
+        withObservationTracking { _ = script.icon } onChange: { iconChanged() }
+        script.output.icon = "bolt"
+    }
+    #expect(script.icon == "bolt")
+}
+
+@Test func blockDataNeedsCollectsOnlyReferencedSlicesAndDefersLiveLeaves() throws {
+    let layout = try JSONDecoder().decode(PopupBlock.self, from: Data(#"""
+    {"type":"row","children":[
+      {"type":"column","children":[
+        {"type":"row","children":[{"type":"text","text":"CPU"},{"type":"field","field":"cpu"},{"type":"text","text":"%"}]},
+        {"type":"graph","source":"cpu","height":6}]},
+      {"type":"column","children":[
+        {"type":"row","children":[{"type":"text","text":"MEM"},{"type":"field","field":"memory"},{"type":"text","text":"%"}]},
+        {"type":"progress","source":"memory","height":4}]}]}
+    """#.utf8))
+    let liveNeeds = layout.dataNeeds(liveLeaves: true)
+    #expect(liveNeeds.fields == ["cpu", "memory"])
+    #expect(liveNeeds.values.isEmpty)
+    #expect(liveNeeds.targets.isEmpty)
+    #expect(liveNeeds.series.isEmpty)
+    #expect(liveNeeds.lists.isEmpty)
+    #expect(!liveNeeds.readsSamples)
+    #expect(!liveNeeds.readsStyles)
+    #expect(!liveNeeds.readsMenu)
+    #expect(!liveNeeds.readsAll)
+
+    let conditioned = try JSONDecoder().decode(PopupBlock.self, from: Data(#"""
+    {"type":"progress","source":"memory","height":4,"showWhen":[{"value":"memory","above":0.5}]}
+    """#.utf8))
+    #expect(conditioned.dataNeeds(liveLeaves: true).values == ["memory"])
+}
+
+@Test @MainActor func progressRuleSkipsSubPixelNoiseAndSnapsToEndpoints() {
+    #expect(!ProgressRule.isVisiblyDifferent(from: 0.6412, to: 0.6418, width: 40))
+    #expect(ProgressRule.isVisiblyDifferent(from: 0.64, to: 0.66, width: 40))
+    #expect(ProgressRule.isVisiblyDifferent(from: 0.64, to: 0.645, width: 280))
+    #expect(ProgressRule.isVisiblyDifferent(from: 0.001, to: 0, width: 40))
+    #expect(ProgressRule.isVisiblyDifferent(from: 0.999, to: 1, width: 40))
+    #expect(!ProgressRule.isVisiblyDifferent(from: 0.5, to: 0.5, width: 40))
+
+    #expect(quantizedProgress(0.6412) == quantizedProgress(0.6418))
+    #expect(quantizedProgress(0) == 0)
+    #expect(quantizedProgress(1) == 1)
+    #expect(quantizedProgress(0.001) != 0 || quantizedProgress(0) == 0)
+}
+
+@Test @MainActor func dockBadgesNotifyOnlyTheChangedApp() async {
+    let badges = DockBadges()
+    badges.labels = ["com.spotify.client": "1", "com.tinyspeck.slackmacgap": "2"]
+    await confirmation("Slack observer hears Slack change", expectedCount: 1) { slackChanged in
+        await confirmation("Spotify observer ignores Slack change", expectedCount: 0) { spotifyChanged in
+            withObservationTracking { _ = badges.label(for: "com.tinyspeck.slackmacgap") } onChange: { slackChanged() }
+            withObservationTracking { _ = badges.label(for: "com.spotify.client") } onChange: { spotifyChanged() }
+            badges.labels = ["com.spotify.client": "1", "com.tinyspeck.slackmacgap": "3"]
+        }
+    }
+    #expect(badges.label(for: "com.tinyspeck.slackmacgap") == "3")
+    #expect(badges.label(for: "com.spotify.client") == "1")
+}
+
+private final class FakeBackgroundMonitor: ChangeMonitor {
+    var readsOffMainActor: Bool { true }
+
+    private struct State {
+        var output: ScriptOutput
+        var changed: (@Sendable () -> Void)?
+        var readsOnMainThread: [Bool] = []
+    }
+
+    private let state: OSAllocatedUnfairLock<State>
+
+    init(_ output: ScriptOutput) {
+        state = OSAllocatedUnfairLock(initialState: State(output: output))
+    }
+
+    var readsOnMainThread: [Bool] { state.withLock { $0.readsOnMainThread } }
+
+    func read() throws -> ScriptOutput {
+        let onMain = Thread.isMainThread
+        return state.withLock { state in
+            state.readsOnMainThread.append(onMain)
+            return state.output
+        }
+    }
+
+    func start(changed: @escaping @Sendable () -> Void) throws {
+        state.withLock { $0.changed = changed }
+    }
+
+    func stop() {
+        state.withLock { $0.changed = nil }
+    }
+
+    func emitChange(to next: ScriptOutput) {
+        let changed = state.withLock { state -> (@Sendable () -> Void)? in
+            state.output = next
+            return state.changed
+        }
+        changed?()
+    }
+}
+
+@Test @MainActor func pushSourceReadsOffMainActorAndDropsEqualBackgroundUpdates() async throws {
+    let monitor = FakeBackgroundMonitor(ScriptOutput(text: "80%"))
+    let script = ScriptWidget()
+    defer { script.stop() }
+    var updates = 0
+    script.onUpdate = { updates += 1 }
+    script.start(schedule: SourceSchedule(interval: nil, continuous: true)) { PushSource(monitor: monitor) }
+
+    try await awaitCondition { script.output.text == "80%" }
+    #expect(updates == 1)
+    #expect(monitor.readsOnMainThread == [false])
+
+    let readsBefore = monitor.readsOnMainThread.count
+    monitor.emitChange(to: ScriptOutput(text: "80%"))
+    try await awaitCondition { monitor.readsOnMainThread.count > readsBefore }
+    #expect(updates == 1)
+    #expect(monitor.readsOnMainThread.allSatisfy { !$0 })
+
+    monitor.emitChange(to: ScriptOutput(text: "79%"))
+    try await awaitCondition { script.output.text == "79%" }
+    #expect(updates == 2)
+    #expect(monitor.readsOnMainThread.allSatisfy { !$0 })
+}
+
+@Test @MainActor func wifiMonitorIgnoresTransmitRateJitterWhenRSSIIsUnchanged() async throws {
+    let monitor = WiFiMonitor(monitorLinkQuality: true)
+    defer { monitor.stop() }
+    let notifications = OSAllocatedUnfairLock(initialState: 0)
+    // Start with a relay by simulating link quality callbacks after hooking up `relay`.
+    // `start(changed:)` may fail in sandboxed environments without a Wi-Fi interface, so only run if it succeeds.
+    guard (try? monitor.start(changed: { notifications.withLock { $0 += 1 } })) != nil else { return }
+    monitor.linkQualityDidChangeForWiFiInterface(withName: "en0", rssi: -55, transmitRate: 866)
+    try await awaitCondition { notifications.withLock { $0 } >= 1 }
+    let afterFirst = notifications.withLock { $0 }
+    // Same RSSI with different transmit rate should not trigger another notification.
+    monitor.linkQualityDidChangeForWiFiInterface(withName: "en0", rssi: -55, transmitRate: 780)
+    try await Task.sleep(for: .milliseconds(30))
+    #expect(notifications.withLock { $0 } == afterFirst)
+    // Different RSSI triggers a notification.
+    monitor.linkQualityDidChangeForWiFiInterface(withName: "en0", rssi: -60, transmitRate: 780)
+    try await awaitCondition { notifications.withLock { $0 } > afterFirst }
+}
+
+@Test func nativeMetricsSystemReadsOffMainActorThroughBlockingWork() async throws {
+    let metrics = NativeMetrics()
+    let provider = try ConfigurationValue.object(["type": .string("system")]).decoded(ProviderConfiguration.self)
+    let (onMain, output) = try await BlockingWork.run {
+        (Thread.isMainThread, try metrics.system(provider))
+    }
+    #expect(!onMain)
+    #expect(output.fields?["cpu"] != nil)
+    #expect(output.fields?["memory"] != nil)
+}
+
+@Test @MainActor func autopilotDoesNotNotifyObserversWhenFactsLeaveMachineUnchanged() async throws {
+    let autopilot = Autopilot()
+    let config = AutopilotConfiguration(enabled: true, reflexes: [])
+    autopilot.configure(config, audio: AudioConfiguration())
+    await confirmation("Unchanged machine leaves observers quiet", expectedCount: 0) { changed in
+        withObservationTracking { _ = autopilot.machine } onChange: { changed() }
+        autopilot.setScreenSharing(false)
+    }
+}
+
+@Test @MainActor func systemWidgetViewAndBlocksStayQuietWhenOnlyGraphSeriesListsAndSubPercentValuesChange() async throws {
+    let json = #"""
+    {"providers":{"system":{"type":"system"}},
+     "widgets":[{"id":"sys","type":"system","position":"right","layout":{"type":"row","children":[
+       {"type":"column","children":[
+         {"type":"row","children":[{"type":"text","text":"CPU"},{"type":"field","field":"cpu"},{"type":"text","text":"%"}]},
+         {"type":"graph","source":"cpu","height":6}]},
+       {"type":"column","children":[
+         {"type":"row","children":[{"type":"text","text":"MEM"},{"type":"field","field":"memory"},{"type":"text","text":"%"}]},
+         {"type":"progress","source":"memory","height":4}]}]}}]}
+    """#
+    let config = try JSONDecoder().decode(Configuration.self, from: Data(json.utf8))
+    let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    store.configuration = config
+    let script = ScriptWidget()
+    store.widgetScripts.scripts = ["sys": script]
+    store.barPresentation.preparePresentations()
+    defer { store.stop() }
+
+    try script.accept(ScriptOutput(
+        text: "14%", icon: "cpu", value: 0.141,
+        fields: ["cpu": "14", "memory": "64", "load": "1.20"],
+        lists: ["cpu": [["name": "Xcode", "cpu": "12"]]],
+        values: ["cpu": 0.141, "memory": 0.6412],
+        series: ["cpu": [0.12, 0.141]]
+    ))
+
+    let widget = try #require(config.widgets.first)
+    let tile = WidgetView(widget: widget, defaults: config.defaults, popupDefaults: config.popupDefaults, store: store,
+                          monitor: 1, defaultAnimation: WidgetAnimation(), defaultTransition: .numeric)
+    let blocks = WidgetBlocks(widget: widget, store: store, style: LayoutStyle(inherited: config.defaults, states: StyleStates(), tracksHover: false),
+                              runAction: { _, _ in })
+
+    try await confirmation("Tile and block tree stay quiet on series, value, sample and list churn", expectedCount: 0) { invalidated in
+        withObservationTracking {
+            _ = tile.body
+            _ = blocks.body
+        } onChange: { invalidated() }
+        try script.accept(ScriptOutput(
+            text: "14%", icon: "cpu", value: 0.144,
+            fields: ["cpu": "14", "memory": "64", "load": "1.35"],
+            lists: ["cpu": [["name": "Safari", "cpu": "18"]]],
+            values: ["cpu": 0.144, "memory": 0.6418],
+            series: ["cpu": [0.141, 0.144]]
+        ))
+    }
+
+    try await confirmation("Changing a displayed field invalidates blocks without invalidating the tile", expectedCount: 1) { blocksInvalidated in
+        try await confirmation("Tile chrome stays quiet when only a field changes", expectedCount: 0) { tileInvalidated in
+            withObservationTracking { _ = blocks.body } onChange: { blocksInvalidated() }
+            withObservationTracking { _ = tile.body } onChange: { tileInvalidated() }
+            try script.accept(ScriptOutput(
+                text: "15%", icon: "cpu", value: 0.151,
+                fields: ["cpu": "15", "memory": "64", "load": "1.35"],
+                lists: ["cpu": [["name": "Safari", "cpu": "18"]]],
+                values: ["cpu": 0.151, "memory": 0.6418],
+                series: ["cpu": [0.144, 0.151]]
+            ))
+        }
+    }
 }

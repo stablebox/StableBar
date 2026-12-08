@@ -3,6 +3,7 @@ import Darwin
 import EventKit
 import Foundation
 import IOKit
+import os
 
 /// The data states a System monitor with details warns with when it has no rules of its own. Heat
 /// concerns the whole Mac; CPU use, and memory use or pressure, concern only the CPU or the memory.
@@ -285,15 +286,18 @@ actor CalendarMetrics {
     }
 }
 
-@MainActor
-final class NativeMetrics {
-    private var cpu: CPUTicks?
-    private var cpuHistory: [Double] = []
-    private var memoryHistory: [Double] = []
-    private var strain: String?
-    private var strainHistory: [String?] = []
-    private var network: [String: NetworkCounters] = [:]
-    private var networkTime: ContinuousClock.Instant?
+final class NativeMetrics: Sendable {
+    private struct State: Sendable {
+        var cpu: CPUTicks?
+        var cpuHistory: [Double] = []
+        var memoryHistory: [Double] = []
+        var strain: String?
+        var strainHistory: [String?] = []
+        var network: [String: NetworkCounters] = [:]
+        var networkTime: ContinuousClock.Instant?
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
 
     func system(_ provider: ProviderConfiguration) throws -> ScriptOutput {
         let host = mach_host_self()
@@ -307,9 +311,6 @@ final class NativeMetrics {
         }
         guard cpuStatus == KERN_SUCCESS else { throw CommandFailure(message: "Could not read CPU statistics (\(cpuStatus)).") }
         let ticks = CPUTicks(user: load.cpu_ticks.0, system: load.cpu_ticks.1, idle: load.cpu_ticks.2, nice: load.cpu_ticks.3)
-        let split = ticks.usage(since: cpu ?? CPUTicks(user: 0, system: 0, idle: 0, nice: 0))
-        let usage = split.user + split.system
-        cpu = ticks
         var memory = vm_statistics64()
         var memoryCount = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
         let memoryStatus = withUnsafeMutablePointer(to: &memory) { pointer in
@@ -343,8 +344,14 @@ final class NativeMetrics {
         let percent = { (fraction: Double) in String(Int(fraction * 100)) }
         let bytes = { (count: Double) in ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .memory) }
         let uptime = Duration.seconds(Date.now.timeIntervalSince1970 - Double(boot.tv_sec))
-        cpuHistory = Array((cpuHistory + [usage]).suffix(60))
-        memoryHistory = Array((memoryHistory + [used / total]).suffix(60))
+        let (split, usage, cpuHistory, memoryHistory) = state.withLock { state in
+            let split = ticks.usage(since: state.cpu ?? CPUTicks(user: 0, system: 0, idle: 0, nice: 0))
+            let usage = split.user + split.system
+            state.cpu = ticks
+            state.cpuHistory = Array((state.cpuHistory + [usage]).suffix(60))
+            state.memoryHistory = Array((state.memoryHistory + [used / total]).suffix(60))
+            return (split, usage, state.cpuHistory, state.memoryHistory)
+        }
         var output = ScriptOutput(text: "\(Int(usage * 100))%", icon: "cpu", value: usage,
                             fields: ["cpu": percent(usage), "cpuUser": percent(split.user), "cpuSystem": percent(split.system),
                                      "memory": percent(used / total), "memoryUsed": bytes(used), "memoryCompressed": bytes(compressed),
@@ -366,8 +373,11 @@ final class NativeMetrics {
     /// widget following it doesn't flicker between metrics.
     func addStrain(to output: inout ScriptOutput, provider: ProviderConfiguration) {
         let latest = SystemWarnings(output, provider: provider)!.strain
-        strainHistory = Array((strainHistory + [latest]).suffix(3))
-        if strainHistory.count == 3, strainHistory.allSatisfy({ $0 == latest }) { strain = latest }
+        let strain: String? = state.withLock { state in
+            state.strainHistory = Array((state.strainHistory + [latest]).suffix(3))
+            if state.strainHistory.count == 3, state.strainHistory.allSatisfy({ $0 == latest }) { state.strain = latest }
+            return state.strain
+        }
         let (icon, level): (String, Double) = switch strain {
         case "heat": ("thermometer.high", ["serious": 0.67, "critical": 1][output.fields!["thermal"]!, default: 0])
         case "memory": ("memorychip", output.values!["memory"]!)
@@ -413,14 +423,21 @@ final class NativeMetrics {
                 if name.hasPrefix("en") { current[name] = counters }
             }
         }
+        let snapshot = current
         let now = ContinuousClock.now
-        let elapsed = networkTime.map { Double($0.duration(to: now).components.seconds) + Double($0.duration(to: now).components.attoseconds) / 1e18 }
+        let (previousNetwork, elapsed) = state.withLock { state -> ([String: NetworkCounters], Double?) in
+            let elapsed = state.networkTime.map { Double($0.duration(to: now).components.seconds) + Double($0.duration(to: now).components.attoseconds) / 1e18 }
+            let previous = state.network
+            state.network = snapshot
+            state.networkTime = now
+            return (previous, elapsed)
+        }
         var download = 0.0
         var upload = 0.0
         var interfaces: [[String: String]] = []
         for name in current.keys.sorted() {
             var rates = (download: 0.0, upload: 0.0)
-            if let previous = network[name], let elapsed, elapsed > 0 {
+            if let previous = previousNetwork[name], let elapsed, elapsed > 0 {
                 rates = current[name]!.rates(since: previous, elapsed: elapsed)
             }
             download += rates.download
@@ -428,8 +445,6 @@ final class NativeMetrics {
             interfaces.append(["name": name, "download": String(Int(rates.download)), "upload": String(Int(rates.upload)),
                                "downloadRate": units.rate(rates.download), "uploadRate": units.rate(rates.upload)])
         }
-        network = current
-        networkTime = now
         return ScriptOutput(text: "↓\(units.rate(download)) ↑\(units.rate(upload))", icon: "network",
                             fields: ["interface": current.keys.sorted().joined(separator: ", "),
                                      "downloadRate": units.rate(download), "uploadRate": units.rate(upload)], lists: ["interfaces": interfaces],

@@ -6,6 +6,7 @@ import IOKit.ps
 /// loop source fires when the power source, the charge or the time remaining changes, and macOS
 /// posts a notification when Low Power Mode changes.
 final class PowerMonitor: ChangeMonitor, @unchecked Sendable {
+    var readsOffMainActor: Bool { true }
     // `start` and `stop` run on the main actor, and the run loop source calls back on the main run
     // loop, so `source`, `changed` and `lowPowerObserver` are only touched on the main thread. The
     // Low Power Mode notification can arrive on any thread, and `relay` hops to the main queue.

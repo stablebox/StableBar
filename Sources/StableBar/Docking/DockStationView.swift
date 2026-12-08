@@ -68,9 +68,9 @@ struct DockStationView: View {
         }
         // Only the live bar's station takes a dragged window: a copy in Settings or measuring widths isn't on the bar.
         .background { if !preview && !measuring { RegisteredView(view: bay) { DockStation.shared.register(bay: $0, for: widget.id) } } }
-        .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18), value: dragging)
-        .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18), value: hovered)
-        .animation(reduceMotion ? .easeOut(duration: 0.18) : .spring(response: 0.28, dampingFraction: 0.78), value: apps.map(\.app))
+        .animation(measuring ? nil : (reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18)), value: dragging)
+        .animation(measuring ? nil : (reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18)), value: hovered)
+        .animation(measuring ? nil : (reduceMotion ? .easeOut(duration: 0.18) : .spring(response: 0.28, dampingFraction: 0.78)), value: apps.map(\.app))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Docked apps")
     }
@@ -143,7 +143,7 @@ private struct DockStationTile: View {
         let gone = drag?.torn == true || DockStation.shared.leaving == entry
         let pull = drag.map { DockedAppDragStateMachine.pull(distance: hypot($0.translation.width, $0.translation.height)) } ?? 0
         let badges = store.configuration?.dockedAppBadges(on: screenKind)
-        let badge = badges == nil ? nil : DockedApps.bundleID(settings).flatMap { store.workspaceStore.dockBadges.labels[$0] }
+        let badge = badges == nil ? nil : DockedApps.bundleID(settings).flatMap { store.workspaceStore.dockBadges.label(for: $0) }
         Button {
             if store.barEditing.allowsWidgetActions { docked.toggle(entry, anchor: anchor) }
         } label: {
@@ -161,11 +161,11 @@ private struct DockStationTile: View {
                 .frame(width: metrics.tile, height: metrics.tile)
         }
         .buttonStyle(DockStationTileStyle(out: out, hovered: hovered && drag == nil, appearance: appearance, metrics: metrics,
-                                          reduceMotion: reduceMotion))
+                                          reduceMotion: reduceMotion, measuring: measuring))
         .overlay {
             RoundedRectangle(cornerRadius: metrics.tileRadius, style: .continuous)
                 .pixelBorder(appearance.accent.opacity(justDocked ? 0.6 : 0), width: 1.5)
-                .animation(.easeOut(duration: justDocked ? 0.05 : 0.42), value: justDocked)
+                .animation(measuring ? nil : .easeOut(duration: justDocked ? 0.05 : 0.42), value: justDocked)
                 .allowsHitTesting(false)
         }
         .modifier(DockStationTilePull(translation: reduceMotion ? nil : drag?.translation, pull: pull))
@@ -177,7 +177,7 @@ private struct DockStationTile: View {
                 .frame(width: metrics.tile - 2, height: metrics.tile - 2)
                 .opacity(gone ? 1 : drag == nil ? 0 : 0.25 + 0.75 * pull)
         }
-        .animation(reduceMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.14), value: gone)
+        .animation(measuring ? nil : (reduceMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.14)), value: gone)
         .frame(height: metrics.height)
         .overlay(alignment: .bottom) {
             // The dot of an open app grows into the latch the window hangs from.
@@ -185,7 +185,7 @@ private struct DockStationTile: View {
                 .fill(out ? appearance.accent : appearance.foreground.opacity(0.42))
                 .frame(width: out ? 10 : 3, height: out ? 2 : 1.5)
                 .opacity(open && drag == nil && !gone ? 1 : 0)
-                .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86), value: out)
+                .animation(reduceMotion || measuring ? nil : .spring(response: 0.26, dampingFraction: 0.86), value: out)
                 .allowsHitTesting(false)
         }
         .background {
@@ -259,6 +259,7 @@ private struct DockStationTileStyle: ButtonStyle {
     let appearance: WidgetAppearance
     let metrics: DockStationMetrics
     let reduceMotion: Bool
+    let measuring: Bool
 
     func makeBody(configuration: ButtonStyleConfiguration) -> some View {
         let pressed = configuration.isPressed
@@ -273,9 +274,9 @@ private struct DockStationTileStyle: ButtonStyle {
             .background { shape.fill(fill) }
             .overlay { if out { shape.pixelBorder(appearance.accent.opacity(hovered ? 0.8 : 0.65), width: 1) } }
             .contentShape(shape)
-            .animation(reduceMotion ? .easeOut(duration: 0.1) : .snappy(duration: pressed ? 0.09 : 0.14), value: pressed)
-            .animation(reduceMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.14), value: hovered)
-            .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.26, dampingFraction: 0.86), value: out)
+            .animation(measuring ? nil : (reduceMotion ? .easeOut(duration: 0.1) : .snappy(duration: pressed ? 0.09 : 0.14)), value: pressed)
+            .animation(measuring ? nil : (reduceMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.14)), value: hovered)
+            .animation(measuring ? nil : (reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.26, dampingFraction: 0.86)), value: out)
     }
 }
 

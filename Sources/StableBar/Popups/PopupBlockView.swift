@@ -69,6 +69,11 @@ struct BlockContext {
     var update: AppUpdate?
     /// How text, field and symbol blocks without a transition of their own show changes.
     var motion = BlockMotion()
+    /// When set, leaf graph, progress and ring blocks observe their own slices directly instead of
+    /// invalidating the whole widget tree on every sample.
+    var liveScript: ScriptWidget? = nil
+    /// Active temporary field overrides for leaf blocks that fall back to fields.
+    var temporaryFields: [String: String]? = nil
     let runAction: (BlockAction, [String: String]) -> Void
 }
 
@@ -139,6 +144,7 @@ struct PopupBlockView: View {
     @State private var pointerInside: Bool
     @State private var query = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.measuringBarWidths) private var measuring
     @Environment(\.popupFillsHeight) private var fillsHeight
 
     /// `pointerInside` starts the block with the pointer over it; tests use it, as drawing has no pointer.
@@ -281,9 +287,8 @@ struct PopupBlockView: View {
         return stretchingWithItsSlider(styled)
             .offset(x: box.offsetX ?? 0, y: box.offsetY ?? 0)
             .opacity(box.opacity ?? 1)
-            .onHover { pointerInside = $0 }
-            .animation(reduceMotion ? nil : block.animation?.value, value: box)
-            .animation(reduceMotion ? nil : block.animation?.value, value: hovered)
+            .modifier(OptionalBlockHover(enabled: context.tracksHover && !measuring) { pointerInside = $0 })
+            .modifier(OptionalBlockAnimation(animation: reduceMotion || measuring ? nil : block.animation, box: box, hovered: hovered))
             .frame(maxWidth: block.fitsWidth && context.fillsWidth ? .infinity : nil, alignment: alignment)
     }
 
@@ -341,8 +346,12 @@ struct PopupBlockView: View {
     }
 
     /// A child block, built as a concrete view so SwiftUI diffs it without type erasure.
-    private func child(_ block: PopupBlock, of style: BlockStyle, fields: [String: String]) -> PopupBlockView {
+    private func child(_ block: PopupBlock, of style: BlockStyle, fields: [String: String], listRow: Bool = false) -> PopupBlockView {
         var context = context
+        if listRow {
+            context.liveScript = nil
+            context.temporaryFields = nil
+        }
         if let limit = context.inlineControlHeight ?? style.box.height {
             // Negative padding lets a child overflow its box, but an inline control still stays within the widget.
             let inset = max(style.box.paddingTop ?? style.box.paddingVertical ?? 0, 0) + max(style.box.paddingBottom ?? style.box.paddingVertical ?? 0, 0)
@@ -407,15 +416,14 @@ struct PopupBlockView: View {
                 .modifier(TransitioningContent(value: fields[name] ?? "", transition: transition, animation: animation))
             }
         case let .graph(height, source, lineWidth):
-            Sparkline(samples: source.flatMap { context.series[$0] } ?? context.samples)
-                .stroke(appearance.accent, lineWidth: lineWidth)
-                .frame(height: height)
-                .accessibilityLabel("History graph")
+            LiveSparkline(script: context.liveScript, source: source,
+                          fallback: source.flatMap { context.series[$0] } ?? context.samples,
+                          color: appearance.accent, lineWidth: lineWidth, height: height)
         case let .list(source, row, orientation):
             if orientation == .horizontal {
                 let entries = HStack(spacing: appearance.spacing) {
                     ForEach(Array((context.lists[source] ?? []).enumerated()), id: \.offset) { _, fields in
-                        child(row, of: style, fields: fields)
+                        child(row, of: style, fields: fields, listRow: true)
                     }
                 }
                 if context.fillsWidth {
@@ -427,7 +435,7 @@ struct PopupBlockView: View {
             } else {
                 let entries = VStack(spacing: appearance.spacing) {
                     ForEach(Array((context.lists[source] ?? []).enumerated()), id: \.offset) { _, fields in
-                        child(row, of: style, fields: fields)
+                        child(row, of: style, fields: fields, listRow: true)
                     }
                 }
                 if let maxHeight = block.maxHeight {
@@ -485,7 +493,7 @@ struct PopupBlockView: View {
                 TextField(title, text: $query).textFieldStyle(.roundedBorder).accessibilityLabel(title)
                     .modifier(FocusRing { FocusRingShape(shape: RoundedRectangle(cornerRadius: 10)) })
                 ForEach(Array(searchPopupRows(context.lists[source] ?? [], query: query, fields: searchFields).enumerated()), id: \.offset) { _, fields in
-                    child(row, of: style, fields: fields)
+                    child(row, of: style, fields: fields, listRow: true)
                 }
             }
         case let .input(title, placeholder, autofocus, sendButton, stop, command):
@@ -532,20 +540,22 @@ struct PopupBlockView: View {
                 .clipped()
                 .clipShape(RoundedRectangle(cornerRadius: appearance.cornerRadius))
         case let .progress(source, height, segments?):
-            ProgressSegments(value: context.values[source] ?? Double(fields[source] ?? "") ?? 0, count: segments, color: appearance.accent,
-                             track: style.text.background?.shapeStyle ?? AnyShapeStyle(Color.clear), spacing: style.box.spacing ?? 2,
-                             cornerRadius: appearance.cornerRadius)
-                .frame(height: height)
+            LiveProgressSegments(script: context.liveScript, source: source, temporaryField: context.temporaryFields?[source],
+                                 fallback: context.values[source] ?? Double(fields[source] ?? "") ?? 0, count: segments,
+                                 color: appearance.accent, track: style.text.background?.shapeStyle ?? AnyShapeStyle(Color.clear),
+                                 spacing: style.box.spacing ?? 2, cornerRadius: appearance.cornerRadius, height: height)
         case let .progress(source, height, nil):
-            ProgressRule(value: context.values[source] ?? Double(fields[source] ?? "") ?? 0, target: context.targets[source],
-                         animation: block.animation ?? WidgetAnimation(), color: appearance.accent,
-                         track: style.text.background?.shapeStyle ?? AnyShapeStyle(Color.clear), cornerRadius: appearance.cornerRadius)
-                .frame(height: height)
+            LiveProgressRule(script: context.liveScript, source: source, temporaryField: context.temporaryFields?[source],
+                             fallbackValue: context.values[source] ?? Double(fields[source] ?? "") ?? 0,
+                             fallbackTarget: context.targets[source], animation: block.animation ?? WidgetAnimation(),
+                             color: appearance.accent, track: style.text.background?.shapeStyle ?? AnyShapeStyle(Color.clear),
+                             cornerRadius: appearance.cornerRadius, height: height)
         case let .ring(source, lineWidth, gap, children):
             ZStack {
-                ProgressRing(value: context.values[source] ?? Double(fields[source] ?? "") ?? 0, animation: block.animation ?? WidgetAnimation(),
-                             color: appearance.accent, track: style.text.background?.shapeStyle ?? AnyShapeStyle(Color.clear), lineWidth: lineWidth,
-                             gap: gap)
+                LiveProgressRing(script: context.liveScript, source: source, temporaryField: context.temporaryFields?[source],
+                                 fallback: context.values[source] ?? Double(fields[source] ?? "") ?? 0,
+                                 animation: block.animation ?? WidgetAnimation(), color: appearance.accent,
+                                 track: style.text.background?.shapeStyle ?? AnyShapeStyle(Color.clear), lineWidth: lineWidth, gap: gap)
                 // Children take their content's width, as in the bar, so a popup centers them too.
                 ForEach(Array(children.enumerated()), id: \.offset) { _, item in child(item, of: style, fields: fields).fixedSize() }
             }
@@ -695,4 +705,148 @@ struct Shimmer: ViewModifier {
 extension EnvironmentValues {
     /// Whether the popup was resized by hand, so fields that scroll take its height instead of their own `maxHeight`.
     @Entry var popupFillsHeight = false
+}
+
+/// Attaches hover tracking only to blocks that track hover outside the measuring copy.
+private struct OptionalBlockHover: ViewModifier {
+    let enabled: Bool
+    let onHover: (Bool) -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.onHover(perform: onHover)
+        } else {
+            content
+        }
+    }
+}
+
+/// Attaches block style and hover animation modifiers only when the block actually configures an animation.
+private struct OptionalBlockAnimation: ViewModifier {
+    let animation: WidgetAnimation?
+    let box: WidgetStyle
+    let hovered: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let animation {
+            content
+                .animation(animation.value, value: box)
+                .animation(animation.value, value: hovered)
+        } else {
+            content
+        }
+    }
+}
+
+/// Leaf sparkline that observes only its own `series` or `samples` slice, and skips observing in the measuring copy.
+private struct LiveSparkline: View {
+    let script: ScriptWidget?
+    let source: String?
+    let fallback: [Double]
+    let color: Color
+    let lineWidth: Double
+    let height: Double
+    @Environment(\.measuringBarWidths) private var measuring
+
+    var body: some View {
+        let samples: [Double] = if measuring {
+            []
+        } else if let script {
+            source.flatMap { script.series($0) } ?? script.samples
+        } else {
+            fallback
+        }
+        Sparkline(samples: samples)
+            .stroke(color, lineWidth: lineWidth)
+            .frame(height: height)
+            .accessibilityLabel("History graph")
+    }
+}
+
+/// Leaf segmented progress bar that observes only its own value slice, and skips observing in the measuring copy.
+private struct LiveProgressSegments: View {
+    let script: ScriptWidget?
+    let source: String
+    let temporaryField: String?
+    let fallback: Double
+    let count: Int
+    let color: Color
+    let track: AnyShapeStyle
+    let spacing: Double
+    let cornerRadius: Double
+    let height: Double
+    @Environment(\.measuringBarWidths) private var measuring
+
+    var body: some View {
+        let value: Double = if measuring {
+            0
+        } else if let script {
+            script.value(source) ?? Double(temporaryField ?? script.field(source) ?? "") ?? 0
+        } else {
+            fallback
+        }
+        ProgressSegments(value: value, count: count, color: color, track: track, spacing: spacing, cornerRadius: cornerRadius)
+            .frame(height: height)
+    }
+}
+
+/// Leaf progress rule that observes only its own value and target slices, and skips observing in the measuring copy.
+private struct LiveProgressRule: View {
+    let script: ScriptWidget?
+    let source: String
+    let temporaryField: String?
+    let fallbackValue: Double
+    let fallbackTarget: Double?
+    let animation: WidgetAnimation
+    let color: Color
+    let track: AnyShapeStyle
+    let cornerRadius: Double
+    let height: Double
+    @Environment(\.measuringBarWidths) private var measuring
+
+    var body: some View {
+        let value: Double = if measuring {
+            0
+        } else if let script {
+            script.value(source) ?? Double(temporaryField ?? script.field(source) ?? "") ?? 0
+        } else {
+            fallbackValue
+        }
+        let target: Double? = if measuring {
+            nil
+        } else if let script {
+            script.target(source)
+        } else {
+            fallbackTarget
+        }
+        ProgressRule(value: value, target: target, animation: animation, color: color, track: track, cornerRadius: cornerRadius)
+            .frame(height: height)
+    }
+}
+
+/// Leaf progress ring that observes only its own value slice, and skips observing in the measuring copy.
+private struct LiveProgressRing: View {
+    let script: ScriptWidget?
+    let source: String
+    let temporaryField: String?
+    let fallback: Double
+    let animation: WidgetAnimation
+    let color: Color
+    let track: AnyShapeStyle
+    let lineWidth: Double
+    let gap: Double
+    @Environment(\.measuringBarWidths) private var measuring
+
+    var body: some View {
+        let value: Double = if measuring {
+            0
+        } else if let script {
+            script.value(source) ?? Double(temporaryField ?? script.field(source) ?? "") ?? 0
+        } else {
+            fallback
+        }
+        ProgressRing(value: value, animation: animation, color: color, track: track, lineWidth: lineWidth, gap: gap)
+    }
 }

@@ -5,7 +5,7 @@ func widgetPopup(_ widget: WidgetConfiguration, store: BarStore) -> PopupConfigu
     if widget.id == AppUpdate.widgetID { return AppUpdate.popup }
     if let popup = widget.popup { return popup }
     if let name = widget.popupName { return store.configuration?.popups[name] }
-    if let menu = store.widgetScripts.scripts[widget.id]?.output.menu ?? widget.menu, !menu.isEmpty {
+    if let menu = store.widgetScripts.scripts[widget.id]?.chrome.menu ?? widget.menu, !menu.isEmpty {
         return PopupConfiguration(
             style: WidgetStyle(fontSize: 12, spacing: 4),
             layout: PopupBlock(content: .menu)
@@ -17,7 +17,7 @@ func widgetPopup(_ widget: WidgetConfiguration, store: BarStore) -> PopupConfigu
         popup.animation = WidgetAnimation()
         return popup
     }
-    if widget.details, widget.onClick == nil, widget.open == nil, store.widgetScripts.scripts[widget.id]?.output.onClick == nil,
+    if widget.details, widget.onClick == nil, widget.open == nil, store.widgetScripts.scripts[widget.id]?.chrome.onClick == nil,
        let kind = EssentialsPopup.kind(for: widget, providerType: store.configuration?.providerType(of: widget)) {
         return kind.popup(timeZone: widget.timeZone)
     }
@@ -63,9 +63,9 @@ struct WidgetView: View {
     /// Whether the widget's own command, link, popup or menu takes its click, before a built-in click such as the Apple logo's.
     /// A menu counts even when empty, as in Settings.
     private var hasOwnClick: Bool {
-        let output = store.widgetScripts.scripts[widget.id]?.output
-        return widgetPopup(widget, store: store) != nil || (output?.onClick ?? widget.onClick) != nil || widget.open != nil
-            || (output?.menu ?? widget.menu) != nil
+        let chrome = store.widgetScripts.scripts[widget.id]?.chrome
+        return widgetPopup(widget, store: store) != nil || (chrome?.onClick ?? widget.onClick) != nil || widget.open != nil
+            || (chrome?.menu ?? widget.menu) != nil
     }
 
     private var inlineHoverControls: Bool { store.configuration?.bar.inlineHoverControls == true }
@@ -74,7 +74,7 @@ struct WidgetView: View {
 
     /// `tile` as a button for its click action, popup or link, or as it is while the bar is being
     /// edited, when it takes no clicks. `isOpen` tells whether the popup it opens is open.
-    @ViewBuilder private func clickable(_ tile: some View, output: ScriptOutput?, isOpen: Bool) -> some View {
+    @ViewBuilder private func clickable(_ tile: some View, chrome: WidgetChrome?, isOpen: Bool) -> some View {
         if store.barEditing.isActive {
             tile
         } else if widget.id == PackageLibrary.updateWidgetID {
@@ -90,7 +90,7 @@ struct WidgetView: View {
             }
             .buttonStyle(.plain)
             pressable(buttons, click: store.packageLibrary.openUpdates)
-        } else if widget.hoverLayout != nil, let command = output?.onClick ?? widget.onClick {
+        } else if widget.hoverLayout != nil, let command = chrome?.onClick ?? widget.onClick {
             let click = { runAction(.command(command), sender: "mouse.clicked", button: "left") }
             pressable(Button(action: click) { tile }.buttonStyle(.plain), click: click)
         } else if let popup = widgetPopup(widget, store: store) {
@@ -99,7 +99,7 @@ struct WidgetView: View {
                 store.popup.toggle(popup, widget: widget, defaults: popupDefaults.popupStyle(over: defaults), store: store, anchor: clickAnchor)
             }
             pressable(Button(action: click) { tile }.buttonStyle(.plain), click: click, popupOpen: isOpen)
-        } else if let command = output?.onClick ?? widget.onClick {
+        } else if let command = chrome?.onClick ?? widget.onClick {
             let click = { runAction(.command(command), sender: "mouse.clicked", button: "left") }
             pressable(Button(action: click) { tile }.buttonStyle(.plain), click: click)
         } else if let open = widget.open {
@@ -168,14 +168,21 @@ struct WidgetView: View {
     /// What VoiceOver reads after the widget's name: the text it shows at `date`, or the latest value of a graph shown
     /// without text.
     private func accessibilityValue(date: Date) -> String {
-        let text = store.label(for: widget, date: date).overlaid(by: store.barPresentation.presentations[widget.id]?.temporaryFields).text
-        guard text.isEmpty, let value = store.widgetScripts.scripts[widget.id]?.output.value else { return text }
-        return value.formatted(.percent.precision(.fractionLength(0)))
+        switch widget.content {
+        case .script, .provider:
+            let temporary = store.barPresentation.presentations[widget.id]?.temporaryFields
+            let script = store.widgetScripts.scripts[widget.id]
+            let text = temporary?["text"] ?? script?.text ?? "…"
+            guard text.isEmpty else { return text }
+            return script?.valuePercent ?? ""
+        default:
+            return store.label(for: widget, date: date).overlaid(by: store.barPresentation.presentations[widget.id]?.temporaryFields).text
+        }
     }
 
     /// Opens the widget's hover popup, hover controls or tooltip when the pointer enters it, closes
     /// them when it leaves, and runs the widget's mouse actions.
-    private func hoverChanged(_ inside: Bool, tooltip: String?, output: ScriptOutput?) {
+    private func hoverChanged(_ inside: Bool, tooltip: String?) {
         guard store.barEditing.allowsWidgetActions else { return }
         hovered = inside
         if inside { hold.entered() } else { hold.exited(zone: expansionZone) }
@@ -189,7 +196,7 @@ struct WidgetView: View {
         } else if case let .menuBarItems(openOnHover: true, _, _, hidden) = widget.content, !widget.drawsMenuBarItems,
                   widgetPopup(widget, store: store) == nil, widget.onClick == nil, widget.open == nil {
             hoverMenuBarItems(inside, leavingOut: hidden.references, anchor: popupAnchor)
-        } else if !inlineHoverControls, widget.hoverLayout != nil || (isSound && output?.values?["volume"] != nil) {
+        } else if !inlineHoverControls, widget.hoverLayout != nil || (isSound && store.widgetScripts.scripts[widget.id]?.output.values?["volume"] != nil) {
             store.popup.hover(inside, store: store, anchor: popupAnchor) {
                 store.popup.showControls(widget: widget, defaults: popupDefaults.popupStyle(over: defaults), store: store,
                                          anchor: popupAnchor) { style in hoverControls(style) }
@@ -225,19 +232,20 @@ struct WidgetView: View {
     /// How the widget's text, field and symbol blocks show changes.
     private var motion: BlockMotion {
         BlockMotion(transition: widget.transition ?? defaultTransition,
-                    animation: store.widgetScripts.scripts[widget.id]?.output.animation ?? widget.animation ?? defaultAnimation)
+                    animation: store.widgetScripts.scripts[widget.id]?.chrome.animation ?? widget.animation ?? defaultAnimation)
     }
 
     var body: some View {
-        let output = store.widgetScripts.scripts[widget.id]?.output
-        let tooltip = store.widgetScripts.scripts[widget.id]?.error ?? widget.tooltip ?? output?.tooltip
+        let script = store.widgetScripts.scripts[widget.id]
+        let chrome = script?.chrome
+        let tooltip = script?.error ?? widget.tooltip ?? chrome?.tooltip
         let resolution = self.resolution
         let isOpen = store.barPresentation.presentations[widget.id]?.popupAnchor == ObjectIdentifier(popupAnchor)
             || widget.content == .dropShelf && DropZone.shared.isShelfOpen
         let isStation = widget.dockedApps != nil && widget.layout == nil
         let style = stationStyle(resolution.style(hovered: hovered || barFocus?.wrappedValue == widget.id, open: isOpen))
         let appearance = WidgetAppearance(style, defaults: WidgetStyle())
-        let animation = output?.animation ?? widget.animation ?? defaultAnimation
+        let animation = chrome?.animation ?? widget.animation ?? defaultAnimation
         let sidePadding: Double = isStation ? 0 : appearance.paddingHorizontal
         let leading = style.paddingLeading ?? sidePadding
         let trailing = style.paddingTrailing ?? sidePadding
@@ -281,7 +289,7 @@ struct WidgetView: View {
             .frame(minWidth: style.minWidth.map { CGFloat($0) }, maxWidth: style.maxWidth.map { CGFloat($0) })
             .contentShape(Rectangle())
         let glass = store.configuration?.bar(on: screenKind).glass ?? GlassSettings()
-        clickable(tile, output: output, isOpen: isOpen)
+        clickable(tile, chrome: chrome, isOpen: isOpen)
         .font(appearance.font)
         .foregroundStyle(appearance.foreground)
         .styledSymbolVariant(style.symbolVariant)
@@ -334,10 +342,11 @@ struct WidgetView: View {
         }
         .offset(x: style.offsetX ?? 0, y: style.offsetY ?? 0)
         .opacity(style.opacity ?? 1)
-        .onHover { hoverChanged($0, tooltip: tooltip, output: output) }
-        .animation(hoverAnimation(hovered, reduceMotion: reduceMotion), value: hovered)
-        .animation(reduceMotion ? nil : animation.value, value: style)
-        .animation(reduceMotion ? nil : animation.value, value: widget.content == .activeApp ? store.appWatcher.activeApp : nil)
+        .onHover { hoverChanged($0, tooltip: tooltip) }
+        .animation(measuring ? nil : hoverAnimation(hovered, reduceMotion: reduceMotion), value: hovered)
+        .animation(reduceMotion || measuring ? nil : animation.value, value: style)
+        .modifier(ActiveAppAnimation(enabled: widget.content == .activeApp && !reduceMotion && !measuring,
+                                     animation: animation, app: widget.content == .activeApp ? store.appWatcher.activeApp : nil))
         .accessibilityHint(tooltip ?? "")
         .accessibilityIdentifier(widget.id)
         .contextMenu { WidgetContextMenu(widget: widget, store: store, display: monitor) }
@@ -537,7 +546,7 @@ struct WidgetView: View {
             // The time Keep awake has left, in minutes.
             TimelineView(.periodic(from: .now, by: 30)) { context in content(context.date) }
         } else {
-            content(.now)
+            content(.distantPast)
         }
     }
 
@@ -550,10 +559,7 @@ struct WidgetView: View {
     private func blocks(_ resolution: ResolvedWidgetStyle, open: Bool, date: Date) -> some View {
         WidgetBlocks(widget: widget, store: store,
                      style: resolution.layoutStyle(configured: widget.layout != nil, hovered: hovered, open: open),
-                     date: date, motion: motion, runAction: blockAction)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(accessibilityName)
-            .accessibilityValue(accessibilityValue(date: date))
+                     date: date, motion: motion, accessibilityName: measuring ? nil : accessibilityName, runAction: blockAction)
     }
 
     private func blockAction(_ action: BlockAction, _ environment: [String: String]) {
@@ -597,32 +603,146 @@ struct WidgetBlocks: View {
     var block: PopupBlock?
     /// On the bar; otherwise in a hover tooltip under the widget.
     var inline = true
-    var date = Date.now
+    var date = Date.distantPast
     var fillsWidth = false
     var motion = BlockMotion()
+    var accessibilityName: String? = nil
     let runAction: (BlockAction, [String: String]) -> Void
     @Environment(\.screenKind) private var screenKind
 
     var body: some View {
         let script = store.widgetScripts.scripts[widget.id]
-        let label = store.label(for: widget, date: date).overlaid(by: store.barPresentation.presentations[widget.id]?.temporaryFields)
-        let appIcon = widget.content == .activeApp ? store.appWatcher.activeApp?.icon : nil
+        let temporaryFields = store.barPresentation.presentations[widget.id]?.temporaryFields
         let providerType = store.configuration?.providerType(of: widget)
-        if let layout = block ?? widget.layout ?? widget.defaultLayout(label, output: script?.output, appIcon: appIcon != nil, providerType: providerType) {
-            PopupBlockView(block: layout, inheritedStyle: style.inherited, fields: label.fields,
-                           context: BlockContext(lists: script?.output.lists ?? [:], samples: script?.samples ?? [],
-                                                 menu: script?.output.menu ?? widget.menu ?? [], values: script?.output.values ?? [:],
-                                                 targets: script?.output.targets ?? [:], styles: script?.output.styles ?? [:],
-                                                 series: script?.output.series ?? [:], roles: store.configuration?.look(on: screenKind).roles ?? [:],
-                                                 inlineControlHeight: inline ? style.inherited.inlineControlHeight : nil,
-                                                 tooltipLineHeight: inline ? nil : style.inherited.lineHeight,
-                                                 fillsWidth: fillsWidth, open: { if store.barEditing.allowsWidgetActions { $0.open() } },
-                                                 quit: { if store.barEditing.allowsWidgetActions { confirmQuit($0) } },
-                                                 pressMenuBarItem: { if store.barEditing.allowsWidgetActions { store.appMenu.press($0) } },
-                                                 selectInputSource: { if store.barEditing.allowsWidgetActions { store.widgetScripts.selectInputSource($0, widget: widget) } },
-                                                 selectAudioDevice: { if store.barEditing.allowsWidgetActions { store.widgetScripts.selectAudioDevice($0, input: $1, widget: widget) } },
-                                                 states: style.states, tracksHover: style.tracksHover, appIcon: appIcon, motion: motion,
-                                                 runAction: runAction))
+        if let script, widget.isScriptOrProvider {
+            let layout = block ?? widget.layout ?? widget.defaultLayout(script: script, providerType: providerType, temporaryFields: temporaryFields)
+            if let layout {
+                let needs = layout.dataNeeds(liveLeaves: true)
+                let fields = narrowFields(for: script, needs: needs, temporaryFields: temporaryFields)
+                let lists: [String: [[String: String]]] = needs.readsAll ? (script.output.lists ?? [:])
+                    : Dictionary(uniqueKeysWithValues: needs.lists.compactMap { key in script.list(key).map { (key, $0) } })
+                let values: [String: Double] = needs.readsAll ? (script.output.values ?? [:])
+                    : Dictionary(uniqueKeysWithValues: needs.values.compactMap { key in script.value(key).map { (key, $0) } })
+                let targets: [String: Double] = needs.readsAll ? (script.output.targets ?? [:])
+                    : Dictionary(uniqueKeysWithValues: needs.targets.compactMap { key in script.target(key).map { (key, $0) } })
+                let series: [String: [Double]] = needs.readsAll ? (script.output.series ?? [:])
+                    : Dictionary(uniqueKeysWithValues: needs.series.compactMap { key in script.series(key).map { (key, $0) } })
+                let samples = (needs.readsAll || needs.readsSamples) ? script.samples : []
+                let styles = needs.readsAll ? (script.output.styles ?? [:]) : (needs.readsStyles ? script.outputStyles : [:])
+                let menu = (needs.readsAll || needs.readsMenu) ? (script.chrome.menu ?? widget.menu ?? []) : []
+                let blockView = PopupBlockView(block: layout, inheritedStyle: style.inherited, fields: fields,
+                                               context: BlockContext(lists: lists, samples: samples, menu: menu, values: values, targets: targets,
+                                                                     styles: styles, series: series,
+                                                                     roles: store.configuration?.look(on: screenKind).roles ?? [:],
+                                                                     inlineControlHeight: inline ? style.inherited.inlineControlHeight : nil,
+                                                                     tooltipLineHeight: inline ? nil : style.inherited.lineHeight,
+                                                                     fillsWidth: fillsWidth,
+                                                                     open: { if store.barEditing.allowsWidgetActions { $0.open() } },
+                                                                     quit: { if store.barEditing.allowsWidgetActions { confirmQuit($0) } },
+                                                                     pressMenuBarItem: { if store.barEditing.allowsWidgetActions { store.appMenu.press($0) } },
+                                                                     selectInputSource: { if store.barEditing.allowsWidgetActions { store.widgetScripts.selectInputSource($0, widget: widget) } },
+                                                                     selectAudioDevice: { if store.barEditing.allowsWidgetActions { store.widgetScripts.selectAudioDevice($0, input: $1, widget: widget) } },
+                                                                     states: style.states, tracksHover: style.tracksHover, appIcon: nil,
+                                                                     motion: motion, liveScript: script, temporaryFields: temporaryFields,
+                                                                     runAction: runAction))
+                if let accessibilityName {
+                    blockView
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(accessibilityName)
+                        .modifier(WidgetScriptAccessibilityValue(script: script, temporaryText: temporaryFields?["text"]))
+                } else {
+                    blockView
+                }
+            }
+        } else {
+            let label = store.label(for: widget, date: date).overlaid(by: temporaryFields)
+            let appIcon = widget.content == .activeApp ? store.appWatcher.activeApp?.icon : nil
+            if let layout = block ?? widget.layout ?? widget.defaultLayout(label, output: script?.output, appIcon: appIcon != nil, providerType: providerType) {
+                let blockView = PopupBlockView(block: layout, inheritedStyle: style.inherited, fields: label.fields,
+                                               context: BlockContext(lists: script?.output.lists ?? [:], samples: script?.samples ?? [],
+                                                                     menu: script?.chrome.menu ?? widget.menu ?? [],
+                                                                     values: script?.output.values ?? [:],
+                                                                     targets: script?.output.targets ?? [:],
+                                                                     styles: script?.output.styles ?? [:],
+                                                                     series: script?.output.series ?? [:],
+                                                                     roles: store.configuration?.look(on: screenKind).roles ?? [:],
+                                                                     inlineControlHeight: inline ? style.inherited.inlineControlHeight : nil,
+                                                                     tooltipLineHeight: inline ? nil : style.inherited.lineHeight,
+                                                                     fillsWidth: fillsWidth,
+                                                                     open: { if store.barEditing.allowsWidgetActions { $0.open() } },
+                                                                     quit: { if store.barEditing.allowsWidgetActions { confirmQuit($0) } },
+                                                                     pressMenuBarItem: { if store.barEditing.allowsWidgetActions { store.appMenu.press($0) } },
+                                                                     selectInputSource: { if store.barEditing.allowsWidgetActions { store.widgetScripts.selectInputSource($0, widget: widget) } },
+                                                                     selectAudioDevice: { if store.barEditing.allowsWidgetActions { store.widgetScripts.selectAudioDevice($0, input: $1, widget: widget) } },
+                                                                     states: style.states, tracksHover: style.tracksHover, appIcon: appIcon,
+                                                                     motion: motion, runAction: runAction))
+                if let accessibilityName {
+                    blockView
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(accessibilityName)
+                        .accessibilityValue(label.text)
+                } else {
+                    blockView
+                }
+            }
+        }
+    }
+
+    private func narrowFields(for script: ScriptWidget, needs: BlockDataNeeds, temporaryFields: [String: String]?) -> [String: String] {
+        if needs.readsAll {
+            var fields = script.output.fields ?? [:]
+            fields["text"] = script.output.text
+            fields["icon"] = (script.output.icon ?? widget.icon) ?? ""
+            if let temporaryFields { fields.merge(temporaryFields) { $1 } }
+            return fields
+        }
+        var fields: [String: String] = [:]
+        fields.reserveCapacity(needs.fields.count)
+        for key in needs.fields {
+            if let override = temporaryFields?[key] {
+                fields[key] = override
+            } else if key == "text" {
+                fields["text"] = script.text
+            } else if key == "icon" {
+                fields["icon"] = (script.icon ?? widget.icon) ?? ""
+            } else if let value = script.field(key) {
+                fields[key] = value
+            }
+        }
+        return fields
+    }
+}
+
+private extension WidgetConfiguration {
+    var isScriptOrProvider: Bool {
+        switch content {
+        case .script, .provider: true
+        default: false
+        }
+    }
+}
+
+private struct WidgetScriptAccessibilityValue: ViewModifier {
+    let script: ScriptWidget
+    let temporaryText: String?
+
+    func body(content: Content) -> some View {
+        let text = temporaryText ?? script.text
+        content.accessibilityValue(text.isEmpty ? script.valuePercent : text)
+    }
+}
+
+private struct ActiveAppAnimation: ViewModifier {
+    let enabled: Bool
+    let animation: WidgetAnimation
+    let app: NSRunningApplication?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.animation(animation.value, value: app)
+        } else {
+            content
         }
     }
 }

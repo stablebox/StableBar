@@ -17,7 +17,11 @@ enum DockBadgeStyle: String, Decodable, Sendable {
 /// The Dock's badges for the workspace app icons, by bundle identifier.
 @MainActor @Observable
 final class DockBadges {
-    var labels: [String: String] = [:]
+    var labels: [String: String] = [:] {
+        didSet { syncCells() }
+    }
+    @ObservationIgnored private var currentLabels: [String: String] = [:]
+    @ObservationIgnored private var cells: [String: ObservableCell<String?>] = [:]
     /// Whether a bar that someone can see shows badges. The Dock posts nothing when a badge changes, so they're read
     /// again every few seconds.
     @ObservationIgnored var isWatching = false {
@@ -35,6 +39,19 @@ final class DockBadges {
         }
     }
     @ObservationIgnored private var task: Task<Void, Never>?
+
+    /// Observes only `bundleID`'s badge so another app's badge changing doesn't invalidate unrelated icons.
+    func label(for bundleID: String) -> String? {
+        if let cell = cells[bundleID] { return cell.value }
+        let cell = ObservableCell(currentLabels[bundleID])
+        cells[bundleID] = cell
+        return cell.value
+    }
+
+    private func syncCells() {
+        currentLabels = labels
+        for (bundleID, cell) in cells { cell.set(labels[bundleID]) }
+    }
 }
 
 /// Reads each app's badge from the Dock's own tiles through Accessibility: macOS has no API for another app's badge.
