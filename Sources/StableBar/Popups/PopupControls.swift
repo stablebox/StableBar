@@ -291,6 +291,7 @@ struct PopupChooser: View {
                 }
             }
             .padding(8)
+            .hoverLens(.quinary, cornerRadius: 8)
             .frame(width: 168, alignment: .topLeading)
             Divider()
             Group {
@@ -328,6 +329,7 @@ struct PopupChooser: View {
                     }
                 }
             }
+            .hoverLens(.quinary, cornerRadius: 8)
         }
         .scrollBounceBehavior(.basedOnSize)
         .padding(14)
@@ -370,6 +372,7 @@ struct PopupChooser: View {
                         }
                     }
                 }
+                .hoverLens(.quinary, cornerRadius: 8)
             }
             .scrollBounceBehavior(.basedOnSize)
             if !levels.isEmpty {
@@ -405,12 +408,7 @@ struct PopupChooser: View {
     }
 
     private func checkmark(_ chosen: Bool) -> some View {
-        Image(systemName: "checkmark")
-            .font(.system(size: 11, weight: .bold))
-            .foregroundStyle(.tint)
-            .scaleEffect(chosen ? 1 : 0.4)
-            .opacity(chosen ? 1 : 0)
-            .animation(.spring(response: 0.3, dampingFraction: 0.6), value: chosen)
+        DrawnCheckmark(selected: chosen, style: .tint, size: 15, lineWidth: 2)
     }
 }
 
@@ -486,7 +484,7 @@ private struct ChooserRow<Label: View>: View {
                     RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.quaternary).matchedGeometryEffect(id: "selection", in: highlight)
                 }
             }
-            .hoverFill(.quinary, in: RoundedRectangle(cornerRadius: 8, style: .continuous), enabled: !selected)
+            .hoverLensRow(fallbackFill: .quinary, fallbackShape: RoundedRectangle(cornerRadius: 8, style: .continuous), enabled: !selected)
             .contentShape(Rectangle())
             .pressableRow(action: choose)
     }
@@ -598,7 +596,7 @@ struct PopupMenuRow: View {
                 label
             }
         }
-        .hoverFill(appearance.hoverBackground, in: RoundedRectangle(cornerRadius: appearance.cornerRadius), enabled: item.onClick != nil)
+        .hoverLensRow(fallbackFill: appearance.hoverBackground, fallbackShape: RoundedRectangle(cornerRadius: appearance.cornerRadius), enabled: item.onClick != nil)
         .overlay { if focused { FocusRingShape(shape: RoundedRectangle(cornerRadius: appearance.cornerRadius), outset: 0) } }
     }
 

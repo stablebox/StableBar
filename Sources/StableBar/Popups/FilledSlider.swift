@@ -140,6 +140,8 @@ final class FilledSliderModel {
     let motion: SliderMotion
     /// Extra width while the fill hits a wall, which is gone as it springs back.
     let bump: Spring
+    /// Subtle vertical swell while pressed, as the track answers touch.
+    let press: Spring
     /// The hairline of an end stop's notch.
     let hairline: NotchHairline
     /// The bar the fill is drawn in, which `stretch` measures against.
@@ -150,6 +152,7 @@ final class FilledSliderModel {
         self.clock = clock
         motion = SliderMotion(epsilon: 0.05, clock: clock)
         bump = Spring(0, role: .press, epsilon: 0.02, clock: clock)
+        press = Spring(0, role: .press, epsilon: 0.002, clock: clock)
         hairline = NotchHairline(clock: clock)
         motion.onWall = { [weak self] speed in self?.hit(speed) }
     }
@@ -172,7 +175,10 @@ final class FilledSliderModel {
 
     func place(_ rest: Double) { motion.place(rest) }
 
-    func drag(x: Double, target: Double, transition: Bool) { motion.drag(x: x, target: target, transition: transition) }
+    func drag(x: Double, target: Double, transition: Bool) {
+        if press.target != 1 { press.to(1) }
+        motion.drag(x: x, target: target, transition: transition)
+    }
 
     /// Bows the notch's hairline by `amount` while the fill, headed for `target`, presses into it, and lets it spring
     /// back once it doesn't. Called before the fill moves, so the hairline lets go from where it's drawn.
@@ -184,6 +190,7 @@ final class FilledSliderModel {
 
     /// Lets go of the fill: a `flick` lands on the stop its speed carries it to, otherwise the fill settles on `shown`.
     func release(track: FilledSliderTrack, from shown: FilledSliderTrack.Stop, flick: Bool) -> FilledSliderTrack.Stop {
+        press.to(0)
         hairline.letGo(at: fill.value)
         let velocity = motion.end()
         if flick, abs(velocity) > 120 {
@@ -197,6 +204,7 @@ final class FilledSliderModel {
     }
 
     func cancel() {
+        press.to(0)
         hairline.letGo(at: fill.value)
         motion.cancel()
     }
@@ -215,9 +223,11 @@ struct FilledSliderStretch: ViewModifier {
 
     func body(content: Content) -> some View {
         let stretch = model?.stretch ?? 0
+        let press = (model?.press.value ?? 0) * (model?.travel ?? 0)
         content.visualEffect { view, geometry in
             let scale = FilledSliderTrack.stretchScale(stretch, width: geometry.size.width)
-            return view.scaleEffect(x: scale.x, y: scale.y, anchor: stretch < 0 ? .trailing : .leading)
+            return view.scaleEffect(x: scale.x * (1 + 0.012 * press), y: scale.y * (1 + 0.08 * press),
+                                    anchor: stretch < 0 ? .trailing : .leading)
         }
     }
 }
@@ -323,9 +333,11 @@ struct FilledSlider: View {
                         .accessibilityHidden(true)
                 }
                 if let icon {
-                    Image(systemName: icon)
+                    let level = max(min((fill - track.cap) / max(track.rangeEnd - track.cap, 1), 1), 0)
+                    Image(systemName: icon, variableValue: level)
                         .font(.system(size: appearance.iconSize))
                         .foregroundStyle(appearance.accentText)
+                        .contentTransition(.symbolEffect(.replace))
                         .frame(width: track.cap, height: height)
                         .accessibilityHidden(true)
                 }

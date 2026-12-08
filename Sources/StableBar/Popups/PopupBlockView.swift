@@ -531,6 +531,7 @@ struct PopupBlockView: View {
                     PopupMenuRow(item: item, appearance: appearance) { context.runAction(.command($0), [:]) }
                 }
             }
+            .hoverLens(appearance.hoverBackground, cornerRadius: appearance.cornerRadius)
         case .divider:
             Rectangle().fill(appearance.foreground.opacity(0.12)).frame(height: 1)
         case let .symbol(name, source):

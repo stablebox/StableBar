@@ -466,3 +466,20 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
     #expect(model.fill.value == 164)
     #expect(!clock.isRunning)
 }
+
+@Test @MainActor func aFilledSliderPressesWhileDraggedAndSettlesBack() {
+    let clock = SpringClock(manual: true)
+    let model = FilledSliderModel(clock: clock)
+    model.place(164)
+    model.drag(x: 144, target: 164, transition: false)
+    clock.advance(0.2)
+    #expect(model.press.value > 0.8)
+    _ = model.release(track: bar, from: .value(0.5), flick: false)
+    clock.advance(2)
+    #expect(model.press.value == 0 && !clock.isRunning)
+    model.drag(x: 144, target: 164, transition: false)
+    clock.advance(0.1)
+    model.cancel()
+    clock.advance(2)
+    #expect(model.press.value == 0 && !clock.isRunning)
+}

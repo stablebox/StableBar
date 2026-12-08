@@ -68,7 +68,7 @@ struct SoundDetails: View {
                 HStack(spacing: 8) {
                     if let volume {
                         level(volume, title: input ? "Input volume" : "Volume",
-                              symbol: input ? "mic.fill" : AudioMonitor.icon(volume: volume, muted: false) + ".fill") {
+                              symbol: input ? "mic.fill" : (muted || volume <= 0.005 ? "speaker.slash.fill" : "speaker.wave.3.fill")) {
                             context.runAction(.set(input ? .inputVolume : .volume), ["VALUE": String($0)])
                         }
                     } else {
@@ -85,16 +85,33 @@ struct SoundDetails: View {
             if showsDevices.wrappedValue {
                 VStack(spacing: 2) {
                     ForEach(devices, id: \.["id"]) { device in
-                        SoundDeviceRow(name: device["name"] ?? "", selected: device["selected"] == "true", radius: cardRadius,
-                                       appearance: appearance) {
+                        let name = device["name"] ?? ""
+                        SoundDeviceRow(name: name, symbol: Self.deviceSymbol(named: name, input: input),
+                                       selected: device["selected"] == "true", radius: cardRadius, appearance: appearance) {
                             // Sent as a control's value, so the popup stays open as Control Center's does.
                             context.runAction(.selectAudioDevice(device["id"]!, input: input), ["VALUE": device["id"]!])
                         }
                     }
                 }
+                .hoverLens(appearance.foreground.opacity(0.1), cornerRadius: cardRadius)
                 .transition(.opacity)
             }
         }
+    }
+
+    private static func deviceSymbol(named name: String, input: Bool) -> String {
+        if input { return "mic.fill" }
+        let lower = name.lowercased()
+        if lower.contains("airpods max") { return "airpodsmax" }
+        if lower.contains("airpods pro") { return "airpodspro" }
+        if lower.contains("airpods") { return "airpods" }
+        if lower.contains("headphone") || lower.contains("beats") || lower.contains("sony") || lower.contains("bose") { return "headphones" }
+        if lower.contains("display") || lower.contains("monitor") || lower.contains("hdmi") || lower.contains("studio") || lower.contains("lg") {
+            return "display"
+        }
+        if lower.contains("macbook") { return "laptopcomputer" }
+        if lower.contains("homepod") { return "homepodmini.fill" }
+        return "hifispeaker.fill"
     }
 
     /// A filled slider like Control Center's, drawn as the theme's slider role draws popup sliders. `set` takes its
@@ -117,16 +134,7 @@ struct SoundDetails: View {
             // The cover and the title bring the playing app forward.
             Button { if let app = fields["app"].flatMap(OpenTarget.init) { context.open(app) } } label: {
                 HStack(spacing: 12) {
-                    Group {
-                        // A file of a few kilobytes, read at once so the cover doesn't flash as the card redraws.
-                        if let artwork = fields["artwork"].flatMap(NSImage.init(contentsOfFile:)) {
-                            Image(nsImage: artwork).resizable().scaledToFill()
-                        } else {
-                            artworkPlaceholder
-                        }
-                    }
-                    .frame(width: 44, height: 44)
-                    .clipShape(RoundedRectangle(cornerRadius: min(cardRadius, 8)))
+                    NowPlayingArtwork(path: fields["artwork"], playing: playing, radius: min(cardRadius, 8), appearance: appearance)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
@@ -145,19 +153,15 @@ struct SoundDetails: View {
             .help("Open the playing app")
             .modifier(FocusRing(cornerRadius: cardRadius))
             HStack(spacing: 2) {
-                MediaButton(command: .previousTrack, symbol: "backward.fill", label: "Previous", size: 13, appearance: appearance)
+                MediaButton(command: .previousTrack, symbol: "backward.fill", label: "Previous", size: 13, nudgeDirection: -1,
+                            appearance: appearance)
                     .disabled(fields["canPrevious"] == "")
-                MediaButton(command: .togglePlayPause, symbol: playing ? "pause.fill" : "play.fill", label: playing ? "Pause" : "Play",
-                            size: 18, appearance: appearance)
-                MediaButton(command: .nextTrack, symbol: "forward.fill", label: "Next", size: 13, appearance: appearance)
+                PlayPauseMediaButton(playing: playing, size: 18, appearance: appearance)
+                MediaButton(command: .nextTrack, symbol: "forward.fill", label: "Next", size: 13, nudgeDirection: 1,
+                            appearance: appearance)
                     .disabled(fields["canNext"] == "")
             }
         }
-    }
-
-    private var artworkPlaceholder: some View {
-        RoundedRectangle(cornerRadius: min(cardRadius, 8)).fill(appearance.foreground.opacity(0.1))
-            .overlay { Image(systemName: "music.note").font(.system(size: 18)).opacity(0.5) }
     }
 
     private var apps: some View {
@@ -469,20 +473,121 @@ struct RoundFace: View {
     }
 }
 
-/// A play/pause, previous or next button, without a background until the pointer is over it.
+/// Album artwork that settles slightly smaller while paused and grows back to full size on playback.
+private struct NowPlayingArtwork: View {
+    let path: String?
+    let playing: Bool
+    let radius: Double
+    let appearance: WidgetAppearance
+    @State private var scale: Spring
+
+    init(path: String?, playing: Bool, radius: Double, appearance: WidgetAppearance) {
+        self.path = path
+        self.playing = playing
+        self.radius = radius
+        self.appearance = appearance
+        _scale = State(initialValue: Spring(playing ? 1 : 0, role: .morph, epsilon: 0.002))
+    }
+
+    var body: some View {
+        let travel = SpringClock.shared.feel.travel
+        let factor = 1 - 0.1 * (1 - scale.value) * travel
+        Group {
+            // A file of a few kilobytes, read at once so the cover doesn't flash as the card redraws.
+            if let artwork = path.flatMap(NSImage.init(contentsOfFile:)) {
+                Image(nsImage: artwork).resizable().scaledToFill()
+            } else {
+                RoundedRectangle(cornerRadius: radius).fill(appearance.foreground.opacity(0.1))
+                    .overlay { Image(systemName: "music.note").font(.system(size: 18)).opacity(0.5) }
+            }
+        }
+        .frame(width: 44, height: 44)
+        .clipShape(RoundedRectangle(cornerRadius: radius))
+        .scaleEffect(factor)
+        .onChange(of: playing) { _, playing in scale.to(playing ? 1 : 0) }
+    }
+}
+
+/// Play's triangle, as two quads, folds into pause's two bars.
+struct PlayPauseShape: Shape {
+    var morph: Double
+    private static let pause: [[CGPoint]] = [
+        [.init(x: 5.5, y: 4), .init(x: 8.5, y: 4), .init(x: 8.5, y: 16), .init(x: 5.5, y: 16)],
+        [.init(x: 11.5, y: 4), .init(x: 14.5, y: 4), .init(x: 14.5, y: 16), .init(x: 11.5, y: 16)],
+    ]
+    private static let play: [[CGPoint]] = [
+        [.init(x: 6.5, y: 3.6), .init(x: 11.5, y: 6.75), .init(x: 11.5, y: 13.25), .init(x: 6.5, y: 16.4)],
+        [.init(x: 11.5, y: 6.75), .init(x: 16.5, y: 10), .init(x: 16.5, y: 10), .init(x: 11.5, y: 13.25)],
+    ]
+
+    func path(in rect: CGRect) -> Path {
+        let s = rect.width / 20
+        let m = min(max(morph, -0.12), 1.12)
+        var path = Path()
+        for k in 0..<2 {
+            let points = (0..<4).map { j in
+                CGPoint(x: (Self.play[k][j].x + (Self.pause[k][j].x - Self.play[k][j].x) * m) * s + rect.minX,
+                        y: (Self.play[k][j].y + (Self.pause[k][j].y - Self.play[k][j].y) * m) * s + rect.minY)
+            }
+            path.addLines(points)
+            path.closeSubpath()
+        }
+        return path
+    }
+}
+
+/// A play/pause button whose triangle morphs into pause's bars on a spring.
+private struct PlayPauseMediaButton: View {
+    let playing: Bool
+    let size: Double
+    let appearance: WidgetAppearance
+    @State private var morph: Spring
+
+    init(playing: Bool, size: Double, appearance: WidgetAppearance) {
+        self.playing = playing
+        self.size = size
+        self.appearance = appearance
+        _morph = State(initialValue: Spring(playing ? 1 : 0, role: .morph, epsilon: 0.002))
+    }
+
+    var body: some View {
+        let label = playing ? "Pause" : "Play"
+        let value = SpringClock.shared.feel.reduced ? (playing ? 1.0 : 0.0) : morph.value
+        Button {
+            Task { try? await NowPlaying.send(.togglePlayPause) }
+        } label: {
+            PlayPauseShape(morph: value)
+                .fill(appearance.foreground)
+                .overlay(PlayPauseShape(morph: value).stroke(appearance.foreground, style: StrokeStyle(lineWidth: 1.2, lineJoin: .round)))
+                .frame(width: size, height: size)
+                .frame(width: 30, height: 30)
+                .hoverFill(appearance.foreground.opacity(0.1), in: RoundedRectangle(cornerRadius: min(appearance.cornerRadius, 15)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressButtonStyle(depth: 0.08)).help(label).accessibilityLabel(label)
+        .modifier(FocusRing(cornerRadius: min(appearance.cornerRadius, 15)))
+        .onChange(of: playing) { _, playing in morph.to(playing ? 1 : 0) }
+    }
+}
+
+/// A previous or next button, without a background until the pointer is over it, that nudges in its direction on click.
 private struct MediaButton: View {
     let command: NowPlaying.Command
     let symbol: String
     let label: String
     let size: Double
+    var nudgeDirection: Double = 0
     let appearance: WidgetAppearance
+    @State private var nudge = Spring(0, role: .press, epsilon: 0.02)
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         Button {
+            if nudgeDirection != 0, !SpringClock.shared.feel.reduced { nudge.kick(nudgeDirection * 90) }
             Task { try? await NowPlaying.send(command) }
         } label: {
             Image(systemName: symbol).font(.system(size: size)).opacity(isEnabled ? 1 : 0.3)
+                .offset(x: nudge.value)
                 .frame(width: 30, height: 30)
                 .hoverFill(appearance.foreground.opacity(0.1), in: RoundedRectangle(cornerRadius: min(appearance.cornerRadius, 15)),
                            enabled: isEnabled)
@@ -511,9 +616,11 @@ struct SoundLink: View {
     }
 }
 
-/// A device in a Sound details card: a click makes it the default, and the default shows a check in the accent.
+/// A device or choice row in a details card: a click selects it with a drawn checkmark, and the enclosing list glides
+/// its hover lens beneath the pointer.
 struct SoundDeviceRow: View {
     let name: String
+    var symbol: String? = nil
     let selected: Bool
     /// The corners of its highlight, the card's.
     let radius: Double
@@ -521,19 +628,28 @@ struct SoundDeviceRow: View {
     let select: () -> Void
 
     var body: some View {
-        Button(action: select) {
+        Button {
+            if !selected { Haptic.pop() }
+            select()
+        } label: {
             HStack(spacing: 8) {
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 13))
-                    .foregroundStyle(selected ? appearance.accent : appearance.foreground.opacity(0.35))
-                Text(name).font(.system(size: 12, weight: selected ? .semibold : .regular)).lineLimit(1)
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(selected ? appearance.accentText : appearance.foreground)
+                        .frame(width: 24, height: 24)
+                        .background(Circle().fill(selected ? AnyShapeStyle(appearance.accent) : AnyShapeStyle(appearance.foreground.opacity(0.12))))
+                        .animation(.easeOut(duration: 0.2), value: selected)
+                }
+                Text(name).font(.system(size: 12, weight: selected ? .semibold : .medium)).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                DrawnCheckmark(selected: selected, style: appearance.accent, size: 15, lineWidth: 2)
             }
-            .padding(.horizontal, 6).padding(.vertical, 5)
-            .hoverFill(appearance.foreground.opacity(0.1), in: RoundedRectangle(cornerRadius: radius))
+            .padding(.horizontal, 6).padding(.vertical, symbol == nil ? 5 : 4)
+            .hoverLensRow(fallbackFill: appearance.foreground.opacity(0.1), fallbackShape: RoundedRectangle(cornerRadius: radius))
             .contentShape(Rectangle())
         }
-        .buttonStyle(PressButtonStyle(depth: 0.02))
+        .buttonStyle(PressButtonStyle(depth: 0.025))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .modifier(FocusRing(cornerRadius: radius))
     }

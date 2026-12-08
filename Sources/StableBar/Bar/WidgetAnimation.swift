@@ -49,8 +49,14 @@ struct WidgetAnimation: Decodable, Equatable, Sendable {
 
     func layerAnimation(keyPath: String) -> CABasicAnimation {
         switch curve {
-        case .snappy, .bouncy:
-            let spring = CASpringAnimation(perceptualDuration: duration, bounce: curve == .snappy ? 0.15 : 0.3)
+        case .smooth, .spring, .snappy, .bouncy:
+            let bounce: Double = switch curve {
+            case .smooth: 0.12
+            case .snappy: 0.15
+            case .spring: 0.2
+            default: 0.3
+            }
+            let spring = CASpringAnimation(perceptualDuration: duration, bounce: bounce)
             spring.keyPath = keyPath
             spring.duration = spring.settlingDuration
             return spring

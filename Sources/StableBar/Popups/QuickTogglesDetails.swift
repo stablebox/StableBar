@@ -280,6 +280,7 @@ struct QuickTogglesDetails: View {
                                        appearance: appearance) { toggles.setMode(mode, of: display.id) }
                     }
                 }
+                .hoverLens(appearance.foreground.opacity(0.1), cornerRadius: cardRadius)
                 .transition(.opacity)
             }
         }
@@ -412,6 +413,7 @@ struct QuickTogglesDetails: View {
             }
             link("Wi-Fi Settings…", "x-apple.systempreferences:com.apple.wifi-settings-extension").padding(.top, 4)
         }
+        .hoverLens(appearance.foreground.opacity(0.1), cornerRadius: cardRadius)
     }
 
     private func sectionTitle(_ title: String) -> some View {
@@ -549,15 +551,9 @@ struct QuickTogglesDetails: View {
         let choices: [(String, String, KeepAwakeState.Until)] = [("15 min", "15 minutes", .minutes(15)), ("1 h", "1 hour", .minutes(60)),
                                                                   ("4 h", "4 hours", .minutes(240)), ("∞", "Until turned off", .turnedOff)]
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 2) {
-                ForEach(choices, id: \.0) { title, label, until in
-                    Segment(title: title, label: label, selected: chosen == until, radius: min(cardRadius, 8) - 2, appearance: appearance) {
-                        keepAwake.turnOn(until)
-                    }
-                }
+            KeepAwakeDurationControl(choices: choices, chosen: chosen, radius: min(cardRadius, 8), appearance: appearance) { until in
+                keepAwake.turnOn(until)
             }
-            .padding(2)
-            .background(RoundedRectangle(cornerRadius: min(cardRadius, 8)).fill(appearance.foreground.opacity(0.08)))
             SoundLink(title: "Until an app quits…", appearance: appearance) {
                 withAnimation(reduceMotion ? nil : WidgetAnimation().value) { choosesApp.toggle() }
             }
@@ -572,6 +568,7 @@ struct QuickTogglesDetails: View {
                         }
                     }
                 }
+                .hoverLens(appearance.foreground.opacity(0.1), cornerRadius: cardRadius)
                 .transition(.opacity)
             }
             option("Let the display sleep", keepAwake.state.options.displaySleeps) { on in
@@ -591,7 +588,7 @@ struct QuickTogglesDetails: View {
         HStack {
             Text(title).font(.system(size: 12))
             Spacer()
-            ThemeSwitch(isOn: on, label: title, appearance: appearance) { set(!on) }
+            PhysicalSwitch(isOn: on, label: title, appearance: appearance, onChange: set)
         }
     }
 
@@ -670,6 +667,7 @@ private struct PillLabel: View {
             .onHover { hovered = $0 }
         }
         .buttonStyle(PressButtonStyle(depth: 0.02))
+        .tileTilt()
         .padding(-4)
         .disabled(!expandable)
         .accessibilityLabel(title).accessibilityValue(status)
@@ -771,54 +769,131 @@ private struct Spinner: View {
     }
 }
 
-/// A switch in the theme's colors: the accent while it's on.
-private struct ThemeSwitch: View {
-    let isOn: Bool
-    let label: String
-    let appearance: WidgetAppearance
-    let action: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        Button(action: action) {
-            Capsule().fill(isOn ? AnyShapeStyle(appearance.accent) : AnyShapeStyle(appearance.foreground.opacity(0.2)))
-                .frame(width: 30, height: 18)
-                .overlay(alignment: isOn ? .trailing : .leading) {
-                    Circle().fill(appearance.accentText).shadow(color: .black.opacity(0.2), radius: 1, y: 0.5).padding(2)
-                }
-                .animation(reduceMotion ? nil : .snappy(duration: 0.15), value: isOn)
-                .contentShape(Capsule())
-        }
-        .buttonStyle(PressButtonStyle(depth: 0.08))
-        .accessibilityLabel(label).accessibilityValue(isOn ? "On" : "Off").accessibilityAddTraits(.isToggle)
-        .modifier(FocusRing { FocusRingShape(shape: Capsule()) })
-    }
-}
-
-/// One of Keep awake's durations, tinted with the accent while it's the one chosen, as a switch that's on.
-private struct Segment: View {
-    let title: String
-    let label: String
-    let selected: Bool
+/// Keep awake's duration choices with a spring pill that leads with its front edge and can be dragged across durations.
+private struct KeepAwakeDurationControl: View {
+    let choices: [(title: String, label: String, until: KeepAwakeState.Until)]
+    let chosen: KeepAwakeState.Until?
     let radius: Double
     let appearance: WidgetAppearance
-    let action: () -> Void
-    @State private var hovered = false
+    let choose: (KeepAwakeState.Until) -> Void
+    @State private var model: PhysicalSegmentModel
+    @State private var shown: Spring
+    @State private var frames: [Int: CGRect] = [:]
+    @State private var hovered: Int?
+
+    init(choices: [(title: String, label: String, until: KeepAwakeState.Until)], chosen: KeepAwakeState.Until?,
+         radius: Double, appearance: WidgetAppearance, choose: @escaping (KeepAwakeState.Until) -> Void) {
+        self.choices = choices
+        self.chosen = chosen
+        self.radius = radius
+        self.appearance = appearance
+        self.choose = choose
+        let index = chosen.flatMap { until in choices.firstIndex { $0.until == until } }
+        _model = State(initialValue: PhysicalSegmentModel(selected: index ?? 0))
+        _shown = State(initialValue: Spring(index != nil ? 1 : 0, role: .press, epsilon: 0.005, fades: true))
+    }
+
+    private var selectedIndex: Int? {
+        chosen.flatMap { until in choices.firstIndex { $0.until == until } }
+    }
 
     var body: some View {
-        Button(action: action) {
-            Text(title).font(.system(size: 12, weight: .medium)).monospacedDigit()
-                .frame(maxWidth: .infinity).padding(.vertical, 5)
-                .background(RoundedRectangle(cornerRadius: max(radius, 0))
-                    .fill(selected ? appearance.accent.opacity(0.22) : appearance.foreground.opacity(hovered ? 0.08 : 0)))
-                .overlay { if selected { RoundedRectangle(cornerRadius: max(radius, 0)).pixelBorder(appearance.accent.opacity(0.6)) } }
-                .hoverFade(hovered)
-                .contentShape(Rectangle())
+        let press = PressSink.look(amount: model.press.value, depth: 0.05, feel: SpringClock.shared.feel)
+        let inner = max(radius - 2, 0)
+        HStack(spacing: 2) {
+            ForEach(Array(choices.enumerated()), id: \.offset) { i, choice in
+                Text(choice.title)
+                    .font(.system(size: 12, weight: .medium)).monospacedDigit()
+                    .frame(maxWidth: .infinity).padding(.vertical, 5)
+                    .background {
+                        if hovered == i, selectedIndex != i {
+                            RoundedRectangle(cornerRadius: inner).fill(appearance.foreground.opacity(0.08))
+                        }
+                    }
+                    .hoverFade(hovered == i)
+                    .onHover { inside in
+                        if inside { hovered = i } else if hovered == i { hovered = nil }
+                    }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("keep-awake-durations")) } action: { frame in
+                        frames[i] = frame
+                        if frames.count == choices.count {
+                            let geometry = SegmentGeometry(frames: choices.indices.compactMap { frames[$0] })
+                            model.measured(geometry, selecting: selectedIndex ?? model.selected)
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(choice.label)
+                    .accessibilityAddTraits(selectedIndex == i ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { select(i) }
+            }
         }
-        .buttonStyle(PressButtonStyle())
-        .onHover { hovered = $0 }
-        .accessibilityLabel(label).accessibilityAddTraits(selected ? .isSelected : [])
-        .modifier(FocusRing(cornerRadius: max(radius, 0)))
+        .padding(2)
+        .background(alignment: .topLeading) {
+            if let rect = model.pill {
+                let alpha = min(1, max(0, shown.value))
+                RoundedRectangle(cornerRadius: inner)
+                    .fill(appearance.accent.opacity(0.22))
+                    .overlay { RoundedRectangle(cornerRadius: inner).pixelBorder(appearance.accent.opacity(0.6)) }
+                    .frame(width: max(rect.width, 0), height: max(rect.height, 0))
+                    .scaleEffect(press.scale)
+                    .opacity(press.opacity * alpha)
+                    .offset(x: rect.minX, y: rect.minY)
+                    .allowsHitTesting(false)
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: radius).fill(appearance.foreground.opacity(0.08)))
+        .coordinateSpace(.named("keep-awake-durations"))
+        .contentShape(Rectangle())
+        .physicalPress(began: { model.begin($0.x) }, changed: {
+            if selectedIndex != nil { model.move($0.x) }
+        }, ended: { _, _, cancelled in
+            if cancelled {
+                model.cancel()
+            } else if let i = model.end(), choices.indices.contains(i) {
+                if selectedIndex == nil, model.geometry.frames.indices.contains(i) {
+                    model.left.jump(model.geometry.frames[i].minX)
+                    model.right.jump(model.geometry.frames[i].maxX)
+                }
+                shown.to(1)
+                choose(choices[i].until)
+            }
+        })
+        .focusable(interactions: .activate)
+        .modifier(FocusRing(cornerRadius: radius))
+        .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+            let current = selectedIndex ?? (press.key == .rightArrow ? -1 : choices.count)
+            let next = min(max(current + (press.key == .rightArrow ? 1 : -1), 0), choices.count - 1)
+            select(next)
+            return .handled
+        }
+        .onChange(of: selectedIndex) { old, index in
+            if let index {
+                if old == nil, model.geometry.frames.indices.contains(index) {
+                    // Place the pill directly onto the first choice rather than gliding from an unselected slot.
+                    model.left.jump(model.geometry.frames[index].minX)
+                    model.right.jump(model.geometry.frames[index].maxX)
+                    model.select(index, haptic: false)
+                } else if index != model.selected {
+                    model.select(index, haptic: false)
+                }
+                shown.to(1)
+            } else {
+                shown.to(0)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Keep awake duration")
+    }
+
+    private func select(_ i: Int) {
+        guard choices.indices.contains(i) else { return }
+        if selectedIndex == nil, model.geometry.frames.indices.contains(i) {
+            model.left.jump(model.geometry.frames[i].minX)
+            model.right.jump(model.geometry.frames[i].maxX)
+        }
+        model.select(i)
+        shown.to(1)
+        choose(choices[i].until)
     }
 }
 
@@ -838,7 +913,7 @@ private struct NetworkRow: View {
         } else {
             Button(action: select) {
                 row
-                    .hoverFill(appearance.foreground.opacity(0.1), in: RoundedRectangle(cornerRadius: radius))
+                    .hoverLensRow(fallbackFill: appearance.foreground.opacity(0.1), fallbackShape: RoundedRectangle(cornerRadius: radius))
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressButtonStyle(depth: 0.02))

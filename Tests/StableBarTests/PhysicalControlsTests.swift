@@ -432,3 +432,92 @@ private func segmentModel(_ clock: SpringClock, selected: Int = 0) -> PhysicalSe
     #expect(abs(row.sizeThatFits(in: proposal).height - native.sizeThatFits(in: proposal).height) < 0.5)
     #expect(row.sizeThatFits(in: proposal).width < 200, "It doesn't take the whole width offered")
 }
+
+@MainActor @Test func hoverLensJumpsInPlaceFirstThenGlidesAndStretchesBetweenRows() {
+    let clock = SpringClock(manual: true)
+    let lens = HoverLensModel(clock: clock)
+    let row0 = CGRect(x: 0, y: 0, width: 240, height: 32)
+    let row2 = CGRect(x: 0, y: 64, width: 240, height: 32)
+    let id0 = UUID(), id2 = UUID()
+
+    lens.hover(row0, row: id0)
+    #expect(lens.frame == row0, "Appears in place when entering from hidden")
+    clock.advance(0.3)
+    #expect(lens.opacity.value > 0.9)
+
+    lens.hover(row2, row: id2)
+    lens.leave(row: id0)
+    #expect(lens.opacity.target == 1, "Leaving an earlier row doesn't hide the newly hovered one")
+    clock.advance(0.05)
+    #expect(lens.frame.minY > 0 && lens.frame.minY < 64)
+    #expect(lens.scale.y > 1 && lens.scale.x < 1, "Stretches vertically while gliding")
+
+    clock.advance(3)
+    #expect(lens.frame == row2 && lens.scale.y == 1 && !clock.isRunning)
+
+    lens.leave(row: id2)
+    clock.advance(1)
+    #expect(lens.opacity.value == 0 && !clock.isRunning)
+
+    clock.reduceMotion = true
+    lens.hover(row0, row: id0)
+    clock.advance(0.3)
+    lens.hover(row2, row: id2)
+    #expect(lens.frame == row2 && lens.scale.y == 1, "Reduced motion jumps without stretching")
+}
+
+@Test func drawnCheckmarkDrawsOnSmoothAndFadesWholeUnderReduceMotion() {
+    let smooth = DrawnCheckmarkLook.look(value: 0.4, feel: .of(.smooth, reduceMotion: false))
+    #expect(smooth.trim == 0.4 && smooth.opacity == 1)
+    #expect(DrawnCheckmarkLook.look(value: 0, feel: .of(.smooth, reduceMotion: false)).opacity == 0)
+    for reduced in [SpringFeel.of(.smooth, reduceMotion: true), .of(.none, reduceMotion: false)] {
+        let look = DrawnCheckmarkLook.look(value: 0.4, feel: reduced)
+        #expect(look.trim == 1 && look.opacity == 0.4)
+    }
+}
+
+@MainActor @Test func physicalSwitchTogglesOnClickDragsAndSquashesAtEnds() {
+    let clock = SpringClock(manual: true)
+    let model = PhysicalSwitchModel(isOn: false, clock: clock)
+    model.begin(10)
+    clock.advance(0.2)
+    #expect(model.press.value > 0.8)
+    #expect(model.end(current: false) == true)
+    #expect(clock.played == [.alignment])
+    clock.advance(3)
+    #expect(model.pos.value == 1 && model.press.value == 0 && !clock.isRunning)
+
+    // Drag back past halfway flips it off.
+    model.begin(26)
+    model.move(10, travel: 14)
+    clock.advance(0.05)
+    #expect(model.end(current: true) == false)
+    clock.advance(3)
+    #expect(model.pos.value == 0 && !clock.isRunning)
+
+    // Cancelled drag returns to the starting state.
+    model.begin(6)
+    model.move(22, travel: 14)
+    model.cancel(current: false)
+    clock.advance(3)
+    #expect(model.pos.value == 0)
+
+    // Look widens on press and squashes on overshoot under smooth motion, and stays rigid under Reduce Motion.
+    let smooth = SpringFeel.of(.smooth, reduceMotion: false)
+    let resting = PhysicalSwitchModel.look(pos: 0, velocity: 0, press: 0, width: 34, height: 20, feel: smooth)
+    let pressed = PhysicalSwitchModel.look(pos: 0, velocity: 0, press: 1, width: 34, height: 20, feel: smooth)
+    let squashed = PhysicalSwitchModel.look(pos: 1.2, velocity: 0, press: 0, width: 34, height: 20, feel: smooth)
+    #expect(pressed.thumbWidth > resting.thumbWidth)
+    #expect(squashed.thumbWidth < resting.thumbWidth)
+
+    let reduced = SpringFeel.of(.smooth, reduceMotion: true)
+    let reducedPressed = PhysicalSwitchModel.look(pos: 0, velocity: 10, press: 1, width: 34, height: 20, feel: reduced)
+    #expect(reducedPressed.thumbWidth == resting.thumbWidth)
+}
+
+@Test func playPauseShapeBuildsPathsAcrossItsMorph() {
+    let rect = CGRect(x: 0, y: 0, width: 18, height: 18)
+    for morph in [-0.1, 0.0, 0.5, 1.0, 1.1] {
+        #expect(!PlayPauseShape(morph: morph).path(in: rect).isEmpty)
+    }
+}

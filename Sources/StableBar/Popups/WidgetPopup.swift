@@ -668,6 +668,7 @@ final class WidgetPopup {
         panel.alphaValue = 0
         present(panel, onHover)
         if panel.isVisible { shadow?.order(.below, relativeTo: panel.windowNumber) }
+        if !onHover { Haptic.pop(springClock) }
         if animation.duration > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             CATransaction.begin()
             CATransaction.setCompletionBlock { [weak self] in

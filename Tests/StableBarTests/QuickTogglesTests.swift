@@ -497,3 +497,24 @@ private func growingDetails() -> DetailsGrowthState {
     clock.advance(2)
     #expect(!growth.mounted)
 }
+
+@MainActor
+@Test func reopeningWithAKnownSlotDuringLeaveLayoutBeginsGrowingAtOnce() {
+    let clock = SpringClock(manual: true)
+    let growth = DetailsGrowth(open: false, clock: clock)
+    growth.open()
+    growth.begin(slot: detailsSlot, tile: detailsTile)
+    clock.advance(3)
+    #expect(growth.phase == .open)
+    growth.close(slot: detailsSlot, tile: detailsTile)
+    clock.advance(3)
+    #expect(growth.phase == .closed)
+    // When SwiftUI keeps the card alive during its removal animation, its slot is still known and onGeometryChange
+    // won't fire again; opening with that slot must enter `.opening` rather than stall in `.awaiting`.
+    growth.open(slot: detailsSlot, tile: detailsTile)
+    #expect(growth.phase == .opening && !growth.isAwaitingSlot)
+    clock.advance(0.05)
+    #expect(growth.grow > 0)
+    clock.advance(3)
+    #expect(growth.phase == .open && growth.grow == 1 && !clock.isRunning)
+}
