@@ -172,6 +172,19 @@ private let sample = [
     #expect(PaletteSources.numbered(["a", "a#2", "a"]) == ["a", "a#2", "a#3"])
 }
 
+@Test func anAppWithOneWindowListsItOnItsOwnRowOnly() {
+    let windows = [(id: 1, app: "com.spotify.client"), (id: 2, app: "com.apple.Safari"), (id: 3, app: "com.apple.Safari"),
+                   (id: 4, app: "org.closed.app")]
+    #expect(PaletteSources.soleWindows(windows, running: ["com.spotify.client", "com.apple.Safari"]) == ["com.spotify.client": 1])
+}
+
+@Test func choosingADockedAppBringsItForwardOrTucksItWhenItsAlreadyInFront() {
+    #expect(PaletteSources.dockedAppChoice(isOut: false, isInFront: false) == .reveal)
+    #expect(PaletteSources.dockedAppChoice(isOut: false, isInFront: true) == .reveal)
+    #expect(PaletteSources.dockedAppChoice(isOut: true, isInFront: false) == .bringForward)
+    #expect(PaletteSources.dockedAppChoice(isOut: true, isInFront: true) == .tuck)
+}
+
 @Test func aLateSourceThatPushesTheSelectionOutLeavesNothingSelected() {
     var palette = CommandPaletteStateMachine(recents: ["quit", "dark"], limit: 2)
     _ = palette.handle(.open(.everything))

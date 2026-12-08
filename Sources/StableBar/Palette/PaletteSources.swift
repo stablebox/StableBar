@@ -9,9 +9,22 @@ enum PaletteSources {
                           target: NSRunningApplication?) -> [PaletteEntry] {
         var entries: [PaletteEntry] = []
         if sources.contains(.stableBar), let store { entries += stableBar(store) }
-        if sources.contains(.dockedApps) { entries += dockedApps() }
-        if sources.contains(.windows), let store { entries += windows(store) }
-        if sources.contains(.apps) { entries += apps() }
+        // One row per app: a docked app is listed as docked only, and an app with one window by its app row.
+        let docked: Set<String> = sources.contains(.dockedApps) ? Set(DockedApps.shared.bundleIDs) : []
+        let windows = sources.contains(.windows) ? store?.workspaceStore.workspaces.flatMap { workspace in
+            workspace.windows.map { (window: $0, workspace: workspace) }
+        } ?? [] : []
+        let running = sources.contains(.apps) ? runningApps().filter { !docked.contains($0.bundleIdentifier ?? "") } : []
+        let sole = soleWindows(windows.map { (id: $0.window.id, app: $0.window.app.bundleID) },
+                               running: Set(running.compactMap(\.bundleIdentifier)))
+        if sources.contains(.dockedApps) { entries += dockedApps(target: target) }
+        if let store {
+            entries += self.windows(windows.filter { !docked.contains($0.window.app.bundleID) && sole[$0.window.app.bundleID] == nil },
+                                    store: store)
+        }
+        entries += apps(running, workspaces: store?.workspaceStore) { app in
+            app.bundleIdentifier.flatMap { sole[$0] }.flatMap { id in windows.first { $0.window.id == id } }
+        }
         if sources.contains(.audio) { entries += audio(target) }
         if sources.contains(.toggles) { entries += toggles() }
         if sources.contains(.popups), let store { entries += popups(store) }
@@ -167,10 +180,27 @@ enum PaletteSources {
         ]
     }
 
-    private static func dockedApps() -> [PaletteEntry] {
+    /// For each app with exactly one of `windows` that's also `running`, by bundle ID, that window: the app's row
+    /// focuses it, so the window isn't listed again apart.
+    nonisolated static func soleWindows(_ windows: [(id: Int, app: String)], running: Set<String>) -> [String: Int] {
+        Dictionary(grouping: windows.filter { running.contains($0.app) }, by: \.app)
+            .compactMapValues { $0.count == 1 ? $0[0].id : nil }
+    }
+
+    /// What choosing a docked app does: a docked app that's out and in front tucks away, one out behind another app
+    /// comes to the front, and one tucked away or closed slides out, launching it if need be.
+    enum DockedAppChoice: Equatable { case tuck, bringForward, reveal }
+
+    nonisolated static func dockedAppChoice(isOut: Bool, isInFront: Bool) -> DockedAppChoice {
+        guard isOut else { return .reveal }
+        return isInFront ? .tuck : .bringForward
+    }
+
+    private static func dockedApps(target: NSRunningApplication?) -> [PaletteEntry] {
         let docked = DockedApps.shared
         return docked.listDockedApps().sorted { $0.name < $1.name }.map { app in
-            let bundleID: String? = if let settings = docked.machines[app.id]?.settings {
+            let settings = docked.machines[app.id]?.settings
+            let bundleID: String? = if let settings {
                 if !settings.isPath {
                     settings.app
                 } else {
@@ -179,37 +209,69 @@ enum PaletteSources {
             } else {
                 nil
             }
-            return PaletteEntry(command: PaletteCommand(id: "dock:\(app.id)", title: "\(app.revealed ? "Tuck" : "Reveal") \(app.name)", kind: .dockedApp,
-                                                        subtitle: "Docked app", keywords: ["dock", app.name], appIcon: bundleID)) {
-                docked.toggle(app.id)
+            let running = settings.flatMap(DockedApps.running)
+            let isInFront = running != nil && running?.processIdentifier == target?.processIdentifier
+            let choice = dockedAppChoice(isOut: app.revealed, isInFront: isInFront)
+            let subtitle = switch choice {
+            case .tuck: "Tuck docked app"
+            case .bringForward: "Switch to docked app"
+            case .reveal: running == nil ? "Open docked app" : "Reveal docked app"
             }
-        }
-    }
-
-    private static func windows(_ store: BarStore) -> [PaletteEntry] {
-        let workspaces = store.workspaceStore
-        return workspaces.workspaces.flatMap { workspace in
-            workspace.windows.map { window in
-                PaletteEntry(command: PaletteCommand(id: "window:\(window.id)", title: window.title.isEmpty ? window.app.name : window.title,
-                                                     kind: .window, subtitle: "\(window.app.name) · \(workspace.label)",
-                                                     keywords: [window.app.name], appIcon: window.app.bundleID)) {
-                    workspaces.focus(window)
+            return PaletteEntry(command: PaletteCommand(id: "dock:\(app.id)", title: app.name, kind: .dockedApp, subtitle: subtitle,
+                                                        keywords: ["dock", "switch", app.revealed ? "tuck" : "reveal"], appIcon: bundleID)) {
+                switch choice {
+                case .tuck: docked.tuck(app.id)
+                case .bringForward: running.map(bringForward)
+                case .reveal: docked.reveal(app.id)
                 }
             }
         }
     }
 
-    private static func apps() -> [PaletteEntry] {
+    private static func windows(_ windows: [(window: WorkspaceWindow, workspace: Workspace)], store: BarStore) -> [PaletteEntry] {
+        let workspaces = store.workspaceStore
+        return windows.map { window, workspace in
+            PaletteEntry(command: PaletteCommand(id: "window:\(window.id)", title: window.title.isEmpty ? window.app.name : window.title,
+                                                 kind: .window, subtitle: "\(window.app.name) · \(workspace.label)",
+                                                 keywords: [window.app.name], appIcon: window.app.bundleID)) {
+                workspaces.focus(window)
+            }
+        }
+    }
+
+    private static func runningApps() -> [NSRunningApplication] {
         let own = ProcessInfo.processInfo.processIdentifier
         return NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy == .regular && $0.processIdentifier != own && $0.localizedName != nil }
-            .map { app in
-                PaletteEntry(command: PaletteCommand(id: "app:\(app.bundleIdentifier ?? String(app.processIdentifier))", title: app.localizedName!,
-                                                     kind: .app, subtitle: "Switch to app", keywords: ["switch"], appIcon: app.bundleIdentifier)) {
-                    app.unhide()
-                    app.activate()
-                }
+    }
+
+    /// The running apps, each focusing its one window when `window` gives it, found by its title too.
+    private static func apps(_ running: [NSRunningApplication], workspaces: WorkspaceStore?,
+                             window: (NSRunningApplication) -> (window: WorkspaceWindow, workspace: Workspace)?) -> [PaletteEntry] {
+        running.map { app in
+            let name = app.localizedName!
+            let sole = window(app)
+            let title = sole.map(\.window.title).flatMap { $0.isEmpty || $0 == name ? nil : $0 }
+            let subtitle = sole.flatMap { sole in title.map { "\($0) · \(sole.workspace.label)" } } ?? "Switch to app"
+            return PaletteEntry(command: PaletteCommand(id: "app:\(app.bundleIdentifier ?? String(app.processIdentifier))", title: name,
+                                                        kind: .app, subtitle: subtitle, keywords: ["switch"] + [title].compactMap(\.self),
+                                                        appIcon: app.bundleIdentifier)) {
+                // Spaces can't focus a window, and their list can still hold a window just closed.
+                app.unhide()
+                if let sole, let workspaces, workspaces.source != .spaces, workspaces.focus(sole.window) != nil { return }
+                bringForward(app)
             }
+        }
+    }
+
+    /// Brings `app` to the front as a click on its Dock icon does: unhidden, and asked to open a window when it has none.
+    private static func bringForward(_ app: NSRunningApplication) {
+        app.unhide()
+        app.activate()
+        guard let url = app.bundleURL else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration)
     }
 
     private static func audio(_ target: NSRunningApplication?) -> [PaletteEntry] {

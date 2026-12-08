@@ -6,6 +6,8 @@ The command palette searches everything StableBar can do from the keyboard: the 
 
 The palette is off until you turn it on in **Settings → Labs → Command palette**, or with `"enabled": true`. Once it's on, open it with the shortcut you set, a modifier key pressed twice, **Command Palette…** in the menu-bar icon's menu, `StableBar --palette` from the [command line](command-line.md), or the contextual HUD's palette button. The palette takes the keyboard without bringing StableBar to the front, so the app you were in keeps its menus, and it closes before running a command, which goes to that app. Opened from StableBar's own windows, such as Settings, it lists the menus of the app you were in before, and a menu item chosen there brings that app to the front.
 
+Each app is listed once. A docked app is listed only as docked: choosing it slides it out, opening it first if it's closed, brings it to the front when it's out behind another app, and tucks it away when it's already in front. An app with a single window is listed by its name, with the window's title beneath, and choosing it focuses that window; an app with several windows lists each of them too. Choosing an app unhides it and, like a click on its Dock icon, asks it to open a window when it has none.
+
 ```json
 { "commandPalette": { "enabled": true, "hotkey": "cmd+shift+space", "doublePress": "right cmd", "limit": 60,
                       "sources": ["menus", "menuBarItems", "windows", "apps", "dockedApps", "toggles", "audio", "popups", "reflexes", "stableBar"] } }
