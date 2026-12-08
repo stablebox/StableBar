@@ -52,7 +52,7 @@ enum PaletteBases {
         guard body.count > 2, body.first == "0", let base = ["x": Base.hexadecimal, "b": .binary, "o": .octal][body.dropFirst().first!.lowercased()]
         else { return nil }
         let digits = body.dropFirst(2)
-        guard !digits.hasPrefix("_"), !digits.hasSuffix("_") else { return nil }
+        guard !digits.hasPrefix("_"), !digits.hasSuffix("_"), digits.allSatisfy({ $0.isASCII && ($0.isHexDigit || $0 == "_") }) else { return nil }
         guard let magnitude = UInt64(digits.replacingOccurrences(of: "_", with: ""), radix: base.rawValue) else { return nil }
         return Integer(negative: negative && magnitude != 0, magnitude: magnitude)
     }

@@ -29,13 +29,12 @@ func aPercentageOfANumber(query: String) {
 @Test func addingOrSubtractingAPercentageAppliesItToTheLeftSide() {
     #expect(value("240 + 15%") == "276")
     #expect(value("240 - 15%") == "204")
-    #expect(value("50%") == "0.5")
     #expect(value("50% + 25%") == "0.75")
     #expect(value("50% - 25%") == "0.25")
 }
 
 @Test(arguments: [
-    "42", "-5", "3.14", "(42)", "pi", "e", "ans", "", "  ", "1 +", "* 2", "(1 + 2", "1 + 2)", "sqrt(", "sqrt", "2 3",
+    "42", "-5", "3.14", "(42)", "50%", "150%", "pi", "e", "ans", "", "  ", "1 +", "* 2", "(1 + 2", "1 + 2)", "sqrt(", "sqrt", "2 3",
     "1 / 0", "5 % 0", "sqrt(-1)", "ln(0)", "10 ^ 400", "192.168.1.1", "1.2.3", "export", "log out", "save as",
     "2024", "x", "cmd shift k", "e mail", "#1040", "1e300 * 1e10", "0x1_",
 ])
@@ -71,6 +70,9 @@ func notAnExpression(query: String) {
     #expect(PaletteNumberFormat.string(1.5e-9) == "1.5e-9")
     #expect(PaletteNumberFormat.string(-2.25) == "-2.25")
     #expect(PaletteNumberFormat.string(123_456_789) == "123456789")
+    #expect(PaletteNumberFormat.string(98_765_432_109_876.5 + 1) == "9.87654321099e13")
+    #expect(PaletteNumberFormat.string(1e14 / 3) == "3.33333333333e13")
+    #expect(PaletteNumberFormat.string(1_234_567_890_123.4) == "1.23456789012e12")
 }
 
 // MARK: Units
@@ -82,6 +84,7 @@ func notAnExpression(query: String) {
     ("100 lb in kg", "45.35924 kg"), ("90 min in h", "1.5 h"), ("60 mph in km/h", "96.56064 km/h"), ("1 in in cm", "2.54 cm"),
     ("100 m in ft", "328.084 ft"), ("90 m in h", "1.5 h"), ("2 d in h", "48 h"), ("1 l in ml", "1000 ml"), ("1 c in ml", "236.5882 ml"),
     ("5 KM IN MI", "3.106856 mi"), ("1_000 g in kg", "1 kg"), ("1 kg -> lb", "2.204623 lb"), ("1 TB in GB", "1000 GB"),
+    ("1 TiB in KB", "1.099512e9 KB"),
 ] as [(String, String)])
 func unitsConvert(query: String, expected: String) {
     #expect(value(query) == expected, "\(query)")
@@ -121,7 +124,7 @@ func basesConvert(query: String, expected: String) {
     #expect(value(query) == expected, "\(query)")
 }
 
-@Test(arguments: ["0x", "0xg", "0x1_", "0b102", "_255 in hex", "255_ in hex", "18446744073709551616 in hex", "0x1ffffffffffffffff", "2.5 in hex", "abc in hex"])
+@Test(arguments: ["0x", "0xg", "0x1_", "0x+ff", "0x-0", "0b+10", "0b102", "_255 in hex", "255_ in hex", "18446744073709551616 in hex", "0x1ffffffffffffffff", "2.5 in hex", "abc in hex"])
 func basesPastSixtyFourBitsOrMalformedAreNoAnswer(query: String) {
     #expect(PaletteAnswers.evaluate(query) == nil, "\(query)")
 }

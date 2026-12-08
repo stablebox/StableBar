@@ -289,7 +289,6 @@ struct SceneFile: Decodable {
         }
     }
 
-    /// An item of a sample menu, with the values Accessibility gives a menu item. An empty title is a separator.
     /// The command palette searching everything, with commands in place of its sources.
     struct Palette: Equatable {
         struct Command: Equatable {
@@ -306,6 +305,7 @@ struct SceneFile: Decodable {
         var commands: [Command] = []
     }
 
+    /// An item of a sample menu, with the values Accessibility gives a menu item. An empty title is a separator.
     struct MenuItem: Equatable {
         var title: String
         /// `AXMenuItemCmdChar`: the shortcut's character.

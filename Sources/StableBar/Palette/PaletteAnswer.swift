@@ -69,7 +69,7 @@ enum PaletteNumberFormat {
             return trimmedExponent(text)
         }
         let rounded = Double(String(format: "%.\(significant)g", locale: Locale(identifier: "en_US_POSIX"), value)) ?? value
-        if rounded.rounded() == rounded, abs(rounded) < 1e15 { return String(Int64(rounded)) }
+        if rounded.rounded() == rounded, abs(rounded) < pow(10, Double(significant)) { return String(Int64(rounded)) }
         var text = String(format: "%.\(significant)g", locale: Locale(identifier: "en_US_POSIX"), value).lowercased()
         if text.contains("e") { return trimmedExponent(text) }
         if text.contains(".") {

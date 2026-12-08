@@ -250,7 +250,6 @@ enum PaletteMath {
             guard var value = primary() else { return nil }
             if case .op("%")? = current, index + 1 == tokens.count || !startsOperand(tokens[index + 1]) || tokens[index + 1] == .identifier("of") {
                 index += 1
-                operated = true
                 value = Value(number: value.number / 100, percent: true)
             }
             return value
