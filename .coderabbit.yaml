@@ -19,14 +19,13 @@ reviews:
   suggested_reviewers: false
   auto_review:
     enabled: true
+    # Review once when deep-review is added rather than on every push; cubic handles intermediate commits.
+    auto_incremental_review: false
     drafts: false
     # Adding the label starts a review.
     labels: ["deep-review"]
     # Every base branch, so pull requests stacked on another branch are reviewed too.
     base_branches: [".*"]
-    # Keep reviewing every push: by default reviews pause after five reviewed commits, silently
-    # since review_status is off.
-    auto_pause_after_reviewed_commits: 0
   # Quote "off": in YAML a bare off is the boolean false.
   pre_merge_checks:
     # The Commit messages job already checks titles.
