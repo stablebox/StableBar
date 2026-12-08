@@ -559,6 +559,7 @@ private struct PlayPauseMediaButton: View {
     @State private var morph: Spring
     @State private var optimistic: Bool?
     @State private var toggleGeneration = 0
+    @State private var reconcileTask: Task<Void, Never>?
 
     init(playing: Bool, size: Double, appearance: WidgetAppearance) {
         self.playing = playing
@@ -578,9 +579,19 @@ private struct PlayPauseMediaButton: View {
             let generation = toggleGeneration
             optimistic = next
             morph.to(next ? 1 : 0)
+            reconcileTask?.cancel()
+            reconcileTask = nil
             Task {
                 do {
                     try await NowPlaying.send(.togglePlayPause)
+                    guard toggleGeneration == generation else { return }
+                    // MediaRemote exits 0 even if the player ignores the toggle, so snap back if no update arrives.
+                    reconcileTask = Task {
+                        try? await Task.sleep(for: .seconds(1))
+                        guard !Task.isCancelled, toggleGeneration == generation else { return }
+                        optimistic = nil
+                        morph.to(playing ? 1 : 0)
+                    }
                 } catch {
                     if toggleGeneration == generation {
                         optimistic = nil
@@ -600,9 +611,16 @@ private struct PlayPauseMediaButton: View {
         .buttonStyle(PressButtonStyle(depth: 0.08)).help(label).accessibilityLabel(label)
         .modifier(FocusRing(cornerRadius: min(appearance.cornerRadius, 15)))
         .onChange(of: playing) { _, playing in
+            reconcileTask?.cancel()
+            reconcileTask = nil
             toggleGeneration += 1
             optimistic = nil
             morph.to(playing ? 1 : 0)
+        }
+        .onDisappear {
+            reconcileTask?.cancel()
+            reconcileTask = nil
+            toggleGeneration += 1
         }
     }
 }
