@@ -50,6 +50,7 @@ struct CommandPaletteView: View {
         }
         .frame(width: PaletteCardLayout.width, height: PaletteCardLayout.maxHeight)
         .foregroundStyle(foreground)
+        .tint(accent)
         .modifier(GlassBackground(fill: look.style.background, glass: look.glass, surface: \.popups, shape: shape))
         .overlay { specularRim(shape: shape, specularX: pose.specularX, lift: motion.lift.value) }
         .overlay { wallImpactOverlay(shape: shape, edge: motion.impactEdge, glow: motion.impactGlow.value) }

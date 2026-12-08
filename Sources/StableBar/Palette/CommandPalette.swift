@@ -84,7 +84,8 @@ final class CommandPalette {
     /// Wears the bar theme's popup style on `screen`, or on the screen it last opened on.
     private func followTheme(on screen: NSScreen? = nil) {
         if let screen { lookScreen = ScreenKind(BarDisplay(screen: screen)) }
-        look = PaletteLook(store?.configuration, on: lookScreen)
+        look = PaletteLook(store?.configuration, on: lookScreen,
+                           mode: store?.barPresentation.modePresentation(on: lookScreen) ?? ModePresentation())
         panel?.appearance = look.windowAppearance
     }
 

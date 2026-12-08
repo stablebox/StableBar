@@ -26,3 +26,18 @@ import Testing
     #expect(look.border == nil, "No border keeps the card's lit edge")
     #expect(look.windowAppearance == nil, "The palette follows the system's light or dark mode")
 }
+
+@Test @MainActor func thePaletteTakesTheBarModesPopupStyle() throws {
+    let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
+    {"popupDefaults":{"accent":"#112233","states":{"mode":{"accent":"#aa0000"}}},"widgets":[]}
+    """#.utf8))
+    #expect(PaletteLook(configuration, on: .laptop).style.accent == HexColor(0x112233ff))
+    #expect(PaletteLook(configuration, on: .laptop, mode: ModePresentation(mode: "resize")).style.accent == HexColor(0xaa0000ff))
+}
+
+@Test @MainActor func aThemeBorderWithNoWidthKeepsThePalettesLitEdge() throws {
+    let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
+    {"popupDefaults":{"borderColor":"#778899","borderWidth":0},"widgets":[]}
+    """#.utf8))
+    #expect(PaletteLook(configuration, on: .laptop).border == nil)
+}

@@ -10,10 +10,11 @@ struct PaletteLook {
 
     init() {}
 
-    init(_ configuration: Configuration?, on kind: ScreenKind) {
+    /// `mode` is the bar's mode on that screen, whose `mode` states restyle popups.
+    init(_ configuration: Configuration?, on kind: ScreenKind, mode: ModePresentation = ModePresentation()) {
         guard let configuration else { return }
         let look = configuration.look(on: kind)
-        style = look.popupDefaults.popupStyle(over: look.defaults).resolved(for: StyleStates())
+        style = look.popupDefaults.popupStyle(over: look.defaults).resolved(for: StyleStates(mode: mode))
         glass = look.bar.glass
         appearance = look.bar.appearance
     }
@@ -24,7 +25,7 @@ struct PaletteLook {
     var cornerRadius: CGFloat { CGFloat(resolved.cornerRadius) }
     /// The theme's border, or nil when it draws none and the card keeps its own lit edge.
     var border: (color: Color, width: Double)? {
-        guard style.borderColor != nil else { return nil }
+        guard style.borderColor != nil, resolved.borderWidth > 0 else { return nil }
         return (resolved.borderColor, resolved.borderWidth)
     }
 
