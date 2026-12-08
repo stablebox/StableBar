@@ -55,14 +55,13 @@ import Testing
         .keep(oldIndex: 2, newIndex: 2)
     ]))
 
-    // Independent numbers in one string each take their own direction.
+    // Independent numbers in one string each take their own direction (" ↑" stays one shaped literal unit).
     #expect(RollingTextPlan.plan(from: "↓12 ↑5", to: "↓10 ↑8", transition: .numeric) == .numeric([
         .keep(oldIndex: 0, newIndex: 0),
         .keep(oldIndex: 1, newIndex: 1),
         .replace(oldIndex: 2, newIndex: 2, direction: .down),
         .keep(oldIndex: 3, newIndex: 3),
-        .keep(oldIndex: 4, newIndex: 4),
-        .replace(oldIndex: 5, newIndex: 5, direction: .up)
+        .replace(oldIndex: 4, newIndex: 4, direction: .up)
     ]))
 
     // Non-numeric text and structural changes cross-fade; equal text is unchanged.
@@ -102,30 +101,30 @@ import Testing
     #expect(layerTwo.animationKeys() == nil)
     #expect(layerPercent.animationKeys() == nil)
 
-    let enteringUp = try #require(view.activeLayers[1].animation(forKey: "position") as? CABasicAnimation)
-    let enterUpFrom = try #require((enteringUp.fromValue as? NSValue)?.pointValue)
-    let enterUpTo = try #require((enteringUp.toValue as? NSValue)?.pointValue)
-    #expect(enterUpFrom.y > enterUpTo.y, "Counting up enters from below in flipped coordinates")
+    let enteringUp = try #require(view.activeLayers[1].animation(forKey: "position.y") as? CABasicAnimation)
+    let enterUpFrom = try #require(enteringUp.fromValue as? CGFloat)
+    let enterUpTo = try #require(enteringUp.toValue as? CGFloat)
+    #expect(enterUpFrom > enterUpTo, "Counting up enters from below in flipped coordinates")
 
-    let exitingUp = try #require(layerFour.animation(forKey: "position") as? CABasicAnimation)
-    let exitUpFrom = try #require((exitingUp.fromValue as? NSValue)?.pointValue)
-    let exitUpTo = try #require((exitingUp.toValue as? NSValue)?.pointValue)
-    #expect(exitUpTo.y < exitUpFrom.y, "Counting up exits upward in flipped coordinates")
+    let exitingUp = try #require(layerFour.animation(forKey: "position.y") as? CABasicAnimation)
+    let exitUpFrom = try #require(exitingUp.fromValue as? CGFloat)
+    let exitUpTo = try #require(exitingUp.toValue as? CGFloat)
+    #expect(exitUpTo < exitUpFrom, "Counting up exits upward in flipped coordinates")
 
     // Roll down 25% -> 24%: new digit enters from above and old digit exits downward.
     let layerFive = view.activeLayers[1]
     view.configure(text: "24%", fontSpec: spec, color: color, alignment: .trailing,
                    transition: .numeric, animation: animation, scale: 2)
     view.layoutSubtreeIfNeeded()
-    let enteringDown = try #require(view.activeLayers[1].animation(forKey: "position") as? CABasicAnimation)
-    let enterDownFrom = try #require((enteringDown.fromValue as? NSValue)?.pointValue)
-    let enterDownTo = try #require((enteringDown.toValue as? NSValue)?.pointValue)
-    #expect(enterDownFrom.y < enterDownTo.y, "Counting down enters from above in flipped coordinates")
+    let enteringDown = try #require(view.activeLayers[1].animation(forKey: "position.y") as? CABasicAnimation)
+    let enterDownFrom = try #require(enteringDown.fromValue as? CGFloat)
+    let enterDownTo = try #require(enteringDown.toValue as? CGFloat)
+    #expect(enterDownFrom < enterDownTo, "Counting down enters from above in flipped coordinates")
 
-    let exitingDown = try #require(layerFive.animation(forKey: "position") as? CABasicAnimation)
-    let exitDownFrom = try #require((exitingDown.fromValue as? NSValue)?.pointValue)
-    let exitDownTo = try #require((exitingDown.toValue as? NSValue)?.pointValue)
-    #expect(exitDownTo.y > exitDownFrom.y, "Counting down exits downward in flipped coordinates")
+    let exitingDown = try #require(layerFive.animation(forKey: "position.y") as? CABasicAnimation)
+    let exitDownFrom = try #require(exitingDown.fromValue as? CGFloat)
+    let exitDownTo = try #require(exitingDown.toValue as? CGFloat)
+    #expect(exitDownTo > exitDownFrom, "Counting down exits downward in flipped coordinates")
 }
 
 @Test @MainActor func rollingTextRendersRightSideUpAndCachesGlyphs() throws {
@@ -203,7 +202,7 @@ import Testing
 
     #expect(view.activeLayers.count == 3)
     #expect(view.activeLayers[2] === percentLayer)
-    #expect(percentLayer.animation(forKey: "position") == nil,
+    #expect(percentLayer.animation(forKey: "position.x") == nil && percentLayer.animation(forKey: "position.y") == nil,
             "Trailing-aligned '%' stays locked to its screen position without horizontal drift")
 }
 
@@ -324,7 +323,7 @@ private final class LayoutCountingHostingView<Content: View>: NSHostingView<Cont
     host.layoutCalls = 0
     model.text = "25%"
     try await awaitCondition {
-        rollingView.activeLayers.count == 3 && rollingView.activeLayers[1].animation(forKey: "position") != nil
+        rollingView.activeLayers.count == 3 && rollingView.activeLayers[1].animation(forKey: "position.y") != nil
     }
     let layoutsAtStart = host.layoutCalls
     // Check that nothing wakes SwiftUI while the 350ms Core Animation roll plays.
@@ -339,4 +338,116 @@ private final class LayoutCountingHostingView<Content: View>: NSHostingView<Cont
         if let match = findRollingNSView(in: child) { return match }
     }
     return nil
+}
+
+@Test @MainActor func immediateRebuildClearsInFlightExitingLayers() {
+    let view = RollingTextNSView(frame: NSRect(x: 0, y: 0, width: 60, height: 18))
+    let spec = RollingFontSpec(name: "system", size: 13, weight: "regular", monospacedDigits: true)
+    let white = Color.white.resolve(in: EnvironmentValues())
+    let red = Color.red.resolve(in: EnvironmentValues())
+    let animation = WidgetAnimation(curve: .smooth, duration: 0.35)
+
+    view.configure(text: "24%", fontSpec: spec, color: white, alignment: .trailing,
+                   transition: .numeric, animation: animation, scale: 2)
+    view.layoutSubtreeIfNeeded()
+    view.configure(text: "25%", fontSpec: spec, color: white, alignment: .trailing,
+                   transition: .numeric, animation: animation, scale: 2)
+    view.layoutSubtreeIfNeeded()
+    #expect(!view.exitingLayers.isEmpty)
+    let staleOutgoing = view.exitingLayers.first!
+
+    // A color change mid-roll triggers an immediate rebuild and must detach stale outgoing layers.
+    view.configure(text: "25%", fontSpec: spec, color: red, alignment: .trailing,
+                   transition: .numeric, animation: animation, scale: 2)
+    view.layoutSubtreeIfNeeded()
+    #expect(view.exitingLayers.isEmpty)
+    #expect(staleOutgoing.superlayer == nil)
+}
+
+@Test @MainActor func zeroBoundsUpdateDoesNotAdvanceRenderedBaseline() throws {
+    let view = RollingTextNSView(frame: NSRect(x: 0, y: 0, width: 40, height: 18))
+    let spec = RollingFontSpec(name: "system", size: 13, weight: "regular", monospacedDigits: true)
+    let color = Color.white.resolve(in: EnvironmentValues())
+    let animation = WidgetAnimation(curve: .smooth, duration: 0.35)
+
+    view.configure(text: "12", fontSpec: spec, color: color, alignment: .trailing,
+                   transition: .numeric, animation: animation, scale: 2)
+    view.layoutSubtreeIfNeeded()
+    let originalFirst = view.activeLayers[0]
+
+    // Receiving "34" while collapsed to zero width must not advance the rendered baseline.
+    view.frame = .zero
+    view.configure(text: "34", fontSpec: spec, color: color, alignment: .trailing,
+                   transition: .numeric, animation: animation, scale: 2)
+    view.layoutSubtreeIfNeeded()
+
+    // Returning to positive bounds with "35" diffs against the still-drawn "12", replacing both digits.
+    view.frame = NSRect(x: 0, y: 0, width: 40, height: 18)
+    view.configure(text: "35", fontSpec: spec, color: color, alignment: .trailing,
+                   transition: .numeric, animation: animation, scale: 2)
+    view.layoutSubtreeIfNeeded()
+    #expect(view.activeLayers.count == 2)
+    #expect(view.activeLayers[0] !== originalFirst, "First digit must update to '3' instead of keeping stale '1'")
+    let expectedThree = try #require(RollingGlyphCache.shared.glyph(for: "3", fontSpec: spec, color: color, scale: 2))
+    #expect((view.activeLayers[0].contents as! CGImage) === expectedThree.image)
+}
+
+@Test @MainActor func contextualShapingPreservesWholeShapedLinesAndLiteralRuns() {
+    let view = RollingTextNSView(frame: NSRect(x: 0, y: 0, width: 120, height: 22))
+    let spec = RollingFontSpec(name: "system", size: 13, weight: "regular", monospacedDigits: false)
+    let color = Color.white.resolve(in: EnvironmentValues())
+    let animation = WidgetAnimation(curve: .smooth, duration: 0.35)
+
+    // Arabic text (and RTL text mixed with digits) renders as a single shaped Core Text line.
+    for sample in ["سلام", "سلام 12"] {
+        view.configure(text: sample, fontSpec: spec, color: color, alignment: .leading,
+                       transition: .numeric, animation: animation, scale: 2)
+        view.layoutSubtreeIfNeeded()
+        #expect(view.activeLayers.count == 1, "Shaped/RTL text '\(sample)' must stay in one whole Core Text line")
+    }
+
+    // LTR text with ligatures and digits keeps the literal run shaped together while rolling digits individually.
+    view.configure(text: "office 12", fontSpec: spec, color: color, alignment: .leading,
+                   transition: .numeric, animation: animation, scale: 2)
+    view.layoutSubtreeIfNeeded()
+    #expect(view.activeLayers.count == 3, "'office ' stays one shaped literal layer alongside digits '1' and '2'")
+}
+
+@Test @MainActor func interruptedDigitRollPreservesSpringVelocity() throws {
+    var clock: CFTimeInterval = 100
+    let view = RollingTextNSView(frame: NSRect(x: 0, y: 0, width: 60, height: 18))
+    view.now = { clock }
+    let spec = RollingFontSpec(name: "system", size: 13, weight: "regular", monospacedDigits: true)
+    let color = Color.white.resolve(in: EnvironmentValues())
+    let animation = WidgetAnimation(curve: .smooth, duration: 0.35)
+
+    view.configure(text: "24%", fontSpec: spec, color: color, alignment: .trailing,
+                   transition: .numeric, animation: animation, scale: 2)
+    view.layoutSubtreeIfNeeded()
+
+    // Start rolling '4' -> '5' upward.
+    view.configure(text: "25%", fontSpec: spec, color: color, alignment: .trailing,
+                   transition: .numeric, animation: animation, scale: 2)
+    view.layoutSubtreeIfNeeded()
+    let layerFive = view.activeLayers[1]
+
+    // Advance 50ms into the upward roll, then interrupt by rolling to '6'.
+    clock += 0.05
+    view.configure(text: "26%", fontSpec: spec, color: color, alignment: .trailing,
+                   transition: .numeric, animation: animation, scale: 2)
+    view.layoutSubtreeIfNeeded()
+
+    let retargeted = try #require(layerFive.animation(forKey: "position.y") as? CASpringAnimation)
+    #expect(retargeted.initialVelocity > 0,
+            "Interrupting an upward-moving digit to keep exiting upward must preserve positive spring velocity (got \(retargeted.initialVelocity))")
+
+    // Reversing direction mid-roll (26% -> 25%) carries negative normalized velocity so the spring arcs smoothly.
+    let layerSix = view.activeLayers[1]
+    clock += 0.05
+    view.configure(text: "25%", fontSpec: spec, color: color, alignment: .trailing,
+                   transition: .numeric, animation: animation, scale: 2)
+    view.layoutSubtreeIfNeeded()
+    let reversed = try #require(layerSix.animation(forKey: "position.y") as? CASpringAnimation)
+    #expect(reversed.initialVelocity < 0,
+            "Reversing an upward-moving digit downward must carry negative normalized velocity (got \(reversed.initialVelocity))")
 }

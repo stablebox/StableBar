@@ -11,12 +11,20 @@ enum RollingDirection: Int, Equatable, Sendable {
     case down = -1
 }
 
-/// How a single-line text transition maps characters from the previous string to the next.
+/// How a single-line text transition maps units from the previous string to the next.
+/// Each ASCII digit is its own unit; contiguous non-digit runs stay together so contextual shaping
+/// and ligatures are preserved.
 enum RollingTextPlan: Equatable, Sendable {
     case unchanged
     case crossFade
     case rollUp
     case numeric([NumericItem])
+
+    struct Unit: Equatable, Sendable {
+        let text: String
+        let start: String.Index
+        let isDigit: Bool
+    }
 
     enum NumericItem: Equatable, Sendable {
         case keep(oldIndex: Int, newIndex: Int)
@@ -26,8 +34,31 @@ enum RollingTextPlan: Equatable, Sendable {
     }
 
     private enum Segment: Equatable {
-        case digits(indices: [Int], text: String)
-        case literal(indices: [Int], text: String)
+        case digits(unitIndices: [Int], text: String)
+        case literal(unitIndex: Int, text: String)
+    }
+
+    static func units(of text: String) -> [Unit] {
+        var result: [Unit] = []
+        var literalStart: String.Index?
+        var index = text.startIndex
+        while index < text.endIndex {
+            let char = text[index]
+            if char.isASCII && char.isNumber {
+                if let start = literalStart {
+                    result.append(Unit(text: String(text[start..<index]), start: start, isDigit: false))
+                    literalStart = nil
+                }
+                result.append(Unit(text: String(char), start: index, isDigit: true))
+            } else if literalStart == nil {
+                literalStart = index
+            }
+            index = text.index(after: index)
+        }
+        if let start = literalStart {
+            result.append(Unit(text: String(text[start..<text.endIndex]), start: start, isDigit: false))
+        }
+        return result
     }
 
     static func plan(from old: String, to new: String, transition: WidgetTransition) -> RollingTextPlan {
@@ -58,10 +89,8 @@ enum RollingTextPlan: Equatable, Sendable {
         var items: [NumericItem] = []
         for (segmentIndex, (o, n)) in zip(oldSegments, newSegments).enumerated() {
             switch (o, n) {
-            case let (.literal(oi, _), .literal(ni, _)):
-                for (oldIdx, newIdx) in zip(oi, ni) {
-                    items.append(.keep(oldIndex: oldIdx, newIndex: newIdx))
-                }
+            case let (.literal(oldIdx, _), .literal(newIdx, _)):
+                items.append(.keep(oldIndex: oldIdx, newIndex: newIdx))
             case let (.digits(oi, ot), .digits(ni, nt)):
                 let direction = directions[segmentIndex] ?? .up
                 let oldChars = Array(ot)
@@ -90,23 +119,25 @@ enum RollingTextPlan: Equatable, Sendable {
     }
 
     private static func tokenize(_ text: String) -> [Segment] {
+        let allUnits = units(of: text)
         var segments: [Segment] = []
-        var indices: [Int] = []
-        var buffer = ""
-        var inDigits: Bool?
-        for (index, char) in text.enumerated() {
-            let isDigit = char.isASCII && char.isNumber
-            if let current = inDigits, current != isDigit {
-                segments.append(current ? .digits(indices: indices, text: buffer) : .literal(indices: indices, text: buffer))
-                indices = []
-                buffer = ""
+        var digitIndices: [Int] = []
+        var digitText = ""
+        for (unitIndex, unit) in allUnits.enumerated() {
+            if unit.isDigit {
+                digitIndices.append(unitIndex)
+                digitText.append(unit.text)
+            } else {
+                if !digitIndices.isEmpty {
+                    segments.append(.digits(unitIndices: digitIndices, text: digitText))
+                    digitIndices = []
+                    digitText = ""
+                }
+                segments.append(.literal(unitIndex: unitIndex, text: unit.text))
             }
-            inDigits = isDigit
-            indices.append(index)
-            buffer.append(char)
         }
-        if let current = inDigits {
-            segments.append(current ? .digits(indices: indices, text: buffer) : .literal(indices: indices, text: buffer))
+        if !digitIndices.isEmpty {
+            segments.append(.digits(unitIndices: digitIndices, text: digitText))
         }
         return segments
     }
@@ -387,24 +418,28 @@ final class RollingTextNSView: NSView {
         let scale: CGFloat
     }
 
-    private struct CharacterLayout {
-        let character: String
+    private struct UnitLayout {
+        let text: String
         let x: CGFloat
     }
 
     private struct LineLayout {
-        let characters: [CharacterLayout]
+        let units: [UnitLayout]
         let originX: CGFloat
-        let truncatedLine: CTLine?
+        /// Set when the whole shaped `CTLine` should be drawn as one layer (truncation, non-numeric
+        /// transitions, text without digits, or complex/RTL shaping).
+        let wholeLine: CTLine?
     }
 
+    var now: () -> CFTimeInterval = CACurrentMediaTime
     private let clipLayer = CALayer()
     private var pending: Configuration?
     private var rendered: Configuration?
     private var renderedSize: CGSize = .zero
-    private var renderedTruncated = false
+    private var renderedWholeLine = false
     private(set) var activeLayers: [CALayer] = []
-    private var exitingLayers: Set<CALayer> = []
+    private(set) var exitingLayers: Set<CALayer> = []
+    private var positionTracks: [ObjectIdentifier: (x: SpringAxisMotion?, y: SpringAxisMotion?)] = [:]
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -446,12 +481,14 @@ final class RollingTextNSView: NSView {
     }
 
     private func apply(_ next: Configuration, sizeChanged: Bool) {
+        // Don't advance the rendered baseline before the view has non-zero bounds, otherwise a
+        // subsequent update at positive bounds would diff against text that was never drawn.
+        guard bounds.width > 0, bounds.height > 0 else { return }
+
         let previous = rendered
         let previousSize = renderedSize
         rendered = next
         renderedSize = bounds.size
-
-        guard bounds.width > 0, bounds.height > 0 else { return }
 
         let layout = computeLayout(for: next)
         let textChanged = previous != nil && previous?.text != next.text
@@ -465,20 +502,20 @@ final class RollingTextNSView: NSView {
             && next.animation.duration > 0
 
         if !shouldAnimate {
-            rebuildImmediately(next, layout: layout, clearExiting: previous == nil)
+            rebuildImmediately(next, layout: layout)
             return
         }
 
         let oldText = previous!.text
         let oldLayers = activeLayers
-        let plan: RollingTextPlan = if renderedTruncated || layout.truncatedLine != nil {
+        let plan: RollingTextPlan = if renderedWholeLine || layout.wholeLine != nil {
             next.transition == .roll ? .rollUp : .crossFade
         } else {
             RollingTextPlan.plan(from: oldText, to: next.text, transition: next.transition)
         }
 
         if plan == .unchanged {
-            if styleChanged || sizeChanged { rebuildImmediately(next, layout: layout, clearExiting: false) }
+            if styleChanged || sizeChanged { rebuildImmediately(next, layout: layout) }
             return
         }
 
@@ -502,21 +539,30 @@ final class RollingTextNSView: NSView {
             let ellipsis = RollingGlyphCache.ctLine(for: "…", font: font, color: config.color.cgColor)
             let truncated = CTLineCreateTruncatedLine(fullLine, Double(bounds.width), .end, ellipsis) ?? fullLine
             let truncatedWidth = CGFloat(CTLineGetTypographicBounds(truncated, nil, nil, nil))
-            return LineLayout(characters: [], originX: alignedOriginX(contentWidth: truncatedWidth, alignment: config.alignment),
-                              truncatedLine: truncated)
+            return LineLayout(units: [], originX: alignedOriginX(contentWidth: truncatedWidth, alignment: config.alignment),
+                              wholeLine: truncated)
         }
         let originX = alignedOriginX(contentWidth: fullWidth, alignment: config.alignment)
-        var characters: [CharacterLayout] = []
-        characters.reserveCapacity(config.text.count)
-        let utf16 = config.text.utf16
-        var index = config.text.startIndex
-        while index < config.text.endIndex {
-            let offset = utf16.distance(from: config.text.startIndex, to: index)
-            let x = CTLineGetOffsetForStringIndex(fullLine, offset, nil)
-            characters.append(CharacterLayout(character: String(config.text[index]), x: x))
-            index = config.text.index(after: index)
+        let hasDigits = config.text.contains { $0.isASCII && $0.isNumber }
+        if config.transition != .numeric || !hasDigits || Self.hasComplexShaping(fullLine) {
+            return LineLayout(units: [], originX: originX, wholeLine: fullLine)
         }
-        return LineLayout(characters: characters, originX: originX, truncatedLine: nil)
+        let planUnits = RollingTextPlan.units(of: config.text)
+        let utf16 = config.text.utf16
+        let units = planUnits.map { unit in
+            let offset = utf16.distance(from: config.text.startIndex, to: unit.start)
+            let x = CTLineGetOffsetForStringIndex(fullLine, offset, nil)
+            return UnitLayout(text: unit.text, x: x)
+        }
+        return LineLayout(units: units, originX: originX, wholeLine: nil)
+    }
+
+    private static func hasComplexShaping(_ line: CTLine) -> Bool {
+        let runs = CTLineGetGlyphRuns(line) as? [CTRun] ?? []
+        return runs.contains { run in
+            let status = CTRunGetStatus(run)
+            return status.contains(.rightToLeft) || status.contains(.nonMonotonic)
+        }
     }
 
     private func alignedOriginX(contentWidth: CGFloat, alignment: Alignment) -> CGFloat {
@@ -529,25 +575,28 @@ final class RollingTextNSView: NSView {
         }
     }
 
-    private func rebuildImmediately(_ config: Configuration, layout: LineLayout, clearExiting: Bool) {
+    private func rebuildImmediately(_ config: Configuration, layout: LineLayout) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if clearExiting { clearExitingLayers() }
-        for layer in activeLayers { layer.removeFromSuperlayer() }
+        clearExitingLayers()
+        for layer in activeLayers {
+            positionTracks.removeValue(forKey: ObjectIdentifier(layer))
+            layer.removeFromSuperlayer()
+        }
         activeLayers = buildLayers(for: config, layout: layout)
         for layer in activeLayers { clipLayer.addSublayer(layer) }
-        renderedTruncated = layout.truncatedLine != nil
+        renderedWholeLine = layout.wholeLine != nil
         CATransaction.commit()
     }
 
     private func buildLayers(for config: Configuration, layout: LineLayout) -> [CALayer] {
-        if let truncated = layout.truncatedLine {
+        if let wholeLine = layout.wholeLine {
             let font = RollingGlyphCache.shared.font(for: config.fontSpec)
-            guard let entry = RollingGlyphCache.renderLine(truncated, font: font, scale: config.scale) else { return [] }
+            guard let entry = RollingGlyphCache.renderLine(wholeLine, font: font, scale: config.scale) else { return [] }
             return [makeLayer(entry: entry, x: layout.originX, scale: config.scale)]
         }
-        return layout.characters.compactMap { item in
-            guard let entry = RollingGlyphCache.shared.glyph(for: item.character, fontSpec: config.fontSpec,
+        return layout.units.compactMap { item in
+            guard let entry = RollingGlyphCache.shared.glyph(for: item.text, fontSpec: config.fontSpec,
                                                              color: config.color, scale: config.scale) else { return nil }
             return makeLayer(entry: entry, x: layout.originX + item.x, scale: config.scale)
         }
@@ -576,6 +625,7 @@ final class RollingTextNSView: NSView {
         var batchExiting: [CALayer] = []
         let travel = max(bounds.height * 0.72, CGFloat(config.fontSpec.size) * 0.85)
         let motionAnimation = config.animation
+        let now = self.now()
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -584,6 +634,7 @@ final class RollingTextNSView: NSView {
             for layer in batchExiting {
                 layer.removeFromSuperlayer()
                 self?.exitingLayers.remove(layer)
+                self?.positionTracks.removeValue(forKey: ObjectIdentifier(layer))
             }
         }
 
@@ -593,43 +644,47 @@ final class RollingTextNSView: NSView {
             nextActive = oldLayers
         case .crossFade:
             for old in oldLayers {
-                let live = (old.presentation() ?? old).position
+                let (live, velocity) = livePositionAndVelocity(of: old, at: now)
                 let from = CGPoint(x: live.x + shiftX, y: live.y)
-                retire(old, fromPosition: from, toPosition: from, scale: 1, animation: motionAnimation)
+                retire(old, fromPosition: from, toPosition: from, velocity: velocity, scale: 1, animation: motionAnimation, at: now)
                 batchExiting.append(old)
             }
             nextActive = buildLayers(for: config, layout: layout)
             for layer in nextActive {
                 clipLayer.addSublayer(layer)
-                enter(layer, fromPosition: layer.position, fromScale: 1, animation: motionAnimation)
+                enter(layer, fromPosition: layer.position, fromScale: 1, animation: motionAnimation, at: now)
             }
         case .rollUp:
             let rollTravel = max(bounds.height, travel)
             for old in oldLayers {
-                let live = (old.presentation() ?? old).position
+                let (live, velocity) = livePositionAndVelocity(of: old, at: now)
                 let from = CGPoint(x: live.x + shiftX, y: live.y)
-                retire(old, fromPosition: from, toPosition: CGPoint(x: from.x, y: from.y - rollTravel), scale: 0.92, animation: motionAnimation)
+                retire(old, fromPosition: from, toPosition: CGPoint(x: from.x, y: from.y - rollTravel),
+                       velocity: velocity, scale: 0.92, animation: motionAnimation, at: now)
                 batchExiting.append(old)
             }
             nextActive = buildLayers(for: config, layout: layout)
             for layer in nextActive {
                 clipLayer.addSublayer(layer)
                 let start = CGPoint(x: layer.position.x, y: layer.position.y + rollTravel)
-                enter(layer, fromPosition: start, fromScale: 0.92, animation: motionAnimation)
+                enter(layer, fromPosition: start, fromScale: 0.92, animation: motionAnimation, at: now)
             }
         case let .numeric(items):
-            var slots = [CALayer?](repeating: nil, count: layout.characters.count)
+            var slots = [CALayer?](repeating: nil, count: layout.units.count)
             for item in items {
                 switch item {
                 case let .keep(oldIndex, newIndex):
-                    guard oldIndex < oldLayers.count, newIndex < layout.characters.count else { continue }
-                    let charItem = layout.characters[newIndex]
-                    guard let entry = RollingGlyphCache.shared.glyph(for: charItem.character, fontSpec: config.fontSpec,
+                    guard oldIndex < oldLayers.count, newIndex < layout.units.count else { continue }
+                    let unitItem = layout.units[newIndex]
+                    guard let entry = RollingGlyphCache.shared.glyph(for: unitItem.text, fontSpec: config.fontSpec,
                                                                      color: config.color, scale: config.scale) else { continue }
                     let layer = oldLayers[oldIndex]
-                    let live = (layer.presentation() ?? layer).position
+                    let presentation = layer.presentation() ?? layer
+                    let (live, velocity) = livePositionAndVelocity(of: layer, at: now)
                     let livePos = CGPoint(x: live.x + shiftX, y: live.y)
-                    let target = targetPosition(entry: entry, x: layout.originX + charItem.x)
+                    let liveOpacity = presentation.opacity
+                    let liveScale = presentation.transform.m11
+                    let target = targetPosition(entry: entry, x: layout.originX + unitItem.x)
                     if styleChanged {
                         layer.contents = entry.image
                         layer.contentsScale = config.scale
@@ -639,8 +694,12 @@ final class RollingTextNSView: NSView {
                     layer.position = target
                     layer.opacity = 1
                     layer.transform = CATransform3DIdentity
-                    if hypot(livePos.x - target.x, livePos.y - target.y) > 0.25 {
-                        addPositionAnimation(to: layer, from: livePos, to: target, animation: motionAnimation)
+                    addPositionAnimation(to: layer, from: livePos, to: target, velocity: velocity, animation: motionAnimation, at: now)
+                    if abs(liveScale - 1) > 0.005 {
+                        addScaleAnimation(to: layer, from: liveScale, to: 1, animation: motionAnimation)
+                    }
+                    if abs(liveOpacity - 1) > 0.005 {
+                        addOpacityAnimation(to: layer, from: liveOpacity, to: 1, duration: motionAnimation.duration * 0.85)
                     }
                     slots[newIndex] = layer
 
@@ -648,19 +707,20 @@ final class RollingTextNSView: NSView {
                     let dy = CGFloat(direction.rawValue) * travel
                     if oldIndex < oldLayers.count {
                         let old = oldLayers[oldIndex]
-                        let live = (old.presentation() ?? old).position
+                        let (live, velocity) = livePositionAndVelocity(of: old, at: now)
                         let from = CGPoint(x: live.x + shiftX, y: live.y)
-                        retire(old, fromPosition: from, toPosition: CGPoint(x: from.x, y: from.y - dy), scale: 0.85, animation: motionAnimation)
+                        retire(old, fromPosition: from, toPosition: CGPoint(x: from.x, y: from.y - dy),
+                               velocity: velocity, scale: 0.85, animation: motionAnimation, at: now)
                         batchExiting.append(old)
                     }
-                    if newIndex < layout.characters.count {
-                        let charItem = layout.characters[newIndex]
-                        if let entry = RollingGlyphCache.shared.glyph(for: charItem.character, fontSpec: config.fontSpec,
+                    if newIndex < layout.units.count {
+                        let unitItem = layout.units[newIndex]
+                        if let entry = RollingGlyphCache.shared.glyph(for: unitItem.text, fontSpec: config.fontSpec,
                                                                       color: config.color, scale: config.scale) {
-                            let layer = makeLayer(entry: entry, x: layout.originX + charItem.x, scale: config.scale)
+                            let layer = makeLayer(entry: entry, x: layout.originX + unitItem.x, scale: config.scale)
                             clipLayer.addSublayer(layer)
                             let start = CGPoint(x: layer.position.x, y: layer.position.y + dy)
-                            enter(layer, fromPosition: start, fromScale: 0.85, animation: motionAnimation)
+                            enter(layer, fromPosition: start, fromScale: 0.85, animation: motionAnimation, at: now)
                             slots[newIndex] = layer
                         }
                     }
@@ -669,21 +729,22 @@ final class RollingTextNSView: NSView {
                     guard oldIndex < oldLayers.count else { continue }
                     let dy = CGFloat(direction.rawValue) * travel
                     let old = oldLayers[oldIndex]
-                    let live = (old.presentation() ?? old).position
+                    let (live, velocity) = livePositionAndVelocity(of: old, at: now)
                     let from = CGPoint(x: live.x + shiftX, y: live.y)
-                    retire(old, fromPosition: from, toPosition: CGPoint(x: from.x, y: from.y - dy), scale: 0.85, animation: motionAnimation)
+                    retire(old, fromPosition: from, toPosition: CGPoint(x: from.x, y: from.y - dy),
+                           velocity: velocity, scale: 0.85, animation: motionAnimation, at: now)
                     batchExiting.append(old)
 
                 case let .insert(newIndex, direction):
-                    guard newIndex < layout.characters.count else { continue }
+                    guard newIndex < layout.units.count else { continue }
                     let dy = CGFloat(direction.rawValue) * travel
-                    let charItem = layout.characters[newIndex]
-                    guard let entry = RollingGlyphCache.shared.glyph(for: charItem.character, fontSpec: config.fontSpec,
+                    let unitItem = layout.units[newIndex]
+                    guard let entry = RollingGlyphCache.shared.glyph(for: unitItem.text, fontSpec: config.fontSpec,
                                                                      color: config.color, scale: config.scale) else { continue }
-                    let layer = makeLayer(entry: entry, x: layout.originX + charItem.x, scale: config.scale)
+                    let layer = makeLayer(entry: entry, x: layout.originX + unitItem.x, scale: config.scale)
                     clipLayer.addSublayer(layer)
                     let start = CGPoint(x: layer.position.x, y: layer.position.y + dy)
-                    enter(layer, fromPosition: start, fromScale: 0.85, animation: motionAnimation)
+                    enter(layer, fromPosition: start, fromScale: 0.85, animation: motionAnimation, at: now)
                     slots[newIndex] = layer
                 }
             }
@@ -692,11 +753,24 @@ final class RollingTextNSView: NSView {
 
         exitingLayers.formUnion(batchExiting)
         activeLayers = nextActive
-        renderedTruncated = layout.truncatedLine != nil
+        renderedWholeLine = layout.wholeLine != nil
         CATransaction.commit()
     }
 
-    private func retire(_ layer: CALayer, fromPosition: CGPoint, toPosition target: CGPoint, scale: CGFloat, animation: WidgetAnimation) {
+    private func livePositionAndVelocity(of layer: CALayer, at now: CFTimeInterval) -> (CGPoint, CGVector) {
+        let track = positionTracks[ObjectIdentifier(layer)]
+        let vx = track?.x?.velocity(at: now) ?? 0
+        let vy = track?.y?.velocity(at: now) ?? 0
+        if let presentation = layer.presentation() {
+            return (presentation.position, CGVector(dx: vx, dy: vy))
+        }
+        let x = track?.x?.position(at: now) ?? layer.position.x
+        let y = track?.y?.position(at: now) ?? layer.position.y
+        return (CGPoint(x: x, y: y), CGVector(dx: vx, dy: vy))
+    }
+
+    private func retire(_ layer: CALayer, fromPosition: CGPoint, toPosition target: CGPoint, velocity: CGVector,
+                        scale: CGFloat, animation: WidgetAnimation, at now: CFTimeInterval) {
         let presentation = layer.presentation() ?? layer
         let fromOpacity = presentation.opacity
         let fromScale = presentation.transform.m11
@@ -704,33 +778,55 @@ final class RollingTextNSView: NSView {
         layer.position = target
         layer.opacity = 0
         layer.transform = scale == 1 ? CATransform3DIdentity : CATransform3DMakeScale(scale, scale, 1)
-        if hypot(fromPosition.x - target.x, fromPosition.y - target.y) > 0.25 {
-            addPositionAnimation(to: layer, from: fromPosition, to: target, animation: animation)
-        }
+        addPositionAnimation(to: layer, from: fromPosition, to: target, velocity: velocity, animation: animation, at: now)
         if abs(fromScale - scale) > 0.005 {
             addScaleAnimation(to: layer, from: fromScale, to: scale, animation: animation)
         }
         addOpacityAnimation(to: layer, from: fromOpacity, to: 0, duration: animation.duration * 0.85)
     }
 
-    private func enter(_ layer: CALayer, fromPosition start: CGPoint, fromScale: CGFloat, animation: WidgetAnimation) {
+    private func enter(_ layer: CALayer, fromPosition start: CGPoint, fromScale: CGFloat, animation: WidgetAnimation,
+                       at now: CFTimeInterval) {
         let target = layer.position
         layer.opacity = 1
         layer.transform = CATransform3DIdentity
-        if hypot(start.x - target.x, start.y - target.y) > 0.25 {
-            addPositionAnimation(to: layer, from: start, to: target, animation: animation)
-        }
+        addPositionAnimation(to: layer, from: start, to: target, velocity: .zero, animation: animation, at: now)
         if abs(fromScale - 1) > 0.005 {
             addScaleAnimation(to: layer, from: fromScale, to: 1, animation: animation)
         }
         addOpacityAnimation(to: layer, from: 0, to: 1, duration: animation.duration * 0.85)
     }
 
-    private func addPositionAnimation(to layer: CALayer, from: CGPoint, to: CGPoint, animation: WidgetAnimation) {
-        let anim = motionAnimation(keyPath: "position", animation: animation)
-        anim.fromValue = NSValue(point: from)
-        anim.toValue = NSValue(point: to)
-        layer.add(anim, forKey: "position")
+    private func addPositionAnimation(to layer: CALayer, from: CGPoint, to: CGPoint, velocity: CGVector,
+                                      animation: WidgetAnimation, at now: CFTimeInterval) {
+        let xTrack = addAxisAnimation(to: layer, keyPath: "position.x", from: from.x, to: to.x,
+                                      pixelVelocity: velocity.dx, animation: animation, at: now)
+        let yTrack = addAxisAnimation(to: layer, keyPath: "position.y", from: from.y, to: to.y,
+                                      pixelVelocity: velocity.dy, animation: animation, at: now)
+        if xTrack != nil || yTrack != nil {
+            positionTracks[ObjectIdentifier(layer)] = (x: xTrack, y: yTrack)
+        } else {
+            positionTracks.removeValue(forKey: ObjectIdentifier(layer))
+        }
+    }
+
+    private func addAxisAnimation(to layer: CALayer, keyPath: String, from: CGFloat, to: CGFloat,
+                                  pixelVelocity: CGFloat, animation: WidgetAnimation, at now: CFTimeInterval) -> SpringAxisMotion? {
+        guard abs(from - to) > 0.25 else { return nil }
+        let anim = motionAnimation(keyPath: keyPath, animation: animation)
+        anim.fromValue = from
+        anim.toValue = to
+        if let spring = anim as? CASpringAnimation {
+            spring.initialVelocity = SpringAxisMotion.normalizedInitialVelocity(pixelVelocity: pixelVelocity, from: from, to: to)
+            spring.duration = spring.settlingDuration
+            layer.add(spring, forKey: keyPath)
+            return SpringAxisMotion(from: from, to: to, initialVelocity: pixelVelocity, startTime: now,
+                                    mass: spring.mass, stiffness: spring.stiffness, damping: spring.damping,
+                                    duration: spring.duration, isSpring: true)
+        }
+        layer.add(anim, forKey: keyPath)
+        return SpringAxisMotion(from: from, to: to, initialVelocity: pixelVelocity, startTime: now,
+                                mass: 1, stiffness: 0, damping: 0, duration: anim.duration, isSpring: false)
     }
 
     private func addScaleAnimation(to layer: CALayer, from: CGFloat, to: CGFloat, animation: WidgetAnimation) {
@@ -763,9 +859,103 @@ final class RollingTextNSView: NSView {
 
     private func clearExitingLayers() {
         for layer in exitingLayers {
+            positionTracks.removeValue(forKey: ObjectIdentifier(layer))
             layer.removeAllAnimations()
             layer.removeFromSuperlayer()
         }
         exitingLayers.removeAll()
+    }
+}
+
+/// Analytical 1D spring/linear motion state used to preserve presentation velocity across mid-flight
+/// Core Animation interruptions.
+struct SpringAxisMotion: Equatable, Sendable {
+    let from: CGFloat
+    let to: CGFloat
+    let initialVelocity: CGFloat
+    let startTime: CFTimeInterval
+    let mass: CGFloat
+    let stiffness: CGFloat
+    let damping: CGFloat
+    let duration: CFTimeInterval
+    let isSpring: Bool
+
+    func position(at time: CFTimeInterval) -> CGFloat {
+        let t = time - startTime
+        guard t > 0 else { return from }
+        guard t < duration else { return to }
+        guard isSpring else {
+            return from + (to - from) * CGFloat(t / max(duration, 1e-6))
+        }
+        return to + offset(at: t)
+    }
+
+    func velocity(at time: CFTimeInterval) -> CGFloat {
+        let t = time - startTime
+        guard t >= 0, t < duration else { return 0 }
+        let x0 = from - to
+        guard abs(x0) > 1e-4 || abs(initialVelocity) > 1e-4 else { return 0 }
+        guard isSpring else {
+            return duration > 0 ? (to - from) / duration : 0
+        }
+        let m = max(mass, 1e-4)
+        let k = max(stiffness, 1e-4)
+        let c = max(damping, 0)
+        let w0 = sqrt(k / m)
+        let zeta = c / (2 * sqrt(k * m))
+        let v0 = initialVelocity
+        if abs(zeta - 1) < 1e-4 {
+            let a = x0
+            let b = v0 + w0 * x0
+            return (b - w0 * (a + b * t)) * exp(-w0 * t)
+        } else if zeta < 1 {
+            let wd = w0 * sqrt(1 - zeta * zeta)
+            let a = x0
+            let b = (v0 + zeta * w0 * x0) / wd
+            let decay = exp(-zeta * w0 * t)
+            return decay * ((b * wd - zeta * w0 * a) * cos(wd * t) - (a * wd + zeta * w0 * b) * sin(wd * t))
+        } else {
+            let root = sqrt(zeta * zeta - 1)
+            let r1 = -w0 * (zeta - root)
+            let r2 = -w0 * (zeta + root)
+            let c1 = (v0 - r2 * x0) / (r1 - r2)
+            let c2 = x0 - c1
+            return c1 * r1 * exp(r1 * t) + c2 * r2 * exp(r2 * t)
+        }
+    }
+
+    private func offset(at t: CFTimeInterval) -> CGFloat {
+        let x0 = from - to
+        let m = max(mass, 1e-4)
+        let k = max(stiffness, 1e-4)
+        let c = max(damping, 0)
+        let w0 = sqrt(k / m)
+        let zeta = c / (2 * sqrt(k * m))
+        let v0 = initialVelocity
+        if abs(zeta - 1) < 1e-4 {
+            let a = x0
+            let b = v0 + w0 * x0
+            return (a + b * t) * exp(-w0 * t)
+        } else if zeta < 1 {
+            let wd = w0 * sqrt(1 - zeta * zeta)
+            let a = x0
+            let b = (v0 + zeta * w0 * x0) / wd
+            return exp(-zeta * w0 * t) * (a * cos(wd * t) + b * sin(wd * t))
+        } else {
+            let root = sqrt(zeta * zeta - 1)
+            let r1 = -w0 * (zeta - root)
+            let r2 = -w0 * (zeta + root)
+            let c1 = (v0 - r2 * x0) / (r1 - r2)
+            let c2 = x0 - c1
+            return c1 * exp(r1 * t) + c2 * exp(r2 * t)
+        }
+    }
+
+    /// Core Animation `CASpringAnimation.initialVelocity` (distance units per second) for retargeting
+    /// from `current` to `nextTarget` with `pixelVelocity` in points per second.
+    static func normalizedInitialVelocity(pixelVelocity: CGFloat, from current: CGFloat, to nextTarget: CGFloat) -> CGFloat {
+        let delta = nextTarget - current
+        guard abs(delta) > 0.25 else { return 0 }
+        return min(max(pixelVelocity / delta, -25), 25)
     }
 }
