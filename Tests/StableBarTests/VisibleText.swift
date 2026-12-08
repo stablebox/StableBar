@@ -29,3 +29,25 @@ import AppKit
     visit(view, depth: 0)
     return text
 }
+
+@MainActor private var enhancedAccessibilityUsers = 0
+
+/// Enables `AXEnhancedUserInterface` with a reference count so parallel tests that inspect SwiftUI's
+/// accessibility tree don't turn it off while another test still needs it.
+@MainActor func beginEnhancedAccessibility() -> @MainActor () -> Void {
+    _ = NSApplication.shared
+    let assistive = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+    if enhancedAccessibilityUsers == 0 {
+        NSApp.accessibilitySetValue(true, forAttribute: assistive)
+    }
+    enhancedAccessibilityUsers += 1
+    var ended = false
+    return {
+        guard !ended else { return }
+        ended = true
+        enhancedAccessibilityUsers -= 1
+        if enhancedAccessibilityUsers == 0 {
+            NSApp.accessibilitySetValue(false, forAttribute: assistive)
+        }
+    }
+}

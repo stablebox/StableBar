@@ -140,11 +140,9 @@ private var presentationRepository: URL {
 /// expands. `--focus` gives the bar the keyboard at its leftmost widget; the arrow keys move along the bar, and Return
 /// or Space clicks.
 @Test @MainActor func focusCommandAndVoiceOverReachTheBarsWidgets() async throws {
-    _ = NSApplication.shared
     // SwiftUI builds its accessibility elements only once an assistive app asks for them.
-    let assistive = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
-    NSApp.accessibilitySetValue(true, forAttribute: assistive)
-    defer { NSApp.accessibilitySetValue(false, forAttribute: assistive) }
+    let endAccessibility = beginEnhancedAccessibility()
+    defer { endAccessibility() }
     let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
     {"widgets":[{"id":"agenda","type":"text","text":"Agenda","position":"right",
       "popup":{"style":{},"layout":{"type":"text","text":"Today"}}},

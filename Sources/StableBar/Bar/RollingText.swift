@@ -96,9 +96,12 @@ enum RollingTextPlan: Equatable, Sendable {
                 let oldChars = Array(ot)
                 let newChars = Array(nt)
                 let count = max(oi.count, ni.count)
+                let fractional = isDecimalFraction(segmentIndex, in: oldSegments)
                 for k in 0..<count {
-                    let oPos = k - (count - oi.count)
-                    let nPos = k - (count - ni.count)
+                    // Decimal fractions align left-to-right from the decimal point (tenths with tenths);
+                    // integers and colon-separated components align right-to-left from the ones place.
+                    let oPos = fractional ? (k < oi.count ? k : -1) : k - (count - oi.count)
+                    let nPos = fractional ? (k < ni.count ? k : -1) : k - (count - ni.count)
                     if oPos >= 0, nPos >= 0 {
                         if oldChars[oPos] == newChars[nPos] {
                             items.append(.keep(oldIndex: oi[oPos], newIndex: ni[nPos]))
@@ -169,7 +172,9 @@ enum RollingTextPlan: Equatable, Sendable {
             var comparison = ComparisonResult.orderedSame
             for index in group {
                 guard case let .digits(_, oldText) = old[index], case let .digits(_, newText) = new[index] else { continue }
-                let step = compareUnsigned(oldText, newText)
+                let step = isDecimalFraction(index, in: old)
+                    ? compareFractional(oldText, newText)
+                    : compareUnsigned(oldText, newText)
                 if step != .orderedSame {
                     comparison = step
                     break
@@ -186,6 +191,28 @@ enum RollingTextPlan: Equatable, Sendable {
             for index in group { directions[index] = direction }
         }
         return directions
+    }
+
+    /// True when `index` is the fractional part of a decimal number (`0.9`), not a multi-dot version (`1.2.9`).
+    private static func isDecimalFraction(_ index: Int, in segments: [Segment]) -> Bool {
+        guard index >= 2,
+              case .literal(_, ".") = segments[index - 1],
+              case .digits = segments[index - 2] else { return false }
+        if index >= 4, case .literal(_, ".") = segments[index - 3] { return false }
+        if index + 1 < segments.count, case .literal(_, ".") = segments[index + 1] { return false }
+        return true
+    }
+
+    private static func compareFractional(_ lhs: String, _ rhs: String) -> ComparisonResult {
+        let a = Array(lhs)
+        let b = Array(rhs)
+        let count = max(a.count, b.count)
+        for i in 0..<count {
+            let ca: Character = i < a.count ? a[i] : "0"
+            let cb: Character = i < b.count ? b[i] : "0"
+            if ca != cb { return ca < cb ? .orderedAscending : .orderedDescending }
+        }
+        return .orderedSame
     }
 
     private static func compareUnsigned(_ lhs: String, _ rhs: String) -> ComparisonResult {
@@ -281,7 +308,7 @@ struct RollingText: View {
                 Text(text).lineLimit(1)
             }
         }
-        if transition == .none || offscreen {
+        if transition == .none || offscreen || text.contains(where: \.isNewline) {
             base
         } else {
             base
@@ -292,6 +319,8 @@ struct RollingText: View {
                                          transition: transition, animation: animation)
                     }
                 }
+                // `base` drops out of the accessibility tree once its opacity is 0; keep exposing `text`.
+                .accessibilityRepresentation { Text(text) }
                 .task {
                     await Task.yield()
                     guard !Task.isCancelled else { return }
@@ -372,7 +401,7 @@ final class RollingGlyphCache {
         return CTLineCreateWithAttributedString(attributed)
     }
 
-    static func renderLine(_ line: CTLine, font: NSFont, scale: CGFloat) -> Entry? {
+    static func renderLine(_ line: CTLine, font: NSFont, scale: CGFloat, maxWidth: CGFloat? = nil) -> Entry? {
         let padX: CGFloat = 2
         let padY: CGFloat = 2
         let ascent = ceil(font.ascender)
@@ -382,7 +411,9 @@ final class RollingGlyphCache {
         let imageBounds = CTLineGetImageBounds(line, nil)
         let minX = min(0, imageBounds.isNull ? 0 : floor(imageBounds.minX))
         let maxX = max(ceil(advance), imageBounds.isNull ? 0 : ceil(imageBounds.maxX))
-        let width = max(maxX - minX, 1) + padX * 2
+        let rawWidth = max(maxX - minX, 1)
+        let boundedWidth = maxWidth.map { min(rawWidth, max(ceil($0), 1)) } ?? rawWidth
+        let width = boundedWidth + padX * 2
         let height = contentHeight + padY * 2
         let pixelWidth = max(Int(ceil(width * scale)), 1)
         let pixelHeight = max(Int(ceil(height * scale)), 1)
@@ -392,8 +423,8 @@ final class RollingGlyphCache {
         context.scaleBy(x: scale, y: scale)
         context.setAllowsAntialiasing(true)
         context.setShouldAntialias(true)
-        context.setAllowsFontSmoothing(false)
-        context.setShouldSmoothFonts(false)
+        context.setAllowsFontSmoothing(true)
+        context.setShouldSmoothFonts(true)
         context.setAllowsFontSubpixelPositioning(true)
         context.setShouldSubpixelPositionFonts(true)
         let drawOffsetX = padX - minX
@@ -429,6 +460,8 @@ final class RollingTextNSView: NSView {
         /// Set when the whole shaped `CTLine` should be drawn as one layer (truncation, non-numeric
         /// transitions, text without digits, or complex/RTL shaping).
         let wholeLine: CTLine?
+        /// Caps the bitmap width when drawing a truncated `wholeLine` inside a very narrow field.
+        let maxWidth: CGFloat?
     }
 
     var now: () -> CFTimeInterval = CACurrentMediaTime
@@ -439,6 +472,7 @@ final class RollingTextNSView: NSView {
     private var renderedWholeLine = false
     private(set) var activeLayers: [CALayer] = []
     private(set) var exitingLayers: Set<CALayer> = []
+    private(set) var transitionCount = 0
     private var positionTracks: [ObjectIdentifier: (x: SpringAxisMotion?, y: SpringAxisMotion?)] = [:]
 
     override var isFlipped: Bool { true }
@@ -533,28 +567,38 @@ final class RollingTextNSView: NSView {
 
     private func computeLayout(for config: Configuration) -> LineLayout {
         let font = RollingGlyphCache.shared.font(for: config.fontSpec)
-        let fullLine = RollingGlyphCache.ctLine(for: config.text, font: font, color: config.color.cgColor)
+        let displayText: String
+        let forceWholeLine: Bool
+        if let breakIndex = config.text.firstIndex(where: \.isNewline) {
+            let remainder = config.text[config.text.index(after: breakIndex)...]
+            displayText = remainder.isEmpty ? String(config.text[..<breakIndex]) : String(config.text[..<breakIndex]) + "…"
+            forceWholeLine = true
+        } else {
+            displayText = config.text
+            forceWholeLine = false
+        }
+        let fullLine = RollingGlyphCache.ctLine(for: displayText, font: font, color: config.color.cgColor)
         let fullWidth = CGFloat(CTLineGetTypographicBounds(fullLine, nil, nil, nil))
         if fullWidth > bounds.width + 1.0 {
             let ellipsis = RollingGlyphCache.ctLine(for: "…", font: font, color: config.color.cgColor)
-            let truncated = CTLineCreateTruncatedLine(fullLine, Double(bounds.width), .end, ellipsis) ?? fullLine
-            let truncatedWidth = CGFloat(CTLineGetTypographicBounds(truncated, nil, nil, nil))
+            let truncated = CTLineCreateTruncatedLine(fullLine, Double(bounds.width), .end, ellipsis) ?? ellipsis
+            let truncatedWidth = min(CGFloat(CTLineGetTypographicBounds(truncated, nil, nil, nil)), bounds.width)
             return LineLayout(units: [], originX: alignedOriginX(contentWidth: truncatedWidth, alignment: config.alignment),
-                              wholeLine: truncated)
+                              wholeLine: truncated, maxWidth: bounds.width)
         }
         let originX = alignedOriginX(contentWidth: fullWidth, alignment: config.alignment)
-        let hasDigits = config.text.contains { $0.isASCII && $0.isNumber }
-        if config.transition != .numeric || !hasDigits || Self.hasComplexShaping(fullLine) {
-            return LineLayout(units: [], originX: originX, wholeLine: fullLine)
+        let hasDigits = displayText.contains { $0.isASCII && $0.isNumber }
+        if forceWholeLine || config.transition != .numeric || !hasDigits || Self.hasComplexShaping(fullLine) {
+            return LineLayout(units: [], originX: originX, wholeLine: fullLine, maxWidth: nil)
         }
-        let planUnits = RollingTextPlan.units(of: config.text)
-        let utf16 = config.text.utf16
+        let planUnits = RollingTextPlan.units(of: displayText)
+        let utf16 = displayText.utf16
         let units = planUnits.map { unit in
-            let offset = utf16.distance(from: config.text.startIndex, to: unit.start)
+            let offset = utf16.distance(from: displayText.startIndex, to: unit.start)
             let x = CTLineGetOffsetForStringIndex(fullLine, offset, nil)
             return UnitLayout(text: unit.text, x: x)
         }
-        return LineLayout(units: units, originX: originX, wholeLine: nil)
+        return LineLayout(units: units, originX: originX, wholeLine: nil, maxWidth: nil)
     }
 
     private static func hasComplexShaping(_ line: CTLine) -> Bool {
@@ -592,7 +636,8 @@ final class RollingTextNSView: NSView {
     private func buildLayers(for config: Configuration, layout: LineLayout) -> [CALayer] {
         if let wholeLine = layout.wholeLine {
             let font = RollingGlyphCache.shared.font(for: config.fontSpec)
-            guard let entry = RollingGlyphCache.renderLine(wholeLine, font: font, scale: config.scale) else { return [] }
+            guard let entry = RollingGlyphCache.renderLine(wholeLine, font: font, scale: config.scale,
+                                                           maxWidth: layout.maxWidth) else { return [] }
             return [makeLayer(entry: entry, x: layout.originX, scale: config.scale)]
         }
         return layout.units.compactMap { item in
@@ -626,9 +671,13 @@ final class RollingTextNSView: NSView {
         let travel = max(bounds.height * 0.72, CGFloat(config.fontSpec.size) * 0.85)
         let motionAnimation = config.animation
         let now = self.now()
+        transitionCount += 1
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        if abs(shiftX) > 0.01 {
+            rebaseExitingLayers(by: shiftX)
+        }
         // Register completion before adding animations so it fires once this batch finishes.
         CATransaction.setCompletionBlock { [weak self] in
             for layer in batchExiting {
@@ -646,13 +695,14 @@ final class RollingTextNSView: NSView {
             for old in oldLayers {
                 let (live, velocity) = livePositionAndVelocity(of: old, at: now)
                 let from = CGPoint(x: live.x + shiftX, y: live.y)
-                retire(old, fromPosition: from, toPosition: from, velocity: velocity, scale: 1, animation: motionAnimation, at: now)
+                retire(old, fromPosition: from, toPosition: from, velocity: velocity, scale: 1,
+                       animation: motionAnimation, fullFade: true, at: now)
                 batchExiting.append(old)
             }
             nextActive = buildLayers(for: config, layout: layout)
             for layer in nextActive {
                 clipLayer.addSublayer(layer)
-                enter(layer, fromPosition: layer.position, fromScale: 1, animation: motionAnimation, at: now)
+                enter(layer, fromPosition: layer.position, fromScale: 1, animation: motionAnimation, fullFade: true, at: now)
             }
         case .rollUp:
             let rollTravel = max(bounds.height, travel)
@@ -757,6 +807,27 @@ final class RollingTextNSView: NSView {
         CATransaction.commit()
     }
 
+    /// Shifts already-exiting layers into the resized coordinate space without disturbing their
+    /// running vertical roll, scale, or opacity animations.
+    private func rebaseExitingLayers(by shiftX: CGFloat) {
+        for layer in exitingLayers {
+            let id = ObjectIdentifier(layer)
+            layer.position = CGPoint(x: layer.position.x + shiftX, y: layer.position.y)
+            if var track = positionTracks[id], let xTrack = track.x {
+                let shifted = xTrack.shifted(by: shiftX)
+                track.x = shifted
+                positionTracks[id] = track
+                if let existing = layer.animation(forKey: "position.x") as? CABasicAnimation,
+                   let copy = existing.copy() as? CABasicAnimation {
+                    if let from = copy.fromValue as? CGFloat { copy.fromValue = from + shiftX }
+                    if let to = copy.toValue as? CGFloat { copy.toValue = to + shiftX }
+                    copy.beginTime = layer.convertTime(shifted.startTime, from: nil)
+                    layer.add(copy, forKey: "position.x")
+                }
+            }
+        }
+    }
+
     private func livePositionAndVelocity(of layer: CALayer, at now: CFTimeInterval) -> (CGPoint, CGVector) {
         let track = positionTracks[ObjectIdentifier(layer)]
         let vx = track?.x?.velocity(at: now) ?? 0
@@ -770,7 +841,7 @@ final class RollingTextNSView: NSView {
     }
 
     private func retire(_ layer: CALayer, fromPosition: CGPoint, toPosition target: CGPoint, velocity: CGVector,
-                        scale: CGFloat, animation: WidgetAnimation, at now: CFTimeInterval) {
+                        scale: CGFloat, animation: WidgetAnimation, fullFade: Bool = false, at now: CFTimeInterval) {
         let presentation = layer.presentation() ?? layer
         let fromOpacity = presentation.opacity
         let fromScale = presentation.transform.m11
@@ -782,11 +853,13 @@ final class RollingTextNSView: NSView {
         if abs(fromScale - scale) > 0.005 {
             addScaleAnimation(to: layer, from: fromScale, to: scale, animation: animation)
         }
-        addOpacityAnimation(to: layer, from: fromOpacity, to: 0, duration: animation.duration * 0.85)
+        addOpacityAnimation(to: layer, from: fromOpacity, to: 0,
+                            duration: fullFade ? animation.duration : animation.duration * 0.85,
+                            timingFunction: fullFade ? animation.timingFunction : CAMediaTimingFunction(name: .easeOut))
     }
 
     private func enter(_ layer: CALayer, fromPosition start: CGPoint, fromScale: CGFloat, animation: WidgetAnimation,
-                       at now: CFTimeInterval) {
+                       fullFade: Bool = false, at now: CFTimeInterval) {
         let target = layer.position
         layer.opacity = 1
         layer.transform = CATransform3DIdentity
@@ -794,7 +867,9 @@ final class RollingTextNSView: NSView {
         if abs(fromScale - 1) > 0.005 {
             addScaleAnimation(to: layer, from: fromScale, to: 1, animation: animation)
         }
-        addOpacityAnimation(to: layer, from: 0, to: 1, duration: animation.duration * 0.85)
+        addOpacityAnimation(to: layer, from: 0, to: 1,
+                            duration: fullFade ? animation.duration : animation.duration * 0.85,
+                            timingFunction: fullFade ? animation.timingFunction : CAMediaTimingFunction(name: .easeOut))
     }
 
     private func addPositionAnimation(to layer: CALayer, from: CGPoint, to: CGPoint, velocity: CGVector,
@@ -817,16 +892,20 @@ final class RollingTextNSView: NSView {
         anim.fromValue = from
         anim.toValue = to
         if let spring = anim as? CASpringAnimation {
-            spring.initialVelocity = SpringAxisMotion.normalizedInitialVelocity(pixelVelocity: pixelVelocity, from: from, to: to)
+            let clamped = SpringAxisMotion.normalizedInitialVelocity(pixelVelocity: pixelVelocity, from: from, to: to)
+            spring.initialVelocity = clamped
             spring.duration = spring.settlingDuration
             layer.add(spring, forKey: keyPath)
-            return SpringAxisMotion(from: from, to: to, initialVelocity: pixelVelocity, startTime: now,
-                                    mass: spring.mass, stiffness: spring.stiffness, damping: spring.damping,
-                                    duration: spring.duration, isSpring: true)
+            // Store the effective velocity Core Animation actually received after clamping.
+            let effectiveVelocity = clamped * (to - from)
+            return SpringAxisMotion(from: from, to: to, initialVelocity: effectiveVelocity, startTime: now,
+                                    duration: spring.duration,
+                                    curve: .spring(mass: spring.mass, stiffness: spring.stiffness, damping: spring.damping))
         }
         layer.add(anim, forKey: keyPath)
-        return SpringAxisMotion(from: from, to: to, initialVelocity: pixelVelocity, startTime: now,
-                                mass: 1, stiffness: 0, damping: 0, duration: anim.duration, isSpring: false)
+        let bezier = SpringAxisMotion.bezierControlPoints(from: anim.timingFunction ?? animation.timingFunction)
+        return SpringAxisMotion(from: from, to: to, initialVelocity: 0, startTime: now,
+                                duration: anim.duration, curve: bezier)
     }
 
     private func addScaleAnimation(to layer: CALayer, from: CGFloat, to: CGFloat, animation: WidgetAnimation) {
@@ -836,12 +915,13 @@ final class RollingTextNSView: NSView {
         layer.add(anim, forKey: "scale")
     }
 
-    private func addOpacityAnimation(to layer: CALayer, from: Float, to: Float, duration: Double) {
+    private func addOpacityAnimation(to layer: CALayer, from: Float, to: Float, duration: Double,
+                                     timingFunction: CAMediaTimingFunction = CAMediaTimingFunction(name: .easeOut)) {
         let anim = CABasicAnimation(keyPath: "opacity")
         anim.fromValue = from
         anim.toValue = to
         anim.duration = max(duration, 0.05)
-        anim.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        anim.timingFunction = timingFunction
         layer.add(anim, forKey: "opacity")
     }
 
@@ -867,27 +947,38 @@ final class RollingTextNSView: NSView {
     }
 }
 
-/// Analytical 1D spring/linear motion state used to preserve presentation velocity across mid-flight
-/// Core Animation interruptions.
+/// Analytical 1D spring or cubic-Bezier motion state used to preserve presentation velocity across
+/// mid-flight Core Animation interruptions.
 struct SpringAxisMotion: Equatable, Sendable {
+    enum Curve: Equatable, Sendable {
+        case spring(mass: CGFloat, stiffness: CGFloat, damping: CGFloat)
+        case bezier(c1x: CGFloat, c1y: CGFloat, c2x: CGFloat, c2y: CGFloat)
+    }
+
     let from: CGFloat
     let to: CGFloat
     let initialVelocity: CGFloat
     let startTime: CFTimeInterval
-    let mass: CGFloat
-    let stiffness: CGFloat
-    let damping: CGFloat
     let duration: CFTimeInterval
-    let isSpring: Bool
+    let curve: Curve
+
+    func shifted(by delta: CGFloat) -> SpringAxisMotion {
+        SpringAxisMotion(from: from + delta, to: to + delta, initialVelocity: initialVelocity,
+                         startTime: startTime, duration: duration, curve: curve)
+    }
 
     func position(at time: CFTimeInterval) -> CGFloat {
         let t = time - startTime
         guard t > 0 else { return from }
         guard t < duration else { return to }
-        guard isSpring else {
-            return from + (to - from) * CGFloat(t / max(duration, 1e-6))
+        switch curve {
+        case let .spring(mass, stiffness, damping):
+            return to + springOffset(at: t, mass: mass, stiffness: stiffness, damping: damping)
+        case let .bezier(c1x, c1y, c2x, c2y):
+            let p = CGFloat(t / max(duration, 1e-6))
+            let u = solveBezierParameter(x: p, c1x: c1x, c2x: c2x)
+            return from + (to - from) * cubicBezier(u, p1: c1y, p2: c2y)
         }
-        return to + offset(at: t)
     }
 
     func velocity(at time: CFTimeInterval) -> CGFloat {
@@ -895,36 +986,44 @@ struct SpringAxisMotion: Equatable, Sendable {
         guard t >= 0, t < duration else { return 0 }
         let x0 = from - to
         guard abs(x0) > 1e-4 || abs(initialVelocity) > 1e-4 else { return 0 }
-        guard isSpring else {
-            return duration > 0 ? (to - from) / duration : 0
-        }
-        let m = max(mass, 1e-4)
-        let k = max(stiffness, 1e-4)
-        let c = max(damping, 0)
-        let w0 = sqrt(k / m)
-        let zeta = c / (2 * sqrt(k * m))
-        let v0 = initialVelocity
-        if abs(zeta - 1) < 1e-4 {
-            let a = x0
-            let b = v0 + w0 * x0
-            return (b - w0 * (a + b * t)) * exp(-w0 * t)
-        } else if zeta < 1 {
-            let wd = w0 * sqrt(1 - zeta * zeta)
-            let a = x0
-            let b = (v0 + zeta * w0 * x0) / wd
-            let decay = exp(-zeta * w0 * t)
-            return decay * ((b * wd - zeta * w0 * a) * cos(wd * t) - (a * wd + zeta * w0 * b) * sin(wd * t))
-        } else {
-            let root = sqrt(zeta * zeta - 1)
-            let r1 = -w0 * (zeta - root)
-            let r2 = -w0 * (zeta + root)
-            let c1 = (v0 - r2 * x0) / (r1 - r2)
-            let c2 = x0 - c1
-            return c1 * r1 * exp(r1 * t) + c2 * r2 * exp(r2 * t)
+        switch curve {
+        case let .spring(mass, stiffness, damping):
+            let m = max(mass, 1e-4)
+            let k = max(stiffness, 1e-4)
+            let c = max(damping, 0)
+            let w0 = sqrt(k / m)
+            let zeta = c / (2 * sqrt(k * m))
+            let v0 = initialVelocity
+            if abs(zeta - 1) < 1e-4 {
+                let a = x0
+                let b = v0 + w0 * x0
+                return (b - w0 * (a + b * t)) * exp(-w0 * t)
+            } else if zeta < 1 {
+                let wd = w0 * sqrt(1 - zeta * zeta)
+                let a = x0
+                let b = (v0 + zeta * w0 * x0) / wd
+                let decay = exp(-zeta * w0 * t)
+                return decay * ((b * wd - zeta * w0 * a) * cos(wd * t) - (a * wd + zeta * w0 * b) * sin(wd * t))
+            } else {
+                let root = sqrt(zeta * zeta - 1)
+                let r1 = -w0 * (zeta - root)
+                let r2 = -w0 * (zeta + root)
+                let c1 = (v0 - r2 * x0) / (r1 - r2)
+                let c2 = x0 - c1
+                return c1 * r1 * exp(r1 * t) + c2 * r2 * exp(r2 * t)
+            }
+        case let .bezier(c1x, c1y, c2x, c2y):
+            guard duration > 0 else { return 0 }
+            let p = CGFloat(t / duration)
+            let u = solveBezierParameter(x: p, c1x: c1x, c2x: c2x)
+            let dx = cubicBezierDerivative(u, p1: c1x, p2: c2x)
+            let dy = cubicBezierDerivative(u, p1: c1y, p2: c2y)
+            guard abs(dx) > 1e-5 else { return (to - from) / duration }
+            return (to - from) * (dy / dx) / duration
         }
     }
 
-    private func offset(at t: CFTimeInterval) -> CGFloat {
+    private func springOffset(at t: CFTimeInterval, mass: CGFloat, stiffness: CGFloat, damping: CGFloat) -> CGFloat {
         let x0 = from - to
         let m = max(mass, 1e-4)
         let k = max(stiffness, 1e-4)
@@ -949,6 +1048,36 @@ struct SpringAxisMotion: Equatable, Sendable {
             let c2 = x0 - c1
             return c1 * exp(r1 * t) + c2 * exp(r2 * t)
         }
+    }
+
+    static func bezierControlPoints(from timingFunction: CAMediaTimingFunction) -> Curve {
+        var c1 = [Float](repeating: 0, count: 2)
+        var c2 = [Float](repeating: 0, count: 2)
+        timingFunction.getControlPoint(at: 1, values: &c1)
+        timingFunction.getControlPoint(at: 2, values: &c2)
+        return .bezier(c1x: CGFloat(c1[0]), c1y: CGFloat(c1[1]), c2x: CGFloat(c2[0]), c2y: CGFloat(c2[1]))
+    }
+
+    private func cubicBezier(_ u: CGFloat, p1: CGFloat, p2: CGFloat) -> CGFloat {
+        let inv = 1 - u
+        return 3 * inv * inv * u * p1 + 3 * inv * u * u * p2 + u * u * u
+    }
+
+    private func cubicBezierDerivative(_ u: CGFloat, p1: CGFloat, p2: CGFloat) -> CGFloat {
+        let inv = 1 - u
+        return 3 * inv * inv * p1 + 6 * inv * u * (p2 - p1) + 3 * u * u * (1 - p2)
+    }
+
+    private func solveBezierParameter(x: CGFloat, c1x: CGFloat, c2x: CGFloat) -> CGFloat {
+        var u = x
+        for _ in 0..<6 {
+            let error = cubicBezier(u, p1: c1x, p2: c2x) - x
+            if abs(error) < 1e-5 { break }
+            let slope = cubicBezierDerivative(u, p1: c1x, p2: c2x)
+            guard abs(slope) > 1e-5 else { break }
+            u = min(max(u - error / slope, 0), 1)
+        }
+        return u
     }
 
     /// Core Animation `CASpringAnimation.initialVelocity` (distance units per second) for retargeting

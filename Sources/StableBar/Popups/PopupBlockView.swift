@@ -395,9 +395,10 @@ struct PopupBlockView: View {
             }
         case let .field(name):
             ResolvedBlockMotion(motion: context.motion, block: block) { transition, animation in
+                let value = fields[name] ?? "—"
                 if block.scrollSpeed == nil, block.maxHeight == nil, !block.wraps, !block.markdown, !block.shimmer,
-                   transition != .none {
-                    RollingText(text: fields[name] ?? "—",
+                   transition != .none, !value.contains(where: \.isNewline) {
+                    RollingText(text: value,
                                 fontSpec: RollingFontSpec(style: style.text, monospacedDigits: block.monospacedDigits),
                                 foreground: foreground, alignment: alignment,
                                 transition: transition, animation: animation)
