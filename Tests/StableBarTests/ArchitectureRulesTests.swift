@@ -446,7 +446,7 @@ private func repeatingTimersWithoutTolerance(_ code: String) throws -> [Int] {
 /// closure passed to `BlockingWork.run`, which runs them on a thread of their own.
 private func blockingCallsOutsideBlockingWork(_ code: String) throws -> Int {
     let call = try Regex(#"\b(AXUIElementCopyAttributeValues?|AXUIElementCopyMultipleAttributeValues|AXUIElementCopyAttributeNames|AXUIElementCopyElementAtPosition|AXUIElementGetAttributeValueCount|AXUIElementPerformAction|AXUIElementSetAttributeValue|CGWindowListCopyWindowInfo|CGWindowListCreateImage|CGWindowListCreateDescriptionFromArray|AudioObjectGetPropertyData(Size)?|SCDynamicStoreCopyValue)\s*\("#)
-    return matches(of: call, in: code, outside: try Regex(#"\bBlockingWork\.run\s*(\(\s*\))?\s*\z"#))
+    return matches(of: call, in: code, outside: try Regex(#"\bBlockingWork\.run\s*(\(\s*\)?)?\s*\z"#))
 }
 
 /// Accessibility, window-list, CoreAudio and SystemConfiguration calls wait for another process to answer, so on the
@@ -540,5 +540,6 @@ private func blockingCallsOutsideBlockingWork(_ code: String) throws -> Int {
             AXUIElementCopyAttributeValue(app, name, &value)
         }
         """) == 1)
+    #expect(try blocking("let v = try await BlockingWork.run({ AXUIElementCopyAttributeValue(app, name, &value) })") == 0)
     #expect(try blocking(#"let s = "AXUIElementCopyAttributeValue(""#) == 0)
 }
