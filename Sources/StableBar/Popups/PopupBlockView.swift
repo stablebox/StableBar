@@ -204,6 +204,7 @@ struct PopupBlockView: View {
         }
         if block.automaticallyFillsSlider(roles: context.roles) { drawn = current }
         let appearance = WidgetAppearance(drawn.text, defaults: WidgetStyle(spacing: stacksBlocks ? PopupConfiguration.blockSpacing : nil))
+        let foreground = current.text.foreground?.color ?? appearance.foreground
         let alignment: Alignment = switch block.alignment {
         case .leading: .leading
         case .center: .center
@@ -211,72 +212,72 @@ struct PopupBlockView: View {
         }
         let styled = Group {
             if handlesInteraction {
-                boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
+                boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
             } else if let command = block.onClickField.flatMap({ fields[$0] }) ?? block.onClick {
                 Button { context.runAction(.command(command), [:]) } label: {
-                    boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
+                    boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
                 }
                     .buttonStyle(PressButtonStyle(depth: 0.02))
                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             } else if let value = block.openField.flatMap({ fields[$0] }) ?? block.open {
                 Button { if let target = OpenTarget(value) { context.open(target) } } label: {
-                    boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
+                    boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
                 }
                     .buttonStyle(PressButtonStyle(depth: 0.02))
                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             } else if let pid = block.quitField.flatMap({ fields[$0] }).flatMap({ pid_t($0) }) {
                 Button { context.quit(pid) } label: {
-                    boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
+                    boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
                 }
                     .buttonStyle(PressButtonStyle(depth: 0.02))
                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             } else if let reference = block.openMenuBarItem {
                 Button { context.pressMenuBarItem(reference) } label: {
-                    boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
+                    boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
                 }
                     .buttonStyle(PressButtonStyle(depth: 0.02))
                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             } else if let id = block.selectInputSourceField.flatMap({ fields[$0] }) {
                 Button { context.selectInputSource(id) } label: {
-                    boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
+                    boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
                 }
                     .buttonStyle(PressButtonStyle(depth: 0.02))
                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             } else if let id = block.selectOutputDeviceField.flatMap({ fields[$0] }) {
                 Button { context.selectAudioDevice(id, false) } label: {
-                    boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
+                    boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
                 }
                     .buttonStyle(PressButtonStyle(depth: 0.02))
                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             } else if let id = block.selectInputDeviceField.flatMap({ fields[$0] }) {
                 Button { context.selectAudioDevice(id, true) } label: {
-                    boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
+                    boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
                 }
                     .buttonStyle(PressButtonStyle(depth: 0.02))
                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             } else if let command = block.nowPlayingCommand {
                 Button { context.runAction(.nowPlaying(command), [:]) } label: {
-                    boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
+                    boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
                 }
                     .buttonStyle(PressButtonStyle(depth: 0.02))
                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             } else if let view = block.view {
                 Button { context.openView(view) } label: {
-                    boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
+                    boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
                 }
                     .buttonStyle(PressButtonStyle(depth: 0.02))
                     .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             } else if block.keepsLineHeight {
                 boxed(ZStack {
                     Text(" ").hidden()
-                    content(drawn, appearance: appearance)
+                    content(drawn, appearance: appearance, foreground: foreground, alignment: alignment)
                 }, box: box, alignment: alignment)
             } else {
-                boxed(content(drawn, appearance: appearance), box: box, alignment: alignment)
+                boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
             }
         }
             .font(appearance.font)
-            .foregroundStyle(current.text.foreground?.color ?? appearance.foreground)
+            .foregroundStyle(foreground)
             .tint(appearance.accent)
             .styledSymbolVariant(current.text.symbolVariant)
             .background(box.background?.shapeStyle ?? AnyShapeStyle(Color.clear), in: RoundedRectangle(cornerRadius: appearance.cornerRadius))
@@ -361,7 +362,7 @@ struct PopupBlockView: View {
     }
 
     @ViewBuilder
-    private func content(_ style: BlockStyle, appearance: WidgetAppearance) -> some View {
+    private func content(_ style: BlockStyle, appearance: WidgetAppearance, foreground: Color, alignment: Alignment) -> some View {
         switch block.content {
         case let .row(children):
             HStack(spacing: appearance.spacing) {
@@ -394,26 +395,34 @@ struct PopupBlockView: View {
             }
         case let .field(name):
             ResolvedBlockMotion(motion: context.motion, block: block) { transition, animation in
-                Group {
-                    if let speed = block.scrollSpeed {
-                        ScrollingText(text: fields[name] ?? "", font: appearance.font, fontSize: style.text.fontSize ?? 13, speed: speed)
-                    } else if let maxHeight = block.maxHeight {
-                        ScrollView {
-                            wrappingText(fields[name] ?? "—").textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                if block.scrollSpeed == nil, block.maxHeight == nil, !block.wraps, !block.markdown, !block.shimmer,
+                   transition != .none {
+                    RollingText(text: fields[name] ?? "—",
+                                fontSpec: RollingFontSpec(style: style.text, monospacedDigits: block.monospacedDigits),
+                                foreground: foreground, alignment: alignment,
+                                transition: transition, animation: animation)
+                } else {
+                    Group {
+                        if let speed = block.scrollSpeed {
+                            ScrollingText(text: fields[name] ?? "", font: appearance.font, fontSize: style.text.fontSize ?? 13, speed: speed)
+                        } else if let maxHeight = block.maxHeight {
+                            ScrollView {
+                                wrappingText(fields[name] ?? "—").textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            .modifier(FollowsGrowth())
+                            .frame(maxHeight: fillsHeight ? .infinity : maxHeight)
+                            .fixedSize(horizontal: false, vertical: !fillsHeight)
+                        } else if block.wraps {
+                            wrappingText(fields[name] ?? "—").textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        } else if block.monospacedDigits {
+                            fieldText(fields[name] ?? "—").lineLimit(1).monospacedDigit()
+                        } else {
+                            fieldText(fields[name] ?? "—").lineLimit(1)
                         }
-                        .modifier(FollowsGrowth())
-                        .frame(maxHeight: fillsHeight ? .infinity : maxHeight)
-                        .fixedSize(horizontal: false, vertical: !fillsHeight)
-                    } else if block.wraps {
-                        wrappingText(fields[name] ?? "—").textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    } else if block.monospacedDigits {
-                        fieldText(fields[name] ?? "—").lineLimit(1).monospacedDigit()
-                    } else {
-                        fieldText(fields[name] ?? "—").lineLimit(1)
                     }
+                    .modifier(Shimmer(active: block.shimmer))
+                    .modifier(TransitioningContent(value: fields[name] ?? "", transition: transition, animation: animation))
                 }
-                .modifier(Shimmer(active: block.shimmer))
-                .modifier(TransitioningContent(value: fields[name] ?? "", transition: transition, animation: animation))
             }
         case let .graph(height, source, lineWidth):
             LiveSparkline(script: context.liveScript, source: source,

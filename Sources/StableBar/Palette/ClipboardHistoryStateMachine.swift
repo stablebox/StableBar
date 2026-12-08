@@ -61,8 +61,9 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
     enum Event: Equatable {
         case configure(ClipboardHistoryConfiguration)
         case changed(Copy)
-        /// macOS lets StableBar read again while the clipboard holds the copy it couldn't read, which has these types.
-        case allowed([String])
+        /// macOS lets StableBar read again while the clipboard holds the copy it couldn't read, which has these types;
+        /// nil when StableBar's own copy has replaced it since.
+        case allowed([String]?)
         /// The text of the copy last reported, once read; nil when the clipboard holds none.
         case read(String?, at: Date)
         /// The image `readImage` asked for; nil when it can't be read.
@@ -160,8 +161,9 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
             return [.read]
         case let .allowed(types):
             guard mode == .needsAccess else { return [] }
-            guard var copy = waiting else {
+            guard var copy = waiting, let types else {
                 mode = .watching
+                waiting = nil
                 return []
             }
             copy.types = types

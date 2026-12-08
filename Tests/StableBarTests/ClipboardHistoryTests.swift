@@ -105,6 +105,15 @@ private func copy(_ text: String?, _ copy: History.Copy = .init(app: "com.apple.
     #expect(history.handle(.allowed(["public.utf8-plain-text"])).isEmpty && history.mode == .watching)
 }
 
+@Test func aCopyOfStableBarsOwnReplacesTheOneThatWaitedForAccess() {
+    var history = watching()
+    _ = history.handle(.changed(.init(app: "com.apple.Notes", appName: "Notes", access: .asks)))
+    // StableBar put a palette answer on the clipboard since, so there's nothing of Notes' left to read.
+    #expect(history.handle(.allowed(nil)).isEmpty)
+    #expect(history.mode == .watching && history.entries.isEmpty)
+    #expect(history.handle(.allowed(["public.utf8-plain-text"])).isEmpty)
+}
+
 @Test func choosingACopyPastesItAndMovesItToTheTop() {
     var history = watching()
     copy("one", into: &history)

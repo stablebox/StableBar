@@ -1,0 +1,17 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": "../Resources/config.json",
+  "appearances": ["dark"],
+  "draw": "palette",
+  "palette": {
+    "query": "#ff8800 in oklch",
+    "commands": [
+      {"title": "Show Command Palette", "path": ["View"], "subtitle": "Code", "shortcut": "⇧⌘P"},
+      {"title": "Delete Line", "path": ["Edit"], "subtitle": "Code", "shortcut": "⇧⌘K"},
+      {"title": "Open Keyboard Shortcuts", "path": ["Code", "Settings"], "subtitle": "Code"},
+      {"title": "Push", "path": ["Source Control"], "subtitle": "Code", "shortcut": "⇧⌘K", "enabled": false},
+      {"title": "Kill Terminal", "path": ["Terminal"], "subtitle": "Code"},
+      {"title": "Calculator", "kind": "app", "symbol": "plus.forwardslash.minus"}
+    ]
+  }
+}

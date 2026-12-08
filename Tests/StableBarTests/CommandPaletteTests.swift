@@ -172,6 +172,25 @@ private let sample = [
     #expect(PaletteSources.numbered(["a", "a#2", "a"]) == ["a", "a#2", "a#3"])
 }
 
+@Test func anAppWithOneWindowListsItOnItsOwnRowOnly() {
+    let windows = [(id: 1, app: "com.spotify.client"), (id: 2, app: "com.apple.Safari"), (id: 3, app: "com.apple.Safari"),
+                   (id: 4, app: "org.closed.app")]
+    #expect(PaletteSources.soleWindows(windows, running: ["com.spotify.client", "com.apple.Safari"]) == ["com.spotify.client": 1])
+}
+
+@Test func aWindowOnEverySpaceStillCountsAsTheAppsOnlyWindow() {
+    let windows = [(id: 1, app: "com.apple.Notes"), (id: 1, app: "com.apple.Notes"), (id: 2, app: "com.apple.Safari")]
+    #expect(PaletteSources.soleWindows(windows, running: ["com.apple.Notes", "com.apple.Safari"])
+        == ["com.apple.Notes": 1, "com.apple.Safari": 2])
+}
+
+@Test func choosingADockedAppBringsItForwardOrTucksItWhenItsAlreadyActive() {
+    #expect(PaletteSources.dockedAppChoice(isOut: false, isActive: false) == .reveal)
+    #expect(PaletteSources.dockedAppChoice(isOut: false, isActive: true) == .reveal)
+    #expect(PaletteSources.dockedAppChoice(isOut: true, isActive: false) == .bringForward)
+    #expect(PaletteSources.dockedAppChoice(isOut: true, isActive: true) == .tuck)
+}
+
 @Test func aLateSourceThatPushesTheSelectionOutLeavesNothingSelected() {
     var palette = CommandPaletteStateMachine(recents: ["quit", "dark"], limit: 2)
     _ = palette.handle(.open(.everything))

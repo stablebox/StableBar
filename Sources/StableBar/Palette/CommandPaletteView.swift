@@ -5,6 +5,9 @@ import SwiftUI
 /// magnetic row scrubbing, specular rim lighting, wall-impact glow and a tactile mechanical keycap legend.
 struct CommandPaletteView: View {
     let palette: CommandPalette
+    var focusOnAppear = true
+    /// Leaves room around the card for its lift, tilt and wall squash; a still drawn offscreen draws the card alone.
+    var insetsForMotion = true
     @FocusState private var focused: Bool
     /// Drawn from each app's large artwork, since some apps ship broken small images.
     @State private var icons = WorkspaceAppIcons()
@@ -72,10 +75,11 @@ struct CommandPaletteView: View {
                 motion.hoverLight(normalizedX: nil)
             }
         }
-        .padding(.top, PaletteCardLayout.topInset)
-        .padding(.horizontal, PaletteCardLayout.horizontalInset)
-        .frame(width: PaletteCardLayout.panelSize.width, height: PaletteCardLayout.panelSize.height, alignment: .top)
-        .onAppear { focused = true }
+        .padding(.top, insetsForMotion ? PaletteCardLayout.topInset : 0)
+        .padding(.horizontal, insetsForMotion ? PaletteCardLayout.horizontalInset : 0)
+        .frame(width: insetsForMotion ? PaletteCardLayout.panelSize.width : PaletteCardLayout.width,
+               height: insetsForMotion ? PaletteCardLayout.panelSize.height : PaletteCardLayout.maxHeight, alignment: .top)
+        .onAppear { if focusOnAppear { focused = true } }
         .onChange(of: machine.mode) { _, mode in
             if mode == .open {
                 focused = true
@@ -340,7 +344,13 @@ struct CommandPaletteView: View {
 
         return HStack(spacing: 11) {
             ZStack {
-                if let id = command.clipboardImage, let image = ClipboardHistory.shared.thumbnail(id, size: 24 * displayScale) {
+                if let swatch = command.answer?.swatch {
+                    Self.checkerboard
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color(.sRGB, red: swatch.red, green: swatch.green, blue: swatch.blue, opacity: swatch.alpha))
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).pixelBorder(Color.primary.opacity(0.2))
+                } else if let id = command.clipboardImage, let image = ClipboardHistory.shared.thumbnail(id, size: 24 * displayScale) {
                     Image(nsImage: image).resizable().interpolation(.high).scaledToFill()
                         .frame(width: 24, height: 24)
                         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
@@ -359,8 +369,18 @@ struct CommandPaletteView: View {
             .scaleEffect(iconScale)
             .animation(reduceMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.14), value: selected)
             VStack(alignment: .leading, spacing: 1.5) {
-                Text(highlighted(command.title, result.titleMatches))
-                    .lineLimit(1)
+                Group {
+                    if command.answer != nil {
+                        Text(command.title)
+                            .font(.system(size: 15, weight: .semibold))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .truncationMode(.middle)
+                    } else {
+                        Text(highlighted(command.title, result.titleMatches))
+                    }
+                }
+                .lineLimit(1)
                 if let detail {
                     Text(detail)
                         .font(.system(size: 11))
@@ -421,11 +441,17 @@ struct CommandPaletteView: View {
         return HStack(spacing: 12) {
             keycapHint("↑↓", "Move", pressed: motion.keyNav.value, travel: travel)
             keycapHint("↵", actionLabel, pressed: motion.keyReturn.value, travel: travel)
+            if selectedCommand?.answer != nil {
+                keycapHint("⌘↵", "Paste", pressed: motion.keyReturn.value, travel: travel)
+                    .transition(.opacity)
+            }
             keycapHint("Esc", "Close", pressed: motion.keyEscape.value, travel: travel)
             Spacer()
-            if !results.isEmpty {
-                Text(scope == .clipboard ? "\(results.count) \(results.count == 1 ? "item" : "items")"
-                     : "\(results.count) \(results.count == 1 ? "command" : "commands")")
+            // An answer isn't one of the commands counted.
+            let count = results.count { $0.command.answer == nil }
+            if count > 0 {
+                Text(scope == .clipboard ? "\(count) \(count == 1 ? "item" : "items")"
+                     : "\(count) \(count == 1 ? "command" : "commands")")
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
                     .monospacedDigit()
@@ -447,6 +473,18 @@ struct CommandPaletteView: View {
         }
         .contentShape(Rectangle())
         .onHover { footerHovered = $0 }
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.16), value: selectedCommand?.answer != nil)
+    }
+
+    /// Shows through a color that isn't opaque.
+    private static let checkerboard = Canvas { context, size in
+        let side: CGFloat = 4
+        for row in 0..<Int((size.height / side).rounded(.up)) {
+            for column in 0..<Int((size.width / side).rounded(.up)) where (row + column).isMultiple(of: 2) {
+                context.fill(Path(CGRect(x: CGFloat(column) * side, y: CGFloat(row) * side, width: side, height: side)),
+                             with: .color(.gray.opacity(0.35)))
+            }
+        }
     }
 
     private func keycapHint(_ key: String, _ label: String, pressed: Double, travel: Double) -> some View {
@@ -481,6 +519,7 @@ struct CommandPaletteView: View {
         case .reflex: "Autopilot"
         case .stableBar: "StableBar"
         case .clipboard: "Paste"
+        case .answer: "Copy"
         }
     }
 

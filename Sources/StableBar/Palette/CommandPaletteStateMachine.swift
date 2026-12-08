@@ -4,7 +4,8 @@ import Foundation
 /// what's typed, the commands its sources found, which result is selected and the commands run lately. A command chosen
 /// runs once the panel is gone and a moment has passed, so the app in front has the keyboard back; opening the palette
 /// again before then drops it. Its owner, `CommandPalette`, shows and hides the panel, gathers the commands, says when
-/// the panel is gone and runs the command.
+/// the panel is gone and runs the command. Searching everything, a query that is a sum, a conversion, a number in another
+/// base or a color lists its answer first, which Return copies and ⌘Return pastes.
 struct CommandPaletteStateMachine: StateMachine, Equatable {
     enum Mode: Equatable, Sendable {
         /// Turned off in the configuration: nothing opens it.
@@ -37,6 +38,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case select(Int)
         /// Runs the selected command, as Return does.
         case submit
+        /// Pastes the selected answer into the app in front, as ⌘Return does, or runs the selected command.
+        case submitPasting
         /// Runs the command with this id, as a click on its row does.
         case choose(String)
         case configure(limit: Int, enabled: Bool)
@@ -51,6 +54,10 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case loadCommands
         case startLaunchDelay
         case run(PaletteCommand)
+        /// Puts the answer on the clipboard.
+        case copy(PaletteAnswer)
+        /// Puts the answer on the clipboard and pastes it into the app in front.
+        case paste(PaletteAnswer)
     }
 
     /// The most commands the palette remembers as run lately.
@@ -67,6 +74,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     /// Command ids, the latest first.
     private(set) var recents: [String]
     private(set) var limit: Int
+    /// The number of the answer last copied or pasted, which `ans` stands for; kept only while StableBar runs.
+    private(set) var lastAnswer: Double?
 
     init(recents: [String] = [], limit: Int = 50, enabled: Bool = true) {
         mode = enabled ? .closed : .off
@@ -131,6 +140,9 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case .submit:
             guard mode == .open, let selected else { return [] }
             return run(selected)
+        case .submitPasting:
+            guard mode == .open, let selected else { return [] }
+            return run(selected, pasting: true)
         case let .choose(id):
             guard mode == .open, let command = results.first(where: { $0.command.id == id })?.command else { return [] }
             return run(command)
@@ -153,6 +165,10 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case .launchDelayEnded:
             guard case let .launching(command) = mode else { return [] }
             mode = .closed
+            if let answer = command.answer {
+                if let number = answer.number { lastAnswer = number }
+                return [.paste(answer)]
+            }
             if scope == .everything {
                 recents = Array(([command.id] + recents.filter { $0 != command.id }).prefix(Self.recentLimit))
             }
@@ -161,13 +177,22 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     }
 
     private mutating func rank() {
-        results = scope == .clipboard
-            ? PaletteRanking.filter(commands, query: query, limit: limit)
-            : PaletteRanking.rank(commands, query: query, recents: recents, limit: limit)
+        guard scope == .everything else {
+            results = PaletteRanking.filter(commands, query: query, limit: limit)
+            return
+        }
+        let ranked = PaletteRanking.rank(commands, query: query, recents: recents, limit: limit)
+        let answer = PaletteAnswers.evaluate(query, ans: lastAnswer)
+        results = Array(((answer.map { [RankedPaletteCommand(command: $0.command, score: .max, titleMatches: [])] } ?? []) + ranked).prefix(limit))
     }
 
-    private mutating func run(_ command: PaletteCommand) -> [Effect] {
+    /// Runs `command`, or copies an answer, or pastes it once the panel is gone and the app in front has the keyboard.
+    private mutating func run(_ command: PaletteCommand, pasting: Bool = false) -> [Effect] {
         guard command.isEnabled else { return [] }
+        if let answer = command.answer, !pasting {
+            if let number = answer.number { lastAnswer = number }
+            return close() + [.copy(answer)]
+        }
         let effects = close()
         mode = .closing(command)
         return effects

@@ -318,3 +318,18 @@ func sceneRejectsEmptyOrRepeatedAppearances(appearances: String) throws {
     #expect(!move.isInApplications)
     #expect(move.canMoveFromSettings(setupIsOpen: false))
 }
+
+@Test func aPaletteSceneGivesItsQueryAndCommands() throws {
+    let file = try scene(#"""
+        {"configuration": {}, "draw": "palette",
+         "palette": {"query": "6 * 7", "commands": [{"title": "Export…", "path": ["File"], "shortcut": "⇧⌘E"}, {"title": "Night", "kind": "toggle", "enabled": false}]}}
+        """#)
+    #expect(file.palette?.query == "6 * 7")
+    #expect(file.palette?.commands.map(\.kind) == [.menu, .toggle])
+    #expect(file.palette?.commands.last?.enabled == false)
+    #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "bar", "palette": {"query": "1 + 1"}}"#) }
+    #expect(throws: (any Error).self) {
+        try scene(#"{"configuration": {}, "draw": "palette", "palette": {"commands": [{"title": "42", "kind": "answer"}]}}"#)
+    }
+    #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "palette", "palette": {"commands": [{"name": "x"}]}}"#) }
+}

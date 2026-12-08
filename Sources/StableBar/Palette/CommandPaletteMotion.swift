@@ -472,6 +472,11 @@ final class PaletteMotion {
                         shadowRadius: shadowRadius, shadowY: shadowY, specularX: specularX)
     }
 
+    /// Puts the card at rest, fully shown in place, for a palette drawn offscreen without a panel.
+    func settleOpen() {
+        reveal.jump(1)
+    }
+
     func show(cardFrame: CGRect, visible: CGRect, fromBottom: Bool = false) {
         visibilityGeneration += 1
         isHiding = false

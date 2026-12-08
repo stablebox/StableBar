@@ -162,6 +162,16 @@ final class CommandPalette {
         publish(published, finished: !machine.isLoading)
     }
 
+    /// Lists `commands` searched for `query` without opening the panel or running anything, for a scene drawn offscreen.
+    func showSample(_ commands: [PaletteCommand], query: String) {
+        machine = CommandPaletteStateMachine()
+        _ = machine.handle(.open(.everything))
+        _ = machine.handle(.commandsLoaded(commands, finished: true))
+        _ = machine.handle(.queryChanged(query))
+        motion.settleOpen()
+        motion.selection.move(to: machine.selection, rowCount: machine.results.count, userDriven: false)
+    }
+
     func open(_ scope: CommandPaletteStateMachine.Scope = .everything) {
         let wasOpen = isOpen
         let previousScope = machine.scope
@@ -218,7 +228,10 @@ final class CommandPalette {
         motion.selection.move(to: machine.selection, rowCount: machine.results.count, userDriven: true)
     }
 
-    func submit() {
+    func submit() { submit(pasting: false) }
+    func submitPasting() { submit(pasting: true) }
+
+    private func submit(pasting: Bool) {
         guard isOpen else { return }
         guard let selected = machine.selected, selected.isEnabled else {
             motion.refuse()
@@ -226,7 +239,7 @@ final class CommandPalette {
         }
         pendingSnapshot = snapshot(chosenID: selected.id)
         motion.selection.triggerCommit()
-        perform(machine.handle(.submit))
+        perform(machine.handle(pasting ? .submitPasting : .submit))
     }
 
     func choose(_ id: String) {
@@ -251,6 +264,8 @@ final class CommandPalette {
             case .show: show()
             case .hide: hide()
             case .loadCommands: load()
+            case let .copy(answer): ClipboardHistory.shared.put(answer.value, pasting: false)
+            case let .paste(answer): ClipboardHistory.shared.put(answer.value, pasting: true)
             case let .run(command):
                 defaults.set(machine.recents, forKey: Self.recentsKey)
                 guard let action = actions[command.id] else { continue }
@@ -354,7 +369,7 @@ final class CommandPalette {
     private func handleKey(_ event: NSEvent) -> Bool {
         guard isOpen, event.window === panel else { return false }
         if (panel?.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
-        let control = event.modifierFlags.contains(.control)
+        let control = event.modifierFlags.contains(.control), command = event.modifierFlags.contains(.command)
         switch event.keyCode {
         case 125:
             motion.keyPulse(.nav)
@@ -362,6 +377,9 @@ final class CommandPalette {
         case 126:
             motion.keyPulse(.nav)
             move(-1)
+        case 36 where command, 76 where command:
+            motion.keyPulse(.submit)
+            submitPasting()
         case 36, 76:
             motion.keyPulse(.submit)
             submit()

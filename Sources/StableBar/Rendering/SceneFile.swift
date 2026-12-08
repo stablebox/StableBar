@@ -5,7 +5,8 @@ import Foundation
 /// runs nothing: commands, providers and window managers are replaced by the samples it gives.
 struct SceneFile: Decodable {
     enum Draw: String, Decodable, CaseIterable {
-        case bar, editBar, popup, settings, uninstall, update, setup, accessibilityGuide, share, shareLink, sharePost, shareDock, barLinkReview
+        case bar, editBar, popup, settings, uninstall, update, setup, accessibilityGuide, share, shareLink, sharePost, shareDock, barLinkReview,
+             palette
 
         /// Share My Bar, alone or with its bar link or Share card open, and the dock it shows while a post is open.
         static let shares: [Draw] = [.share, .shareLink, .sharePost, .shareDock]
@@ -76,6 +77,8 @@ struct SceneFile: Decodable {
     var dock: Dock?
     /// The Quick toggles' panel, as on a Mac with these settings.
     var quickToggles: QuickToggles?
+    /// What the command palette lists and what's typed in it, for `palette`.
+    var palette: Palette?
     var draw: Draw
     /// The widget whose popup or Settings page to draw, or whose popup the bar shows open.
     var widget: String?
@@ -124,7 +127,7 @@ struct SceneFile: Decodable {
     var height: Double?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, desktopShortcuts, activeApp, menu, mixer, dock, quickToggles, draw, widget, group, view, section, tab, package, uninstall,
+        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, desktopShortcuts, activeApp, menu, mixer, dock, quickToggles, palette, draw, widget, group, view, section, tab, package, uninstall,
              themeLink, barLink, untickedWidgets, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, shareScreen, sharePreset, macOSMajorVersion, appearances,
              accessibilityDisplay, wallpaper, width, height
     }
@@ -286,6 +289,22 @@ struct SceneFile: Decodable {
         }
     }
 
+    /// The command palette searching everything, with commands in place of its sources.
+    struct Palette: Equatable {
+        struct Command: Equatable {
+            var title: String
+            var kind = PaletteCommand.Kind.menu
+            var path: [String] = []
+            var subtitle: String?
+            var shortcut: String?
+            var symbol: String?
+            var enabled = true
+        }
+
+        var query = ""
+        var commands: [Command] = []
+    }
+
     /// An item of a sample menu, with the values Accessibility gives a menu item. An empty title is a separator.
     struct MenuItem: Equatable {
         var title: String
@@ -334,7 +353,11 @@ struct SceneFile: Decodable {
         mixer = try values.decodeIfPresent(Mixer.self, forKey: .mixer)
         dock = try values.decodeIfPresent(Dock.self, forKey: .dock)
         quickToggles = try values.decodeIfPresent(QuickToggles.self, forKey: .quickToggles)
+        palette = try values.decodeIfPresent(Palette.self, forKey: .palette)
         draw = try values.decode(Draw.self, forKey: .draw)
+        if palette != nil, draw != .palette {
+            throw DecodingError.dataCorruptedError(forKey: .palette, in: values, debugDescription: "palette belongs to a palette scene.")
+        }
         widget = try values.decodeIfPresent(String.self, forKey: .widget)
         group = try values.decodeIfPresent(String.self, forKey: .group)
         view = try values.decodeIfPresent(String.self, forKey: .view)
@@ -496,6 +519,39 @@ extension SceneFile.Setup: Decodable {
         inApplications = try values.decodeIfPresent(Bool.self, forKey: .inApplications) ?? true
         suggested = try values.decodeIfPresent([PackageIndex.Entry].self, forKey: .suggested) ?? []
         storeWidgets = try values.decodeIfPresent([PackageIndex.Entry].self, forKey: .storeWidgets)
+    }
+}
+
+extension SceneFile.Palette: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case query, commands }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        query = try values.decodeIfPresent(String.self, forKey: .query) ?? ""
+        commands = try values.decodeIfPresent([Command].self, forKey: .commands) ?? []
+    }
+}
+
+extension SceneFile.Palette.Command: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case title, kind, path, subtitle, shortcut, symbol, enabled }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        title = try values.decode(String.self, forKey: .title)
+        if let name = try values.decodeIfPresent(String.self, forKey: .kind) {
+            // An answer is worked out from the query, never given.
+            guard let kind = PaletteCommand.Kind(rawValue: name), kind != .answer else {
+                throw DecodingError.dataCorruptedError(forKey: .kind, in: values, debugDescription: "\(name) isn't a kind of command.")
+            }
+            self.kind = kind
+        }
+        path = try values.decodeIfPresent([String].self, forKey: .path) ?? []
+        subtitle = try values.decodeIfPresent(String.self, forKey: .subtitle)
+        shortcut = try values.decodeIfPresent(String.self, forKey: .shortcut)
+        symbol = try values.decodeIfPresent(String.self, forKey: .symbol)
+        enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
     }
 }
 

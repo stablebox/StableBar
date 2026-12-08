@@ -6,6 +6,8 @@ The command palette searches everything StableBar can do from the keyboard: the 
 
 The palette is off until you turn it on in **Settings → Labs → Command palette**, or with `"enabled": true`. Once it's on, open it with the shortcut you set, a modifier key pressed twice, **Command Palette…** in the menu-bar icon's menu, `StableBar --palette` from the [command line](command-line.md), or the contextual HUD's palette button. The palette takes the keyboard without bringing StableBar to the front, so the app you were in keeps its menus, and it closes before running a command, which goes to that app. Opened from StableBar's own windows, such as Settings, it lists the menus of the app you were in before, and a menu item chosen there brings that app to the front.
 
+Each app is listed once. With `dockedApps` on, a docked app is listed only as docked: choosing it slides it out, opening it first if it's closed, brings it to the front when it's out behind another app, and tucks it away when it's already in front. With both `apps` and `windows` on, an app with a single window is listed by its name, with the window's title and workspace beneath, and choosing it focuses that window; an app with several windows lists each of them too. Choosing an app unhides it and, like a click on its Dock icon, asks it to open a window when it has none. With [macOS Spaces](widgets.md#macos-spaces-workspaces), which can't focus a particular window, choosing an app always brings it forward this way.
+
 ```json
 { "commandPalette": { "enabled": true, "hotkey": "cmd+shift+space", "doublePress": "right cmd", "limit": 60,
                       "sources": ["menus", "menuBarItems", "windows", "apps", "dockedApps", "toggles", "audio", "popups", "reflexes", "stableBar"] } }
@@ -18,6 +20,17 @@ The palette is off until you turn it on in **Settings → Labs → Command palet
 - `limit` is the most results the palette lists, 5 to 500.
 
 Turn the palette on and set its shortcut, double press and limit in **Settings → Labs → Command palette**. Click the shortcut field and press the keys to record one; **Escape** stops recording and **Delete** removes the shortcut.
+
+### Answers
+
+Type a sum, a conversion, a number in another base or a color, and the palette works it out as you type, listing the answer above the commands. **Return** or a click copies it, and **⌘Return** pastes it into the app you were in, as the clipboard history does: that needs **Accessibility** access, and without it the answer is only copied. A number alone, such as `42`, stays a search.
+
+- **Math**: `+`, `-`, `*` or `×`, `/` or `÷`, `^` for powers, `%` for the remainder, parentheses, and `2(3 + 4)` or `2pi` for products. Numbers can have decimals, an exponent such as `1.5e3`, and `_` or spaces between groups of three digits, such as `1 000 000`. It knows `pi` or `π`, `e`, and `sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos` and `tan` in radians, `ln`, `log` in base 10 and `exp`. A percentage works as you'd say it: `15% of 240` is 36, and `240 + 15%` is 276. `ans` is the last answer you copied or pasted, kept until StableBar quits. Dividing by zero, or a result too large to show, gives no answer.
+- **Units**: an amount, a unit, then `in`, `to` or `->` and another unit of the same kind, such as `5 km in mi`, `72f to c`, `72 °F to °C`, `3 cups in ml`, `100 lb in kg`, `90 min in h`, `60 mph in km/h` or `2 GB in MiB`. It converts length, mass, temperature, volume (US cups, pints and gallons), speed, time and digital storage, with SI prefixes such as `MB` and binary ones such as `MiB`, and `bit` or `Mb` for bits. `m` is meters, or minutes beside another unit of time.
+- **Bases**: `0xff`, `0b1010` or `0o755` shows the number in decimal with its other bases below, and `255 in hex`, `bin`, `oct` or `dec` converts a whole number, up to 64 bits.
+- **Colors**: `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb(255, 136, 0)` or `hsl(32, 100%, 50%)` shows the color as a swatch with its hex, RGB, HSL and OKLCH notations; add `in hex`, `in rgb`, `in hsl` or `in oklch` to choose the one copied.
+
+Type a keyboard shortcut to find the command it runs: `⌘⇧K`, `cmd shift k`, `cmd+shift+k` or `opt+cmd+e`, in any order, lists the commands with that shortcut first, and so does a function key on its own, such as `f5`. `cmd enter` finds both ⌘↩ and ⌘⌤, keypad Enter. A modifier's or a key's name on its own, such as `command`, `shift` or `enter`, is still a search, so `enter` finds **Enter Full Screen**.
 
 ### Clipboard history
 
