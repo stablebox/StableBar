@@ -17,6 +17,7 @@ final class CommandPalette {
     static let recentsKey = "commandPaletteRecents"
 
     private(set) var machine: CommandPaletteStateMachine
+    let motion: PaletteMotion
     private(set) var hotkeyConflict: String?
     private(set) var clipboardHotkeyConflict: String?
     private(set) var clipboardDoublePressConflict: String?
@@ -25,7 +26,7 @@ final class CommandPalette {
     @ObservationIgnored private var actions: [String: @MainActor () -> Void] = [:]
     @ObservationIgnored private var sources: [String: @MainActor () -> [PaletteEntry]] = [:]
     @ObservationIgnored private var panel: CommandPalettePanel?
-    @ObservationIgnored private let panelMotion = PanelMotion()
+    @ObservationIgnored private var pendingSnapshot: PaletteDepartingSnapshot?
     @ObservationIgnored private var loading: Task<Void, Never>?
     /// The entries last listed, so the clipboard history's commands can change without reading the rest again.
     @ObservationIgnored private var published: [PaletteEntry] = []
@@ -44,8 +45,9 @@ final class CommandPalette {
     @ObservationIgnored private var activation: NSObjectProtocol?
     @ObservationIgnored private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, clock: SpringClock = .shared) {
         self.defaults = defaults
+        motion = PaletteMotion(clock: clock)
         machine = CommandPaletteStateMachine(recents: defaults.stringArray(forKey: Self.recentsKey) ?? [], enabled: false)
     }
 
@@ -158,13 +160,87 @@ final class CommandPalette {
         publish(published, finished: !machine.isLoading)
     }
 
-    func open(_ scope: CommandPaletteStateMachine.Scope = .everything) { perform(machine.handle(.open(scope))) }
-    func close() { perform(machine.handle(.close)) }
-    func toggle(_ scope: CommandPaletteStateMachine.Scope = .everything) { perform(machine.handle(.toggle(scope))) }
-    func setQuery(_ query: String) { perform(machine.handle(.queryChanged(query))) }
-    func move(_ rows: Int) { perform(machine.handle(.move(rows))) }
-    func submit() { perform(machine.handle(.submit)) }
-    func choose(_ id: String) { perform(machine.handle(.choose(id))) }
+    func open(_ scope: CommandPaletteStateMachine.Scope = .everything) {
+        let wasOpen = isOpen
+        let previousScope = machine.scope
+        perform(machine.handle(.open(scope)))
+        if wasOpen && isOpen && machine.scope != previousScope {
+            motion.flipScope(toClipboard: machine.scope == .clipboard)
+        }
+    }
+
+    func close() {
+        if isOpen { pendingSnapshot = snapshot(chosenID: nil) }
+        perform(machine.handle(.close))
+    }
+
+    func toggle(_ scope: CommandPaletteStateMachine.Scope = .everything) {
+        let wasOpen = isOpen
+        let previousScope = machine.scope
+        if wasOpen && scope == previousScope {
+            pendingSnapshot = snapshot(chosenID: nil)
+        }
+        perform(machine.handle(.toggle(scope)))
+        if wasOpen && isOpen && machine.scope != previousScope {
+            motion.flipScope(toClipboard: machine.scope == .clipboard)
+        }
+    }
+
+    func setQuery(_ query: String) {
+        guard isOpen, query != machine.query else { return }
+        perform(machine.handle(.queryChanged(query)))
+        motion.selection.move(to: machine.selection, rowCount: machine.results.count, userDriven: false)
+    }
+
+    func move(_ rows: Int) {
+        guard isOpen else { return }
+        let count = machine.results.count
+        if count <= 1 {
+            motion.selection.bumpBoundary(down: rows > 0)
+            return
+        }
+        let previous = machine.selection
+        perform(machine.handle(.move(rows)))
+        let wrapped = (rows > 0 && previous == count - 1 && machine.selection == 0)
+            || (rows < 0 && previous == 0 && machine.selection == count - 1)
+        motion.selection.move(to: machine.selection, rowCount: count, userDriven: true, wrapped: wrapped)
+    }
+
+    /// Moves the selection sled directly to `index` as the pointer presses or scrubs across rows.
+    func selectFromPointer(_ index: Int) {
+        guard isOpen, machine.results.indices.contains(index) else { return }
+        let previous = machine.selection
+        perform(machine.handle(.select(index)))
+        guard machine.selection != previous else { return }
+        motion.selection.move(to: machine.selection, rowCount: machine.results.count, userDriven: true)
+    }
+
+    func submit() {
+        guard isOpen else { return }
+        guard let selected = machine.selected, selected.isEnabled else {
+            motion.refuse()
+            return
+        }
+        pendingSnapshot = snapshot(chosenID: selected.id)
+        motion.selection.triggerCommit()
+        perform(machine.handle(.submit))
+    }
+
+    func choose(_ id: String) {
+        guard isOpen else { return }
+        if let command = machine.results.first(where: { $0.command.id == id })?.command, !command.isEnabled {
+            motion.refuse()
+            return
+        }
+        pendingSnapshot = snapshot(chosenID: id)
+        motion.selection.triggerCommit()
+        perform(machine.handle(.choose(id)))
+    }
+
+    private func snapshot(chosenID: String?) -> PaletteDepartingSnapshot {
+        PaletteDepartingSnapshot(scope: machine.scope, query: machine.query, results: machine.results,
+                                 selection: machine.selection, chosenID: chosenID)
+    }
 
     private func perform(_ effects: [CommandPaletteStateMachine.Effect]) {
         for effect in effects {
@@ -191,24 +267,49 @@ final class CommandPalette {
     private func show() {
         launchDelay?.cancel()
         launchDelay = nil
+        pendingSnapshot = nil
         let front = NSWorkspace.shared.frontmostApplication
         target = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
             ? lastApp.flatMap { $0.isTerminated ? nil : $0 }
             : front
         let panel = panel ?? CommandPalettePanel(rootView: CommandPaletteView(palette: self))
         self.panel = panel
-        panel.onResignKey = { CommandPalette.shared.close() }
-        panel.onMoved = { CommandPalette.shared.moved(to: $0) }
+        panel.motion = motion
+        panel.onResignKey = { [weak self] in self?.close() }
+        panel.onClickOutside = { [weak self] in self?.close() }
+        panel.onResetPosition = { [weak self] in self?.resetPosition() }
+
+        motion.onPositionUpdate = { [weak panel] cardOrigin in
+            guard let panel else { return }
+            let cardFrame = CGRect(origin: cardOrigin, size: CommandPalettePanel.size)
+            panel.setFrameOrigin(PaletteCardLayout.windowFrame(for: cardFrame).origin)
+        }
+        motion.onPositionSettle = { [weak self, weak panel] cardOrigin in
+            guard let self, let panel, let visible = panel.screen?.visibleFrame else { return }
+            let cardFrame = CGRect(origin: cardOrigin, size: CommandPalettePanel.size)
+            let saved = PalettePlacement.saved(cardFrame, visible: visible)
+            self.defaults.set([Double(saved.x), Double(saved.y)], forKey: PalettePlacement.key)
+        }
+        motion.onHidden = { [weak self, weak panel] in
+            panel?.orderOut(nil)
+            self?.panelHidden()
+        }
+
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
-        if let visible = screen?.visibleFrame {
+        if let screen {
+            let visible = screen.visibleFrame
             let targetFrame = PalettePlacement.frame(size: CommandPalettePanel.size, visible: visible, saved: savedPosition)
-            panelMotion.show(panel, frame: targetFrame, travel: 10, duration: 0.19, makeKey: true)
+            let barFrame = store?.barPanel(BarDisplay(screen: screen).id)?.frame
+            let fromBottom = barFrame.map { $0.midY < screen.frame.midY } ?? false
+            panel.setFrame(PaletteCardLayout.windowFrame(for: targetFrame), display: true)
+            motion.show(cardFrame: targetFrame, visible: visible, fromBottom: fromBottom)
+            panel.makeKeyAndOrderFront(nil)
         } else {
             panel.makeKeyAndOrderFront(nil)
         }
-        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            MainActor.assumeIsolated { CommandPalette.shared.handleKey(event) } ? nil : event
+        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated { self?.handleKey(event) ?? false } ? nil : event
         }
     }
 
@@ -217,23 +318,12 @@ final class CommandPalette {
         return CGPoint(x: saved[0], y: saved[1])
     }
 
-    /// Keeps where the panel was dragged, on the screen it's mostly on, or forgets it and puts the panel back.
-    private func moved(to frame: NSRect?) {
-        guard let panel else { return }
-        guard let frame else {
-            defaults.removeObject(forKey: PalettePlacement.key)
-            guard let visible = panel.screen?.visibleFrame else { return }
-            let home = PalettePlacement.frame(size: CommandPalettePanel.size, visible: visible, saved: nil)
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.2
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                panel.animator().setFrame(home, display: true)
-            }
-            return
-        }
-        guard let visible = panel.screen?.visibleFrame else { return }
-        let saved = PalettePlacement.saved(frame, visible: visible)
-        defaults.set([Double(saved.x), Double(saved.y)], forKey: PalettePlacement.key)
+    /// Forgets the saved drag location and boomerangs the panel back to its home placement on springs.
+    private func resetPosition() {
+        defaults.removeObject(forKey: PalettePlacement.key)
+        guard let panel, let visible = panel.screen?.visibleFrame else { return }
+        let home = PalettePlacement.frame(size: CommandPalettePanel.size, visible: visible, saved: nil)
+        motion.springHome(to: home.origin, visible: visible)
     }
 
     private func hide() {
@@ -242,13 +332,15 @@ final class CommandPalette {
         if let keys { NSEvent.removeMonitor(keys) }
         keys = nil
         panel?.onResignKey = nil
-        guard let panel else {
+        panel?.onClickOutside = nil
+        let snapshot = pendingSnapshot
+        pendingSnapshot = nil
+        guard let panel, panel.isVisible else {
             panelHidden()
             return
         }
-        panelMotion.hide(panel, travel: 8, duration: 0.14) { orderedOut in
-            if orderedOut { CommandPalette.shared.panelHidden() }
-        }
+        let forCommand: Bool = if case .closing = machine.mode { true } else { false }
+        motion.hide(forCommand: forCommand, snapshot: snapshot)
     }
 
     private func panelHidden() {
@@ -261,12 +353,24 @@ final class CommandPalette {
         if (panel?.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
         let control = event.modifierFlags.contains(.control)
         switch event.keyCode {
-        case 125: move(1)
-        case 126: move(-1)
-        case 36, 76: submit()
-        case 53: close()
-        case 45 where control: move(1)
-        case 35 where control: move(-1)
+        case 125:
+            motion.keyPulse(.nav)
+            move(1)
+        case 126:
+            motion.keyPulse(.nav)
+            move(-1)
+        case 36, 76:
+            motion.keyPulse(.submit)
+            submit()
+        case 53:
+            motion.keyPulse(.escape)
+            close()
+        case 45 where control:
+            motion.keyPulse(.nav)
+            move(1)
+        case 35 where control:
+            motion.keyPulse(.nav)
+            move(-1)
         default: return false
         }
         return true
@@ -309,6 +413,7 @@ final class CommandPalette {
         let unique = entries.filter { seen.insert($0.command.id).inserted }
         actions = Dictionary(unique.map { ($0.command.id, $0.run) }) { first, _ in first }
         perform(machine.handle(.commandsLoaded(unique.map(\.command), finished: finished)))
+        motion.selection.move(to: machine.selection, rowCount: machine.results.count, userDriven: false)
     }
 }
 
@@ -332,53 +437,121 @@ enum PalettePlacement {
 }
 
 /// The palette's window: it takes the keyboard without bringing StableBar to the front, so the app in front keeps its
-/// menus and gets the keyboard back when it closes. Its footer, and its search row outside the field, move it; a double
-/// click there puts it back in its first place.
+/// menus and gets the keyboard back when it closes. Its footer, and its search row outside the field, pick it up to
+/// carry or throw with momentum; a double click there boomerangs it back home.
 final class CommandPalettePanel: NSPanel {
-    static let size = CGSize(width: 640, height: 392)
+    static let size = CGSize(width: PaletteCardLayout.width, height: PaletteCardLayout.maxHeight)
     /// The heights of the search row and of the footer, which move the panel.
-    static let header: CGFloat = 52, footer: CGFloat = 30
+    static let header: CGFloat = PaletteCardLayout.headerHeight, footer: CGFloat = PaletteCardLayout.footerHeight
+    weak var motion: PaletteMotion?
     var onResignKey: (() -> Void)?
-    /// Called with the panel's frame once a drag moved it, or nil when a double click put it back.
-    var onMoved: ((NSRect?) -> Void)?
-    private var drag: (mouse: NSPoint, origin: NSPoint)?
+    var onClickOutside: (() -> Void)?
+    var onResetPosition: (() -> Void)?
+    private var draggingPanel = false
+    private var pushedCursor = false
+
+    /// Lets the transparent overshoot padding extend past screen edges while `PaletteDragBounds` constrains the visible
+    /// card itself with rubber-band resistance.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
-        case .leftMouseDown where movesPanel(at: event.locationInWindow):
-            if event.clickCount == 2 {
-                onMoved?(nil)
-            } else {
-                drag = (NSEvent.mouseLocation, frame.origin)
+        case .leftMouseDown:
+            let card = visibleCardRect
+            let grabHalo = card.insetBy(dx: -8, dy: -8)
+            guard grabHalo.contains(event.locationInWindow) else {
+                onClickOutside?()
+                return
             }
-        case .leftMouseDragged where drag != nil:
-            let mouse = NSEvent.mouseLocation
-            setFrameOrigin(NSPoint(x: drag!.origin.x + mouse.x - drag!.mouse.x, y: drag!.origin.y + mouse.y - drag!.mouse.y))
-        case .leftMouseUp where drag != nil:
-            if frame.origin != drag!.origin { onMoved?(frame) }
-            drag = nil
+            if movesPanel(at: event.locationInWindow, in: card) {
+                if event.clickCount == 2 {
+                    onResetPosition?()
+                } else if let context = dragScreenContext {
+                    draggingPanel = true
+                    let grabOffsetX = Double(event.locationInWindow.x - card.midX)
+                    motion?.beginDrag(mouse: NSEvent.mouseLocation,
+                                      cardOrigin: PaletteCardLayout.cardFrame(for: frame).origin,
+                                      visible: context.visible,
+                                      openEdges: context.openEdges,
+                                      grabOffsetX: grabOffsetX)
+                    pushClosedHand()
+                }
+            } else {
+                super.sendEvent(event)
+            }
+        case .rightMouseDown:
+            guard visibleCardRect.insetBy(dx: -8, dy: -8).contains(event.locationInWindow) else {
+                onClickOutside?()
+                return
+            }
+            super.sendEvent(event)
+        case .leftMouseDragged where draggingPanel:
+            if let context = dragScreenContext {
+                motion?.drag(mouse: NSEvent.mouseLocation, visible: context.visible, openEdges: context.openEdges)
+            }
+        case .leftMouseUp where draggingPanel:
+            draggingPanel = false
+            popClosedHand()
+            if let visible = settleVisibleFrame {
+                motion?.endDrag(visible: visible)
+            }
         default:
             super.sendEvent(event)
         }
     }
 
-    /// The footer, and the search row except its field and the buttons at its end.
-    private func movesPanel(at point: NSPoint) -> Bool {
-        let height = frame.height
-        if point.y <= Self.footer { return true }
-        guard point.y >= height - Self.header, point.x < frame.width - 64 else { return false }
+    private var visibleCardRect: CGRect { PaletteCardLayout.cardRectInWindow }
+
+    private var dragScreenContext: (visible: CGRect, openEdges: PaletteOpenEdges)? {
+        let screens = NSScreen.screens
+        let mouse = NSEvent.mouseLocation
+        guard let active = screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? screen ?? NSScreen.main else {
+            return nil
+        }
+        return (active.visibleFrame, PaletteOpenEdges.of(active.frame, among: screens.map(\.frame)))
+    }
+
+    /// The screen where the card's center currently sits, so a cross-monitor drag settles onto the display it moved to.
+    private var settleVisibleFrame: CGRect? {
+        let card = PaletteCardLayout.cardFrame(for: frame)
+        let center = CGPoint(x: card.midX, y: card.midY)
+        return NSScreen.screens.first { $0.frame.contains(center) }?.visibleFrame
+            ?? dragScreenContext?.visible
+    }
+
+    /// The footer, the forgiving halo just outside the card rim, and the search row except its field and trailing buttons.
+    private func movesPanel(at point: NSPoint, in card: CGRect) -> Bool {
+        if !card.contains(point) { return true }
+        let localX = point.x - card.minX
+        let localY = point.y - card.minY
+        if localY <= Self.footer { return true }
+        guard localY >= card.height - Self.header, localX < card.width - 64 else { return false }
         let hit = contentView?.hitTest(contentView?.convert(point, from: nil) ?? point)
         return !(hit is NSText || hit is NSTextField || hit?.superview is NSTextField)
     }
 
+    private func pushClosedHand() {
+        guard !pushedCursor else { return }
+        pushedCursor = true
+        NSCursor.closedHand.push()
+    }
+
+    private func popClosedHand() {
+        guard pushedCursor else { return }
+        pushedCursor = false
+        NSCursor.pop()
+    }
+
     init(rootView: some View) {
-        super.init(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
+        super.init(contentRect: NSRect(origin: .zero, size: PaletteCardLayout.panelSize),
+                   styleMask: [.nonactivatingPanel, .borderless, .fullSizeContentView],
                    backing: .buffered, defer: true)
         isFloatingPanel = true
         level = .popUpMenu
         backgroundColor = .clear
         isOpaque = false
-        hasShadow = true
+        // Drawn inside SwiftUI so the shadow lifts and softens smoothly with drag and height morphs.
+        hasShadow = false
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         animationBehavior = .none
@@ -390,6 +563,11 @@ final class CommandPalettePanel: NSPanel {
     override var canBecomeMain: Bool { false }
 
     override func resignKey() {
+        if draggingPanel {
+            draggingPanel = false
+            popClosedHand()
+            motion?.cancelDrag()
+        }
         super.resignKey()
         onResignKey?()
     }
