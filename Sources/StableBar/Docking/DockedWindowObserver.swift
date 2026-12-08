@@ -2,11 +2,12 @@ import AppKit
 import ApplicationServices
 
 /// Watches a docked app's window while it's out, through Accessibility, and tells `DockedApps` when it's resized, so
-/// the next slide-out keeps the size.
-final class DockedWindowResizeObserver: @unchecked Sendable {
+/// the next slide-out keeps the size, and when it closes.
+final class DockedWindowObserver: @unchecked Sendable {
     private let observer: AXObserver
     private let window: AXUIElement
     private let started = ContinuousClock.now
+    private static let notifications = [kAXResizedNotification, kAXUIElementDestroyedNotification]
 
     private init(observer: AXObserver, window: AXUIElement) {
         self.observer = observer
@@ -14,20 +15,23 @@ final class DockedWindowResizeObserver: @unchecked Sendable {
     }
 
     /// Starts watching the window `DockedWindow.place` moves, or nil when the app has none. It waits on the app.
-    static func start(pid: pid_t) -> DockedWindowResizeObserver? {
+    static func start(pid: pid_t) -> DockedWindowObserver? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.5)
         guard let window = DockedWindow.front(of: app) else { return nil }
         var created: AXObserver?
-        guard AXObserverCreate(pid, { _, element, _, _ in
+        guard AXObserverCreate(pid, { _, element, notification, _ in
             let window = DockedWindowElement(element: element)
+            let closed = CFEqual(notification, kAXUIElementDestroyedNotification as CFString)
             // The observer's source runs on the main run loop.
-            MainActor.assumeIsolated { DockedApps.shared.windowResized(window) }
+            MainActor.assumeIsolated {
+                if closed { DockedApps.shared.windowClosed(window) } else { DockedApps.shared.windowResized(window) }
+            }
         }, &created) == .success, let created,
-              AXObserverAddNotification(created, window, kAXResizedNotification as CFString, nil) == .success else { return nil }
+              notifications.allSatisfy({ AXObserverAddNotification(created, window, $0 as CFString, nil) == .success }) else { return nil }
         // Common modes, so a resize still reaches StableBar while one of its menus is open.
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(created), .commonModes)
-        return DockedWindowResizeObserver(observer: created, window: window)
+        return DockedWindowObserver(observer: created, window: window)
     }
 
     /// Whether `element` is the window it watches, rather than another of the app's.
@@ -38,7 +42,7 @@ final class DockedWindowResizeObserver: @unchecked Sendable {
     var isSettled: Bool { started.duration(to: .now) > .milliseconds(700) }
 
     func stop() {
-        AXObserverRemoveNotification(observer, window, kAXResizedNotification as CFString)
+        for notification in Self.notifications { AXObserverRemoveNotification(observer, window, notification as CFString) }
         CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
     }
 }

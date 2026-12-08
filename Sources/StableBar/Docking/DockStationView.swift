@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 /// A `dockedApp` widget's station: a bay set into the bar, holding each docked app's icon. An app that's open has a dot
-/// under it, which grows into a latch while its window is out. Empty, it offers to dock an app; while another app's
-/// window is dragged, it shows where the window drops.
+/// under it, which grows into a latch while its window is out; an app starting to come out pulses over an accent dot.
+/// Empty, it offers to dock an app; while another app's window is dragged, it shows where the window drops.
 struct DockStationView: View {
     let widget: WidgetConfiguration
     let apps: [DockedAppSettings]
@@ -129,14 +129,18 @@ private struct DockStationTile: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.barPreview) private var preview
     @Environment(\.measuringBarWidths) private var measuring
+    @Environment(\.offscreenSnapshot) private var offscreen
     @Environment(\.screenKind) private var screenKind
 
     private var docked: DockedApps { .shared }
     private var entry: String { DockedApps.entryID(station: station.id, app: settings.app) }
 
     var body: some View {
-        let out = docked.isRevealed(entry)
-        let open = out || docked.isOpen(settings)
+        let starting = docked.isRevealing(entry)
+        // While it's starting, a click tucks it as it does once it's out.
+        let tucksOnClick = docked.isRevealed(entry)
+        let out = tucksOnClick && !starting
+        let open = tucksOnClick || docked.isOpen(settings)
         let name = DockedApps.name(settings)
         let justDocked = DockStation.shared.justDocked == entry
         let drag = DockStation.shared.iconDrag.flatMap { $0.entry == entry && $0.display == display ? $0 : nil }
@@ -144,21 +148,28 @@ private struct DockStationTile: View {
         let pull = drag.map { DockedAppDragStateMachine.pull(distance: hypot($0.translation.width, $0.translation.height)) } ?? 0
         let badges = store.configuration?.dockedAppBadges(on: screenKind)
         let badge = badges == nil ? nil : DockedApps.bundleID(settings).flatMap { store.workspaceStore.dockBadges.label(for: $0) }
+        let icon = DockedApps.icon(settings)
         Button {
             if store.barEditing.allowsWidgetActions { docked.toggle(entry, anchor: anchor) }
         } label: {
-            Image(nsImage: DockedApps.icon(settings))
-                .resizable()
-                .interpolation(.high)
-                .frame(width: metrics.icon, height: metrics.icon)
-                .saturation(open ? 1 : 0.75)
-                .opacity(open ? 1 : 0.46)
-                .overlay(alignment: .topTrailing) {
-                    if let badges, let badge {
-                        DockBadge(style: badges, label: badge, iconHeight: metrics.icon).offset(x: 2, y: -2)
-                    }
+            Group {
+                // Launching an app and handing its window over can take seconds, so the icon pulses on its way.
+                if starting && !reduceMotion && !measuring && !offscreen {
+                    PulsingIcon(image: icon)
+                } else {
+                    Image(nsImage: icon).resizable().interpolation(.high)
                 }
-                .frame(width: metrics.tile, height: metrics.tile)
+            }
+            .frame(width: metrics.icon, height: metrics.icon)
+            .saturation(open ? 1 : 0.75)
+            .opacity(starting ? 0.75 : open ? 1 : 0.46)
+            .animation(measuring ? nil : .easeOut(duration: 0.15), value: starting)
+            .overlay(alignment: .topTrailing) {
+                if let badges, let badge {
+                    DockBadge(style: badges, label: badge, iconHeight: metrics.icon).offset(x: 2, y: -2)
+                }
+            }
+            .frame(width: metrics.tile, height: metrics.tile)
         }
         .buttonStyle(DockStationTileStyle(out: out, hovered: hovered && drag == nil, appearance: appearance, metrics: metrics,
                                           reduceMotion: reduceMotion, measuring: measuring))
@@ -182,10 +193,11 @@ private struct DockStationTile: View {
         .overlay(alignment: .bottom) {
             // The dot of an open app grows into the latch the window hangs from.
             Capsule()
-                .fill(out ? appearance.accent : appearance.foreground.opacity(0.42))
+                .fill(out || starting ? appearance.accent : appearance.foreground.opacity(0.42))
                 .frame(width: out ? 10 : 3, height: out ? 2 : 1.5)
                 .opacity(open && drag == nil && !gone ? 1 : 0)
                 .animation(reduceMotion || measuring ? nil : .spring(response: 0.26, dampingFraction: 0.86), value: out)
+                .animation(measuring ? nil : .easeOut(duration: 0.15), value: starting)
                 .allowsHitTesting(false)
         }
         .background {
@@ -213,18 +225,70 @@ private struct DockStationTile: View {
         }
         .contextMenu {
             if store.barEditing.allowsWidgetActions {
-                Button(out ? "Tuck \(name) Away" : "Slide \(name) Out") { docked.toggle(entry, anchor: anchor) }
+                Button(tucksOnClick ? "Tuck \(name) Away" : "Slide \(name) Out") { docked.toggle(entry, anchor: anchor) }
                 Button("Undock \(name)") { DockStation.shared.undock(settings.app, from: station.id) }
             }
             WidgetContextMenu(widget: station, store: store, display: display, dividerAbove: store.barEditing.allowsWidgetActions)
         }
         .accessibilityLabel(name)
-        .accessibilityValue([out ? "Out" : open ? "Tucked away" : "Not open", badge.map { "Badge \($0)" }].compactMap(\.self)
+        .accessibilityValue([out ? "Out" : starting ? "Coming out" : open ? "Tucked away" : "Not open", badge.map { "Badge \($0)" }].compactMap(\.self)
             .joined(separator: ", "))
-        .accessibilityHint(out ? "Tucks the window away" : "Slides the window out")
+        .accessibilityHint(tucksOnClick ? "Tucks the window away" : "Slides the window out")
         .accessibilityAction(named: "Undock \(name)") {
             if store.barEditing.allowsWidgetActions { DockStation.shared.undock(settings.app, from: station.id) }
         }
+    }
+}
+
+/// A docked app's icon pulsing while it starts to come out. Core Animation runs the pulse, so the bar's views don't update
+/// every frame.
+private struct PulsingIcon: NSViewRepresentable {
+    let image: NSImage
+
+    func makeNSView(context: Context) -> PulsingIconView { PulsingIconView(image: image) }
+
+    func updateNSView(_ view: PulsingIconView, context: Context) { view.image = image }
+}
+
+private final class PulsingIconView: NSView {
+    var image: NSImage {
+        didSet { if image !== oldValue { needsDisplay = true } }
+    }
+
+    init(image: NSImage) {
+        self.image = image
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.contentsGravity = .resizeAspect
+        layer?.minificationFilter = .trilinear
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.contents = image.layerContents(forContentsScale: layer?.contentsScale ?? 2)
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        layer?.contentsScale = window?.backingScaleFactor ?? 2
+        needsDisplay = true
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let layer, window != nil, layer.animation(forKey: "pulse") == nil else { return }
+        let pulse = CABasicAnimation(keyPath: "opacity")
+        pulse.fromValue = 1
+        pulse.toValue = 0.5
+        pulse.duration = 0.55
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(pulse, forKey: "pulse")
     }
 }
 

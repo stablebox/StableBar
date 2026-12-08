@@ -65,7 +65,8 @@ enum SceneRenderer {
                                        replay: scene.mixer?.replay.map { ($0.app, $0.seconds, $0.elapsed) })
         QuickToggles.shared = quickToggles(scene.quickToggles)
         Autopilot.shared = Autopilot(sample: configuration.autopilot)
-        DockedApps.shared = DockedApps(sample: configuration.widgets, open: Set(scene.dock?.open ?? []), revealed: Set(scene.dock?.revealed ?? []))
+        DockedApps.shared = DockedApps(sample: configuration.widgets, open: Set(scene.dock?.open ?? []), revealed: Set(scene.dock?.revealed ?? []),
+                                       revealing: Set(scene.dock?.revealing ?? []))
         DockStation.shared = DockStation(sampleDragging: scene.dock?.dragging ?? false, hovered: scene.dock?.hovered,
                                          justDocked: scene.dock?.justDocked,
                                          iconDrag: scene.dock?.pulled.map {

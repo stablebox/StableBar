@@ -34,13 +34,16 @@ final class DockedApps {
     @ObservationIgnored private var reveals: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var tucks: [String: Task<Void, Never>] = [:]
     /// The windows out, watched for a resize, by entry ID.
-    @ObservationIgnored private var resizeObservers: [String: DockedWindowResizeObserver] = [:]
+    @ObservationIgnored private var resizeObservers: [String: DockedWindowObserver] = [:]
     /// The resize observers starting, each with its own token, so only the latest start for a window takes effect.
     @ObservationIgnored private var startingResizeObservers: [String: UUID] = [:]
     /// The sizes waiting to be kept, by entry ID.
     @ObservationIgnored private var sizeSaves: [String: SizeSave] = [:]
     /// A toggle or reveal waiting for a size to be kept, by entry ID, which a tuck or another click drops.
     @ObservationIgnored private var waitingRequests: [String: UUID] = [:]
+    /// Moving tucked windows back to where they were out, by entry ID.
+    @ObservationIgnored private var homings: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var broughtBack = BroughtBackStateMachine()
     /// Last user-facing status/error note for a docked app, such as missing Accessibility access.
     private(set) var lastNotice: String?
 
@@ -52,16 +55,16 @@ final class DockedApps {
     init() {}
 
     /// Docked apps as a scene draws them, watching nothing: those whose `app` is in `open` are open and those in
-    /// `revealed` are out.
-    init(sample widgets: [WidgetConfiguration], open: Set<String>, revealed: Set<String>) {
+    /// `revealed` are out, while those in `revealing` are still coming out.
+    init(sample widgets: [WidgetConfiguration], open: Set<String>, revealed: Set<String>, revealing: Set<String> = []) {
         for (id, entry) in Self.docked(widgets) {
             var machine = DockedAppStateMachine(settings: entry.settings)
             names[id] = entry.name
             // A scene can name an app docked by its path by its bundle ID.
             let app = Set([entry.settings.app] + [Self.bundleID(entry.settings)].compactMap { $0 })
-            if !app.isDisjoint(with: revealed) {
+            if !app.isDisjoint(with: revealed.union(revealing)) {
                 _ = machine.handle(.reveal(DockedAppPlacement(display: 0, frame: .zero)))
-                _ = machine.handle(.revealFinished(succeeded: true))
+                if app.isDisjoint(with: revealing) { _ = machine.handle(.revealFinished(succeeded: true)) }
             }
             if !app.isDisjoint(with: open.union(revealed)) { openApps.insert(entry.settings.app) }
             machines[id] = machine
@@ -314,8 +317,10 @@ final class DockedApps {
         for effect in effects {
             switch effect {
             case let .reveal(placement):
-                tucks[id]?.cancel()
-                tucks[id] = nil
+                let tucking = tucks.removeValue(forKey: id)
+                tucking?.cancel()
+                let homing = homings.removeValue(forKey: id)
+                homing?.cancel()
                 reveals[id]?.cancel()
                 let settings = machine.settings
                 let bar = anchors[id]?.view?.window
@@ -339,6 +344,9 @@ final class DockedApps {
                 let swaps = machines.contains { $0.key != id && $0.value.givesWay(to: placement) }
                 reveals[id] = Task { [weak self, takesOver] in
                     for kept in sizesKept { await kept.value }
+                    // A move the tuck already asked for could land after the reveal places the window.
+                    await tucking?.value
+                    await homing?.value
                     let result = await Self.reveal(settings, at: placement, screen: screen, atBottom: atBottom,
                                                    slides: !reduceMotion && !swaps, mainHeight: mainHeight, frame: frame)
                     guard !Task.isCancelled else {
@@ -358,6 +366,7 @@ final class DockedApps {
                         self?.lastNotice = nil
                     }
                     self?.send(.revealFinished(succeeded: result.succeeded), to: id)
+                    self?.othersGiveWay(to: id)
                     // The station that showed the app let go of it, so the app hides rather than stay out with no
                     // station to tuck it.
                     if !result.succeeded, takesOver, let app = Self.running(settings), self?.showsApp(app.processIdentifier) != true {
@@ -385,18 +394,21 @@ final class DockedApps {
                     let mainHeight = NSScreen.screens.first?.frame.height ?? 0
                     let frame = Self.frameDuration
                     tucks[id] = Task { [weak self] in
+                        var slid: (window: DockedWindowElement, home: CGPoint)?
                         if let app, let placement,
                            let window = (try? await BlockingWork.run { DockedWindow.front(pid: app.processIdentifier) }) ?? nil {
+                            let home = DockedAppLayout.accessibilityFrame(placement.frame, mainHeight: mainHeight).origin
                             // From where the window is, such as partway out when a reveal is canceled, so it never jumps.
-                            let start = (try? await BlockingWork.run { DockedWindow.origin(of: window) }) ?? nil
-                                ?? DockedAppLayout.accessibilityFrame(placement.frame, mainHeight: mainHeight).origin
+                            let start = (try? await BlockingWork.run { DockedWindow.origin(of: window) }) ?? nil ?? home
                             await Self.glide(window, x: start.x, from: start.y, to: start.y + (atBottom ? Self.slide : -Self.slide),
                                              duration: 0.16, frame: frame) { $0 * $0 * $0 }
+                            slid = (window, home)
                         }
                         guard !Task.isCancelled else { return }
                         app?.hide()
                         self?.tucks[id] = nil
                         self?.send(.tuckFinished, to: id)
+                        if let app, let slid { self?.moveHome(id, slid.window, to: slid.home, pid: app.processIdentifier) }
                     }
                 }
             }
@@ -404,6 +416,32 @@ final class DockedApps {
         // Only a window at rest is watched, since a reveal resizes it too.
         if case .revealed = machine.mode { observeSize(id, pid: Self.running(machine.settings)?.processIdentifier) }
         else { stopObservingSize(id) }
+    }
+
+    /// Tucks the other docked apps still out once `id` is out, except stations showing the same app. Tucking them when
+    /// macOS reports `id`'s app in front misses one that comes back to the front meanwhile.
+    private func othersGiveWay(to id: String) {
+        guard let machine = machines[id], case let .revealed(placement) = machine.mode else { return }
+        let app = Self.running(machine.settings)
+        let giving = machines.filter { other, out in
+            var tucks = out
+            return other != id && !tucks.handle(.anotherCameOut(placement)).isEmpty
+                && Self.running(out.settings)?.processIdentifier != app?.processIdentifier
+        }
+        // Hiding the app in front brings Finder forward, which would tuck `id` in turn.
+        if giving.values.contains(where: { Self.running($0.settings)?.isActive == true }) { app?.activate() }
+        for other in giving.keys { send(.anotherCameOut(placement), to: other) }
+    }
+
+    /// Moves the window of `id`, once its app's hiding takes it off the screen, back to where it was out, so an app
+    /// brought back another way, such as with ⌘Tab, doesn't show it slid partly behind the bar. A reveal cancels it and
+    /// moves the window to its slide's start.
+    private func moveHome(_ id: String, _ window: DockedWindowElement, to origin: CGPoint, pid: pid_t) {
+        homings[id]?.cancel()
+        homings[id] = Task {
+            guard await Self.leavesScreen(pid: pid), !Task.isCancelled else { return }
+            _ = try? await BlockingWork.run { DockedWindow.move(window, to: origin) }
+        }
     }
 
     // MARK: Keeping a resize
@@ -414,7 +452,7 @@ final class DockedApps {
         let start = UUID()
         startingResizeObservers[id] = start
         Task { [weak self] in
-            let observer = try? await BlockingWork.run { DockedWindowResizeObserver.start(pid: pid) } ?? nil
+            let observer = try? await BlockingWork.run { DockedWindowObserver.start(pid: pid) } ?? nil
             guard let self, self.startingResizeObservers[id] == start else {
                 observer?.stop()
                 return
@@ -516,15 +554,30 @@ final class DockedApps {
         }
         if Task.isCancelled { return RevealResult(succeeded: false, shown: wasRunning ? nil : app.processIdentifier) }
         let pid = app.processIdentifier
+        // A running app whose windows are all closed opens one only when asked, as a click on its Dock icon does. macOS
+        // shows the new window opening, where it was docked, so it doesn't slide in as well.
+        let windows = (try? await BlockingWork.run { DockedWindow.windowCount(pid: pid) }) ?? nil
+        let reopens = wasRunning && windows == 0
+        let slides = slides && !reopens
         // AeroSpace lets go of the window before Accessibility moves it; after 20 attempts the reveal goes on without it.
         var handedOver = screen == nil
         if !handedOver, let screen {
             let title = try? await BlockingWork.run { DockedWindow.title(pid: pid) }
             handedOver = await AeroSpaceDocking.isReady(pid: pid, title: title ?? nil, screen: screen)
         }
-        // AeroSpace lets go of a window only once its app shows. Otherwise the app stays hidden until it comes forward.
-        if !handedOver { await unlessCanceled { _ = app.unhide() } }
         let targetFrame = DockedAppLayout.accessibilityFrame(placement.frame, mainHeight: mainHeight)
+        let startOffset: CGFloat = slides ? (atBottom ? slide : -slide) : 0
+        let initialFrame = CGRect(x: targetFrame.minX, y: targetFrame.minY + startOffset,
+                                  width: targetFrame.width, height: targetFrame.height)
+        // AeroSpace lets go of a window only once its app shows. Otherwise the app stays hidden until it comes forward.
+        if !handedOver {
+            // A tucked window waits where it was out, so it moves to the slide's start before it shows there.
+            if await MainActor.run(body: { app.isHidden }), !Task.isCancelled {
+                _ = try? await BlockingWork.run { DockedWindow.place(pid: pid, frame: initialFrame) }
+            }
+            await unlessCanceled { _ = app.unhide() }
+        }
+        if reopens, !Task.isCancelled { await reopen(settings) }
         // A freshly launched app opens its window a moment later.
         for attempt in 0..<30 {
             if Task.isCancelled { return RevealResult(succeeded: false, shown: pid) }
@@ -535,13 +588,10 @@ final class DockedApps {
             }
             guard handedOver else {
                 // AeroSpace waits for a window that an app without one opens only when asked.
-                if attempt == 5 { await reopen(settings) }
+                if attempt == 5, !reopens { await reopen(settings) }
                 try? await Task.sleep(for: .milliseconds(100))
                 continue
             }
-            let startOffset: CGFloat = slides ? (atBottom ? slide : -slide) : 0
-            let initialFrame = CGRect(x: targetFrame.minX, y: targetFrame.minY + startOffset,
-                                      width: targetFrame.width, height: targetFrame.height)
             let placed = (try? await BlockingWork.run { DockedWindow.place(pid: pid, frame: initialFrame) }) ?? nil
             // Whatever canceled the reveal, a tuck or another reveal, takes the window from here.
             if Task.isCancelled { return RevealResult(succeeded: false) }
@@ -568,7 +618,7 @@ final class DockedApps {
             }
             // A hidden app without a window opens one only once it shows.
             if attempt == 0 { await unlessCanceled { _ = app.unhide() } }
-            if attempt == 5 { await reopen(settings) }
+            if attempt == 5, !reopens { await reopen(settings) }
             try? await Task.sleep(for: .milliseconds(100))
         }
         if Task.isCancelled { return RevealResult(succeeded: false, shown: pid) }
@@ -591,8 +641,7 @@ final class DockedApps {
         _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
     }
 
-    /// How far the window slides in from the bar and back. Tucking ends where the next reveal starts, so the window
-    /// unhides where its slide begins.
+    /// How far the window slides in from the bar and back.
     nonisolated private static let slide: CGFloat = 22
 
     /// One frame at the main display's refresh rate, at least 60 a second.
@@ -607,6 +656,25 @@ final class DockedApps {
                 as? [[String: Any]] ?? []
             if showsWindow(of: pid, over: area, in: windows) { return true }
             try? await Task.sleep(for: .milliseconds(10))
+        }
+        return false
+    }
+
+    /// Whether the app's windows on the screen leave it within about a second, as hiding it takes effect.
+    nonisolated private static func leavesScreen(pid: pid_t) async -> Bool {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        var ids: [UnsafeRawPointer?] = windows.compactMap { window -> UnsafeRawPointer? in
+            guard window[kCGWindowOwnerPID as String] as? pid_t == pid, window[kCGWindowLayer as String] as? Int == 0,
+                  let number = window[kCGWindowNumber as String] as? CGWindowID else { return nil }
+            return UnsafeRawPointer(bitPattern: UInt(number))
+        }
+        guard !ids.isEmpty, let list = CFArrayCreate(nil, &ids, ids.count, nil) else { return true }
+        // Only the app's own windows are looked up again, rather than every window on the screen.
+        for _ in 0..<50 where !Task.isCancelled {
+            let described = CGWindowListCreateDescriptionFromArray(list) as? [[String: Any]] ?? []
+            if !described.contains(where: { $0[kCGWindowIsOnscreen as String] as? Bool == true }) { return true }
+            try? await Task.sleep(for: .milliseconds(20))
         }
         return false
     }
@@ -718,6 +786,10 @@ final class DockedApps {
             let pid = app?.processIdentifier
             MainActor.assumeIsolated { DockedApps.shared.activated(pid) }
         }))
+        observers.append((center, center.addObserver(forName: NSWorkspace.didUnhideApplicationNotification, object: nil, queue: .main) { note in
+            guard let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier else { return }
+            MainActor.assumeIsolated { DockedApps.shared.bringingBack(.unhid(pid, now: .now)) }
+        }))
         observers.append((center, center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             let bundleID = app?.bundleIdentifier
@@ -742,6 +814,8 @@ final class DockedApps {
     }
 
     private func activated(_ pid: pid_t?) {
+        let stations = machines.values.filter { pid != nil && Self.running($0.settings)?.processIdentifier == pid }
+        bringingBack(.activated(pid, tucked: !stations.isEmpty && !stations.contains(where: \.isOut), now: .now))
         let incoming = machines.first { _, machine in
             guard case .revealing = machine.mode else { return false }
             return Self.running(machine.settings)?.processIdentifier == pid
@@ -752,7 +826,8 @@ final class DockedApps {
                 continue
             }
             let docked = Self.running(machine.settings)?.processIdentifier
-            // The app coming back to the front stays out: a swap waiting to hide it is called off.
+            // The app coming back to the front stays out, at least until the other app is out: a swap waiting to hide
+            // it is called off.
             if docked != nil, docked == pid, case .revealed = machine.mode { tucks.removeValue(forKey: id)?.cancel() }
             // StableBar's own windows, such as a popup, don't take the docked app away.
             let own = pid == ProcessInfo.processInfo.processIdentifier
@@ -760,10 +835,25 @@ final class DockedApps {
         }
     }
 
+    /// Hands `event` to `broughtBack` and hides again the docked app it names, unless a station shows that app.
+    private func bringingBack(_ event: BroughtBackStateMachine.Event) {
+        for case let .keepHidden(pid) in broughtBack.handle(event) {
+            let stations = machines.filter { Self.running($0.value.settings)?.processIdentifier == pid }
+            guard !stations.values.contains(where: \.isOut), let id = stations.keys.first else { continue }
+            send(.broughtBack, to: id)
+        }
+    }
+
+    /// Notes that the window of a docked app out closed, after which macOS may bring back the app used before it.
+    func windowClosed(_ window: DockedWindowElement) {
+        guard resizeObservers.values.contains(where: { $0.watches(window) }) else { return }
+        bringingBack(.outWentAway(now: .now))
+    }
+
     /// Hides `id` as soon as the docked app `pid` of the station `incoming`, coming out at `placement`, shows its
     /// window over `id`'s, so one window replaces the other without the desktop showing between them. `id` coming back
-    /// to the front, or a click on it, meanwhile cancels it. With nothing over its window, `id` slides back as it would
-    /// for any other app.
+    /// to the front meanwhile cancels it, until the incoming app is out and `othersGiveWay` tucks it. With nothing over
+    /// its window, `id` slides back as it would for any other app.
     private func swapOut(_ id: String, for pid: pid_t, from incoming: String, at placement: DockedAppPlacement) {
         tucks[id]?.cancel()
         guard let spot = machines[id]?.placement else { return }
@@ -785,6 +875,7 @@ final class DockedApps {
                 ? url?.standardizedFileURL == URL(filePath: (settings.app as NSString).expandingTildeInPath).standardizedFileURL
                 : bundleID == settings.app
             guard matches else { continue }
+            if machine.isOut { bringingBack(.outWentAway(now: .now)) }
             // A reveal still under way would open the app again.
             reveals.removeValue(forKey: id)?.cancel()
             send(.appTerminated, to: id)
@@ -864,6 +955,16 @@ enum DockedWindow {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &value) == .success else { return nil }
         return value as? String
+    }
+
+    /// How many windows the app has that `place` could move, minimized ones too; nil when it doesn't answer.
+    static func windowCount(pid: pid_t) -> Int? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.5)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
+              let windows = value as? [AXUIElement] else { return nil }
+        return windows.filter(isStandard).count
     }
 
     /// The window `place` moves: the focused one, else one that isn't minimized.

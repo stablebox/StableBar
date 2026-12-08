@@ -65,6 +65,91 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
     #expect(!revealed(DockedAppSettings(app: "com.apple.Notes", autoTuck: false)).givesWay(to: here))
 }
 
+@Test func anAppOutTucksOnceAnotherDockedAppHasComeOut() {
+    var covered = revealed()
+    #expect(covered.handle(.anotherCameOut(here)) == [.tuck(notes, immediate: true)], "Its window is under the other one.")
+    #expect(covered.mode == .tucking(notes))
+    let aside = DockedAppPlacement(display: 1, frame: CGRect(x: 1_100, y: 200, width: 400, height: 600))
+    var beside = revealed()
+    #expect(beside.handle(.anotherCameOut(aside)) == [.tuck(notes, immediate: false)])
+    var elsewhere = revealed()
+    #expect(elsewhere.handle(.anotherCameOut(there)) == [.tuck(notes, immediate: false)])
+    var kept = revealed(DockedAppSettings(app: "com.apple.Notes", autoTuck: false))
+    #expect(kept.handle(.anotherCameOut(here)).isEmpty)
+    var coming = DockedAppStateMachine(settings: notes)
+    _ = coming.handle(.toggle(there))
+    #expect(coming.handle(.anotherCameOut(here)).isEmpty, "A click since then comes out once it's ready.")
+    #expect(coming.mode == .revealing(there))
+    var tucked = DockedAppStateMachine(settings: notes)
+    #expect(tucked.handle(.anotherCameOut(here)).isEmpty)
+    var slidingBack = revealed()
+    _ = slidingBack.handle(.tuck)
+    #expect(slidingBack.handle(.anotherCameOut(here)).isEmpty, "It's already going.")
+}
+
+@Test func aTuckedAppMacOSBringsBackStaysHidden() {
+    var tucked = DockedAppStateMachine(settings: notes)
+    #expect(tucked.handle(.broughtBack) == [.tuck(notes, immediate: true)])
+    #expect(tucked.mode == .tucked)
+    var out = revealed()
+    #expect(out.handle(.broughtBack).isEmpty)
+    var coming = DockedAppStateMachine(settings: notes)
+    _ = coming.handle(.toggle(here))
+    #expect(coming.handle(.broughtBack).isEmpty, "StableBar is bringing it out.")
+    var slidingBack = revealed()
+    _ = slidingBack.handle(.tuck)
+    #expect(slidingBack.handle(.broughtBack).isEmpty, "Its slide back hides it.")
+}
+
+@Test func aDockedAppMacOSBringsBackAsTheOneOutGoesAwayStaysHidden() {
+    let start = Date(timeIntervalSinceReferenceDate: 0)
+    var machine = BroughtBackStateMachine()
+    #expect(machine.handle(.outWentAway(now: start)).isEmpty)
+    #expect(machine.handle(.unhid(7, now: start.addingTimeInterval(0.07))).isEmpty)
+    #expect(machine.handle(.activated(7, tucked: true, now: start.addingTimeInterval(0.08))) == [.keepHidden(7)])
+    #expect(machine.mode == .watching)
+    #expect(machine.handle(.activated(7, tucked: true, now: start.addingTimeInterval(0.09))).isEmpty, "Once.")
+}
+
+@Test func aDockedAppMacOSActivatesBeforeUnhidingItIsHiddenOnceItShows() {
+    let start = Date(timeIntervalSinceReferenceDate: 0)
+    var machine = BroughtBackStateMachine()
+    _ = machine.handle(.outWentAway(now: start))
+    #expect(machine.handle(.activated(7, tucked: true, now: start.addingTimeInterval(0.05))) == [.keepHidden(7)])
+    #expect(machine.handle(.unhid(7, now: start.addingTimeInterval(0.06))) == [.keepHidden(7)],
+            "Hiding it before it unhid did nothing.")
+    #expect(machine.mode == .watching)
+    #expect(machine.handle(.unhid(7, now: start.addingTimeInterval(0.07))).isEmpty)
+}
+
+@Test func switchingToAHiddenDockedAppStillShowsIt() {
+    let start = Date(timeIntervalSinceReferenceDate: 0)
+    var later = BroughtBackStateMachine()
+    _ = later.handle(.outWentAway(now: start))
+    _ = later.handle(.unhid(7, now: start.addingTimeInterval(5)))
+    #expect(later.handle(.activated(7, tucked: true, now: start.addingTimeInterval(5))).isEmpty, "A switch long after is the user's.")
+    var activatedLater = BroughtBackStateMachine()
+    _ = activatedLater.handle(.outWentAway(now: start))
+    #expect(activatedLater.handle(.activated(7, tucked: true, now: start.addingTimeInterval(5))).isEmpty)
+    #expect(activatedLater.handle(.unhid(7, now: start.addingTimeInterval(5))).isEmpty)
+    var nothingWentAway = BroughtBackStateMachine()
+    #expect(nothingWentAway.handle(.unhid(7, now: start)).isEmpty)
+    #expect(nothingWentAway.handle(.activated(7, tucked: true, now: start)).isEmpty)
+    var another = BroughtBackStateMachine()
+    _ = another.handle(.outWentAway(now: start))
+    _ = another.handle(.unhid(8, now: start))
+    #expect(another.handle(.activated(7, tucked: true, now: start)).isEmpty, "Only the app macOS unhid.")
+    var finderFirst = BroughtBackStateMachine()
+    _ = finderFirst.handle(.outWentAway(now: start))
+    #expect(finderFirst.handle(.activated(9, tucked: false, now: start)).isEmpty)
+    _ = finderFirst.handle(.unhid(7, now: start.addingTimeInterval(0.1)))
+    #expect(finderFirst.handle(.activated(7, tucked: true, now: start.addingTimeInterval(0.2))).isEmpty,
+            "Only the first app to come forward.")
+    var shown = BroughtBackStateMachine()
+    _ = shown.handle(.outWentAway(now: start))
+    #expect(shown.handle(.activated(7, tucked: false, now: start)).isEmpty, "A docked app out stays.")
+}
+
 @Test func anAppStillComingOutGoesBackWhenAnotherStartsOnTheSameDisplay() {
     var machine = DockedAppStateMachine(settings: notes)
     #expect(!machine.isOvertaken(by: here))

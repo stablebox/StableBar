@@ -35,6 +35,15 @@ private func docked(_ apps: String) throws -> Configuration {
     #expect(!docked.isOpen(DockedAppSettings(app: "com.apple.iCal")))
 }
 
+@MainActor @Test func aSceneCanShowADockedAppStillComingOut() throws {
+    let widgets = try docked(#","apps":[{"app":"com.apple.Notes"},{"app":"com.apple.Terminal"}]"#).widgets
+    let docked = DockedApps(sample: widgets, open: [], revealed: ["com.apple.Notes"], revealing: ["com.apple.Terminal"])
+    #expect(docked.isRevealing("dock/com.apple.Terminal") && !docked.isRevealing("dock/com.apple.Notes"))
+    #expect(docked.isRevealed("dock/com.apple.Notes"))
+    let scene = try JSONDecoder().decode(SceneFile.self, from: Data(#"{"configuration":{"widgets":[]},"draw":"bar","dock":{"revealing":["com.apple.Terminal"]}}"#.utf8))
+    #expect(scene.dock?.revealing == ["com.apple.Terminal"])
+}
+
 /// A configuration that leaves the docked apps as they were, such as a profile that follows the front app, leaves the
 /// views that show them alone, since redrawing them holds up the switch.
 @MainActor @Test func reconfiguringTheSameDockedAppsLeavesTheirViewsAlone() async throws {

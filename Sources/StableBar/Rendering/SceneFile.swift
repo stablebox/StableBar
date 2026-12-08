@@ -158,12 +158,13 @@ struct SceneFile: Decodable {
         var storeWidgets: [PackageIndex.Entry]?
     }
 
-    /// The docked apps, by bundle ID, that are open and whose window is out, and a window dragged toward them: over the
-    /// `dockedApp` widget `hovered`, when given. `justDocked`, an app's entry ID, shows the greeting of an app just docked,
-    /// and `pulled` an icon dragged out of its station.
+    /// The docked apps, by bundle ID, that are open, whose window is out or still coming out, and a window dragged
+    /// toward them: over the `dockedApp` widget `hovered`, when given. `justDocked`, an app's entry ID, shows the
+    /// greeting of an app just docked, and `pulled` an icon dragged out of its station.
     struct Dock: Equatable {
         var open: [String] = []
         var revealed: [String] = []
+        var revealing: [String] = []
         var dragging = false
         var hovered: String?
         var justDocked: String?
@@ -556,13 +557,14 @@ extension SceneFile.Palette.Command: Decodable {
 }
 
 extension SceneFile.Dock: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case open, revealed, dragging, hovered, justDocked, pulled }
+    enum CodingKeys: String, CodingKey, CaseIterable { case open, revealed, revealing, dragging, hovered, justDocked, pulled }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
         let values = try decoder.container(keyedBy: CodingKeys.self)
         open = try values.decodeIfPresent([String].self, forKey: .open) ?? []
         revealed = try values.decodeIfPresent([String].self, forKey: .revealed) ?? []
+        revealing = try values.decodeIfPresent([String].self, forKey: .revealing) ?? []
         dragging = try values.decodeIfPresent(Bool.self, forKey: .dragging) ?? false
         hovered = try values.decodeIfPresent(String.self, forKey: .hovered)
         justDocked = try values.decodeIfPresent(String.self, forKey: .justDocked)

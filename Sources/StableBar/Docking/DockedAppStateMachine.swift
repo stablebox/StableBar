@@ -28,6 +28,10 @@ struct DockedAppStateMachine: StateMachine, Equatable {
         case tuckFinished
         /// An app came to the front: the docked app itself, or another.
         case appActivated(isDockedApp: Bool)
+        /// Another docked app's window came out at `placement`, in front.
+        case anotherCameOut(DockedAppPlacement)
+        /// macOS unhid the app and brought it forward on its own, since the docked app out closed its last window.
+        case broughtBack
         case escape
         /// The displays connected now.
         case displaysChanged(Set<Int>)
@@ -106,6 +110,15 @@ struct DockedAppStateMachine: StateMachine, Equatable {
         case let .appActivated(isDockedApp):
             guard !isDockedApp, settings.autoTuck, case .revealed = mode else { return [] }
             return tuck()
+        case let .anotherCameOut(placement):
+            // One docked window out at a time, whatever order macOS reports the apps coming forward in. A window
+            // covered by the other hides at once, as in a swap; one still coming out goes on.
+            guard settings.autoTuck, case .revealed = mode else { return [] }
+            return tuck(immediate: givesWay(to: placement))
+        case .broughtBack:
+            // Closing a window shouldn't bring back the app tucked before it.
+            guard mode == .tucked else { return [] }
+            return [.tuck(settings, immediate: true)]
         case .escape:
             guard settings.tuckOnEscape, isOut else { return [] }
             return tuck()
