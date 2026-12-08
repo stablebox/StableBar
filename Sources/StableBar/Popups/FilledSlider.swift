@@ -152,7 +152,7 @@ final class FilledSliderModel {
         self.clock = clock
         motion = SliderMotion(epsilon: 0.05, clock: clock)
         bump = Spring(0, role: .press, epsilon: 0.02, clock: clock)
-        press = Spring(0, role: .press, epsilon: 0.002, clock: clock)
+        press = Spring(0, role: .press, epsilon: 0.002, clock: clock, fades: true)
         hairline = NotchHairline(clock: clock)
         motion.onWall = { [weak self] speed in self?.hit(speed) }
     }
@@ -223,11 +223,13 @@ struct FilledSliderStretch: ViewModifier {
 
     func body(content: Content) -> some View {
         let stretch = model?.stretch ?? 0
-        let press = (model?.press.value ?? 0) * (model?.travel ?? 0)
-        content.visualEffect { view, geometry in
+        let press = model?.press.value ?? 0
+        let travel = model?.travel ?? 0
+        let dim = PressSink.look(amount: press, depth: 0, feel: SpringClock.shared.feel).opacity
+        content.opacity(dim).visualEffect { view, geometry in
             let scale = FilledSliderTrack.stretchScale(stretch, width: geometry.size.width)
             // Only swell vertically on press so the fill edge stays locked to the pointer while dragging.
-            return view.scaleEffect(x: scale.x, y: scale.y * (1 + 0.08 * press),
+            return view.scaleEffect(x: scale.x, y: scale.y * (1 + 0.08 * press * travel),
                                     anchor: stretch < 0 ? .trailing : .leading)
         }
     }

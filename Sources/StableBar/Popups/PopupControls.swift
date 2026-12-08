@@ -290,8 +290,8 @@ struct PopupChooser: View {
                     }
                 }
             }
-            .padding(8)
             .hoverLens(.quinary, cornerRadius: 8)
+            .padding(8)
             .frame(width: 168, alignment: .topLeading)
             Divider()
             Group {
