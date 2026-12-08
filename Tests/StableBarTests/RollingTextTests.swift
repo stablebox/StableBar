@@ -1,0 +1,342 @@
+import AppKit
+import QuartzCore
+import SwiftUI
+import Testing
+@testable import StableBar
+
+@Test func rollingTextPlanDiffsDigitsAndDirection() {
+    // Single changed digit counting up: only the changed digit rolls, prefix and suffix stay put.
+    #expect(RollingTextPlan.plan(from: "24%", to: "25%", transition: .numeric) == .numeric([
+        .keep(oldIndex: 0, newIndex: 0),
+        .replace(oldIndex: 1, newIndex: 1, direction: .up),
+        .keep(oldIndex: 2, newIndex: 2)
+    ]))
+
+    // Single changed digit counting down.
+    #expect(RollingTextPlan.plan(from: "25%", to: "24%", transition: .numeric) == .numeric([
+        .keep(oldIndex: 0, newIndex: 0),
+        .replace(oldIndex: 1, newIndex: 1, direction: .down),
+        .keep(oldIndex: 2, newIndex: 2)
+    ]))
+
+    // Growing digit count aligns from the ones place so `%` stays anchored and `1` rolls in.
+    #expect(RollingTextPlan.plan(from: "9%", to: "10%", transition: .numeric) == .numeric([
+        .insert(newIndex: 0, direction: .up),
+        .replace(oldIndex: 0, newIndex: 1, direction: .up),
+        .keep(oldIndex: 1, newIndex: 2)
+    ]))
+
+    // Shrinking digit count rolls out the leading digit downward.
+    #expect(RollingTextPlan.plan(from: "100%", to: "99%", transition: .numeric) == .numeric([
+        .remove(oldIndex: 0, direction: .down),
+        .replace(oldIndex: 1, newIndex: 0, direction: .down),
+        .replace(oldIndex: 2, newIndex: 1, direction: .down),
+        .keep(oldIndex: 3, newIndex: 2)
+    ]))
+
+    // Compound colon-joined clock/elapsed time rolls coherently in the overall direction.
+    #expect(RollingTextPlan.plan(from: "1:59", to: "2:00", transition: .numeric) == .numeric([
+        .replace(oldIndex: 0, newIndex: 0, direction: .up),
+        .keep(oldIndex: 1, newIndex: 1),
+        .replace(oldIndex: 2, newIndex: 2, direction: .up),
+        .replace(oldIndex: 3, newIndex: 3, direction: .up)
+    ]))
+    #expect(RollingTextPlan.plan(from: "2:00", to: "1:59", transition: .numeric) == .numeric([
+        .replace(oldIndex: 0, newIndex: 0, direction: .down),
+        .keep(oldIndex: 1, newIndex: 1),
+        .replace(oldIndex: 2, newIndex: 2, direction: .down),
+        .replace(oldIndex: 3, newIndex: 3, direction: .down)
+    ]))
+
+    // Negative numbers invert unsigned comparison so -4 -> -3 rolls up.
+    #expect(RollingTextPlan.plan(from: "-4°", to: "-3°", transition: .numeric) == .numeric([
+        .keep(oldIndex: 0, newIndex: 0),
+        .replace(oldIndex: 1, newIndex: 1, direction: .up),
+        .keep(oldIndex: 2, newIndex: 2)
+    ]))
+
+    // Independent numbers in one string each take their own direction.
+    #expect(RollingTextPlan.plan(from: "↓12 ↑5", to: "↓10 ↑8", transition: .numeric) == .numeric([
+        .keep(oldIndex: 0, newIndex: 0),
+        .keep(oldIndex: 1, newIndex: 1),
+        .replace(oldIndex: 2, newIndex: 2, direction: .down),
+        .keep(oldIndex: 3, newIndex: 3),
+        .keep(oldIndex: 4, newIndex: 4),
+        .replace(oldIndex: 5, newIndex: 5, direction: .up)
+    ]))
+
+    // Non-numeric text and structural changes cross-fade; equal text is unchanged.
+    #expect(RollingTextPlan.plan(from: "64", to: "64", transition: .numeric) == .unchanged)
+    #expect(RollingTextPlan.plan(from: "Safari", to: "Finder", transition: .numeric) == .crossFade)
+    #expect(RollingTextPlan.plan(from: "—", to: "14%", transition: .numeric) == .crossFade)
+    #expect(RollingTextPlan.plan(from: "12:34", to: "12:35", transition: .roll) == .rollUp)
+    #expect(RollingTextPlan.plan(from: "12:34", to: "12:35", transition: .fade) == .crossFade)
+    #expect(RollingTextPlan.plan(from: "12:34", to: "12:35", transition: .none) == .unchanged)
+}
+
+@Test @MainActor func rollingTextNSViewAnimatesOnlyChangedDigitsInDirection() throws {
+    let view = RollingTextNSView(frame: NSRect(x: 0, y: 0, width: 60, height: 18))
+    let spec = RollingFontSpec(name: "system", size: 13, weight: "regular", monospacedDigits: true)
+    let color = Color.white.resolve(in: EnvironmentValues())
+    let animation = WidgetAnimation(curve: .smooth, duration: 0.35)
+
+    view.configure(text: "24%", fontSpec: spec, color: color, alignment: .trailing,
+                   transition: .numeric, animation: animation, scale: 2)
+    view.layoutSubtreeIfNeeded()
+    #expect(view.activeLayers.count == 3)
+    let layerTwo = view.activeLayers[0]
+    let layerFour = view.activeLayers[1]
+    let layerPercent = view.activeLayers[2]
+    #expect(layerTwo.animationKeys() == nil)
+    #expect(layerFour.animationKeys() == nil)
+    #expect(layerPercent.animationKeys() == nil)
+
+    // Roll up 24% -> 25%: '2' and '%' reuse their layers with no animations, only '4' -> '5' animates up.
+    view.configure(text: "25%", fontSpec: spec, color: color, alignment: .trailing,
+                   transition: .numeric, animation: animation, scale: 2)
+    view.layoutSubtreeIfNeeded()
+    #expect(view.activeLayers.count == 3)
+    #expect(view.activeLayers[0] === layerTwo)
+    #expect(view.activeLayers[2] === layerPercent)
+    #expect(view.activeLayers[1] !== layerFour)
+    #expect(layerTwo.animationKeys() == nil)
+    #expect(layerPercent.animationKeys() == nil)
+
+    let enteringUp = try #require(view.activeLayers[1].animation(forKey: "position") as? CABasicAnimation)
+    let enterUpFrom = try #require((enteringUp.fromValue as? NSValue)?.pointValue)
+    let enterUpTo = try #require((enteringUp.toValue as? NSValue)?.pointValue)
+    #expect(enterUpFrom.y > enterUpTo.y, "Counting up enters from below in flipped coordinates")
+
+    let exitingUp = try #require(layerFour.animation(forKey: "position") as? CABasicAnimation)
+    let exitUpFrom = try #require((exitingUp.fromValue as? NSValue)?.pointValue)
+    let exitUpTo = try #require((exitingUp.toValue as? NSValue)?.pointValue)
+    #expect(exitUpTo.y < exitUpFrom.y, "Counting up exits upward in flipped coordinates")
+
+    // Roll down 25% -> 24%: new digit enters from above and old digit exits downward.
+    let layerFive = view.activeLayers[1]
+    view.configure(text: "24%", fontSpec: spec, color: color, alignment: .trailing,
+                   transition: .numeric, animation: animation, scale: 2)
+    view.layoutSubtreeIfNeeded()
+    let enteringDown = try #require(view.activeLayers[1].animation(forKey: "position") as? CABasicAnimation)
+    let enterDownFrom = try #require((enteringDown.fromValue as? NSValue)?.pointValue)
+    let enterDownTo = try #require((enteringDown.toValue as? NSValue)?.pointValue)
+    #expect(enterDownFrom.y < enterDownTo.y, "Counting down enters from above in flipped coordinates")
+
+    let exitingDown = try #require(layerFive.animation(forKey: "position") as? CABasicAnimation)
+    let exitDownFrom = try #require((exitingDown.fromValue as? NSValue)?.pointValue)
+    let exitDownTo = try #require((exitingDown.toValue as? NSValue)?.pointValue)
+    #expect(exitDownTo.y > exitDownFrom.y, "Counting down exits downward in flipped coordinates")
+}
+
+@Test @MainActor func rollingTextRendersRightSideUpAndCachesGlyphs() throws {
+    let spec = RollingFontSpec(name: "system", size: 16, weight: "bold", monospacedDigits: true)
+    let color = Color.white.resolve(in: EnvironmentValues())
+
+    // Repeated lookups hit the cache and return the same CGImage.
+    let first = try #require(RollingGlyphCache.shared.glyph(for: "7", fontSpec: spec, color: color, scale: 2))
+    let second = try #require(RollingGlyphCache.shared.glyph(for: "7", fontSpec: spec, color: color, scale: 2))
+    #expect(first.image === second.image)
+
+    // Render "7" in a real offscreen window to verify Core Animation draws it right-side-up:
+    // the horizontal bar of "7" puts much more ink in the top half than the bottom half.
+    let size = NSSize(width: 24, height: 24)
+    let view = RollingTextNSView(frame: NSRect(origin: .zero, size: size))
+    let window = NSWindow(contentRect: NSRect(x: -9000, y: -6000, width: size.width, height: size.height),
+                          styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.isOpaque = false
+    window.backgroundColor = .clear
+    window.contentView = view
+    window.orderFrontRegardless()
+    defer { window.orderOut(nil) }
+
+    view.configure(text: "7", fontSpec: spec, color: color, alignment: .center,
+                   transition: .numeric, animation: WidgetAnimation(), scale: 2)
+    view.layoutSubtreeIfNeeded()
+
+    let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 48, pixelsHigh: 48,
+                                               bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                               colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+    bitmap.size = size
+    view.cacheDisplay(in: view.bounds, to: bitmap)
+
+    let data = try #require(bitmap.bitmapData)
+    var topInk = 0
+    var bottomInk = 0
+    for y in 0..<bitmap.pixelsHigh {
+        for x in 0..<bitmap.pixelsWide {
+            let alpha = Int(data[y * bitmap.bytesPerRow + x * 4 + 3])
+            if y < bitmap.pixelsHigh / 2 { topInk += alpha } else { bottomInk += alpha }
+        }
+    }
+    #expect(topInk > 0 && bottomInk > 0, "Glyph must actually paint into the bitmap")
+    #expect(topInk > bottomInk, "Digit '7' has its crossbar in the top half, proving right-side-up orientation (top=\(topInk), bottom=\(bottomInk))")
+}
+
+@Test @MainActor func rollingTextTruncatesWhenNarrowerThanContent() {
+    let view = RollingTextNSView(frame: NSRect(x: 0, y: 0, width: 32, height: 18))
+    let spec = RollingFontSpec(name: "system", size: 13, weight: "regular", monospacedDigits: false)
+    let color = Color.white.resolve(in: EnvironmentValues())
+
+    view.configure(text: "A very long meeting title", fontSpec: spec, color: color, alignment: .leading,
+                   transition: .numeric, animation: WidgetAnimation(), scale: 2)
+    view.layoutSubtreeIfNeeded()
+    #expect(view.activeLayers.count == 1, "Truncated lines draw as a single ellipsized layer")
+}
+
+@Test @MainActor func trailingAlignedGrowthKeepsSuffixAnchored() {
+    let view = RollingTextNSView(frame: NSRect(x: 0, y: 0, width: 22, height: 18))
+    let spec = RollingFontSpec(name: "system", size: 13, weight: "regular", monospacedDigits: true)
+    let color = Color.white.resolve(in: EnvironmentValues())
+    let animation = WidgetAnimation(curve: .smooth, duration: 0.35)
+
+    view.configure(text: "9%", fontSpec: spec, color: color, alignment: .trailing,
+                   transition: .numeric, animation: animation, scale: 2)
+    view.layoutSubtreeIfNeeded()
+    let percentLayer = view.activeLayers[1]
+
+    // Simulate SwiftUI widening the trailing-aligned view when "9%" grows to "10%".
+    view.frame = NSRect(x: 0, y: 0, width: 30, height: 18)
+    view.configure(text: "10%", fontSpec: spec, color: color, alignment: .trailing,
+                   transition: .numeric, animation: animation, scale: 2)
+    view.layoutSubtreeIfNeeded()
+
+    #expect(view.activeLayers.count == 3)
+    #expect(view.activeLayers[2] === percentLayer)
+    #expect(percentLayer.animation(forKey: "position") == nil,
+            "Trailing-aligned '%' stays locked to its screen position without horizontal drift")
+}
+
+@Test @MainActor func adaptiveHexColorResolvesDifferentlyAcrossColorSchemes() {
+    let adaptive = HexColor(light: 0x112233ff, dark: 0xeeffccff).color
+    var lightEnv = EnvironmentValues()
+    lightEnv.colorScheme = .light
+    var darkEnv = EnvironmentValues()
+    darkEnv.colorScheme = .dark
+    #expect(adaptive.resolve(in: lightEnv) != adaptive.resolve(in: darkEnv))
+    #expect(Color.primary.resolve(in: lightEnv) != Color.primary.resolve(in: darkEnv))
+}
+
+@Test @MainActor func rollingTextMatchesSwiftUITextInkPlacementInWindow() async throws {
+    func inkBounds(of view: NSView, size: NSSize) throws -> CGRect {
+        let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+                                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        bitmap.size = size
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let data = try #require(bitmap.bitmapData)
+        var minX = bitmap.pixelsWide, maxX = -1, minY = bitmap.pixelsHigh, maxY = -1
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide where data[y * bitmap.bytesPerRow + x * 4 + 3] > 20 {
+                minX = min(minX, x); maxX = max(maxX, x)
+                minY = min(minY, y); maxY = max(maxY, y)
+            }
+        }
+        return maxX >= minX ? CGRect(x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1) : .zero
+    }
+
+    let size = NSSize(width: 60, height: 22)
+    let spec = RollingFontSpec(name: "system", size: 13, weight: "regular", monospacedDigits: true)
+    let style = WidgetStyle(foreground: HexColor(0xffffffff), fontSize: 13)
+    let appearance = WidgetAppearance(style, defaults: WidgetStyle())
+
+    let swiftUIHost = NSHostingView(rootView: Text("24%").font(appearance.font).foregroundStyle(appearance.foreground).monospacedDigit().lineLimit(1).frame(width: size.width, height: size.height, alignment: .trailing))
+    let rollingHost = NSHostingView(rootView: RollingText(text: "24%", fontSpec: spec, foreground: appearance.foreground, alignment: .trailing, transition: .numeric, animation: WidgetAnimation()).font(appearance.font).foregroundStyle(appearance.foreground).frame(width: size.width, height: size.height, alignment: .trailing))
+
+    func makeWindow(_ content: NSView) -> NSWindow {
+        content.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: NSRect(x: -9000, y: -6000, width: size.width, height: size.height),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = content
+        window.orderFrontRegardless()
+        return window
+    }
+
+    let w1 = makeWindow(swiftUIHost)
+    let w2 = makeWindow(rollingHost)
+    defer { w1.orderOut(nil); w2.orderOut(nil) }
+
+    // Wait until RollingText's async `.task` mounts its native layer.
+    try await awaitCondition {
+        rollingHost.layoutSubtreeIfNeeded()
+        return findRollingNSView(in: rollingHost)?.activeLayers.count == 3
+    }
+    swiftUIHost.layoutSubtreeIfNeeded()
+    rollingHost.layoutSubtreeIfNeeded()
+
+    let expected = try inkBounds(of: swiftUIHost, size: size)
+    let actual = try inkBounds(of: rollingHost, size: size)
+    #expect(!expected.isEmpty && !actual.isEmpty)
+    // At 2x scale, 3 pixels = 1.5 pt tolerance for CoreText vs SwiftUI subpixel rasterization.
+    #expect(abs(actual.minX - expected.minX) <= 3, "minX actual=\(actual.minX) expected=\(expected.minX)")
+    #expect(abs(actual.maxX - expected.maxX) <= 3, "maxX actual=\(actual.maxX) expected=\(expected.maxX)")
+    #expect(abs(actual.minY - expected.minY) <= 3, "minY actual=\(actual.minY) expected=\(expected.minY)")
+    #expect(abs(actual.maxY - expected.maxY) <= 3, "maxY actual=\(actual.maxY) expected=\(expected.maxY)")
+}
+
+@MainActor @Observable private final class CounterModel {
+    var text = "24%"
+}
+
+private struct CounterHostContent: View {
+    let model: CounterModel
+    let spec = RollingFontSpec(name: "system", size: 13, weight: "regular", monospacedDigits: true)
+
+    var body: some View {
+        RollingText(text: model.text, fontSpec: spec, foreground: .white, alignment: .trailing,
+                    transition: .numeric, animation: WidgetAnimation(curve: .smooth, duration: 0.35))
+            .font(.system(size: 13))
+            .foregroundStyle(.white)
+            .frame(width: 60, height: 22, alignment: .trailing)
+    }
+}
+
+private final class LayoutCountingHostingView<Content: View>: NSHostingView<Content> {
+    var layoutCalls = 0
+    override func layout() {
+        layoutCalls += 1
+        super.layout()
+    }
+}
+
+@Test @MainActor func rollingTextDoesNotTickSwiftUILayoutDuringAnimation() async throws {
+    let model = CounterModel()
+    let host = LayoutCountingHostingView(rootView: CounterHostContent(model: model))
+    host.frame = NSRect(x: 0, y: 0, width: 60, height: 22)
+    let window = NSWindow(contentRect: NSRect(x: -9000, y: -6000, width: 60, height: 22),
+                          styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderFrontRegardless()
+    defer { window.orderOut(nil) }
+
+    try await awaitCondition {
+        host.layoutSubtreeIfNeeded()
+        return findRollingNSView(in: host)?.activeLayers.count == 3
+    }
+    let rollingView = try #require(findRollingNSView(in: host))
+
+    // Trigger a digit roll and verify Core Animation runs it without waking NSHostingView per frame.
+    host.layoutCalls = 0
+    model.text = "25%"
+    try await awaitCondition {
+        rollingView.activeLayers.count == 3 && rollingView.activeLayers[1].animation(forKey: "position") != nil
+    }
+    let layoutsAtStart = host.layoutCalls
+    // Check that nothing wakes SwiftUI while the 350ms Core Animation roll plays.
+    try await Task.sleep(for: .milliseconds(250))
+    #expect(host.layoutCalls == layoutsAtStart,
+            "SwiftUI layout must stay quiet while Core Animation rolls digits (before=\(layoutsAtStart), after=\(host.layoutCalls))")
+}
+
+@MainActor private func findRollingNSView(in view: NSView) -> RollingTextNSView? {
+    if let match = view as? RollingTextNSView { return match }
+    for child in view.subviews {
+        if let match = findRollingNSView(in: child) { return match }
+    }
+    return nil
+}
