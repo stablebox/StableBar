@@ -1,0 +1,19 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "theme": { "id": "gruvbox" },
+    "widgets": [
+      { "id": "time", "type": "clock", "format": "HH:mm", "position": "right" }
+    ]
+  },
+  "appearances": ["dark"],
+  "draw": "palette",
+  "palette": {
+    "query": "term",
+    "commands": [
+      {"title": "Kill Terminal", "path": ["Terminal"], "subtitle": "Code", "shortcut": "⌃⇧`"},
+      {"title": "New Terminal", "path": ["Terminal"], "subtitle": "Code"},
+      {"title": "Terminal", "kind": "app", "symbol": "terminal"}
+    ]
+  }
+}

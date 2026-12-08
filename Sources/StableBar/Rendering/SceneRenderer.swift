@@ -495,7 +495,7 @@ enum SceneRenderer {
             palette.showSample(sample.commands.enumerated().map { index, command in
                 PaletteCommand(id: "scene:\(index)", title: command.title, kind: command.kind, path: command.path, subtitle: command.subtitle,
                                shortcut: command.shortcut, symbol: command.symbol, isEnabled: command.enabled)
-            }, query: sample.query)
+            }, query: sample.query, look: PaletteLook(store.configuration, on: .laptop))
             try await OffscreenSnapshot.write(CommandPaletteView(palette: palette, focusOnAppear: false, insetsForMotion: false).padding(24).background { backdrop(wallpaper, dark: dark) },
                                               size: NSSize(width: CGFloat(scene.width ?? CommandPalettePanel.size.width + 48),
                                                            height: CGFloat(scene.height ?? CommandPalettePanel.size.height + 48)),

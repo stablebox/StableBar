@@ -14,7 +14,6 @@ enum PaletteCardLayout {
     static let rowSpacing: CGFloat = 2
     static let listVerticalPadding: CGFloat = 6
     static let listHorizontalPadding: CGFloat = 8
-    static let cornerRadius: CGFloat = 15
 
     static let horizontalInset: CGFloat = 64
     static let topInset: CGFloat = 52

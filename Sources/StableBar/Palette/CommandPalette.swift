@@ -21,6 +21,9 @@ final class CommandPalette {
     private(set) var hotkeyConflict: String?
     private(set) var clipboardHotkeyConflict: String?
     private(set) var clipboardDoublePressConflict: String?
+    /// The bar theme's popup style on the screen the palette last opened on.
+    private(set) var look = PaletteLook()
+    @ObservationIgnored private var lookScreen = ScreenKind.laptop
     @ObservationIgnored weak var store: BarStore?
     @ObservationIgnored private(set) var configuration = CommandPaletteConfiguration()
     @ObservationIgnored private var actions: [String: @MainActor () -> Void] = [:]
@@ -72,9 +75,17 @@ final class CommandPalette {
         // Turning the palette off clears its list before the hide runs, so keep what it showed for the fade-out.
         if isOpen && !configuration.enabled { pendingSnapshot = snapshot(chosenID: nil) }
         perform(machine.handle(.configure(limit: configuration.limit, enabled: configuration.enabled)))
+        followTheme()
         ClipboardHistory.shared.configure(configuration.enabled ? configuration.clipboard : ClipboardHistoryConfiguration())
         registerShortcuts()
         followFrontApp(configuration.enabled)
+    }
+
+    /// Wears the bar theme's popup style on `screen`, or on the screen it last opened on.
+    private func followTheme(on screen: NSScreen? = nil) {
+        if let screen { lookScreen = ScreenKind(BarDisplay(screen: screen)) }
+        look = PaletteLook(store?.configuration, on: lookScreen)
+        panel?.appearance = look.windowAppearance
     }
 
     private func followFrontApp(_ follows: Bool) {
@@ -163,7 +174,8 @@ final class CommandPalette {
     }
 
     /// Lists `commands` searched for `query` without opening the panel or running anything, for a scene drawn offscreen.
-    func showSample(_ commands: [PaletteCommand], query: String) {
+    func showSample(_ commands: [PaletteCommand], query: String, look: PaletteLook = PaletteLook()) {
+        self.look = look
         machine = CommandPaletteStateMachine()
         _ = machine.handle(.open(.everything))
         _ = machine.handle(.commandsLoaded(commands, finished: true))
@@ -315,6 +327,7 @@ final class CommandPalette {
 
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+        followTheme(on: screen)
         if let screen {
             let visible = screen.visibleFrame
             let targetFrame = PalettePlacement.frame(size: CommandPalettePanel.size, visible: visible, saved: savedPosition)

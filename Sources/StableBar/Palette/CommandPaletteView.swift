@@ -21,6 +21,9 @@ struct CommandPaletteView: View {
     @Environment(\.colorSchemeContrast) private var contrast
     /// Reduce Motion or `bar.motion` set to none.
     private var reducesMotion: Bool { palette.motion.feel.reduced }
+    private var look: PaletteLook { palette.look }
+    private var accent: Color { look.accent }
+    private var foreground: Color { look.foreground }
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
@@ -35,7 +38,7 @@ struct CommandPaletteView: View {
         let query = departing?.query ?? machine.query
         let isLoading = departing == nil && machine.isLoading
         let pose = motion.cardPose
-        let shape = RoundedRectangle(cornerRadius: PaletteCardLayout.cornerRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: look.cornerRadius, style: .continuous)
 
         VStack(spacing: 0) {
             searchHeader(scope: scope, query: query, isLoading: isLoading, motion: motion)
@@ -46,7 +49,8 @@ struct CommandPaletteView: View {
             footer(results: results, selection: selection, scope: scope, motion: motion)
         }
         .frame(width: PaletteCardLayout.width, height: PaletteCardLayout.maxHeight)
-        .background(.regularMaterial, in: shape)
+        .foregroundStyle(foreground)
+        .modifier(GlassBackground(fill: look.style.background, glass: look.glass, surface: \.popups, shape: shape))
         .overlay { specularRim(shape: shape, specularX: pose.specularX, lift: motion.lift.value) }
         .overlay { wallImpactOverlay(shape: shape, edge: motion.impactEdge, glow: motion.impactGlow.value) }
         .overlay {
@@ -56,8 +60,13 @@ struct CommandPaletteView: View {
             }
         }
         .overlay {
-            let borderOpacity = contrast == .increased ? 0.45 : (0.14 + 0.10 * motion.lift.value)
-            shape.pixelBorder(Color.primary.opacity(borderOpacity))
+            if let border = look.border {
+                shape.pixelBorder(contrast == .increased ? foreground : border.color,
+                                  width: contrast == .increased ? max(border.width, 1) : border.width)
+            } else {
+                let borderOpacity = contrast == .increased ? 0.45 : (0.14 + 0.10 * motion.lift.value)
+                shape.pixelBorder(foreground.opacity(borderOpacity))
+            }
         }
         .overlay {
             if motion.refusalGlow.value > 0.005 {
@@ -67,7 +76,7 @@ struct CommandPaletteView: View {
         .clipShape(shape)
         .shadow(color: .black.opacity(pose.shadowOpacity), radius: pose.shadowRadius, x: 0, y: pose.shadowY)
         .shadow(color: .black.opacity(0.12 - 0.05 * motion.lift.value), radius: 4, x: 0, y: 1)
-        // Keep transforms 2D affine so macOS NSVisualEffectView (.regularMaterial) never blanks while moving.
+        // Keep transforms 2D affine so a material background's NSVisualEffectView never blanks while moving.
         .scaleEffect(x: pose.scaleX, y: pose.scaleY, anchor: pose.scaleAnchor)
         .rotationEffect(.degrees(pose.bankZ), anchor: .center)
         .offset(x: pose.offsetX, y: pose.offsetY)
@@ -134,7 +143,7 @@ struct CommandPaletteView: View {
             shape
                 .fill(LinearGradient(
                     stops: [
-                        .init(color: Color.accentColor.opacity(0.24 * glow), location: 0),
+                        .init(color: accent.opacity(0.24 * glow), location: 0),
                         .init(color: Color.white.opacity(0.14 * glow), location: 0.04),
                         .init(color: .clear, location: 0.22),
                     ],
@@ -148,9 +157,9 @@ struct CommandPaletteView: View {
     private var centerMagnetNotch: some View {
         VStack {
             Capsule()
-                .fill(Color.accentColor.opacity(0.75))
+                .fill(accent.opacity(0.75))
                 .frame(width: 28, height: 2.5)
-                .shadow(color: Color.accentColor.opacity(0.55), radius: 4)
+                .shadow(color: accent.opacity(0.55), radius: 4)
                 .padding(.top, 1)
             Spacer()
         }
@@ -165,23 +174,23 @@ struct CommandPaletteView: View {
         return HStack(spacing: 10) {
             Image(systemName: scope == .clipboard ? "doc.on.clipboard" : "magnifyingglass")
                 .font(.system(size: 16.5, weight: .medium))
-                .foregroundStyle(query.isEmpty && scope == .everything ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.accentColor))
+                .foregroundStyle(query.isEmpty && scope == .everything ? AnyShapeStyle(.secondary) : AnyShapeStyle(accent))
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 20, height: 20)
             if scope == .clipboard {
                 Text("Clipboard")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
+                    .font(look.font(size: 11, weight: .semibold))
+                    .foregroundStyle(accent)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Capsule().fill(Color.accentColor.opacity(0.14)))
-                    .overlay(Capsule().pixelBorder(Color.accentColor.opacity(0.28)))
+                    .background(Capsule().fill(accent.opacity(0.14)))
+                    .overlay(Capsule().pixelBorder(accent.opacity(0.28)))
                     .transition(reducesMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9)))
             }
             TextField(scope == .clipboard ? "Search what you copied" : "Search menus, apps, windows and actions",
                       text: Binding(get: { query }, set: { palette.setQuery($0) }))
                 .textFieldStyle(.plain)
-                .font(.system(size: 18))
+                .font(look.font(size: 18))
                 .focused($focused)
             // Keep trailing control slots stable so typing the first character never shifts the text field.
             ZStack {
@@ -194,7 +203,7 @@ struct CommandPaletteView: View {
                         .frame(width: 22, height: 22)
                 }
                 .buttonStyle(PressButtonStyle(depth: 0.14))
-                .hoverFill(Color.primary.opacity(0.08), in: Circle(), enabled: showClear)
+                .hoverFill(foreground.opacity(0.08), in: Circle(), enabled: showClear)
                 .help("Clear search")
                 .opacity(showClear ? 1 : 0)
                 .scaleEffect(showClear ? 1 : (reducesMotion ? 1 : 0.8))
@@ -291,7 +300,7 @@ struct CommandPaletteView: View {
                         .font(.system(size: 22, weight: .light))
                         .foregroundStyle(.tertiary)
                     Text(palette.emptyMessage(scope: scope, query: query))
-                        .font(.system(size: 13))
+                        .font(look.font(size: 13))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 40)
@@ -324,8 +333,8 @@ struct CommandPaletteView: View {
         let pillOpacity = min(1, max(0, sel.opacity.value))
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         return shape
-            .fill(Color.accentColor.opacity(0.2 + 0.16 * commit))
-            .overlay(shape.pixelBorder(Color.accentColor.opacity(0.34 + 0.26 * commit)))
+            .fill(accent.opacity(0.2 + 0.16 * commit))
+            .overlay(shape.pixelBorder(accent.opacity(0.34 + 0.26 * commit)))
             .frame(height: sel.pillHeight)
             .scaleEffect(x: sel.pillScaleX, y: sel.pillScaleY, anchor: .center)
             .padding(.horizontal, PaletteCardLayout.listHorizontalPadding)
@@ -356,20 +365,20 @@ struct CommandPaletteView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(Color(.sRGB, red: swatch.red, green: swatch.green, blue: swatch.blue, opacity: swatch.alpha))
-                    RoundedRectangle(cornerRadius: 6, style: .continuous).pixelBorder(Color.primary.opacity(0.2))
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).pixelBorder(foreground.opacity(0.2))
                 } else if let id = command.clipboardImage, let image = ClipboardHistory.shared.thumbnail(id, size: 24 * displayScale) {
                     Image(nsImage: image).resizable().interpolation(.high).scaledToFill()
                         .frame(width: 24, height: 24)
                         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).pixelBorder(Color.primary.opacity(0.14)))
+                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).pixelBorder(foreground.opacity(0.14)))
                 } else if let bundle = command.appIcon, let icon = icons.image(for: bundle, size: NSSize(width: 24, height: 24), scale: displayScale) {
                     Image(nsImage: icon).resizable().interpolation(.high).scaledToFit()
                 } else {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(selected ? Color.accentColor.opacity(0.24) : Color.primary.opacity(0.065))
+                        .fill(selected ? accent.opacity(0.24) : foreground.opacity(0.065))
                     Image(systemName: command.symbol ?? command.kind.symbol)
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(selected ? Color.accentColor : .secondary)
+                        .foregroundStyle(selected ? accent : .secondary)
                 }
             }
             .frame(width: 24, height: 24)
@@ -379,7 +388,7 @@ struct CommandPaletteView: View {
                 Group {
                     if command.answer != nil {
                         Text(command.title)
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(look.font(size: 15, weight: .semibold))
                             .monospacedDigit()
                             .contentTransition(.numericText())
                             .truncationMode(.middle)
@@ -390,7 +399,7 @@ struct CommandPaletteView: View {
                 .lineLimit(1)
                 if let detail {
                     Text(detail)
-                        .font(.system(size: 11))
+                        .font(look.font(size: 11))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -400,19 +409,19 @@ struct CommandPaletteView: View {
                 shortcutBadges(shortcut, selected: selected)
             } else if selected {
                 Text(Self.kindLabel(command.kind))
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(look.font(size: 10.5, weight: .medium))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2.5)
-                    .background(Capsule().fill(Color.primary.opacity(0.09)))
-                    .overlay(Capsule().pixelBorder(Color.primary.opacity(0.08)))
+                    .background(Capsule().fill(foreground.opacity(0.09)))
+                    .overlay(Capsule().pixelBorder(foreground.opacity(0.08)))
             }
         }
         .padding(.horizontal, 10)
         .frame(height: PaletteCardLayout.rowHeight)
         .background {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Color.primary.opacity(hovered && !selected ? 0.065 : 0))
+                .fill(foreground.opacity(hovered && !selected ? 0.065 : 0))
                 .animation(.easeOut(duration: HoverFillFade.duration(hovering: hovered && !selected)), value: hovered && !selected)
         }
         .scaleEffect(pressLook.scale * commitBoost)
@@ -429,8 +438,8 @@ struct CommandPaletteView: View {
                     .foregroundStyle(selected ? .primary : .secondary)
                     .frame(minWidth: 19, minHeight: 19)
                     .padding(.horizontal, 3)
-                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.primary.opacity(selected ? 0.11 : 0.075)))
-                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).pixelBorder(Color.primary.opacity(selected ? 0.16 : 0.1)))
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(foreground.opacity(selected ? 0.11 : 0.075)))
+                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).pixelBorder(foreground.opacity(selected ? 0.16 : 0.1)))
                     .shadow(color: .black.opacity(0.14), radius: 0.5, x: 0, y: 1)
             }
         }
@@ -459,7 +468,7 @@ struct CommandPaletteView: View {
             if count > 0 {
                 Text(scope == .clipboard ? "\(count) \(count == 1 ? "item" : "items")"
                      : "\(count) \(count == 1 ? "command" : "commands")")
-                    .font(.system(size: 11))
+                    .font(look.font(size: 11))
                     .foregroundStyle(.tertiary)
                     .monospacedDigit()
                     .contentTransition(.numericText())
@@ -470,10 +479,10 @@ struct CommandPaletteView: View {
         .overlay {
             Capsule()
                 .fill(motion.snappedToCenter
-                      ? Color.accentColor.opacity(0.85)
-                      : Color.primary.opacity(gripActive ? 0.28 : 0.13))
+                      ? accent.opacity(0.85)
+                      : foreground.opacity(gripActive ? 0.28 : 0.13))
                 .frame(width: gripWidth, height: 3.5)
-                .shadow(color: motion.snappedToCenter ? Color.accentColor.opacity(0.45) : .clear, radius: 5)
+                .shadow(color: motion.snappedToCenter ? accent.opacity(0.45) : .clear, radius: 5)
                 .animation(reducesMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.18), value: gripActive)
                 .animation(reducesMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.18), value: motion.snappedToCenter)
                 .allowsHitTesting(false)
@@ -502,13 +511,13 @@ struct CommandPaletteView: View {
                 .foregroundStyle(p > 0.1 ? .primary : .secondary)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 1.5)
-                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(0.08 + 0.12 * p)))
-                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).pixelBorder(Color.primary.opacity(0.1 + 0.15 * p)))
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(foreground.opacity(0.08 + 0.12 * p)))
+                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).pixelBorder(foreground.opacity(0.1 + 0.15 * p)))
                 .shadow(color: .black.opacity(0.16 * (1 - p)), radius: 0.5, x: 0, y: 1 - p)
                 .scaleEffect(1 - 0.10 * p * travel)
                 .offset(y: 1.0 * p * travel)
             Text(label)
-                .font(.system(size: 11))
+                .font(look.font(size: 11))
                 .foregroundStyle(.tertiary)
         }
     }
@@ -536,9 +545,9 @@ struct CommandPaletteView: View {
         for (index, character) in title.enumerated() {
             var part = AttributedString(String(character))
             if matched.contains(index) {
-                part.font = .system(size: 13.5, weight: .bold)
+                part.font = look.font(size: 13.5, weight: .bold)
             } else {
-                part.font = .system(size: 13.5, weight: .regular)
+                part.font = look.font(size: 13.5, weight: .regular)
             }
             text += part
         }
