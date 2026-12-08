@@ -867,7 +867,12 @@ struct BarSettings: Decodable, Sendable {
 
     /// `appearance`'s scheme, else with `followsWallpaper` the one macOS last gave the display's menu bar, else the system's.
     func colorScheme(menuBar: ColorScheme?, system: ColorScheme) -> ColorScheme {
-        appearance?.colorScheme ?? (followsWallpaper ? menuBar : nil) ?? system
+        ownColorScheme(menuBar: menuBar) ?? system
+    }
+
+    /// The scheme the bar wears instead of the system's, if any.
+    func ownColorScheme(menuBar: ColorScheme?) -> ColorScheme? {
+        appearance?.colorScheme ?? (followsWallpaper ? menuBar : nil)
     }
 
     func scale(for display: BarDisplay) -> Double {

@@ -81,7 +81,8 @@ struct SceneFile: Decodable {
     var quickToggles: QuickToggles?
     /// What the command palette lists and what's typed in it, for `palette`.
     var palette: Palette?
-    /// What a drag carries over the drop zone and what its shelf holds, for `dropZone`, `shelf` and `shelfTab`.
+    /// What a drag carries over the drop zone and what its shelf holds, for `dropZone`, `shelf` and `shelfTab`, or how far
+    /// a drag is from the bar, for `bar`.
     var dropZone: DropZone?
     var draw: Draw
     /// The widget whose popup or Settings page to draw, or whose popup the bar shows open.
@@ -327,6 +328,8 @@ struct SceneFile: Decodable {
         /// The shelf's items, newest first.
         var items: [Item] = []
         var tab = DropShelfEdgeTabPlacement.Style.topAttached
+        /// How far a drag from another app is from the bar, in points, for a `bar` scene, which draws the bar swelling toward it.
+        var approach: Double?
     }
 
     /// An item of a sample menu, with the values Accessibility gives a menu item. An empty title is a separator.
@@ -383,9 +386,9 @@ struct SceneFile: Decodable {
         if palette != nil, draw != .palette {
             throw DecodingError.dataCorruptedError(forKey: .palette, in: values, debugDescription: "palette belongs to a palette scene.")
         }
-        if dropZone != nil, !Draw.dropZones.contains(draw) {
-            throw DecodingError.dataCorruptedError(forKey: .dropZone, in: values,
-                                                   debugDescription: "dropZone belongs to a dropZone, shelf or shelfTab scene.")
+        if let dropZone, draw == .bar ? dropZone.approach == nil : !Draw.dropZones.contains(draw) || dropZone.approach != nil {
+            throw DecodingError.dataCorruptedError(forKey: .dropZone, in: values, debugDescription:
+                "dropZone belongs to a dropZone, shelf or shelfTab scene, or gives a bar scene's approach alone.")
         }
         widget = try values.decodeIfPresent(String.self, forKey: .widget)
         group = try values.decodeIfPresent(String.self, forKey: .group)
@@ -563,7 +566,7 @@ extension SceneFile.Palette: Decodable {
 }
 
 extension SceneFile.DropZone: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case payload, hover, processing, items, tab }
+    enum CodingKeys: String, CodingKey, CaseIterable { case payload, hover, processing, items, tab, approach }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
@@ -583,6 +586,11 @@ extension SceneFile.DropZone: Decodable {
                 throw DecodingError.dataCorruptedError(forKey: .tab, in: values, debugDescription: "\(name) isn't a style of the shelf's tab.")
             }
             tab = style
+        }
+        approach = try values.decodeIfPresent(Double.self, forKey: .approach)
+        if let approach, !(approach > 0 && approach < DropZoneStateMachine.approachReach) {
+            throw DecodingError.dataCorruptedError(forKey: .approach, in: values,
+                                                   debugDescription: "A drag swells the bar from 0 to \(Int(DropZoneStateMachine.approachReach)) points away.")
         }
     }
 }

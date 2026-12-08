@@ -163,6 +163,77 @@ private func armed(overlay: Bool = true) -> DropZoneStateMachine {
     #expect(zone.handle(.dragEnded).isEmpty)
 }
 
+// MARK: Approach
+
+private func ready(overlay: Bool = true) -> DropZoneStateMachine {
+    var zone = DropZoneStateMachine()
+    _ = zone.handle(.configure(overlay: overlay))
+    return zone
+}
+
+/// The proximity of the one bulge `effects` asks for.
+private func proximity(_ effects: [DropZoneStateMachine.Effect]) -> Double? {
+    guard effects.count == 1, case let .bulge(proximity) = effects[0] else { return nil }
+    return proximity
+}
+
+@Test func aDragNearingTheBarSwellsItMoreAsItNears() throws {
+    var zone = ready()
+    let far = try #require(proximity(zone.handle(.dragApproached(distance: 120))))
+    #expect(abs(far - 0.2) < 1e-9)
+    let near = try #require(proximity(zone.handle(.dragApproached(distance: 30))))
+    #expect(abs(near - 0.8) < 1e-9)
+    #expect(zone.bulging)
+}
+
+@Test func aDragFarAwayOrOverTheBarDoesntSwellIt() {
+    var zone = ready()
+    #expect(zone.handle(.dragApproached(distance: DropZoneStateMachine.approachReach)).isEmpty)
+    #expect(zone.handle(.dragApproached(distance: 0)).isEmpty)
+    #expect(zone.handle(.dragApproached(distance: -12)).isEmpty)
+    #expect(!zone.bulging)
+}
+
+@Test func theBulgeFlattensOnceWhenTheDragGoesAway() {
+    var zone = ready()
+    _ = zone.handle(.dragApproached(distance: 60))
+    #expect(zone.handle(.dragApproached(distance: 400)) == [.flattenBulge])
+    #expect(zone.handle(.dragWentAway).isEmpty)
+    _ = zone.handle(.dragApproached(distance: 60))
+    #expect(zone.handle(.dragWentAway) == [.flattenBulge])
+    #expect(zone.handle(.dragWentAway).isEmpty)
+    #expect(!zone.bulging)
+}
+
+@Test func noBulgeWhenTheZoneIsOffMaskedOrTheShelfIsOpen() {
+    var off = ready(overlay: false)
+    #expect(off.handle(.dragApproached(distance: 60)).isEmpty)
+    var masked = ready()
+    _ = masked.handle(.mask(true))
+    #expect(masked.handle(.dragApproached(distance: 60)).isEmpty)
+    var open = ready()
+    _ = open.handle(.openShelf)
+    #expect(open.handle(.dragApproached(distance: 60)).isEmpty)
+
+    var turnedOff = ready()
+    _ = turnedOff.handle(.dragApproached(distance: 60))
+    #expect(turnedOff.handle(.configure(overlay: false)) == [.flattenBulge])
+    var maskedLater = ready()
+    _ = maskedLater.handle(.dragApproached(distance: 60))
+    #expect(maskedLater.handle(.mask(true)) == [.flattenBulge])
+    var openedLater = ready()
+    _ = openedLater.handle(.dragApproached(distance: 60))
+    #expect(openedLater.handle(.openShelf) == [.flattenBulge, .showShelf])
+}
+
+@Test func armingTheZoneFlattensTheBulge() {
+    var zone = ready()
+    _ = zone.handle(.dragApproached(distance: 10))
+    #expect(zone.handle(.dragEntered) == [.flattenBulge, .showOverlay])
+    #expect(zone.handle(.dragApproached(distance: 10)).isEmpty)
+    #expect(!zone.bulging)
+}
+
 @Test func theOverlaysSlotsSitInARow() {
     #expect(DropZoneLayout.size(slots: 3) == CGSize(width: 10 * 2 + 3 * 92 + 2 * 8, height: 96))
     #expect(DropZoneLayout.frame(ofSlot: 1) == CGRect(x: 110, y: 10, width: 92, height: 76))

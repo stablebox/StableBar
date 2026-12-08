@@ -347,9 +347,12 @@ enum SceneRenderer {
         let macOSVersion = MacOSVersion(major: scene.macOSMajorVersion)
         switch scene.draw {
         case .bar:
-            let height = CGFloat(scene.height ?? configuration.barGeometry(for: display).panelHeight)
+            let approach = scene.dropZone?.approach
+            let height = CGFloat(scene.height ?? configuration.barGeometry(for: display).panelHeight + (approach == nil ? 0 : DropZoneBulgePanel.height))
             let view = if let id = scene.widget {
                 AnyView(try barWithPopup(of: id, store: store))
+            } else if let approach {
+                AnyView(barWithBulge(store: store, approach: approach, width: width))
             } else {
                 AnyView(bar(store))
             }
@@ -610,6 +613,26 @@ enum SceneRenderer {
                 }
             }
         }
+    }
+
+    /// The bar swelling toward a drag from another app `approach` points away, under the bar's middle.
+    private static func barWithBulge(store: BarStore, approach: Double, width: CGFloat) -> some View {
+        let configuration = store.configuration!
+        let geometry = configuration.barGeometry(for: display)
+        let upward = configuration.look(on: .monitor).bar.position == .bottom
+        let bulge = DropZoneBulge()
+        bulge.approach(proximity: 1 - approach / DropZoneStateMachine.approachReach, x: width / 2)
+        return ZStack(alignment: upward ? .bottom : .top) {
+            if let look = DropZoneLook.resolve(store: store, kind: .monitor, menuBar: nil) {
+                DropZoneBulgeView(bulge: bulge, look: look, upward: upward, originX: 0, bar: geometry.visibleRect(width: width))
+                    .frame(width: width, height: DropZoneBulgePanel.height)
+                    .padding(upward ? .bottom : .top, geometry.visibleBottom)
+            }
+            BarView(store: store, display: display)
+                .environment(\.screenKind, .monitor)
+                .frame(height: geometry.panelHeight)
+        }
+        .frame(maxHeight: .infinity, alignment: upward ? .bottom : .top)
     }
 
     /// The bar on the edge it sits on, with the popup of the widget `id` open under it, or above it at the bottom. A

@@ -1,0 +1,16 @@
+{
+  "$schema": "../scene.schema.json",
+  "appearances": ["dark"],
+  "draw": "bar",
+  "width": 700,
+  "configuration": {
+    "theme": { "id": "glass" },
+    "dropZone": { "enabled": true },
+    "widgets": [
+      { "id": "apple", "type": "appleMenu", "position": "left" },
+      { "id": "date", "type": "clock", "format": "EEE d MMM", "position": "right" },
+      { "id": "time", "type": "clock", "format": "HH:mm", "position": "right" }
+    ]
+  },
+  "dropZone": { "approach": 40 }
+}

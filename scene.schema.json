@@ -106,7 +106,7 @@
       }
     },
     "dropZone": {
-      "description": "For `dropZone`, `shelf` and `shelfTab`: what a drag carries over the drop zone, the slot it's over or the target it was dropped on, and what the shelf holds. The configuration's `dropZone` gives the targets.",
+      "description": "For `dropZone`, `shelf` and `shelfTab`, or `approach` alone for `bar`: what a drag carries over the drop zone, the slot it's over or the target it was dropped on, and what the shelf holds. The configuration's `dropZone` gives the targets.",
       "type": "object",
       "additionalProperties": false,
       "not": { "required": ["hover", "processing"] },
@@ -129,7 +129,8 @@
             }
           }
         },
-        "tab": { "description": "How the shelf's tab meets the bar, for `shelfTab`; `topAttached` by default.", "enum": ["underNotch", "topAttached", "bottomAttached", "floating"] }
+        "tab": { "description": "How the shelf's tab meets the bar, for `shelfTab`; `topAttached` by default.", "enum": ["underNotch", "topAttached", "bottomAttached", "floating"] },
+        "approach": { "description": "For `bar`, and alone: how far a drag from another app is from the bar, in points, which draws the bar swelling toward it under its middle.", "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 150 }
       }
     },
     "palette": {

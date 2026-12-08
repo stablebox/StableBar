@@ -2,7 +2,7 @@
 
 ## Drop zone
 
-Drag files, images, links or text from another app to the bar, and the drop zone opens a row of targets under it. Move onto a target and let go:
+Drag files, images, links or text from another app to the bar, and the drop zone opens a row of targets under it. As the drag comes within reach, the bar swells toward it, under the pointer; a see-through bar shows a droplet instead, and with Reduce Motion on, the swell fades in rather than grows. Move onto a target and let go:
 
 - **Shelf** keeps what you dropped on the [shelf](#shelf) and opens it right away, ready to drag out.
 - **Copy Path** puts the files' paths on the clipboard, one per line, or **Copy Text** the text or link.
