@@ -313,3 +313,42 @@ private func sampleCommand(_ id: String, _ title: String, enabled: Bool = true) 
     #expect(!motion.selection.top.isMoving && !motion.selection.bottom.isMoving)
     #expect(motion.selection.top.value == Double(PaletteCardLayout.rowFrame(at: 2).top))
 }
+
+// MARK: Press-and-slide scrubbing
+
+@Test func scrubPressesAndSelectsRowsItCrossesAndRunsTheOneLetGoOn() {
+    var scrub = PaletteScrub()
+    let visible: ClosedRange<CGFloat> = 0...308
+    let second = PaletteCardLayout.rowFrame(at: 1)
+    let middle = CGPoint(x: 100, y: (second.top + second.bottom) / 2)
+    #expect(scrub.handle(.moved(middle, visible: visible, enabled: [true, false, true])) == [.press(false), .select(1)])
+    #expect(scrub.pressedRow == 1)
+    let first = PaletteCardLayout.rowFrame(at: 0)
+    #expect(scrub.handle(.moved(CGPoint(x: 100, y: first.top + 4), visible: visible, enabled: [true, false, true]))
+        == [.press(true), .select(0)])
+    #expect(scrub.handle(.released(CGPoint(x: 100, y: first.top + 4), visible: visible, rowCount: 3)) == [.press(false), .choose(0)])
+    #expect(scrub.mode == .idle)
+    // The gesture ending after a release changes nothing more.
+    #expect(scrub.handle(.cancelled) == [])
+}
+
+@Test func scrubRunsNothingLetGoOffTheRowsTheListShows() {
+    var scrub = PaletteScrub()
+    let visible: ClosedRange<CGFloat> = 0...308
+    let eighth = PaletteCardLayout.rowFrame(at: 7)
+    let hidden = CGPoint(x: 100, y: (eighth.top + eighth.bottom) / 2)
+    #expect(hidden.y > visible.upperBound)
+    let enabled = Array(repeating: true, count: 10)
+    #expect(scrub.handle(.moved(hidden, visible: visible, enabled: enabled)) == [.press(false)])
+    #expect(scrub.pressedRow == nil)
+    #expect(scrub.handle(.released(hidden, visible: visible, rowCount: 10)) == [.press(false)])
+
+    // Scrolled down, the same row is on screen and runs.
+    _ = scrub.handle(.moved(hidden, visible: 200...508, enabled: enabled))
+    #expect(scrub.handle(.released(hidden, visible: 200...508, rowCount: 10)) == [.press(false), .choose(7)])
+
+    // A gesture that ends without a release lets go of the row and runs nothing.
+    _ = scrub.handle(.moved(hidden, visible: 200...508, enabled: enabled))
+    #expect(scrub.handle(.cancelled) == [.press(false)])
+    #expect(scrub.mode == .idle)
+}

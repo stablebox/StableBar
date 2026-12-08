@@ -13,18 +13,23 @@ struct CommandPaletteView: View {
     @State private var icons = WorkspaceAppIcons()
     @State private var hoveredID: String?
     @State private var footerHovered = false
-    @State private var scrubIndex: Int?
-    @State private var lastScrubPoint = CGPoint.zero
+    @State private var scrub = PaletteScrub()
     @GestureState private var scrubbing = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Where the list's content starts in its scroll view, and how tall a span the scroll view shows.
+    @State private var listContentTop: CGFloat = 0
+    @State private var listViewportHeight: CGFloat = 0
     @Environment(\.colorSchemeContrast) private var contrast
+    /// Reduce Motion or `bar.motion` set to none.
+    private var reducesMotion: Bool { palette.motion.feel.reduced }
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let machine = palette.machine
         let motion = palette.motion
         let departing = motion.departing
-        let results = departing?.results ?? machine.results
+        // Copies stay off the screen once it's shared, even on a panel already on its way out.
+        let hidesCopies = departing?.scope == .clipboard && Autopilot.shared.screenSharing
+        let results = hidesCopies ? [] : departing?.results ?? machine.results
         let selection = departing?.selection ?? machine.selection
         let scope = departing?.scope ?? machine.scope
         let query = departing?.query ?? machine.query
@@ -84,7 +89,7 @@ struct CommandPaletteView: View {
             if mode == .open {
                 focused = true
                 hoveredID = nil
-                scrubIndex = nil
+                _ = scrub.handle(.reset)
             }
         }
     }
@@ -192,9 +197,9 @@ struct CommandPaletteView: View {
                 .hoverFill(Color.primary.opacity(0.08), in: Circle(), enabled: showClear)
                 .help("Clear search")
                 .opacity(showClear ? 1 : 0)
-                .scaleEffect(showClear ? 1 : (reduceMotion ? 1 : 0.8))
+                .scaleEffect(showClear ? 1 : (reducesMotion ? 1 : 0.8))
                 .allowsHitTesting(showClear)
-                .animation(reduceMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.16), value: showClear)
+                .animation(reducesMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.16), value: showClear)
             }
             .frame(width: 22, height: 22)
             if isLoading {
@@ -204,8 +209,8 @@ struct CommandPaletteView: View {
         }
         .padding(.horizontal, 16)
         .frame(height: PaletteCardLayout.headerHeight)
-        .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18), value: isLoading)
-        .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2), value: scope)
+        .animation(reducesMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18), value: isLoading)
+        .animation(reducesMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2), value: scope)
     }
 
     // MARK: Results list with floating glass sled & magnetic scrubbing
@@ -222,7 +227,7 @@ struct CommandPaletteView: View {
                         ForEach(Array(results.enumerated()), id: \.element.command.id) { index, result in
                             let selected = index == selection
                             let hovered = hoveredID == result.command.id
-                            let isPressed = scrubIndex == index && result.command.isEnabled
+                            let isPressed = scrub.pressedRow == index && result.command.isEnabled
                             let isChosen = chosenID == result.command.id
                             let dimmedForCommit = chosenID != nil && !isChosen
                             row(result, selected: selected, hovered: hovered,
@@ -242,34 +247,29 @@ struct CommandPaletteView: View {
                         selectionSled(motion: motion)
                     }
                     .coordinateSpace(name: "paletteList")
+                    .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("paletteViewport")).minY } action: { listContentTop = $0 }
                     .contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 0, coordinateSpace: .named("paletteList"))
                             .updating($scrubbing) { _, state, _ in state = true }
                             .onChanged { drag in
-                                lastScrubPoint = drag.location
-                                let index = PaletteCardLayout.rowIndex(at: drag.location, rowCount: results.count, acceptsGaps: true)
-                                scrubIndex = index
-                                if let index {
-                                    motion.selection.setPressed(results[index].command.isEnabled)
-                                    palette.selectFromPointer(index)
-                                } else {
-                                    motion.selection.setPressed(false)
-                                }
+                                performScrub(.moved(drag.location, visible: visibleListSpan,
+                                                    enabled: results.map(\.command.isEnabled)), results: results)
                             }
                             .onEnded { drag in
-                                finishScrub(at: drag.location, results: results, cancelled: false)
+                                performScrub(.released(drag.location, visible: visibleListSpan, rowCount: results.count),
+                                             results: results)
                             }
                     )
                     .onChange(of: scrubbing) { _, active in
                         guard !active else { return }
-                        Task { @MainActor in
-                            guard scrubIndex != nil else { return }
-                            finishScrub(at: lastScrubPoint, results: results, cancelled: true)
-                        }
+                        // A release has already ended the scrub; anything else that ends the gesture cancels it.
+                        Task { @MainActor in performScrub(.cancelled, results: results) }
                     }
                 }
             }
+            .coordinateSpace(name: "paletteViewport")
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listViewportHeight = $0 }
             .onChange(of: palette.machine.query) { _, _ in
                 scroll.scrollTo("paletteTop", anchor: .top)
             }
@@ -278,7 +278,7 @@ struct CommandPaletteView: View {
                 if selection == 0 {
                     scroll.scrollTo("paletteTop", anchor: .top)
                 } else {
-                    withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.16)) {
+                    withAnimation(reducesMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.16)) {
                         scroll.scrollTo(palette.machine.results[selection].command.id)
                     }
                 }
@@ -301,12 +301,19 @@ struct CommandPaletteView: View {
         }
     }
 
-    private func finishScrub(at point: CGPoint, results: [RankedPaletteCommand], cancelled: Bool) {
-        palette.motion.selection.setPressed(false)
-        scrubIndex = nil
-        guard !cancelled,
-              let index = PaletteCardLayout.rowIndex(at: point, rowCount: results.count) else { return }
-        palette.choose(results[index].command.id)
+    /// The span of the list's content space that its scroll view shows.
+    private var visibleListSpan: ClosedRange<CGFloat> {
+        -listContentTop...(-listContentTop + max(listViewportHeight, 0))
+    }
+
+    private func performScrub(_ event: PaletteScrub.Event, results: [RankedPaletteCommand]) {
+        for effect in scrub.handle(event) {
+            switch effect {
+            case let .press(pressed): palette.motion.selection.setPressed(pressed)
+            case let .select(row): palette.selectFromPointer(row)
+            case let .choose(row): palette.choose(results[row].command.id)
+            }
+        }
     }
 
     /// The single floating selection sled that glides behind rows, stretches along its travel direction,
@@ -367,7 +374,7 @@ struct CommandPaletteView: View {
             }
             .frame(width: 24, height: 24)
             .scaleEffect(iconScale)
-            .animation(reduceMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.14), value: selected)
+            .animation(reducesMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.14), value: selected)
             VStack(alignment: .leading, spacing: 1.5) {
                 Group {
                     if command.answer != nil {
@@ -467,13 +474,13 @@ struct CommandPaletteView: View {
                       : Color.primary.opacity(gripActive ? 0.28 : 0.13))
                 .frame(width: gripWidth, height: 3.5)
                 .shadow(color: motion.snappedToCenter ? Color.accentColor.opacity(0.45) : .clear, radius: 5)
-                .animation(reduceMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.18), value: gripActive)
-                .animation(reduceMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.18), value: motion.snappedToCenter)
+                .animation(reducesMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.18), value: gripActive)
+                .animation(reducesMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.18), value: motion.snappedToCenter)
                 .allowsHitTesting(false)
         }
         .contentShape(Rectangle())
         .onHover { footerHovered = $0 }
-        .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.16), value: selectedCommand?.answer != nil)
+        .animation(reducesMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.16), value: selectedCommand?.answer != nil)
     }
 
     /// Shows through a color that isn't opaque.
