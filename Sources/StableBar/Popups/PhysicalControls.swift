@@ -879,7 +879,11 @@ final class HoverLensModel {
         return (1 - stretch * 0.1, 1 + stretch)
     }
 
-    func hover(_ frame: CGRect, row: UUID = UUID()) {
+    func hover(_ frame: CGRect, row: UUID = UUID(), enabled: Bool = true) {
+        guard enabled else {
+            leave()
+            return
+        }
         guard frame.width > 0, frame.height > 0 else { return }
         activeRow = row
         if opacity.value < 0.05 || clock.feel.reduced {
@@ -963,7 +967,7 @@ private struct HoverLensRow<Fill: ShapeStyle, FillShape: Shape>: ViewModifier {
                 }
                 .onHover { inside in
                     hovering = inside
-                    if inside, enabled { lens.model.hover(frame, row: rowID) }
+                    if inside { lens.model.hover(frame, row: rowID, enabled: enabled) }
                 }
                 .onChange(of: enabled) { _, enabled in
                     if !enabled {

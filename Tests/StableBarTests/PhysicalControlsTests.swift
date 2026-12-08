@@ -455,6 +455,13 @@ private func segmentModel(_ clock: SpringClock, selected: Int = 0) -> PhysicalSe
     clock.advance(3)
     #expect(lens.frame == row2 && lens.scale.y == 1 && !clock.isRunning)
 
+    lens.hover(row0, row: id0, enabled: false)
+    #expect(lens.opacity.target == 0, "Hovering a disabled row clears the lens")
+    clock.advance(1)
+    #expect(lens.opacity.value == 0 && !clock.isRunning)
+
+    lens.hover(row2, row: id2)
+    clock.advance(0.3)
     lens.leave(row: id2)
     clock.advance(1)
     #expect(lens.opacity.value == 0 && !clock.isRunning)
@@ -568,4 +575,26 @@ private func segmentModel(_ clock: SpringClock, selected: Int = 0) -> PhysicalSe
     for morph in [-0.1, 0.0, 0.5, 1.0, 1.1] {
         #expect(!PlayPauseShape(morph: morph).path(in: rect).isEmpty)
     }
+}
+
+@MainActor @Test func nowPlayingArtworkCacheLoadsEachPathOnce() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "stablebar-artwork-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let first = dir.appending(path: "a.png")
+    let second = dir.appending(path: "b.png")
+    let png = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8,
+                                            samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)?
+        .representation(using: .png, properties: [:]))
+    try png.write(to: first)
+    try png.write(to: second)
+
+    let loaded = try #require(NowPlayingArtworkCache.image(at: first.path))
+    try FileManager.default.removeItem(at: first)
+    #expect(NowPlayingArtworkCache.image(at: first.path) === loaded, "Same path reuses the cached image without re-reading disk")
+    let next = try #require(NowPlayingArtworkCache.image(at: second.path))
+    #expect(next !== loaded)
+    #expect(NowPlayingArtworkCache.image(at: nil) == nil)
 }

@@ -474,6 +474,21 @@ struct RoundFace: View {
     }
 }
 
+/// Caches the current track's album artwork by its content-hashed file path so SwiftUI view updates and spring frames
+/// read each file at most once.
+@MainActor
+enum NowPlayingArtworkCache {
+    private static var cached: (path: String, image: NSImage?)?
+
+    static func image(at path: String?) -> NSImage? {
+        guard let path, !path.isEmpty else { return nil }
+        if let cached, cached.path == path { return cached.image }
+        let image = NSImage(contentsOfFile: path)
+        cached = (path, image)
+        return image
+    }
+}
+
 /// Album artwork that settles slightly smaller while paused and grows back to full size on playback.
 private struct NowPlayingArtwork: View {
     let path: String?
@@ -481,8 +496,6 @@ private struct NowPlayingArtwork: View {
     let radius: Double
     let appearance: WidgetAppearance
     @State private var scale: Spring
-    /// Loaded once per path so spring frames don't re-read the file from disk.
-    @State private var image: NSImage?
 
     init(path: String?, playing: Bool, radius: Double, appearance: WidgetAppearance) {
         self.path = path
@@ -490,14 +503,13 @@ private struct NowPlayingArtwork: View {
         self.radius = radius
         self.appearance = appearance
         _scale = State(initialValue: Spring(playing ? 1 : 0, role: .morph, epsilon: 0.002))
-        _image = State(initialValue: path.flatMap(NSImage.init(contentsOfFile:)))
     }
 
     var body: some View {
         let travel = SpringClock.shared.feel.travel
         let factor = 1 - 0.1 * (1 - scale.value) * travel
         Group {
-            if let image {
+            if let image = NowPlayingArtworkCache.image(at: path) {
                 Image(nsImage: image).resizable().scaledToFill()
             } else {
                 RoundedRectangle(cornerRadius: radius).fill(appearance.foreground.opacity(0.1))
@@ -507,7 +519,6 @@ private struct NowPlayingArtwork: View {
         .frame(width: 44, height: 44)
         .clipShape(RoundedRectangle(cornerRadius: radius))
         .scaleEffect(factor)
-        .onChange(of: path) { _, path in image = path.flatMap(NSImage.init(contentsOfFile:)) }
         .onChange(of: playing) { _, playing in scale.to(playing ? 1 : 0) }
     }
 }
@@ -547,6 +558,7 @@ private struct PlayPauseMediaButton: View {
     let appearance: WidgetAppearance
     @State private var morph: Spring
     @State private var optimistic: Bool?
+    @State private var toggleGeneration = 0
 
     init(playing: Bool, size: Double, appearance: WidgetAppearance) {
         self.playing = playing
@@ -562,9 +574,20 @@ private struct PlayPauseMediaButton: View {
         let value = SpringClock.shared.feel.reduced ? (shown ? 1.0 : 0.0) : morph.value
         Button {
             let next = !shown
+            toggleGeneration += 1
+            let generation = toggleGeneration
             optimistic = next
             morph.to(next ? 1 : 0)
-            Task { try? await NowPlaying.send(.togglePlayPause) }
+            Task {
+                do {
+                    try await NowPlaying.send(.togglePlayPause)
+                } catch {
+                    if toggleGeneration == generation {
+                        optimistic = nil
+                        morph.to(playing ? 1 : 0)
+                    }
+                }
+            }
         } label: {
             PlayPauseShape(morph: value)
                 .fill(appearance.foreground)
@@ -577,6 +600,7 @@ private struct PlayPauseMediaButton: View {
         .buttonStyle(PressButtonStyle(depth: 0.08)).help(label).accessibilityLabel(label)
         .modifier(FocusRing(cornerRadius: min(appearance.cornerRadius, 15)))
         .onChange(of: playing) { _, playing in
+            toggleGeneration += 1
             optimistic = nil
             morph.to(playing ? 1 : 0)
         }
