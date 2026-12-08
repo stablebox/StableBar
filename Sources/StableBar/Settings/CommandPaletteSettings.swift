@@ -22,7 +22,8 @@ struct CommandPaletteSettings: View {
                                                                              properties: ["commandPalette": .object(["clipboard": .object($0)])])) })
         // Without `enabled`, a shortcut or a double press turns the palette on, as the configuration decodes it.
         let opens = ["hotkey", "doublePress"].contains { palette.values[$0].flatMap { try? $0.decoded(String.self) } != nil }
-        let enabled = palette.values["enabled"].flatMap { try? $0.decoded(Bool.self) } ?? opens
+        // Read from the layer being edited, as the switch is, so the rows follow the switch while a profile overrides it.
+        let enabled = if case let .bool(value) = palette.property("enabled").editingValue { value } else { opens }
         VStack(spacing: 0) {
             palette.toggle("Turn on", "enabled", default: enabled,
                            hint: "Search the menus of the app in front, apps, windows, toggles and more from the keyboard.")
