@@ -158,12 +158,21 @@ final class CommandPalette {
         publish(published, finished: !machine.isLoading)
     }
 
+    /// Lists `commands` searched for `query` without opening the panel or running anything, for a scene drawn offscreen.
+    func showSample(_ commands: [PaletteCommand], query: String) {
+        machine = CommandPaletteStateMachine()
+        _ = machine.handle(.open(.everything))
+        _ = machine.handle(.commandsLoaded(commands, finished: true))
+        _ = machine.handle(.queryChanged(query))
+    }
+
     func open(_ scope: CommandPaletteStateMachine.Scope = .everything) { perform(machine.handle(.open(scope))) }
     func close() { perform(machine.handle(.close)) }
     func toggle(_ scope: CommandPaletteStateMachine.Scope = .everything) { perform(machine.handle(.toggle(scope))) }
     func setQuery(_ query: String) { perform(machine.handle(.queryChanged(query))) }
     func move(_ rows: Int) { perform(machine.handle(.move(rows))) }
     func submit() { perform(machine.handle(.submit)) }
+    func submitPasting() { perform(machine.handle(.submitPasting)) }
     func choose(_ id: String) { perform(machine.handle(.choose(id))) }
 
     private func perform(_ effects: [CommandPaletteStateMachine.Effect]) {
@@ -172,6 +181,8 @@ final class CommandPalette {
             case .show: show()
             case .hide: hide()
             case .loadCommands: load()
+            case let .copy(answer): ClipboardHistory.shared.put(answer.value, pasting: false)
+            case let .paste(answer): ClipboardHistory.shared.put(answer.value, pasting: true)
             case let .run(command):
                 defaults.set(machine.recents, forKey: Self.recentsKey)
                 guard let action = actions[command.id] else { continue }
@@ -259,10 +270,11 @@ final class CommandPalette {
     private func handleKey(_ event: NSEvent) -> Bool {
         guard isOpen, event.window === panel else { return false }
         if (panel?.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
-        let control = event.modifierFlags.contains(.control)
+        let control = event.modifierFlags.contains(.control), command = event.modifierFlags.contains(.command)
         switch event.keyCode {
         case 125: move(1)
         case 126: move(-1)
+        case 36 where command, 76 where command: submitPasting()
         case 36, 76: submit()
         case 53: close()
         case 45 where control: move(1)

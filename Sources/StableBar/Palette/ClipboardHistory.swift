@@ -149,9 +149,18 @@ final class ClipboardHistory {
                                               secureInput: IsSecureEventInputEnabled(), access: access))))
     }
 
-    /// Puts `content` on the clipboard and presses ⌘V in the app in front once the palette has let go of the keyboard.
-    /// Without Accessibility access, which posting keys needs, it's only copied.
-    private func paste(_ content: ClipboardHistoryStateMachine.Content) {
+    /// Puts the command palette's answer on the clipboard, and pastes it into the app in front when `pasting`.
+    func put(_ text: String, pasting: Bool) {
+        guard pasting else {
+            copy(.text(text))
+            FeedbackToast.shared.show("Copied \(text)", symbol: "doc.on.clipboard", tone: .neutral)
+            return
+        }
+        paste(.text(text))
+    }
+
+    /// Puts `content` on the clipboard, as StableBar's own change rather than a new copy.
+    private func copy(_ content: ClipboardHistoryStateMachine.Content) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         switch content {
@@ -159,6 +168,12 @@ final class ClipboardHistory {
         case let .image(image): pasteboard.setData(image.data, forType: NSPasteboard.PasteboardType(image.type))
         }
         ownChange = pasteboard.changeCount
+    }
+
+    /// Puts `content` on the clipboard and presses ⌘V in the app in front once the palette has let go of the keyboard.
+    /// Without Accessibility access, which posting keys needs, it's only copied.
+    private func paste(_ content: ClipboardHistoryStateMachine.Content) {
+        copy(content)
         guard AXIsProcessTrusted() else {
             FeedbackToast.shared.show("Copied", detail: "Press ⌘V to paste", symbol: "doc.on.clipboard", tone: .neutral)
             return

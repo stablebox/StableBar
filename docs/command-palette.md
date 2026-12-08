@@ -19,6 +19,17 @@ The palette is off until you turn it on in **Settings → Labs → Command palet
 
 Turn the palette on and set its shortcut, double press and limit in **Settings → Labs → Command palette**. Click the shortcut field and press the keys to record one; **Escape** stops recording and **Delete** removes the shortcut.
 
+### Answers
+
+Type a sum, a conversion, a number in another base or a color, and the palette works it out as you type, listing the answer above the commands. **Return** or a click copies it, and **⌘Return** pastes it into the app you were in, as the clipboard history does: that needs **Accessibility** access, and without it the answer is only copied. A number alone, such as `42`, stays a search.
+
+- **Math**: `+`, `-`, `*` or `×`, `/` or `÷`, `^` for powers, `%` for the remainder, parentheses, and `2(3 + 4)` or `2pi` for products. Numbers can have decimals, an exponent such as `1.5e3`, and `_` or spaces between groups of three digits, such as `1 000 000`. It knows `pi` or `π`, `e`, and `sqrt`, `abs`, `round`, `floor`, `ceil`, `sin`, `cos` and `tan` in radians, `ln`, `log` in base 10 and `exp`. A percentage works as you'd say it: `15% of 240` is 36, and `240 + 15%` is 276. `ans` is the last answer you copied or pasted, kept until StableBar quits. Dividing by zero, or a result too large to show, gives no answer.
+- **Units**: an amount, a unit, then `in`, `to` or `->` and another unit of the same kind, such as `5 km in mi`, `72f to c`, `72 °F to °C`, `3 cups in ml`, `100 lb in kg`, `90 min in h`, `60 mph in km/h` or `2 GB in MiB`. It converts length, mass, temperature, volume (US cups, pints and gallons), speed, time and digital storage, with SI prefixes such as `MB` and binary ones such as `MiB`, and `bit` or `Mb` for bits. `m` is meters, or minutes beside another unit of time.
+- **Bases**: `0xff`, `0b1010` or `0o755` shows the number in decimal with its other bases below, and `255 in hex`, `bin`, `oct` or `dec` converts a whole number, up to 64 bits.
+- **Colors**: `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb(255, 136, 0)` or `hsl(32, 100%, 50%)` shows the color as a swatch with its hex, RGB, HSL and OKLCH notations; add `in hex`, `in rgb`, `in hsl` or `in oklch` to choose the one copied.
+
+Type a keyboard shortcut to find the command it runs: `⌘⇧K`, `cmd shift k`, `cmd+shift+k` or `opt+cmd+e`, in any order, lists the commands with that shortcut first. A modifier's name on its own, such as `command` or `shift`, is still a search.
+
 ### Clipboard history
 
 The palette can keep the text and images you copy and paste them again. Open the history with its own shortcut or double press, **Clipboard History** in the palette, or `StableBar --palette --clipboard`. The newest copy comes first, an image with a thumbnail and its size; type words found anywhere in a copy to narrow the list, or `image` for the images, and **Return** or a click pastes the copy into the app you were in. Pasting presses ⌘V for you, which needs **Accessibility** access; without it the copy is put on the clipboard for you to paste. **Clear Clipboard History** forgets every copy.

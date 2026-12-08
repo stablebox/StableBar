@@ -489,6 +489,16 @@ enum SceneRenderer {
                                                   size: NSSize(width: CGFloat(scene.width ?? 680), height: CGFloat(scene.height ?? 460)),
                                                   dark: dark, ready: { share.image != nil }, to: url)
             }
+        case .palette:
+            let palette = CommandPalette()
+            let sample = scene.palette ?? SceneFile.Palette()
+            palette.showSample(sample.commands.enumerated().map { index, command in
+                PaletteCommand(id: "scene:\(index)", title: command.title, kind: command.kind, path: command.path, subtitle: command.subtitle,
+                               shortcut: command.shortcut, symbol: command.symbol, isEnabled: command.enabled)
+            }, query: sample.query)
+            try await OffscreenSnapshot.write(CommandPaletteView(palette: palette, focusOnAppear: false).padding(24).background { backdrop(wallpaper, dark: dark) },
+                                              size: NSSize(width: CommandPalettePanel.size.width + 48, height: CommandPalettePanel.size.height + 48),
+                                              dark: dark, to: url)
         case .setup:
             try await drawSetup(scene.setup ?? SceneFile.Setup(), move: scene.applicationMove, store: store, macOSVersion: macOSVersion,
                                 wallpaper: wallpaper,

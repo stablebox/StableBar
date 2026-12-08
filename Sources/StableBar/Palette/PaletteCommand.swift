@@ -6,6 +6,8 @@ import Foundation
 struct PaletteCommand: Identifiable, Equatable, Sendable {
     enum Kind: String, CaseIterable, Sendable {
         case menu, menuBarItem, window, app, dockedApp, toggle, audio, popup, reflex, stableBar, clipboard
+        /// What the palette works out from the query, such as a sum or a conversion.
+        case answer
 
         /// Shown beside a command that has no symbol of its own.
         var symbol: String {
@@ -21,11 +23,18 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
             case .reflex: "bolt.horizontal"
             case .stableBar: "menubar.dock.rectangle"
             case .clipboard: "doc.on.clipboard"
+            case .answer: "equal"
             }
         }
 
         /// What Return does to a command of this kind, as the palette's footer says.
-        var action: String { self == .clipboard ? "Paste" : "Run" }
+        var action: String {
+            switch self {
+            case .clipboard: "Paste"
+            case .answer: "Copy"
+            default: "Run"
+            }
+        }
     }
 
     let id: String
@@ -45,6 +54,8 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
     var appIcon: String?
     /// The clipboard history's entry whose image it shows instead of an icon.
     var clipboardImage: Int?
+    /// The answer a `.answer` row shows, copies and pastes.
+    var answer: PaletteAnswer?
 
     /// The menu path and title, as the palette shows a menu item: File › Export….
     var pathTitle: String { (path + [title]).joined(separator: " › ") }
@@ -61,9 +72,22 @@ enum PaletteRanking {
     /// The commands that match `query`, best first, at most `limit`: a match in the title counts most, then in the
     /// menu path, keywords and subtitle; recently run commands rise and disabled ones sink. Without a query, the recent
     /// ones come first and the rest keep their order, with the disabled ones after them all.
+    /// A query that is a keyboard shortcut, such as ⌘⇧K or cmd shift k, lists the commands it runs first.
     static func rank(_ commands: [PaletteCommand], query: String, recents: [String], limit: Int) -> [RankedPaletteCommand] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let recency = Dictionary(recents.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+        if let shortcut = PaletteShortcutQuery(trimmed) {
+            let matching = commands.enumerated().filter { shortcut.matches($0.element.shortcut) }.sorted { lhs, rhs in
+                if lhs.element.isEnabled != rhs.element.isEnabled { return lhs.element.isEnabled }
+                let left = recency[lhs.element.id] ?? .max, right = recency[rhs.element.id] ?? .max
+                return left != right ? left < right : lhs.offset < rhs.offset
+            }.map(\.element)
+            if !matching.isEmpty {
+                let ids = Set(matching.map(\.id))
+                let found = matching.map { RankedPaletteCommand(command: $0, score: .max, titleMatches: []) }
+                return Array((found + fuzzyRank(commands.filter { !ids.contains($0.id) }, trimmed, recency)).prefix(limit))
+            }
+        }
         guard !trimmed.isEmpty else {
             let recent = commands.filter { recency[$0.id] != nil }.sorted { recency[$0.id]! < recency[$1.id]! }
             let rest = commands.filter { recency[$0.id] == nil }
@@ -71,6 +95,10 @@ enum PaletteRanking {
             return (listed.filter(\.isEnabled) + listed.filter { !$0.isEnabled }).prefix(limit)
                 .map { RankedPaletteCommand(command: $0, score: 0, titleMatches: []) }
         }
+        return Array(fuzzyRank(commands, trimmed, recency).prefix(limit))
+    }
+
+    private static func fuzzyRank(_ commands: [PaletteCommand], _ trimmed: String, _ recency: [String: Int]) -> [RankedPaletteCommand] {
         var ranked: [(RankedPaletteCommand, Int)] = []
         for (order, command) in commands.enumerated() {
             let title = FuzzyMatcher.match(trimmed, in: command.title)
@@ -94,7 +122,7 @@ enum PaletteRanking {
             if lhs.0.command.title.count != rhs.0.command.title.count { return lhs.0.command.title.count < rhs.0.command.title.count }
             return lhs.1 < rhs.1
         }
-        return ranked.prefix(limit).map(\.0)
+        return ranked.map(\.0)
     }
 
     /// The commands whose title or keywords contain every word of `query`, in their own order, at most `limit`: the

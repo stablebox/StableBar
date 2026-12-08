@@ -4,6 +4,7 @@ import SwiftUI
 /// The command palette's search field, ranked results and keyboard legend.
 struct CommandPaletteView: View {
     let palette: CommandPalette
+    var focusOnAppear = true
     @FocusState private var focused: Bool
     /// Drawn from each app's large artwork, since some apps ship broken small images.
     @State private var icons = WorkspaceAppIcons()
@@ -60,7 +61,7 @@ struct CommandPaletteView: View {
         .frame(width: CommandPalettePanel.size.width, height: CommandPalettePanel.size.height)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).pixelBorder(Color.primary.opacity(0.14)))
-        .onAppear { focused = true }
+        .onAppear { if focusOnAppear { focused = true } }
         .onChange(of: machine.mode) { _, mode in
             if mode == .open {
                 focused = true
@@ -106,7 +107,13 @@ struct CommandPaletteView: View {
         let detail = command.path.isEmpty ? command.subtitle : ([command.subtitle].compactMap { $0 } + command.path).joined(separator: " › ")
         return HStack(spacing: 11) {
             ZStack {
-                if let id = command.clipboardImage, let image = ClipboardHistory.shared.thumbnail(id, size: 24 * displayScale) {
+                if let swatch = command.answer?.swatch {
+                    Self.checkerboard
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color(.sRGB, red: swatch.red, green: swatch.green, blue: swatch.blue, opacity: swatch.alpha))
+                    RoundedRectangle(cornerRadius: 6, style: .continuous).pixelBorder(Color.primary.opacity(0.2))
+                } else if let id = command.clipboardImage, let image = ClipboardHistory.shared.thumbnail(id, size: 24 * displayScale) {
                     Image(nsImage: image).resizable().interpolation(.high).scaledToFill()
                         .frame(width: 24, height: 24)
                         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
@@ -123,8 +130,18 @@ struct CommandPaletteView: View {
             }
             .frame(width: 24, height: 24)
             VStack(alignment: .leading, spacing: 1.5) {
-                Text(highlighted(command.title, result.titleMatches))
-                    .lineLimit(1)
+                Group {
+                    if command.answer != nil {
+                        Text(command.title)
+                            .font(.system(size: 15, weight: .semibold))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .truncationMode(.middle)
+                    } else {
+                        Text(highlighted(command.title, result.titleMatches))
+                    }
+                }
+                .lineLimit(1)
                 if let detail {
                     Text(detail)
                         .font(.system(size: 11))
@@ -186,11 +203,17 @@ struct CommandPaletteView: View {
         HStack(spacing: 12) {
             hint("↑↓", "Move")
             hint("↵", machine.selected?.kind.action ?? "Run")
+            if machine.selected?.answer != nil {
+                hint("⌘↵", "Paste")
+                    .transition(.opacity)
+            }
             hint("Esc", "Close")
             Spacer()
-            if !machine.results.isEmpty {
-                Text(machine.scope == .clipboard ? "\(machine.results.count) \(machine.results.count == 1 ? "item" : "items")"
-                     : "\(machine.results.count) \(machine.results.count == 1 ? "command" : "commands")")
+            // An answer isn't one of the commands counted.
+            let count = machine.results.count { $0.command.answer == nil }
+            if count > 0 {
+                Text(machine.scope == .clipboard ? "\(count) \(count == 1 ? "item" : "items")"
+                     : "\(count) \(count == 1 ? "command" : "commands")")
                     .font(.system(size: 11))
                     .foregroundStyle(.tertiary)
                     .monospacedDigit()
@@ -199,6 +222,18 @@ struct CommandPaletteView: View {
         }
         .padding(.horizontal, 14)
         .frame(height: 30)
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.16), value: machine.selected?.answer != nil)
+    }
+
+    /// Shows through a color that isn't opaque.
+    private static let checkerboard = Canvas { context, size in
+        let side: CGFloat = 4
+        for row in 0..<Int((size.height / side).rounded(.up)) {
+            for column in 0..<Int((size.width / side).rounded(.up)) where (row + column).isMultiple(of: 2) {
+                context.fill(Path(CGRect(x: CGFloat(column) * side, y: CGFloat(row) * side, width: side, height: side)),
+                             with: .color(.gray.opacity(0.35)))
+            }
+        }
     }
 
     private func hint(_ key: String, _ label: String) -> some View {
@@ -228,6 +263,7 @@ struct CommandPaletteView: View {
         case .reflex: "Autopilot"
         case .stableBar: "StableBar"
         case .clipboard: "Paste"
+        case .answer: "Copy"
         }
     }
 
