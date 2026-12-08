@@ -51,9 +51,8 @@ struct WidgetAnimation: Decodable, Equatable, Sendable {
         switch curve {
         case .smooth, .spring, .snappy, .bouncy:
             let bounce: Double = switch curve {
-            case .smooth: 0.12
+            case .smooth, .spring: 0
             case .snappy: 0.15
-            case .spring: 0.2
             default: 0.3
             }
             let spring = CASpringAnimation(perceptualDuration: duration, bounce: bounce)

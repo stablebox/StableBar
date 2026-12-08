@@ -211,7 +211,7 @@ struct ExpandingDetails<Content: View>: View {
                 slot = frame
                 growth.begin(slot: frame, tile: tile)
             }
-            .onDisappear { slot = nil }
+            .onDisappear { if !growth.mounted { slot = nil } }
     }
 }
 

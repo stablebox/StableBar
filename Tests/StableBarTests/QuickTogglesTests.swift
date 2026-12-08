@@ -517,4 +517,9 @@ private func growingDetails() -> DetailsGrowthState {
     #expect(growth.grow > 0)
     clock.advance(3)
     #expect(growth.phase == .open && growth.grow == 1 && !clock.isRunning)
+    // Closing again with the preserved slot still runs the shrink animation instead of vanishing.
+    growth.close(slot: detailsSlot, tile: detailsTile)
+    #expect(growth.phase == .closing && growth.mounted)
+    clock.advance(3)
+    #expect(!growth.mounted && !clock.isRunning)
 }

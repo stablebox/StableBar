@@ -667,7 +667,6 @@ private struct PillLabel: View {
             .onHover { hovered = $0 }
         }
         .buttonStyle(PressButtonStyle(depth: 0.02))
-        .tileTilt()
         .padding(-4)
         .disabled(!expandable)
         .accessibilityLabel(title).accessibilityValue(status)
@@ -846,14 +845,17 @@ private struct KeepAwakeDurationControl: View {
         .contentShape(Rectangle())
         .physicalPress(began: { model.begin($0.x) }, changed: {
             if selectedIndex != nil { model.move($0.x) }
-        }, ended: { _, _, cancelled in
-            if cancelled {
+        }, ended: { _, inside, cancelled in
+            if cancelled || (!model.dragging && !inside) {
                 model.cancel()
-            } else if let i = model.end(), choices.indices.contains(i) {
-                if selectedIndex == nil, model.geometry.frames.indices.contains(i) {
-                    model.left.jump(model.geometry.frames[i].minX)
-                    model.right.jump(model.geometry.frames[i].maxX)
+            } else if selectedIndex == nil {
+                // Starting from unselected, place the pill straight on the tapped segment with a single tick.
+                if let i = model.end(haptic: false), choices.indices.contains(i) {
+                    model.place(i, haptic: true)
+                    shown.to(1)
+                    choose(choices[i].until)
                 }
+            } else if let i = model.end(), choices.indices.contains(i) {
                 shown.to(1)
                 choose(choices[i].until)
             }
@@ -868,11 +870,8 @@ private struct KeepAwakeDurationControl: View {
         }
         .onChange(of: selectedIndex) { old, index in
             if let index {
-                if old == nil, model.geometry.frames.indices.contains(index) {
-                    // Place the pill directly onto the first choice rather than gliding from an unselected slot.
-                    model.left.jump(model.geometry.frames[index].minX)
-                    model.right.jump(model.geometry.frames[index].maxX)
-                    model.select(index, haptic: false)
+                if old == nil {
+                    model.place(index, haptic: false)
                 } else if index != model.selected {
                     model.select(index, haptic: false)
                 }
@@ -887,11 +886,11 @@ private struct KeepAwakeDurationControl: View {
 
     private func select(_ i: Int) {
         guard choices.indices.contains(i) else { return }
-        if selectedIndex == nil, model.geometry.frames.indices.contains(i) {
-            model.left.jump(model.geometry.frames[i].minX)
-            model.right.jump(model.geometry.frames[i].maxX)
+        if selectedIndex == nil {
+            model.place(i, haptic: true)
+        } else {
+            model.select(i)
         }
-        model.select(i)
         shown.to(1)
         choose(choices[i].until)
     }

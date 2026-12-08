@@ -300,7 +300,7 @@ final class PhysicalSegmentModel {
     }
 
     /// The segment chosen, if any.
-    func end() -> Int? {
+    func end(haptic: Bool = true) -> Int? {
         guard down else { return nil }
         down = false
         press.to(0)
@@ -309,11 +309,11 @@ final class PhysicalSegmentModel {
             let center = ((pill?.midX) ?? 0) + pointer.value * 0.1
             let best = geometry.frames.indices.min { abs(geometry.frames[$0].midX - center) < abs(geometry.frames[$1].midX - center) }
             let chosen = best ?? selected
-            select(chosen, fromDrag: true)
+            select(chosen, fromDrag: true, haptic: haptic)
             return chosen
         }
         guard let downIndex else { return nil }
-        select(downIndex)
+        select(downIndex, haptic: haptic)
         return downIndex
     }
 
@@ -324,6 +324,16 @@ final class PhysicalSegmentModel {
         dragging = false
         press.to(0)
         select(selected, fromDrag: true)
+    }
+
+    /// Places the pill directly onto `i` without gliding, used when selecting from an unselected state.
+    func place(_ i: Int, haptic: Bool = true) {
+        selected = i
+        if geometry.frames.indices.contains(i) {
+            left.jump(geometry.frames[i].minX)
+            right.jump(geometry.frames[i].maxX)
+        }
+        if haptic { Haptic.detent(clock) }
     }
 
     /// `haptic` ticks when the segment changes, for a change the user made.
@@ -950,15 +960,10 @@ private struct HoverLensRow<Fill: ShapeStyle, FillShape: Shape>: ViewModifier {
             content
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { rect in
                     frame = rect
-                    if hovering, enabled { lens.model.hover(rect, row: rowID) }
                 }
                 .onHover { inside in
                     hovering = inside
-                    if inside, enabled {
-                        lens.model.hover(frame, row: rowID)
-                    } else {
-                        lens.model.leave(row: rowID)
-                    }
+                    if inside, enabled { lens.model.hover(frame, row: rowID) }
                 }
                 .onChange(of: enabled) { _, enabled in
                     if !enabled {
@@ -1014,6 +1019,8 @@ enum DrawnCheckmarkLook {
 @Observable @MainActor
 final class PhysicalSwitchModel {
     let pos: Spring
+    /// Track accent opacity, kept fading under Reduce Motion while `pos` jumps cleanly.
+    let fill: Spring
     let press: Spring
     @ObservationIgnored private var down = false
     @ObservationIgnored private var moved = false
@@ -1024,7 +1031,8 @@ final class PhysicalSwitchModel {
 
     init(isOn: Bool, clock: SpringClock = .shared) {
         self.clock = clock
-        pos = Spring(isOn ? 1 : 0, role: .snap, epsilon: 0.001, clock: clock, fades: true)
+        pos = Spring(isOn ? 1 : 0, role: .snap, epsilon: 0.001, clock: clock)
+        fill = Spring(isOn ? 1 : 0, role: .press, epsilon: 0.002, clock: clock, fades: true)
         press = Spring(0, role: .press, epsilon: 0.002, clock: clock, fades: true)
         pointer = PointerVelocity(clock: clock)
     }
@@ -1048,10 +1056,11 @@ final class PhysicalSwitchModel {
         pointer.push(p)
         pos.role = .follow
         pos.to(p)
+        fill.to(min(max(p, 0), 1))
     }
 
-    /// Returns the new state: thrown by a drag, or flipped by a click.
-    func end(current: Bool) -> Bool {
+    /// Returns the new state: thrown by a drag, or flipped by a click released `inside`.
+    func end(current: Bool, inside: Bool = true) -> Bool {
         guard down else { return current }
         down = false
         press.to(0)
@@ -1061,11 +1070,14 @@ final class PhysicalSwitchModel {
             let v = pointer.value
             velocity = v
             on = min(max(pos.value + v * 0.08, 0), 1) > 0.5
-        } else {
+        } else if inside {
             on = !current
+        } else {
+            on = current
         }
         pos.role = .snap
         pos.to(on ? 1 : 0, velocity: moved && abs(velocity ?? 0) > 0.5 ? velocity : nil)
+        fill.to(on ? 1 : 0)
         if on != current { Haptic.detent(clock) }
         return on
     }
@@ -1077,12 +1089,14 @@ final class PhysicalSwitchModel {
         press.to(0)
         pos.role = .snap
         pos.to(current ? 1 : 0)
+        fill.to(current ? 1 : 0)
     }
 
     func external(_ on: Bool) {
-        guard !down, pos.target != (on ? 1 : 0) else { return }
+        guard !down, pos.target != (on ? 1 : 0) || fill.target != (on ? 1 : 0) else { return }
         pos.role = .snap
         pos.to(on ? 1 : 0)
+        fill.to(on ? 1 : 0)
     }
 
     nonisolated static func look(pos: Double, velocity: Double, press: Double, width: Double, height: Double,
@@ -1130,11 +1144,12 @@ struct PhysicalSwitch: View {
         let feel = SpringClock.shared.feel
         let look = PhysicalSwitchModel.look(pos: model.pos.value, velocity: model.pos.velocity, press: model.press.value,
                                             width: width, height: height, feel: feel)
+        let fillOpacity = feel.reduced ? min(max(model.fill.value, 0), 1) : look.fillOpacity
         let dim = PressSink.look(amount: model.press.value, depth: 0, feel: feel).opacity
         let travel = max(width - height, 1)
         ZStack(alignment: .topLeading) {
             Capsule().fill(appearance.foreground.opacity(0.2))
-            Capsule().fill(appearance.accent).opacity(look.fillOpacity)
+            Capsule().fill(appearance.accent).opacity(fillOpacity)
             Capsule().fill(appearance.accentText)
                 .shadow(color: .black.opacity(0.24), radius: 1.2, y: 0.8)
                 .frame(width: look.thumbWidth, height: height - 4)
@@ -1143,11 +1158,11 @@ struct PhysicalSwitch: View {
         .frame(width: width, height: height)
         .opacity(dim)
         .contentShape(Capsule())
-        .physicalPress(began: { model.begin($0.x) }, changed: { model.move($0.x, travel: travel) }, ended: { _, _, cancelled in
+        .physicalPress(began: { model.begin($0.x) }, changed: { model.move($0.x, travel: travel) }, ended: { _, inside, cancelled in
             if cancelled {
                 model.cancel(current: isOn)
             } else {
-                let next = model.end(current: isOn)
+                let next = model.end(current: isOn, inside: inside)
                 if next != isOn { onChange(next) }
             }
         })

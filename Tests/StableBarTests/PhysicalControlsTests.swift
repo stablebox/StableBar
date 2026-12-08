@@ -502,6 +502,21 @@ private func segmentModel(_ clock: SpringClock, selected: Int = 0) -> PhysicalSe
     clock.advance(3)
     #expect(model.pos.value == 0)
 
+    // Releasing a click outside without dragging cancels without toggling.
+    model.begin(6)
+    #expect(model.end(current: false, inside: false) == false)
+    clock.advance(3)
+    #expect(model.pos.value == 0 && !clock.isRunning)
+
+    // Under Reduce Motion, the thumb jumps while the track fill fades.
+    clock.reduceMotion = true
+    model.begin(6)
+    #expect(model.end(current: false, inside: true) == true)
+    #expect(model.pos.value == 1, "Thumb jumps under Reduce Motion")
+    #expect(model.fill.value < 1 && clock.isRunning, "Track fill still fades")
+    clock.advance(1)
+    #expect(model.fill.value == 1 && !clock.isRunning)
+
     // Look widens on press and squashes on overshoot under smooth motion, and stays rigid under Reduce Motion.
     let smooth = SpringFeel.of(.smooth, reduceMotion: false)
     let resting = PhysicalSwitchModel.look(pos: 0, velocity: 0, press: 0, width: 34, height: 20, feel: smooth)
@@ -513,6 +528,39 @@ private func segmentModel(_ clock: SpringClock, selected: Int = 0) -> PhysicalSe
     let reduced = SpringFeel.of(.smooth, reduceMotion: true)
     let reducedPressed = PhysicalSwitchModel.look(pos: 0, velocity: 10, press: 1, width: 34, height: 20, feel: reduced)
     #expect(reducedPressed.thumbWidth == resting.thumbWidth)
+}
+
+@MainActor @Test func placingASegmentFromUnselectedJumpsInPlaceWithAConsistentTick() {
+    let clock = SpringClock(manual: true)
+    let model = segmentModel(clock, selected: 0)
+    model.place(0, haptic: true)
+    #expect(model.pill == segments.frames[0] && clock.played == [.alignment] && !clock.isRunning)
+    model.place(2, haptic: true)
+    #expect(model.pill == segments.frames[2] && clock.played == [.alignment, .alignment] && !clock.isRunning)
+}
+
+@Test func smoothAndSpringPopupLayerAnimationsHaveNoBounce() throws {
+    for curve in [WidgetAnimation.Curve.smooth, .spring] {
+        let spring = try #require(WidgetAnimation(curve: curve, duration: 0.25).layerAnimation(keyPath: "transform") as? CASpringAnimation)
+        let critical = 2 * sqrt(spring.stiffness * spring.mass)
+        #expect(spring.damping >= critical - 1e-4, "\(curve) should be critically damped")
+    }
+    for curve in [WidgetAnimation.Curve.snappy, .bouncy] {
+        let spring = try #require(WidgetAnimation(curve: curve, duration: 0.35).layerAnimation(keyPath: "transform") as? CASpringAnimation)
+        let critical = 2 * sqrt(spring.stiffness * spring.mass)
+        #expect(spring.damping < critical, "\(curve) should overshoot")
+    }
+}
+
+@Test func audioDeviceSymbolsAvoidFalseSubstringMatches() {
+    #expect(SoundDetails.deviceSymbol(named: "Elgato Wave:3", input: false) == "hifispeaker.fill")
+    #expect(SoundDetails.deviceSymbol(named: "Plugable USB Audio", input: false) == "hifispeaker.fill")
+    #expect(SoundDetails.deviceSymbol(named: "Yamaha Studio Monitors", input: false) == "hifispeaker.fill")
+    #expect(SoundDetails.deviceSymbol(named: "LG HDR 4K", input: false) == "display")
+    #expect(SoundDetails.deviceSymbol(named: "Studio Display", input: false) == "display")
+    #expect(SoundDetails.deviceSymbol(named: "MacBook Pro Speakers", input: false) == "laptopcomputer")
+    #expect(SoundDetails.deviceSymbol(named: "AirPods Pro", input: false) == "airpodspro")
+    #expect(SoundDetails.deviceSymbol(named: "MacBook Pro Microphone", input: true) == "mic.fill")
 }
 
 @Test func playPauseShapeBuildsPathsAcrossItsMorph() {

@@ -226,7 +226,8 @@ struct FilledSliderStretch: ViewModifier {
         let press = (model?.press.value ?? 0) * (model?.travel ?? 0)
         content.visualEffect { view, geometry in
             let scale = FilledSliderTrack.stretchScale(stretch, width: geometry.size.width)
-            return view.scaleEffect(x: scale.x * (1 + 0.012 * press), y: scale.y * (1 + 0.08 * press),
+            // Only swell vertically on press so the fill edge stays locked to the pointer while dragging.
+            return view.scaleEffect(x: scale.x, y: scale.y * (1 + 0.08 * press),
                                     anchor: stretch < 0 ? .trailing : .leading)
         }
     }

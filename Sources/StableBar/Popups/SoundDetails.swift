@@ -99,18 +99,19 @@ struct SoundDetails: View {
         }
     }
 
-    private static func deviceSymbol(named name: String, input: Bool) -> String {
+    nonisolated static func deviceSymbol(named name: String, input: Bool) -> String {
         if input { return "mic.fill" }
         let lower = name.lowercased()
+        let words = Set(lower.split { !$0.isLetter && !$0.isNumber }.map(String.init))
         if lower.contains("airpods max") { return "airpodsmax" }
         if lower.contains("airpods pro") { return "airpodspro" }
-        if lower.contains("airpods") { return "airpods" }
-        if lower.contains("headphone") || lower.contains("beats") || lower.contains("sony") || lower.contains("bose") { return "headphones" }
-        if lower.contains("display") || lower.contains("monitor") || lower.contains("hdmi") || lower.contains("studio") || lower.contains("lg") {
+        if words.contains("airpods") { return "airpods" }
+        if words.contains("headphones") || words.contains("headphone") || words.contains("beats") { return "headphones" }
+        if lower.contains("studio display") || lower.contains("pro display") || words.contains("display") || words.contains("hdmi") || words.contains("lg") {
             return "display"
         }
-        if lower.contains("macbook") { return "laptopcomputer" }
-        if lower.contains("homepod") { return "homepodmini.fill" }
+        if words.contains("macbook") { return "laptopcomputer" }
+        if words.contains("homepod") { return "homepodmini.fill" }
         return "hifispeaker.fill"
     }
 
@@ -480,6 +481,8 @@ private struct NowPlayingArtwork: View {
     let radius: Double
     let appearance: WidgetAppearance
     @State private var scale: Spring
+    /// Loaded once per path so spring frames don't re-read the file from disk.
+    @State private var image: NSImage?
 
     init(path: String?, playing: Bool, radius: Double, appearance: WidgetAppearance) {
         self.path = path
@@ -487,15 +490,15 @@ private struct NowPlayingArtwork: View {
         self.radius = radius
         self.appearance = appearance
         _scale = State(initialValue: Spring(playing ? 1 : 0, role: .morph, epsilon: 0.002))
+        _image = State(initialValue: path.flatMap(NSImage.init(contentsOfFile:)))
     }
 
     var body: some View {
         let travel = SpringClock.shared.feel.travel
         let factor = 1 - 0.1 * (1 - scale.value) * travel
         Group {
-            // A file of a few kilobytes, read at once so the cover doesn't flash as the card redraws.
-            if let artwork = path.flatMap(NSImage.init(contentsOfFile:)) {
-                Image(nsImage: artwork).resizable().scaledToFill()
+            if let image {
+                Image(nsImage: image).resizable().scaledToFill()
             } else {
                 RoundedRectangle(cornerRadius: radius).fill(appearance.foreground.opacity(0.1))
                     .overlay { Image(systemName: "music.note").font(.system(size: 18)).opacity(0.5) }
@@ -504,6 +507,7 @@ private struct NowPlayingArtwork: View {
         .frame(width: 44, height: 44)
         .clipShape(RoundedRectangle(cornerRadius: radius))
         .scaleEffect(factor)
+        .onChange(of: path) { _, path in image = path.flatMap(NSImage.init(contentsOfFile:)) }
         .onChange(of: playing) { _, playing in scale.to(playing ? 1 : 0) }
     }
 }
@@ -536,12 +540,13 @@ struct PlayPauseShape: Shape {
     }
 }
 
-/// A play/pause button whose triangle morphs into pause's bars on a spring.
+/// A play/pause button whose triangle morphs into pause's bars on a spring, responding immediately on click.
 private struct PlayPauseMediaButton: View {
     let playing: Bool
     let size: Double
     let appearance: WidgetAppearance
     @State private var morph: Spring
+    @State private var optimistic: Bool?
 
     init(playing: Bool, size: Double, appearance: WidgetAppearance) {
         self.playing = playing
@@ -550,10 +555,15 @@ private struct PlayPauseMediaButton: View {
         _morph = State(initialValue: Spring(playing ? 1 : 0, role: .morph, epsilon: 0.002))
     }
 
+    private var shown: Bool { optimistic ?? playing }
+
     var body: some View {
-        let label = playing ? "Pause" : "Play"
-        let value = SpringClock.shared.feel.reduced ? (playing ? 1.0 : 0.0) : morph.value
+        let label = shown ? "Pause" : "Play"
+        let value = SpringClock.shared.feel.reduced ? (shown ? 1.0 : 0.0) : morph.value
         Button {
+            let next = !shown
+            optimistic = next
+            morph.to(next ? 1 : 0)
             Task { try? await NowPlaying.send(.togglePlayPause) }
         } label: {
             PlayPauseShape(morph: value)
@@ -566,7 +576,10 @@ private struct PlayPauseMediaButton: View {
         }
         .buttonStyle(PressButtonStyle(depth: 0.08)).help(label).accessibilityLabel(label)
         .modifier(FocusRing(cornerRadius: min(appearance.cornerRadius, 15)))
-        .onChange(of: playing) { _, playing in morph.to(playing ? 1 : 0) }
+        .onChange(of: playing) { _, playing in
+            optimistic = nil
+            morph.to(playing ? 1 : 0)
+        }
     }
 }
 
