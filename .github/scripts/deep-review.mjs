@@ -254,6 +254,12 @@ async function maybeLabelPullRequest({ github, owner, repo, pr, now, core }) {
   return true;
 }
 
+async function isPullRequestReady({ github, owner, repo, pr, checkRuns, now }) {
+  const isBotAuthor = isBotUser(pr.user);
+  const reviewThreads = isBotAuthor ? [] : await listReviewThreads(github, owner, repo, pr.number);
+  return isReadyForDeepReview({ checkRuns, reviewThreads, isBotAuthor, now });
+}
+
 async function toggleDeepReviewLabel(github, owner, repo, number) {
   try {
     await github.rest.issues.removeLabel({ owner, repo, issue_number: number, name: "deep-review" });
@@ -309,9 +315,7 @@ async function maybeFollowUpPullRequest({ github, owner, repo, pr, checkRuns, no
     github, owner, repo, pr, reviews, comparison, prFiles, reviewedSha: lastReviewedSha,
   })) return false;
 
-  const isBotAuthor = isBotUser(pr.user);
-  const reviewThreads = isBotAuthor ? [] : await listReviewThreads(github, owner, repo, pr.number);
-  if (!isReadyForDeepReview({ checkRuns, reviewThreads, isBotAuthor, now })) return false;
+  if (!await isPullRequestReady({ github, owner, repo, pr, checkRuns, now })) return false;
 
   core.info(`Triggering follow-up CodeRabbit review on #${pr.number}.`);
   await toggleDeepReviewLabel(github, owner, repo, pr.number);
@@ -375,6 +379,8 @@ export async function sweepOpenPullRequests({ github, owner, repo, now = Date.no
     }
     if (state !== "retry") continue;
     if ((triggered.get(author) ?? 0) >= MAX_TRIGGERS_PER_AUTHOR) continue;
+    // The notice can be from an earlier head: CodeRabbit doesn't retry on a push by itself.
+    if (!await isPullRequestReady({ github, owner, repo, pr, checkRuns, now })) continue;
 
     triggered.set(author, (triggered.get(author) ?? 0) + 1);
     retried++;

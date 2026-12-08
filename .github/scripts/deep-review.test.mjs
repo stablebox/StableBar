@@ -432,6 +432,8 @@ test("sweepOpenPullRequests caps retries, follow-ups and new labels at two per a
       { number: 21, draft: false, head: { sha: "s21" }, labels: [{ name: "deep-review" }], user: { login: "bob", type: "User" } },
       { number: 22, draft: false, head: { sha: "s22" }, labels: [{ name: "deep-review" }], user: { login: "bob", type: "User" } },
       { number: 23, draft: false, head: { sha: "s23" }, labels: [], user: { login: "bob", type: "User" } },
+      // Carol's notice expired, but it's from an earlier head and Test failed on the current one.
+      { number: 30, draft: false, head: { sha: "s30" }, labels: [{ name: "deep-review" }], user: { login: "carol", type: "User" } },
     ],
     filesByPr: {
       11: [file("Sources/StableBar/System/PrivateAPI.swift", 5)],
@@ -456,8 +458,15 @@ test("sweepOpenPullRequests caps retries, follow-ups and new labels at two per a
         user: { login: "coderabbitai[bot]" }, updated_at: "2026-12-08T11:55:00Z",
         body: "<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n**Next included review available in 9 minutes.**",
       }],
+      30: [{
+        user: { login: "coderabbitai[bot]" }, updated_at: "2026-12-08T11:00:00Z",
+        body: "<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n**Next included review available in 9 minutes.**",
+      }],
     },
-    checksBySha: { s10: readyChecks, s11: readyChecks, s20: readyChecks, s21: readyChecks, s22: readyChecks, s23: readyChecks },
+    checksBySha: {
+      s10: readyChecks, s11: readyChecks, s20: readyChecks, s21: readyChecks, s22: readyChecks, s23: readyChecks,
+      s30: [{ ...readyChecks[0], conclusion: "failure" }, readyChecks[1]],
+    },
   });
 
   const result = await sweepOpenPullRequests({

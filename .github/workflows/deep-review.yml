@@ -39,6 +39,8 @@ jobs:
           persist-credentials: false
       - uses: actions/github-script@v9
         with:
+          # A failed request between removing and adding the label would leave the label off.
+          retries: 3
           script: |
             const { reconcileWorkflowRun } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/deep-review.mjs`);
             const { owner, repo } = context.repo;
@@ -59,6 +61,8 @@ jobs:
           persist-credentials: false
       - uses: actions/github-script@v9
         with:
+          # A failed request between removing and adding the label would leave the label off.
+          retries: 3
           script: |
             const { sweepOpenPullRequests } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/deep-review.mjs`);
             const { owner, repo } = context.repo;
