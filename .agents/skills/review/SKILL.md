@@ -12,13 +12,16 @@ without waiting on CodeRabbit's hourly limit.
 
 ## 1. Scope the diff
 
-Find what the branch changes against `origin/main` (or the pull request's base branch when stacked),
-including uncommitted edits if the branch is not committed yet:
+Find what the branch changes against its base: `origin/main`, or for a stacked pull request the
+branch it targets (`gh pr view --json baseRefName`). Include uncommitted edits and new files, which
+`git diff` leaves out until they're staged:
 
 ```sh
 git fetch origin
-base=$(git merge-base origin/main HEAD)
+base_ref=origin/main   # origin/<base branch> for a stacked pull request
+base=$(git merge-base "$base_ref" HEAD)
 git status --short
+git ls-files --others --exclude-standard
 git diff --stat "$base"
 git log --oneline "$base"..HEAD
 ```
@@ -45,8 +48,9 @@ that wrote the code.
 
 ## 3. Reviewer checklist
 
-Instruct the reviewer to inspect both the full diff (`git diff "$base"`) and the surrounding files
-and callers of every modified symbol—not just the changed hunks. Check every category that applies:
+Instruct the reviewer to inspect the full diff (`git diff "$base"`), every new file that
+`git ls-files --others --exclude-standard` lists, and the surrounding files and callers of every
+modified symbol—not just the changed hunks. Check every category that applies:
 
 1. **Correctness, concurrency and lifecycle**
    - Races across `async` suspension points or actor hops, stale completions arriving after state
@@ -65,8 +69,10 @@ and callers of every modified symbol—not just the changed hunks. Check every c
      name into a shell command.
 3. **Architecture and state machines**
    - No new stored properties on `BarStore`.
-   - New or bug-fixed stateful decisions live in a plain-Swift enum `StateMachine` with a pure
-     `handle(event)` returning effects, free of UI frameworks, tasks and clocks.
+   - New or bug-fixed stateful decisions live in a type that conforms to `StateMachine`
+     (`Sources/StableBar/System/StateMachine.swift`), usually a struct: one enum for its mode
+     instead of separate `Bool`s, and a `mutating handle(_:)` that returns effects. Its file imports
+     no UI framework and starts no tasks or timers; its owner performs the effects.
 4. **Configuration compatibility and every surface**
    - Configuration changes are additive (or carry a migration and a test loading the old form).
    - Every surface in the "Hit every surface" section of `AGENTS.md` is updated: coding key and
