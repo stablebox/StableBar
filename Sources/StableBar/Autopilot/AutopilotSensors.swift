@@ -34,6 +34,8 @@ final class AutopilotSensors {
         var wifi: String?
         var camera = false
         var microphone = false
+        /// Whether the camera and microphone were read, so a failed read isn't kept as both off.
+        var readPrivacy = false
     }
 
     /// The screen is shared, as the person said with `StableBar --sharing on`.
@@ -53,6 +55,9 @@ final class AutopilotSensors {
     private var slowReadPending = false
     /// Counts changes to what's watched, so a read that started before one neither publishes nor clears a newer task.
     private var slowGeneration = 0
+    /// Whether the monitors that keep `slowFacts` current started; without them each sense reads again.
+    private var followsWiFi = false
+    private var followsPrivacy = false
     private var meeting = false
 
     init(changed: @escaping @MainActor () -> Void) { self.changed = changed }
@@ -62,13 +67,13 @@ final class AutopilotSensors {
         let relay: @Sendable () -> Void = { [weak self] in MainActor.assumeIsolated { self?.changed() } }
         let slowRelay: @Sendable () -> Void = { [weak self] in MainActor.assumeIsolated { self?.scheduleSlowRead() } }
         if needs.privacy != self.needs.privacy {
-            if needs.privacy { try? privacy.start(changed: slowRelay) } else { privacy.stop() }
+            if needs.privacy { followsPrivacy = (try? privacy.start(changed: slowRelay)) != nil } else { privacy.stop(); followsPrivacy = false }
         }
         if needs.power != self.needs.power {
             if needs.power { try? power.start(changed: relay) } else { power.stop() }
         }
         if needs.wifi != self.needs.wifi {
-            if needs.wifi { try? wifi.start(changed: slowRelay) } else { wifi.stop() }
+            if needs.wifi { followsWiFi = (try? wifi.start(changed: slowRelay)) != nil } else { wifi.stop(); followsWiFi = false }
         }
         if needs.wifi != self.needs.wifi || needs.privacy != self.needs.privacy {
             // The next sense reads what the new set watches.
@@ -119,7 +124,7 @@ final class AutopilotSensors {
                 slow = cached
             } else {
                 slow = Self.readSlowFacts(wifi: needs.wifi, privacy: needs.privacy ? privacy : nil)
-                slowFacts = slow
+                if isFollowed(slow) { slowFacts = slow }
             }
             if needs.wifi { facts.wifi = slow.wifi }
             if needs.privacy {
@@ -137,8 +142,14 @@ final class AutopilotSensors {
         if let privacy, let fields = try? privacy.read().fields {
             result.camera = fields["camera"] == "true"
             result.microphone = fields["microphone"] == "true"
+            result.readPrivacy = true
         }
         return result
+    }
+
+    /// Whether `facts` stay current until a monitor says otherwise: every watched monitor started and every read worked.
+    private func isFollowed(_ facts: SlowFacts) -> Bool {
+        (!needs.wifi || followsWiFi) && (!needs.privacy || (followsPrivacy && facts.readPrivacy))
     }
 
     /// Reads CoreWLAN, CoreAudio and CoreMediaIO off the main thread and notifies Autopilot only
@@ -160,7 +171,7 @@ final class AutopilotSensors {
                 })
                 guard !Task.isCancelled, self.slowGeneration == generation else { break }
                 if let next, next != self.slowFacts {
-                    self.slowFacts = next
+                    self.slowFacts = self.isFollowed(next) ? next : nil
                     self.changed()
                 }
                 if !self.slowReadPending { break }

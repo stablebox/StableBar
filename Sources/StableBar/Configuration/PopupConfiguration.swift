@@ -538,7 +538,9 @@ extension PopupBlock {
             if !insideListRow { needs.fields.insert(name) }
         case let .graph(_, source, _):
             if !liveLeaves || insideListRow {
-                if let source { needs.series.insert(source) } else { needs.readsSamples = true }
+                // A named series that's missing falls back to the history.
+                if let source { needs.series.insert(source) }
+                needs.readsSamples = true
             }
         case let .list(source, row, _):
             needs.lists.insert(source)

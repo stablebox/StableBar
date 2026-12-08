@@ -282,25 +282,25 @@ private final class FakeBackgroundMonitor: ChangeMonitor {
 
 @Test @MainActor func pushSourceReadsOffMainActorAndDropsEqualBackgroundUpdates() async throws {
     let monitor = FakeBackgroundMonitor(ScriptOutput(text: "80%"))
-    let script = ScriptWidget()
-    defer { script.stop() }
-    var updates = 0
-    script.onUpdate = { updates += 1 }
-    script.start(schedule: SourceSchedule(interval: nil, continuous: true)) { PushSource(monitor: monitor) }
+    let source = PushSource(monitor: monitor)
+    // What the source sends, before the runner's own filtering of equal outputs.
+    let emitted = OSAllocatedUnfairLock<[String]>(initialState: [])
+    source.start { update in
+        if case let .output(.success(output), _) = update { emitted.withLock { $0.append(output.text) } }
+    }
+    defer { source.stop() }
+    source.refresh(event: ScriptEvent(sender: "startup"))
 
-    try await awaitCondition { script.output.text == "80%" }
-    #expect(updates == 1)
+    try await awaitCondition { emitted.withLock { $0 } == ["80%"] }
     #expect(monitor.readsOnMainThread == [false])
 
     let readsBefore = monitor.readsOnMainThread.count
     monitor.emitChange(to: ScriptOutput(text: "80%"))
     try await awaitCondition { monitor.readsOnMainThread.count > readsBefore }
-    #expect(updates == 1)
-    #expect(monitor.readsOnMainThread.allSatisfy { !$0 })
 
     monitor.emitChange(to: ScriptOutput(text: "79%"))
-    try await awaitCondition { script.output.text == "79%" }
-    #expect(updates == 2)
+    try await awaitCondition { emitted.withLock { $0.last } == "79%" }
+    #expect(emitted.withLock { $0 } == ["80%", "79%"])
     #expect(monitor.readsOnMainThread.allSatisfy { !$0 })
 }
 

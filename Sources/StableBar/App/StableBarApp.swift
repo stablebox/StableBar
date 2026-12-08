@@ -415,7 +415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if (try? await environment.value) != nil { store.loginShellEnvironmentLoaded() }
                 }
             }
-            systemContext = SystemContext { [store] in store.configurationStore.refreshContext() }
+            systemContext = SystemContext(sharesReads: true) { [store] in store.configurationStore.refreshContext() }
             systemContext!.start()
             systemContext!.watch(store.profiles.filter(\.enabled))
             if let kind = applicationMoveResume.pendingKind {

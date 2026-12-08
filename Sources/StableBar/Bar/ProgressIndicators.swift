@@ -32,7 +32,8 @@ struct ProgressRule: View {
         let still = reduceMotion || measuring
         let clamped = progressFraction(value)
         let clampedTarget = target.map(progressFraction)
-        let displayed = fraction ?? clamped
+        // A live rule fills from empty as it appears; the measuring copy and Reduce Motion draw the value at once.
+        let displayed = fraction ?? (still ? clamped : 0)
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: cornerRadius).fill(track)
@@ -62,7 +63,7 @@ struct ProgressRule: View {
                 withAnimation(still ? nil : animation.value) { fraction = clamped }
             } else {
                 targetRun = nil
-                fraction = clamped
+                withAnimation(still ? nil : animation.value) { fraction = clamped }
             }
         }
         .accessibilityLabel("Progress")

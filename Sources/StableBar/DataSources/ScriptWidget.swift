@@ -234,6 +234,14 @@ final class ScriptWidget {
     var valuePercent: String { slices.valuePercent.value }
     var outputStyles: [String: WidgetStyle] { slices.styles.value }
     func field(_ name: String) -> String? { slices.field(name) }
+    /// A field as the widget's label has it, where `text` and `icon` are the output's own.
+    func labelField(_ name: String) -> String? {
+        switch name {
+        case "text": text
+        case "icon": icon
+        default: field(name)
+        }
+    }
     func value(_ name: String) -> Double? { slices.value(name) }
     func target(_ name: String) -> Double? { slices.target(name) }
     func series(_ name: String) -> [Double]? { slices.series(name) }

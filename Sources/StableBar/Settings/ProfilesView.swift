@@ -79,7 +79,7 @@ struct ProfilesView: View {
             guard !offline else { return }
             live = SystemContext.current(checking: store.profiles)
             liveWatch = SystemContext { [store] in
-                live = SystemContext.current(checking: store.profiles)
+                live = liveWatch?.context(checking: store.profiles) ?? SystemContext.current(checking: store.profiles)
                 network = SystemContext.wifiNetwork()
             }
             liveWatch?.watch(store.profiles)

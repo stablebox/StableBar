@@ -785,7 +785,7 @@ private struct LiveProgressSegments: View {
         let value: Double = if measuring {
             0
         } else if let script {
-            script.value(source) ?? Double(temporaryField ?? script.field(source) ?? "") ?? 0
+            script.value(source) ?? Double(temporaryField ?? script.labelField(source) ?? "") ?? 0
         } else {
             fallback
         }
@@ -812,7 +812,7 @@ private struct LiveProgressRule: View {
         let value: Double = if measuring {
             0
         } else if let script {
-            script.value(source) ?? Double(temporaryField ?? script.field(source) ?? "") ?? 0
+            script.value(source) ?? Double(temporaryField ?? script.labelField(source) ?? "") ?? 0
         } else {
             fallbackValue
         }
@@ -845,7 +845,7 @@ private struct LiveProgressRing: View {
         let value: Double = if measuring {
             0
         } else if let script {
-            script.value(source) ?? Double(temporaryField ?? script.field(source) ?? "") ?? 0
+            script.value(source) ?? Double(temporaryField ?? script.labelField(source) ?? "") ?? 0
         } else {
             fallback
         }

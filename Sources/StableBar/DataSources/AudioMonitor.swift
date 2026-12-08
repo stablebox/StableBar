@@ -23,7 +23,8 @@ final class AudioMonitor: ChangeMonitor, @unchecked Sendable {
     private var device = AudioObjectID(kAudioObjectUnknown)
     private var deviceListener: AudioObjectPropertyListenerBlock?
     private var deviceAddresses: [AudioObjectPropertyAddress] = []
-    private var processes: [AudioObjectID] = []
+    /// The process listeners that registered, each a process and an index in `processAddresses`.
+    private var processListeners: Set<ProcessListener> = []
     private var processListener: AudioObjectPropertyListenerBlock?
 
     init(input: Bool = false) {
@@ -60,6 +61,13 @@ final class AudioMonitor: ChangeMonitor, @unchecked Sendable {
                                                                      mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
     private static let inputDevicesAddress = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyDevices,
                                                                         mScope: kAudioObjectPropertyScopeInput, mElement: kAudioObjectPropertyElementMain)
+    /// What each audio process is watched for: whether it records, and from which devices.
+    private static let processAddresses = [recordingAddress, inputDevicesAddress]
+
+    private struct ProcessListener: Hashable {
+        let process: AudioObjectID
+        let address: Int
+    }
 
     func read() throws -> ScriptOutput {
         if input { return try readDevice() }
@@ -263,31 +271,29 @@ final class AudioMonitor: ChangeMonitor, @unchecked Sendable {
         let listener = processListener ?? { [weak self] _, _ in self?.relay.notify() }
         processListener = listener
         let current = Self.objects(of: AudioObjectID(kAudioObjectSystemObject), at: Self.processListAddress)
-        let oldSet = Set(processes)
-        let newSet = Set(current)
-        for process in oldSet.subtracting(newSet) {
-            for var address in [Self.recordingAddress, Self.inputDevicesAddress] {
-                AudioObjectRemovePropertyListenerBlock(process, &address, queue, listener)
-            }
+        let wanted = Set(current.flatMap { process in Self.processAddresses.indices.map { ProcessListener(process: process, address: $0) } })
+        for watched in processListeners.subtracting(wanted) {
+            var address = Self.processAddresses[watched.address]
+            AudioObjectRemovePropertyListenerBlock(watched.process, &address, queue, listener)
         }
-        for process in newSet.subtracting(oldSet) {
-            for var address in [Self.recordingAddress, Self.inputDevicesAddress] {
-                AudioObjectAddPropertyListenerBlock(process, &address, queue, listener)
-            }
+        // A listener that failed to register is tried again at the next change.
+        var registered = processListeners.intersection(wanted)
+        for missing in wanted.subtracting(processListeners) {
+            var address = Self.processAddresses[missing.address]
+            if AudioObjectAddPropertyListenerBlock(missing.process, &address, queue, listener) == noErr { registered.insert(missing) }
         }
-        processes = current
+        processListeners = registered
     }
 
     /// On `queue`.
     private func unwatchProcesses() {
         if let processListener {
-            for process in processes {
-                for var address in [Self.recordingAddress, Self.inputDevicesAddress] {
-                    AudioObjectRemovePropertyListenerBlock(process, &address, queue, processListener)
-                }
+            for watched in processListeners {
+                var address = Self.processAddresses[watched.address]
+                AudioObjectRemovePropertyListenerBlock(watched.process, &address, queue, processListener)
             }
         }
-        processes = []
+        processListeners = []
         processListener = nil
     }
 

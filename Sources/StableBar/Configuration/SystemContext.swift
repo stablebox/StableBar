@@ -4,10 +4,21 @@ import IOKit.ps
 
 @MainActor
 final class SystemContext {
+    private struct Privacy: Equatable, Sendable {
+        var camera: Bool
+        var microphone: Bool
+    }
+
     private struct SlowState: Equatable, Sendable {
         var wifi: String?
-        var camera = false
-        var microphone = false
+        /// Nil when the read failed, so the next refresh reads again instead of taking both as off.
+        var privacy: Privacy?
+    }
+
+    /// What a watch read in the background: a `wifi` of nil wasn't read, a `.some(nil)` is no network.
+    private struct WatchedReads {
+        var wifi: String??
+        var privacy: Privacy?
     }
 
     private var powerSource: CFRunLoopSource?
@@ -16,22 +27,40 @@ final class SystemContext {
     private let privacy = PrivacyMonitor()
     private var watchesWiFi = false
     private var watchesPrivacy = false
+    /// What the watch last read, so a refresh between changes doesn't read CoreWLAN, CoreAudio and CoreMediaIO on the
+    /// main thread again; nil before its first read.
     private var lastSlow: SlowState?
     private var slowTask: Task<Void, Never>?
     private var slowPending = false
     /// Counts changes to what's watched, so a read that started before one neither publishes nor clears a newer task.
     private var slowGeneration = 0
-    /// What the watch last read, so a refresh between changes doesn't read CoreWLAN, CoreAudio and CoreMediaIO on the
-    /// main thread again; nil while that isn't watched or before its first read.
-    private static var watchedWiFi: String??
-    private static var watchedPrivacy: (camera: Bool, microphone: Bool)?
+    /// The app's watch, whose reads every `current(checking:)` reuses. Another watch, such as Settings', keeps its
+    /// reads to itself, so it can't replace the app's reading with an older one.
+    private static weak var shared: SystemContext?
     let changed: () -> Void
 
-    init(changed: @escaping () -> Void) { self.changed = changed }
+    init(sharesReads: Bool = false, changed: @escaping () -> Void) {
+        self.changed = changed
+        if sharesReads { Self.shared = self }
+    }
 
     /// The Mac's state. The Wi-Fi network, camera and microphone are read only when a profile in `profiles` checks
     /// them. Without Location access, macOS gives no network name, so a Wi-Fi condition never matches.
     static func current(checking profiles: [ConfigurationProfile] = []) -> ConfigurationContext {
+        current(checking: profiles, reads: shared?.watchedReads ?? WatchedReads())
+    }
+
+    /// The Mac's state, reusing what this watch read.
+    func context(checking profiles: [ConfigurationProfile]) -> ConfigurationContext {
+        Self.current(checking: profiles, reads: watchedReads)
+    }
+
+    private var watchedReads: WatchedReads {
+        guard let lastSlow else { return WatchedReads() }
+        return WatchedReads(wifi: watchesWiFi ? .some(lastSlow.wifi) : nil, privacy: watchesPrivacy ? lastSlow.privacy : nil)
+    }
+
+    private static func current(checking profiles: [ConfigurationProfile], reads: WatchedReads) -> ConfigurationContext {
         let power = IOPSCopyPowerSourcesInfo().takeRetainedValue()
         var context = ConfigurationContext(
             appearance: NSApplication.shared.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? "dark" : "light",
@@ -41,17 +70,17 @@ final class SystemContext {
             displays: NSScreen.screens.map(\.localizedName),
             app: NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
         let checks = checks(profiles)
-        if checks.wifi { context.wifi = (watchedWiFi ?? wifiNetwork()) ?? "" }
-        if checks.privacy {
-            if let watched = watchedPrivacy {
-                context.camera = watched.camera
-                context.microphone = watched.microphone
-            } else if let fields = try? PrivacyMonitor().read().fields {
-                context.camera = fields["camera"] == "true"
-                context.microphone = fields["microphone"] == "true"
-            }
+        if checks.wifi { context.wifi = (reads.wifi ?? wifiNetwork()) ?? "" }
+        if checks.privacy, let privacy = reads.privacy ?? readPrivacy(PrivacyMonitor()) {
+            context.camera = privacy.camera
+            context.microphone = privacy.microphone
         }
         return context
+    }
+
+    private nonisolated static func readPrivacy(_ monitor: PrivacyMonitor) -> Privacy? {
+        guard let fields = try? monitor.read().fields else { return nil }
+        return Privacy(camera: fields["camera"] == "true", microphone: fields["microphone"] == "true")
     }
 
     /// The Wi-Fi network's name, as the `wifi` provider reads it, without asking for Location access.
@@ -100,8 +129,6 @@ final class SystemContext {
         slowTask = nil
         slowPending = false
         lastSlow = nil
-        Self.watchedWiFi = nil
-        Self.watchedPrivacy = nil
     }
 
     private func scheduleSlowCheck() {
@@ -116,23 +143,13 @@ final class SystemContext {
             while let self, !Task.isCancelled, self.slowGeneration == generation {
                 let readWiFi = self.watchesWiFi
                 let readPrivacy = self.watchesPrivacy ? self.privacy : nil
-                let next = try? await BlockingWork.run { () -> SlowState in
-                    var state = SlowState()
-                    if readWiFi { state.wifi = Self.wifiNetwork() }
-                    if let readPrivacy, let fields = try? readPrivacy.read().fields {
-                        state.camera = fields["camera"] == "true"
-                        state.microphone = fields["microphone"] == "true"
-                    }
-                    return state
+                let next = try? await BlockingWork.run {
+                    SlowState(wifi: readWiFi ? Self.wifiNetwork() : nil, privacy: readPrivacy.flatMap(Self.readPrivacy))
                 }
                 guard !Task.isCancelled, self.slowGeneration == generation else { break }
-                if let next {
-                    Self.watchedWiFi = readWiFi ? .some(next.wifi) : nil
-                    Self.watchedPrivacy = readPrivacy == nil ? nil : (next.camera, next.microphone)
-                    if next != self.lastSlow {
-                        self.lastSlow = next
-                        self.changed()
-                    }
+                if let next, next != self.lastSlow {
+                    self.lastSlow = next
+                    self.changed()
                 }
                 if !self.slowPending { break }
                 self.slowPending = false
