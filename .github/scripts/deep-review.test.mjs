@@ -262,8 +262,10 @@ test("a merge from the base branch counts only the pull request's own commits to
       { sha: "own2", parents: [{ sha: "merge" }] },
     ],
   };
-  assert.deepEqual(ownCommitsIn(comparison, new Set(["c1", "own1", "merge", "own2"])), ["own1", "own2"]);
-  assert.deepEqual(ownCommitsIn({ status: "ahead" }, new Set(["c1"])), []);
+  assert.deepEqual(ownCommitsIn(comparison, "own2", "c1"), ["own2", "own1"]);
+  assert.deepEqual(ownCommitsIn({ status: "ahead" }, "own2", "c1"), []);
+  // A commit missing from the comparison ends the chain there.
+  assert.deepEqual(ownCommitsIn({ commits: comparison.commits.slice(2) }, "own2", "c1"), ["own2"]);
 
   // The comparison alone qualifies, but the pull request's own commits changed 30 lines.
   assert.equal(needsFollowUpReview({ reviews, headSha: "own2", comparison, prFiles }), true);
@@ -279,15 +281,14 @@ test("a merge from the base branch counts only the pull request's own commits to
 
 function mockGitHub({
   pulls, filesByPr = {}, commentsByPr = {}, checksBySha = {}, threadsByPr = {}, reviewsByPr = {}, compareByBasehead = {},
-  commitsByPr = {}, filesBySha = {},
+  filesBySha = {},
 }) {
   const actions = [];
   const commitsRead = [];
   const github = {
     rest: {
       pulls: {
-        list: Symbol("pulls.list"), listFiles: Symbol("pulls.listFiles"),
-        listReviews: Symbol("pulls.listReviews"), listCommits: Symbol("pulls.listCommits"),
+        list: Symbol("pulls.list"), listFiles: Symbol("pulls.listFiles"), listReviews: Symbol("pulls.listReviews"),
       },
       checks: { listForRef: Symbol("checks.listForRef") },
       repos: {
@@ -311,7 +312,6 @@ function mockGitHub({
       if (endpoint === github.rest.pulls.list) return pulls;
       if (endpoint === github.rest.pulls.listFiles) return filesByPr[params.pull_number] ?? [];
       if (endpoint === github.rest.pulls.listReviews) return reviewsByPr[params.pull_number] ?? [];
-      if (endpoint === github.rest.pulls.listCommits) return commitsByPr[params.pull_number] ?? [];
       if (endpoint === github.rest.checks.listForRef) return checksBySha[params.ref] ?? [];
       if (endpoint === github.rest.issues.listComments) return commentsByPr[params.issue_number] ?? [];
       throw new Error("Unexpected endpoint");
@@ -396,10 +396,6 @@ test("reconcileWorkflowRun leaves out changes merged in from the base branch", a
     },
     reviewsByPr: { 3: reviewed("s3-old"), 4: reviewed("s4-old") },
     compareByBasehead: { "s3-old...s3": mergedFromMain("s3", "s3-old"), "s4-old...s4": mergedFromMain("s4", "s4-old") },
-    commitsByPr: {
-      3: [{ sha: "s3-old" }, { sha: "s3-merge" }, { sha: "s3" }],
-      4: [{ sha: "s4-old" }, { sha: "s4-merge" }, { sha: "s4" }],
-    },
     filesBySha: {
       s3: [file("Sources/StableBar/Docking/DockedApps.swift", 25)],
       s4: [file("Sources/StableBar/Docking/DockedApps.swift", 240)],

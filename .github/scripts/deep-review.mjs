@@ -89,12 +89,17 @@ export function needsFollowUpReview({ reviews, headSha, comparison, prFiles, own
   return needsDeepReview(deltaFiles, FOLLOW_UP_LINE_THRESHOLD);
 }
 
-// The pull request's own commits in a comparison. A merge from the base branch adds the base's
-// commits, which aren't the pull request's, and a merge commit whose diff carries their changes.
-export function ownCommitsIn(comparison, prCommitShas) {
-  return (comparison?.commits ?? [])
-    .filter((commit) => prCommitShas.has(commit.sha) && (commit.parents?.length ?? 1) < 2)
-    .map((commit) => commit.sha);
+// The pull request's own commits in a comparison, newest first: the first-parent chain from the
+// head back to the reviewed commit, without merge commits. A merge from the base branch brings the
+// base's commits in through its second parent, and its own diff carries their changes.
+export function ownCommitsIn(comparison, headSha, reviewedSha) {
+  const commits = new Map((comparison?.commits ?? []).map((commit) => [commit.sha, commit]));
+  const own = [];
+  for (let commit = commits.get(headSha); commit && commit.sha !== reviewedSha;
+    commit = commits.get(commit.parents?.[0]?.sha)) {
+    if ((commit.parents?.length ?? 1) < 2) own.push(commit.sha);
+  }
+  return own;
 }
 
 function checkRunTimestamp(run) {
@@ -273,16 +278,13 @@ async function compareCommits(github, owner, repo, baseSha, headSha) {
 }
 
 // The comparison alone decides unless it includes commits merged in from the base branch; then
-// only the pull request's own commits count, reading at most MAX_FOLLOW_UP_COMMITS of them.
-async function ownCommitsNeedFollowUp({ github, owner, repo, pr, reviews, comparison, prFiles }) {
-  const prCommits = await github.paginate(github.rest.pulls.listCommits, {
-    owner, repo, pull_number: pr.number, per_page: 100,
-  });
-  const prCommitShas = new Set(prCommits.map((commit) => commit.sha));
-  if ((comparison.commits ?? []).every((commit) => prCommitShas.has(commit.sha))) return true;
+// only the pull request's own commits count, reading at most the newest MAX_FOLLOW_UP_COMMITS.
+async function ownCommitsNeedFollowUp({ github, owner, repo, pr, reviews, comparison, prFiles, reviewedSha }) {
+  const own = ownCommitsIn(comparison, pr.head.sha, reviewedSha);
+  if (own.length === (comparison.commits ?? []).length) return true;
 
   const ownCommitFiles = [];
-  for (const ref of ownCommitsIn(comparison, prCommitShas).slice(-MAX_FOLLOW_UP_COMMITS)) {
+  for (const ref of own.slice(0, MAX_FOLLOW_UP_COMMITS)) {
     const { data } = await github.rest.repos.getCommit({ owner, repo, ref });
     ownCommitFiles.push(...(data.files ?? []));
     if (needsFollowUpReview({ reviews, headSha: pr.head.sha, comparison, prFiles, ownCommitFiles })) return true;
@@ -303,7 +305,9 @@ async function maybeFollowUpPullRequest({ github, owner, repo, pr, checkRuns, no
     github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: pr.number, per_page: 100 }),
   ]);
   if (!needsFollowUpReview({ reviews, headSha: pr.head.sha, comparison, prFiles })) return false;
-  if (!await ownCommitsNeedFollowUp({ github, owner, repo, pr, reviews, comparison, prFiles })) return false;
+  if (!await ownCommitsNeedFollowUp({
+    github, owner, repo, pr, reviews, comparison, prFiles, reviewedSha: lastReviewedSha,
+  })) return false;
 
   const isBotAuthor = isBotUser(pr.user);
   const reviewThreads = isBotAuthor ? [] : await listReviewThreads(github, owner, repo, pr.number);
