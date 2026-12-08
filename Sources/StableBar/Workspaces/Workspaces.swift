@@ -535,25 +535,26 @@ final class WorkspaceStore {
         }
     }
 
-    /// Returns the command's task, which tests await, or nil when no window manager command runs.
+    /// Returns the command's task, which tests await, or nil when no window manager command runs. When the command
+    /// fails, `otherwise` runs instead of showing the error, such as to bring the app forward when its window is gone.
     @discardableResult
-    func focus(_ window: WorkspaceWindow) -> Task<Void, Never>? {
+    func focus(_ window: WorkspaceWindow, otherwise: (@MainActor () -> Void)? = nil) -> Task<Void, Never>? {
         switch source {
         case .spaces:
             NSRunningApplication.runningApplications(withBundleIdentifier: window.app.bundleID).first?.activate()
             return nil
-        case .aerospace: return run([["focus", "--window-id", String(window.id)]], about: window)
-        case .yabai: return run([["-m", "window", "--focus", String(window.id)]], about: window)
-        case .omniwm: return window.reference.map { run([["window", "focus", $0]], about: window) }
-        case .kiwidesk: return run([["focus_window", String(window.id)]], about: window)
+        case .aerospace: return run([["focus", "--window-id", String(window.id)]], about: window, otherwise: otherwise)
+        case .yabai: return run([["-m", "window", "--focus", String(window.id)]], about: window, otherwise: otherwise)
+        case .omniwm: return window.reference.map { run([["window", "focus", $0]], about: window, otherwise: otherwise) }
+        case .kiwidesk: return run([["focus_window", String(window.id)]], about: window, otherwise: otherwise)
         case .rift:
             return window.reference.map { reference in
                 let focus = ["execute", "window", "focus", "--window-id", reference]
                 guard let workspace = workspaces.first(where: { $0.windows.contains { $0.id == window.id } }), !workspace.isVisible else {
-                    return run([focus], about: window)
+                    return run([focus], about: window, otherwise: otherwise)
                 }
                 return run(riftFocusDisplay(of: workspace) + [["execute", "workspace", "switch", String(workspace.riftIndex!)], focus],
-                           about: window)
+                           about: window, otherwise: otherwise)
             }
         }
     }
@@ -561,7 +562,8 @@ final class WorkspaceStore {
     /// yabai sends no events of its own, so its workspaces refresh after each click. A failed command about a
     /// window refreshes them too, since the window may have left every workspace.
     @discardableResult
-    private func run(_ commands: [[String]], about window: WorkspaceWindow? = nil) -> Task<Void, Never> {
+    private func run(_ commands: [[String]], about window: WorkspaceWindow? = nil,
+                     otherwise: (@MainActor () -> Void)? = nil) -> Task<Void, Never> {
         let source = source
         return Task {
             do {
@@ -577,6 +579,11 @@ final class WorkspaceStore {
                     return
                 }
                 let failure = error.localizedDescription
+                if let otherwise {
+                    otherwise()
+                    try? await refresh()
+                    return
+                }
                 do { try await refresh() } catch { self.error = failure; return }
                 if lists(window) { self.error = failure }
                 return

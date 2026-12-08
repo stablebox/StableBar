@@ -11,19 +11,23 @@ enum PaletteSources {
         if sources.contains(.stableBar), let store { entries += stableBar(store) }
         // One row per app: a docked app is listed as docked only, and an app with one window by its app row.
         let docked: Set<String> = sources.contains(.dockedApps) ? Set(DockedApps.shared.bundleIDs) : []
+        let dockedPIDs: Set<pid_t> = sources.contains(.dockedApps)
+            ? Set(DockedApps.shared.machines.values.compactMap { DockedApps.running($0.settings)?.processIdentifier }) : []
         let windows = sources.contains(.windows) ? store?.workspaceStore.workspaces.flatMap { workspace in
             workspace.windows.map { (window: $0, workspace: workspace) }
         } ?? [] : []
-        let running = sources.contains(.apps) ? runningApps().filter { !docked.contains($0.bundleIdentifier ?? "") } : []
+        let running = sources.contains(.apps) ? runningApps().filter { !dockedPIDs.contains($0.processIdentifier) } : []
         let sole = soleWindows(windows.map { (id: $0.window.id, app: $0.window.app.bundleID) },
                                running: Set(running.compactMap(\.bundleIdentifier)))
-        if sources.contains(.dockedApps) { entries += dockedApps(target: target) }
+        if sources.contains(.dockedApps) { entries += dockedApps() }
         if let store {
             entries += self.windows(windows.filter { !docked.contains($0.window.app.bundleID) && sole[$0.window.app.bundleID] == nil },
                                     store: store)
         }
         entries += apps(running, workspaces: store?.workspaceStore) { app in
-            app.bundleIdentifier.flatMap { sole[$0] }.flatMap { id in windows.first { $0.window.id == id } }
+            app.bundleIdentifier.flatMap { bundleID in
+                sole[bundleID].flatMap { id in windows.first { $0.window.id == id && $0.window.app.bundleID == bundleID } }
+            }
         }
         if sources.contains(.audio) { entries += audio(target) }
         if sources.contains(.toggles) { entries += toggles() }
@@ -181,22 +185,31 @@ enum PaletteSources {
     }
 
     /// For each app with exactly one of `windows` that's also `running`, by bundle ID, that window: the app's row
-    /// focuses it, so the window isn't listed again apart.
+    /// focuses it, so the window isn't listed again apart. A window on every Space is listed once per Space.
     nonisolated static func soleWindows(_ windows: [(id: Int, app: String)], running: Set<String>) -> [String: Int] {
         Dictionary(grouping: windows.filter { running.contains($0.app) }, by: \.app)
-            .compactMapValues { $0.count == 1 ? $0[0].id : nil }
+            .compactMapValues { Set($0.map(\.id)).count == 1 ? $0[0].id : nil }
     }
 
-    /// What choosing a docked app does: a docked app that's out and in front tucks away, one out behind another app
-    /// comes to the front, and one tucked away or closed slides out, launching it if need be.
+    /// What choosing a docked app does: a docked app that's out and active tucks away, one out behind another app,
+    /// or behind StableBar's own windows, comes to the front, and one tucked away, closed or still sliding out slides
+    /// out, launching it if need be.
     enum DockedAppChoice: Equatable { case tuck, bringForward, reveal }
 
-    nonisolated static func dockedAppChoice(isOut: Bool, isInFront: Bool) -> DockedAppChoice {
+    nonisolated static func dockedAppChoice(isOut: Bool, isActive: Bool) -> DockedAppChoice {
         guard isOut else { return .reveal }
-        return isInFront ? .tuck : .bringForward
+        return isActive ? .tuck : .bringForward
     }
 
-    private static func dockedApps(target: NSRunningApplication?) -> [PaletteEntry] {
+    /// The choice for the docked app `id` now, and its app if it's running.
+    private static func dockedAppState(_ id: String, settings: DockedAppSettings?) -> (choice: DockedAppChoice, running: NSRunningApplication?) {
+        let docked = DockedApps.shared
+        let running = settings.flatMap(DockedApps.running)
+        let isOut = running != nil && docked.isRevealed(id) && !docked.isRevealing(id)
+        return (dockedAppChoice(isOut: isOut, isActive: running?.isActive == true), running)
+    }
+
+    private static func dockedApps() -> [PaletteEntry] {
         let docked = DockedApps.shared
         return docked.listDockedApps().sorted { $0.name < $1.name }.map { app in
             let settings = docked.machines[app.id]?.settings
@@ -209,19 +222,19 @@ enum PaletteSources {
             } else {
                 nil
             }
-            let running = settings.flatMap(DockedApps.running)
-            let isInFront = running != nil && running?.processIdentifier == target?.processIdentifier
-            let choice = dockedAppChoice(isOut: app.revealed, isInFront: isInFront)
-            let subtitle = switch choice {
-            case .tuck: "Tuck docked app"
-            case .bringForward: "Switch to docked app"
-            case .reveal: running == nil ? "Open docked app" : "Reveal docked app"
+            let (choice, running) = dockedAppState(app.id, settings: settings)
+            let (subtitle, keyword) = switch choice {
+            case .tuck: ("Tuck docked app", "tuck")
+            case .bringForward: ("Switch to docked app", "switch")
+            case .reveal: running == nil ? ("Open docked app", "open") : ("Reveal docked app", "reveal")
             }
             return PaletteEntry(command: PaletteCommand(id: "dock:\(app.id)", title: app.name, kind: .dockedApp, subtitle: subtitle,
-                                                        keywords: ["dock", "switch", app.revealed ? "tuck" : "reveal"], appIcon: bundleID)) {
+                                                        keywords: ["dock", keyword], appIcon: bundleID)) {
+                // The palette closes before this runs, and the app may have moved, quit or been tucked meanwhile.
+                let (choice, running) = dockedAppState(app.id, settings: settings)
                 switch choice {
                 case .tuck: docked.tuck(app.id)
-                case .bringForward: running.map(bringForward)
+                case .bringForward: running.map(bringForward) ?? docked.reveal(app.id)
                 case .reveal: docked.reveal(app.id)
                 }
             }
@@ -256,9 +269,10 @@ enum PaletteSources {
             return PaletteEntry(command: PaletteCommand(id: "app:\(app.bundleIdentifier ?? String(app.processIdentifier))", title: name,
                                                         kind: .app, subtitle: subtitle, keywords: ["switch"] + [title].compactMap(\.self),
                                                         appIcon: app.bundleIdentifier)) {
-                // Spaces can't focus a window, and their list can still hold a window just closed.
+                // Spaces can't focus a window, and a window manager's list can still hold a window just closed.
                 app.unhide()
-                if let sole, let workspaces, workspaces.source != .spaces, workspaces.focus(sole.window) != nil { return }
+                if let sole, let workspaces, workspaces.source != .spaces,
+                   workspaces.focus(sole.window, otherwise: { bringForward(app) }) != nil { return }
                 bringForward(app)
             }
         }

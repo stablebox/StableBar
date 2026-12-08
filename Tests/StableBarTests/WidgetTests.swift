@@ -322,6 +322,24 @@ func workspaceWindowFocusUsesItsIDAndReportsFailure(source: WorkspaceSource) asy
     #expect(calls.first == (source == .aerospace ? "focus --window-id 73" : "-m window --focus 73"))
 }
 
+@Test @MainActor func aFailedWindowFocusRunsItsFallbackInsteadOfShowingTheError() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let executable = directory.appending(path: "aerospace")
+    try Data("#!/bin/sh\necho 'Window no longer exists' >&2\nexit 1\n".utf8).write(to: executable)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+    let store = WorkspaceStore()
+    store.source = .aerospace
+    store.executablePath = { executable.path }
+    defer { store.stop() }
+    var fellBack = false
+    let window = WorkspaceWindow(id: 73, title: "Notes", app: WorkspaceApp(workspace: "2", name: "TextEdit", bundleID: "com.apple.TextEdit"))
+    await store.focus(window, otherwise: { fellBack = true })?.value
+    #expect(fellBack)
+    #expect(store.error == nil)
+}
+
 @MainActor private func omniwmFixture(_ body: String) throws -> (store: WorkspaceStore, log: URL, directory: URL) {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
