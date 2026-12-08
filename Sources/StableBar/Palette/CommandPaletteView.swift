@@ -176,7 +176,7 @@ struct CommandPaletteView: View {
                     .padding(.vertical, 3)
                     .background(Capsule().fill(Color.accentColor.opacity(0.14)))
                     .overlay(Capsule().pixelBorder(Color.accentColor.opacity(0.28)))
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    .transition(reducesMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9)))
             }
             TextField(scope == .clipboard ? "Search what you copied" : "Search menus, apps, windows and actions",
                       text: Binding(get: { query }, set: { palette.setQuery($0) }))
