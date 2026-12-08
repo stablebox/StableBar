@@ -183,13 +183,13 @@ func malformedColorsAreNoAnswer(query: String) {
     ("⌘⇧K", "⇧⌘K"), ("⇧⌘K", "⇧⌘K"), ("⌥⌘E", "⌥⌘E"), ("⌘⌥e", "⌥⌘E"), ("⌃N", "⌃N"), ("cmd shift k", "⇧⌘K"),
     ("cmd+shift+k", "⇧⌘K"), ("Shift+Cmd+K", "⇧⌘K"), ("opt+cmd+e", "⌥⌘E"), ("command+s", "⌘S"), ("ctrl+opt+p", "⌃⌥P"),
     ("alt cmd e", "⌥⌘E"), ("⌘ + k", "⌘K"), ("cmd++", "⌘+"), ("⌘+", "⌘+"), ("cmd ,", "⌘,"), ("cmd space", "⌘Space"),
-    ("ctrl f5", "⌃F5"), ("fn ctrl f", "🌐⌃F"), ("cmd return", "⌘↩"),
+    ("ctrl f5", "⌃F5"), ("fn ctrl f", "🌐⌃F"), ("cmd return", "⌘↩"), ("f5", "F5"), ("F12", "F12"),
 ] as [(String, String)])
 func shortcutsNormalize(query: String, expected: String) {
     #expect(PaletteShortcutQuery(query)?.text == expected, "\(query)")
 }
 
-@Test(arguments: ["command", "option", "shift", "cmd", "⌘", "⌘⇧", "cmd shift", "k", "save", "cmd save", "cmd k j", "shift tabs"])
+@Test(arguments: ["command", "option", "shift", "cmd", "⌘", "⌘⇧", "cmd shift", "k", "save", "cmd save", "cmd k j", "shift tabs", "f", "f21", "fn"])
 func ordinaryWordsAreNoShortcut(query: String) {
     #expect(PaletteShortcutQuery(query) == nil, "\(query)")
 }
@@ -316,6 +316,22 @@ private func openPalette(_ scope: CommandPaletteStateMachine.Scope = .everything
     _ = palette.handle(.hidden)
     _ = palette.handle(.open(.everything))
     #expect(palette.lastAnswer == nil)
+}
+
+@Test func enterFindsReturnAndKeypadEnterButReturnOnlyReturn() throws {
+    let enter = try #require(PaletteShortcutQuery("cmd enter"))
+    #expect(enter.matches("⌘↩") && enter.matches("⌘⌤") && !enter.matches("⇧⌘⌤"))
+    let typedReturn = try #require(PaletteShortcutQuery("cmd return"))
+    #expect(typedReturn.matches("⌘↩") && !typedReturn.matches("⌘⌤"))
+    #expect(PaletteShortcutQuery("f5")?.matches("F5") == true && PaletteShortcutQuery("f5")?.matches("⌘F5") == false)
+}
+
+@Test func anAnswerKeepsTheListWithinTheLimit() {
+    var palette = CommandPaletteStateMachine(limit: 2)
+    _ = palette.handle(.open(.everything))
+    _ = palette.handle(.commandsLoaded((1...3).map { command("n\($0)", "Note 2+2 #\($0)") }, finished: true))
+    _ = palette.handle(.queryChanged("2+2"))
+    #expect(palette.results.count == 2 && palette.results.first?.command.answer?.value == "4")
 }
 
 @Test func aTypedShortcutFindsItsCommand() {

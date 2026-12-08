@@ -183,7 +183,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         }
         let ranked = PaletteRanking.rank(commands, query: query, recents: recents, limit: limit)
         let answer = PaletteAnswers.evaluate(query, ans: lastAnswer)
-        results = (answer.map { [RankedPaletteCommand(command: $0.command, score: .max, titleMatches: [])] } ?? []) + ranked
+        results = Array(((answer.map { [RankedPaletteCommand(command: $0.command, score: .max, titleMatches: [])] } ?? []) + ranked).prefix(limit))
     }
 
     /// Runs `command`, or copies an answer, or pastes it once the panel is gone and the app in front has the keyboard.

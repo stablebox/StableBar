@@ -8,6 +8,9 @@ struct PaletteShortcutQuery: Equatable, Sendable {
     /// The key as a menu shows it, such as K, F5, Space or ↩.
     let key: String
 
+    /// Typed as "enter", which can mean keypad Enter, ⌤, as well as Return.
+    private var orKeypadEnter = false
+
     var text: String { modifiers + key }
 
     private static let order: [Character] = ["🌐", "⌃", "⌥", "⇧", "⌘"]
@@ -23,8 +26,8 @@ struct PaletteShortcutQuery: Equatable, Sendable {
         "down": "↓", "pageup": "⇞", "pagedown": "⇟", "home": "↖", "end": "↘",
     ]
 
-    /// The shortcut `text` names: at least one modifier and then one key, or nil for anything else, such as a lone
-    /// modifier word like "command" or "shift".
+    /// The shortcut `text` names: modifiers and then one key, or a function key on its own, such as F5; nil for anything
+    /// else, such as a letter or a lone modifier word like "command" or "shift".
     init?(_ text: String) {
         // Modifier symbols stand apart from what follows them, so ⌘⇧K reads as ⌘ ⇧ K.
         var spaced = ""
@@ -41,7 +44,7 @@ struct PaletteShortcutQuery: Equatable, Sendable {
             return word.split(separator: "+").map(String.init) + (word.hasSuffix("++") ? ["+"] : [])
         }
         let words = parts.enumerated().filter { $0.element != "+" || $0.offset == parts.count - 1 }.map(\.element)
-        guard words.count >= 2, let last = words.last else { return nil }
+        guard let last = words.last, words.count >= 2 || Self.key(last)?.hasPrefix("F") == true && last.count > 1 else { return nil }
         var modifiers = Set<Character>()
         for word in words.dropLast() {
             guard let modifier = Self.modifierWords[word.lowercased()] else { return nil }
@@ -50,6 +53,7 @@ struct PaletteShortcutQuery: Equatable, Sendable {
         guard Self.modifierWords[last.lowercased()] == nil, let key = Self.key(last) else { return nil }
         self.modifiers = String(Self.order.filter(modifiers.contains))
         self.key = key
+        orKeypadEnter = last.lowercased() == "enter"
     }
 
     /// The key a menu shows for `word`: one character, uppercased, or a named key such as F5 or Space.
@@ -63,7 +67,7 @@ struct PaletteShortcutQuery: Equatable, Sendable {
 
     /// Whether `shortcut`, a command's shortcut as its menu shows it, is this one.
     func matches(_ shortcut: String?) -> Bool {
-        guard let shortcut, let parsed = PaletteShortcutQuery(shortcut) else { return false }
-        return parsed == self
+        guard let shortcut, let parsed = PaletteShortcutQuery(shortcut), parsed.modifiers == modifiers else { return false }
+        return parsed.key == key || orKeypadEnter && parsed.key == "⌤"
     }
 }
