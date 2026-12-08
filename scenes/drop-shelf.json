@@ -1,0 +1,17 @@
+{
+  "$schema": "../scene.schema.json",
+  "appearances": ["dark"],
+  "draw": "shelf",
+  "configuration": {
+    "dropZone": { "enabled": true },
+    "widgets": [{ "id": "clock", "type": "clock", "position": "right" }]
+  },
+  "dropZone": {
+    "items": [
+      { "file": "Quarterly report.pdf" },
+      { "file": "Screenshot 2026-12-08.png" },
+      { "link": "https://github.com/stablebar/stablebar" },
+      { "text": "Meet at the café at 6, bring the keys" }
+    ]
+  }
+}

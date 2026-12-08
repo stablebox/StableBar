@@ -500,6 +500,8 @@ enum SceneRenderer {
                                               size: NSSize(width: CGFloat(scene.width ?? CommandPalettePanel.size.width + 48),
                                                            height: CGFloat(scene.height ?? CommandPalettePanel.size.height + 48)),
                                               dark: dark, to: url)
+        case .dropZone, .shelf, .shelfTab:
+            try await drawDropZone(scene, configuration: configuration.dropZone, wallpaper: wallpaper, dark: dark, to: url)
         case .setup:
             try await drawSetup(scene.setup ?? SceneFile.Setup(), move: scene.applicationMove, store: store, macOSVersion: macOSVersion,
                                 wallpaper: wallpaper,
@@ -688,6 +690,53 @@ enum SceneRenderer {
     }
 
     /// The scene's wallpaper, filling the drawing from its top edge, or the tour's backdrop without one.
+    /// Draws the drop zone's overlay, shelf or shelf tab with the scene's sample in fresh copies of the zone and the
+    /// shelf, which those views read, and puts the app's back afterwards.
+    private static func drawDropZone(_ scene: SceneFile, configuration: DropZoneConfiguration, wallpaper: NSImage?, dark: Bool,
+                                     to url: URL) async throws {
+        let sample = scene.dropZone ?? SceneFile.DropZone()
+        for id in [sample.hover, sample.processing].compactMap(\.self) where !configuration.targets.contains(where: { $0.id == id }) {
+            throw CommandFailure(message: "dropZone: The configuration's drop zone has no target \(id).")
+        }
+        let (zone, shelf) = (DropZone.shared, DropShelfStore.shared)
+        defer { (DropZone.shared, DropShelfStore.shared) = (zone, shelf) }
+        // Filled before the zone exists, so its watch on the shelf never shows the tab's panel.
+        DropShelfStore.shared = DropShelfStore()
+        // The shelf puts the last item it's given on top.
+        DropShelfStore.shared.add(sample.items.reversed().map { item in
+            switch item {
+            case let .file(name): ShelfItem(.file(URL(filePath: "/Users/Shared").appending(path: name)))
+            case let .link(link): ShelfItem(.link(link))
+            case let .text(text): ShelfItem(.text(text))
+            }
+        })
+        DropZone.shared = DropZone()
+        // A 1512 by 982 point screen with a 32 point bar on top, or at the bottom for a bottom tab, and a notch under its camera.
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let bar = sample.tab == .bottomAttached ? CGRect(x: 0, y: 0, width: 1512, height: 32) : CGRect(x: 0, y: 950, width: 1512, height: 32)
+        let notch: ClosedRange<CGFloat>? = sample.tab == .underNotch ? 656...856 : nil
+        DropZone.shared.showSample(sample, configuration: configuration, tabTopInset: sample.tab == .underNotch ? bar.height : 0)
+        let size: CGSize
+        let content: AnyView
+        switch scene.draw {
+        case .dropZone:
+            size = DropZoneLayout.size(slots: DropZone.shared.targets.count)
+            content = AnyView(DropZoneOverlayContent().frame(width: size.width, height: size.height))
+        case .shelf:
+            size = DropShelfPanel.size(itemCount: sample.items.count)
+            content = AnyView(DropShelfView())
+        default:
+            let measured = NSHostingView(rootView: DropShelfEdgeTabContent()).fittingSize
+            size = DropShelfEdgeTabLayout.place(size: CGSize(width: measured.width, height: DropShelfEdgeTabLayout.height), screenFrame: screen,
+                                                visibleFrame: screen, barFrame: bar, notch: notch, notchHeight: bar.height,
+                                                barIsFloating: sample.tab == .floating).frame.size
+            content = AnyView(DropShelfEdgeTabContent().frame(width: size.width, height: size.height))
+        }
+        try await OffscreenSnapshot.write(content.padding(24).background { backdrop(wallpaper, dark: dark) },
+                                          size: NSSize(width: CGFloat(scene.width ?? size.width + 48), height: CGFloat(scene.height ?? size.height + 48)),
+                                          dark: dark, to: url)
+    }
+
     @ViewBuilder private static func backdrop(_ wallpaper: NSImage?, dark: Bool) -> some View {
         if let wallpaper {
             Color.clear.overlay(alignment: .top) { Image(nsImage: wallpaper).resizable().scaledToFill() }

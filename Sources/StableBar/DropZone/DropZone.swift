@@ -70,6 +70,26 @@ final class DropZone {
 
     func clearShelf() { DropShelfStore.shared.clear() }
 
+    /// Shows a scene's drag and tab without a panel: the scene draws the views. The machine handles the drag's events, and
+    /// its effects, which would open panels and run targets, are dropped.
+    func showSample(_ sample: SceneFile.DropZone, configuration: DropZoneConfiguration, tabTopInset: CGFloat) {
+        self.configuration = configuration
+        payload = switch sample.payload {
+        case .files: DropPayload(files: [URL(filePath: "/Users/Shared/Quarterly report.pdf")])
+        case .image: DropPayload(files: [URL(filePath: "/Users/Shared/Photo.png")])
+        case .text: DropPayload(text: "Meet at the café at 6")
+        case .link: DropPayload(links: [URL(string: "https://github.com/stablebar/stablebar")!])
+        }
+        edgeTabStyle = sample.tab
+        edgeTabTopInset = tabTopInset
+        _ = machine.handle(.configure(overlay: true))
+        _ = machine.handle(.shelfItemsChanged(!DropShelfStore.shared.items.isEmpty))
+        guard let id = sample.hover ?? sample.processing else { return }
+        _ = machine.handle(.dragEntered)
+        _ = machine.handle(.dragMoved(.target(id)))
+        if sample.processing != nil { _ = machine.handle(.dropped(.target(id))) }
+    }
+
     func toggleShelf(anchor: NSView?) {
         if let anchor { shelfAnchor = anchor }
         opensAtEdgeTab = false
@@ -577,7 +597,7 @@ final class DropZoneOverlayView: NSView {
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { DropZone.shared.drop(sender, slot: slot(sender)) }
 }
 
-private struct DropZoneOverlayContent: View {
+struct DropZoneOverlayContent: View {
     private var zone: DropZone { .shared }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -670,7 +690,7 @@ final class DropShelfPanel: NSPanel {
 }
 
 /// The shelf's items, to drag out, copy or remove, and a drop area for more.
-private struct DropShelfView: View {
+struct DropShelfView: View {
     private var shelf: DropShelfStore { .shared }
     private var zone: DropZone { .shared }
     @State private var targeted = false
@@ -909,7 +929,7 @@ private final class DropShelfEdgeTabView: NSView {
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { DropZone.shared.dropOnEdgeTab(sender) }
 }
 
-private struct DropShelfEdgeTabContent: View {
+struct DropShelfEdgeTabContent: View {
     private var shelf: DropShelfStore { .shared }
     private var zone: DropZone { .shared }
     @State private var hovered = false

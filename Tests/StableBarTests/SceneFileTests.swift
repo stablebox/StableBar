@@ -274,6 +274,11 @@ func sceneRejectsASetupItCannotDraw(json: String) {
     #expect(Set(setupProperties.keys) == Set(SceneFile.Setup.CodingKeys.allCases.map(\.stringValue)))
     #expect(choices(setupProperties["step"]) == Set(SetupSession.Step.allCases.map { "\($0)" }))
     #expect(choices(setupProperties["preset"]) == Set(SetupPreferences.Preset.allCases.map { "\($0)" }))
+    guard case let .object(dropZone)? = properties["dropZone"], case let .object(dropZoneProperties)? = dropZone["properties"] else {
+        Issue.record("scene.schema.json describes no dropZone properties"); return
+    }
+    #expect(Set(dropZoneProperties.keys) == Set(SceneFile.DropZone.CodingKeys.allCases.map(\.stringValue)))
+    #expect(choices(dropZoneProperties["payload"]) == Set(SceneFile.DropZone.Payload.allCases.map(\.rawValue)))
 }
 
 @Test @MainActor func everySceneInTheRepositoryLoads() throws {
@@ -332,4 +337,34 @@ func sceneRejectsEmptyOrRepeatedAppearances(appearances: String) throws {
         try scene(#"{"configuration": {}, "draw": "palette", "palette": {"commands": [{"title": "42", "kind": "answer"}]}}"#)
     }
     #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "palette", "palette": {"commands": [{"name": "x"}]}}"#) }
+}
+
+@Test func dropZoneScenesDecode() throws {
+    let overlay = try SceneFile.read(repository.appending(path: "scenes/drop-zone.json"))
+    #expect(overlay.draw == .dropZone)
+    #expect(overlay.dropZone?.payload == .image)
+    #expect(overlay.dropZone?.hover == "image")
+    let shelf = try SceneFile.read(repository.appending(path: "scenes/drop-shelf.json"))
+    #expect(shelf.draw == .shelf)
+    #expect(shelf.dropZone?.items.count == 4)
+    #expect(shelf.dropZone?.items.first == .file("Quarterly report.pdf"))
+    let tab = try SceneFile.read(repository.appending(path: "scenes/drop-shelf-tab.json"))
+    #expect(tab.draw == .shelfTab)
+    #expect(tab.dropZone?.tab == .topAttached)
+    let notch = try SceneFile.read(repository.appending(path: "scenes/drop-shelf-tab-notch.json"))
+    #expect(notch.dropZone?.tab == .underNotch)
+}
+
+@Test func aDropZoneSampleBelongsToADropZoneScene() throws {
+    let file = try scene(#"""
+        {"configuration": {}, "draw": "dropZone",
+         "dropZone": {"payload": "link", "processing": "copy", "items": [{"link": "https://example.com/a"}, {"text": "Hello"}], "tab": "floating"}}
+        """#)
+    #expect(file.dropZone == SceneFile.DropZone(payload: .link, processing: "copy",
+                                                items: [.link(URL(string: "https://example.com/a")!), .text("Hello")], tab: .floating))
+    #expect(try scene(#"{"configuration": {}, "draw": "shelf"}"#).dropZone == nil)
+    #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "bar", "dropZone": {}}"#) }
+    #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "dropZone", "dropZone": {"hover": "shelf", "processing": "copy"}}"#) }
+    #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "shelf", "dropZone": {"items": [{"file": "a", "text": "b"}]}}"#) }
+    #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "shelf", "dropZone": {"payload": "video"}}"#) }
 }

@@ -105,6 +105,32 @@
         }
       }
     },
+    "dropZone": {
+      "description": "For `dropZone`, `shelf` and `shelfTab`: what a drag carries over the drop zone, the slot it's over or the target it was dropped on, and what the shelf holds. The configuration's `dropZone` gives the targets.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "payload": { "description": "What the drag carries, which dims the targets that can't take it; `files` by default.", "enum": ["files", "image", "text", "link"] },
+        "hover": { "description": "The id of the target whose slot the drag is over.", "type": "string" },
+        "processing": { "description": "The id of the target running on the drop. A scene gives hover or processing, not both.", "type": "string" },
+        "items": {
+          "description": "The shelf's items, newest first.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "maxProperties": 1,
+            "properties": {
+              "file": { "description": "A file's name.", "type": "string" },
+              "link": { "type": "string", "format": "uri" },
+              "text": { "type": "string" }
+            }
+          }
+        },
+        "tab": { "description": "How the shelf's tab meets the bar, for `shelfTab`; `topAttached` by default.", "enum": ["underNotch", "topAttached", "bottomAttached", "floating"] }
+      }
+    },
     "palette": {
       "description": "For `palette`: what's typed in the command palette and the commands it searches, in place of its sources. A query that is a sum, a conversion, a number in another base or a color lists its answer first, and a keyboard shortcut lists the commands with that shortcut first.",
       "type": "object",
@@ -264,8 +290,8 @@
       }
     },
     "draw": {
-      "description": "What to draw. `update` draws the update popup for a sample offer, with the request for a star on GitHub. `setup` draws a step of setup's tour, 1512 by 982 points by default, with the bar above it as the configuration has it: setup's choices show in the tour, not on the bar, since previewing them would start the commands of the widgets they add. `accessibilityGuide` draws the panel that asks people to drag StableBar into the Accessibility list in System Settings. `share` draws Share My Bar for a 1512 by 982 point screen with the setup tour's wallpaper, at Bar only, `shareLink` the same with What it shares open, `sharePost` the same with the Share card open, and `shareDock` the dock it shows while a post is open, over the wallpaper, 560 by 140 points by default. `barLinkReview` draws the Store's review of the packages that barLink's ticked widgets need, as Use this bar opens it. `palette` draws the command palette searching everything for `palette`'s query, with its commands and the answer it works out from the query.",
-      "enum": ["bar", "editBar", "popup", "settings", "uninstall", "update", "setup", "accessibilityGuide", "share", "shareLink", "sharePost", "shareDock", "barLinkReview", "palette"]
+      "description": "What to draw. `update` draws the update popup for a sample offer, with the request for a star on GitHub. `setup` draws a step of setup's tour, 1512 by 982 points by default, with the bar above it as the configuration has it: setup's choices show in the tour, not on the bar, since previewing them would start the commands of the widgets they add. `accessibilityGuide` draws the panel that asks people to drag StableBar into the Accessibility list in System Settings. `share` draws Share My Bar for a 1512 by 982 point screen with the setup tour's wallpaper, at Bar only, `shareLink` the same with What it shares open, `sharePost` the same with the Share card open, and `shareDock` the dock it shows while a post is open, over the wallpaper, 560 by 140 points by default. `barLinkReview` draws the Store's review of the packages that barLink's ticked widgets need, as Use this bar opens it. `palette` draws the command palette searching everything for `palette`'s query, with its commands and the answer it works out from the query. `dropZone` draws the drop zone's targets under the bar as a drag from another app shows them, `shelf` the shelf with `dropZone`'s items, and `shelfTab` the tab it rests on at the bar's edge, each over the wallpaper.",
+      "enum": ["bar", "editBar", "popup", "settings", "uninstall", "update", "setup", "accessibilityGuide", "share", "shareLink", "sharePost", "shareDock", "barLinkReview", "palette", "dropZone", "shelf", "shelfTab"]
     },
     "widget": { "description": "The widget whose popup or Settings page to draw. With `bar`, the bar is drawn with that widget's popup open, below the bar or above a bar at the bottom, or, for a widget without a popup that has hover controls, those controls in their tooltip.", "type": "string" },
     "group": { "description": "For `settings`, without `widget`: the group whose page Settings → Bar draws, with its widgets listed under it.", "type": "string" },
