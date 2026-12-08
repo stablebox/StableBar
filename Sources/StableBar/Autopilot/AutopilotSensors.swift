@@ -51,6 +51,8 @@ final class AutopilotSensors {
     private var slowFacts: SlowFacts?
     private var slowReadTask: Task<Void, Never>?
     private var slowReadPending = false
+    /// Counts changes to what's watched, so a read that started before one neither publishes nor clears a newer task.
+    private var slowGeneration = 0
     private var meeting = false
 
     init(changed: @escaping @MainActor () -> Void) { self.changed = changed }
@@ -60,20 +62,21 @@ final class AutopilotSensors {
         let relay: @Sendable () -> Void = { [weak self] in MainActor.assumeIsolated { self?.changed() } }
         let slowRelay: @Sendable () -> Void = { [weak self] in MainActor.assumeIsolated { self?.scheduleSlowRead() } }
         if needs.privacy != self.needs.privacy {
-            slowFacts = nil
             if needs.privacy { try? privacy.start(changed: slowRelay) } else { privacy.stop() }
         }
         if needs.power != self.needs.power {
             if needs.power { try? power.start(changed: relay) } else { power.stop() }
         }
         if needs.wifi != self.needs.wifi {
-            slowFacts = nil
             if needs.wifi { try? wifi.start(changed: slowRelay) } else { wifi.stop() }
         }
-        if !needs.wifi && !needs.privacy {
+        if needs.wifi != self.needs.wifi || needs.privacy != self.needs.privacy {
+            // The next sense reads what the new set watches.
+            slowGeneration += 1
             slowReadTask?.cancel()
             slowReadTask = nil
             slowReadPending = false
+            slowFacts = nil
         }
         if needs.displays != self.needs.displays {
             if needs.displays {
@@ -147,14 +150,15 @@ final class AutopilotSensors {
             return
         }
         slowReadPending = false
+        let generation = slowGeneration
         slowReadTask = Task { [weak self] in
-            while let self, !Task.isCancelled {
+            while let self, !Task.isCancelled, self.slowGeneration == generation {
                 let watchWiFi = self.needs.wifi
                 let watchPrivacy = self.needs.privacy ? self.privacy : nil
                 let next = (try? await BlockingWork.run {
                     Self.readSlowFacts(wifi: watchWiFi, privacy: watchPrivacy)
                 })
-                guard !Task.isCancelled else { break }
+                guard !Task.isCancelled, self.slowGeneration == generation else { break }
                 if let next, next != self.slowFacts {
                     self.slowFacts = next
                     self.changed()
@@ -162,7 +166,7 @@ final class AutopilotSensors {
                 if !self.slowReadPending { break }
                 self.slowReadPending = false
             }
-            self?.slowReadTask = nil
+            if let self, self.slowGeneration == generation { self.slowReadTask = nil }
         }
     }
 

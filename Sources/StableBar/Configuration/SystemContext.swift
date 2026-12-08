@@ -19,6 +19,12 @@ final class SystemContext {
     private var lastSlow: SlowState?
     private var slowTask: Task<Void, Never>?
     private var slowPending = false
+    /// Counts changes to what's watched, so a read that started before one neither publishes nor clears a newer task.
+    private var slowGeneration = 0
+    /// What the watch last read, so a refresh between changes doesn't read CoreWLAN, CoreAudio and CoreMediaIO on the
+    /// main thread again; nil while that isn't watched or before its first read.
+    private static var watchedWiFi: String??
+    private static var watchedPrivacy: (camera: Bool, microphone: Bool)?
     let changed: () -> Void
 
     init(changed: @escaping () -> Void) { self.changed = changed }
@@ -35,10 +41,15 @@ final class SystemContext {
             displays: NSScreen.screens.map(\.localizedName),
             app: NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
         let checks = checks(profiles)
-        if checks.wifi { context.wifi = wifiNetwork() ?? "" }
-        if checks.privacy, let fields = try? PrivacyMonitor().read().fields {
-            context.camera = fields["camera"] == "true"
-            context.microphone = fields["microphone"] == "true"
+        if checks.wifi { context.wifi = (watchedWiFi ?? wifiNetwork()) ?? "" }
+        if checks.privacy {
+            if let watched = watchedPrivacy {
+                context.camera = watched.camera
+                context.microphone = watched.microphone
+            } else if let fields = try? PrivacyMonitor().read().fields {
+                context.camera = fields["camera"] == "true"
+                context.microphone = fields["microphone"] == "true"
+            }
         }
         return context
     }
@@ -70,22 +81,27 @@ final class SystemContext {
     /// once the reload that called this is done.
     func watch(_ profiles: [ConfigurationProfile]) {
         let checks = Self.checks(profiles)
-        let starts = (checks.wifi && !watchesWiFi) || (checks.privacy && !watchesPrivacy)
+        guard checks.wifi != watchesWiFi || checks.privacy != watchesPrivacy else { return }
         let slowChanged: @Sendable () -> Void = { [weak self] in MainActor.assumeIsolated { self?.scheduleSlowCheck() } }
         if checks.wifi != watchesWiFi {
-            lastSlow = nil
             if checks.wifi { watchesWiFi = (try? wifi.start(changed: slowChanged)) != nil } else { wifi.stop(); watchesWiFi = false }
         }
         if checks.privacy != watchesPrivacy {
-            lastSlow = nil
             if checks.privacy { watchesPrivacy = (try? privacy.start(changed: slowChanged)) != nil } else { privacy.stop(); watchesPrivacy = false }
         }
-        if !watchesWiFi && !watchesPrivacy {
-            slowTask?.cancel()
-            slowTask = nil
-            slowPending = false
-        }
-        if starts { scheduleSlowCheck() }
+        forgetSlowReads()
+        scheduleSlowCheck()
+    }
+
+    /// Drops what was read for the previous watch and the read still running for it.
+    private func forgetSlowReads() {
+        slowGeneration += 1
+        slowTask?.cancel()
+        slowTask = nil
+        slowPending = false
+        lastSlow = nil
+        Self.watchedWiFi = nil
+        Self.watchedPrivacy = nil
     }
 
     private func scheduleSlowCheck() {
@@ -95,8 +111,9 @@ final class SystemContext {
             return
         }
         slowPending = false
+        let generation = slowGeneration
         slowTask = Task { [weak self] in
-            while let self, !Task.isCancelled {
+            while let self, !Task.isCancelled, self.slowGeneration == generation {
                 let readWiFi = self.watchesWiFi
                 let readPrivacy = self.watchesPrivacy ? self.privacy : nil
                 let next = try? await BlockingWork.run { () -> SlowState in
@@ -108,15 +125,19 @@ final class SystemContext {
                     }
                     return state
                 }
-                guard !Task.isCancelled else { break }
-                if let next, next != self.lastSlow {
-                    self.lastSlow = next
-                    self.changed()
+                guard !Task.isCancelled, self.slowGeneration == generation else { break }
+                if let next {
+                    Self.watchedWiFi = readWiFi ? .some(next.wifi) : nil
+                    Self.watchedPrivacy = readPrivacy == nil ? nil : (next.camera, next.microphone)
+                    if next != self.lastSlow {
+                        self.lastSlow = next
+                        self.changed()
+                    }
                 }
                 if !self.slowPending { break }
                 self.slowPending = false
             }
-            self?.slowTask = nil
+            if let self, self.slowGeneration == generation { self.slowTask = nil }
         }
     }
 
@@ -125,10 +146,7 @@ final class SystemContext {
         if let appearanceObserver { DistributedNotificationCenter.default().removeObserver(appearanceObserver) }
         powerSource = nil
         appearanceObserver = nil
-        slowTask?.cancel()
-        slowTask = nil
-        slowPending = false
-        lastSlow = nil
+        forgetSlowReads()
         wifi.stop()
         privacy.stop()
         watchesWiFi = false

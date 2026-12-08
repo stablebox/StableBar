@@ -221,7 +221,7 @@ import Testing
     #expect(quantizedProgress(0.6412) == quantizedProgress(0.6418))
     #expect(quantizedProgress(0) == 0)
     #expect(quantizedProgress(1) == 1)
-    #expect(quantizedProgress(0.001) != 0 || quantizedProgress(0) == 0)
+    #expect(quantizedProgress(0.001) == 0)
 }
 
 @Test @MainActor func dockBadgesNotifyOnlyTheChangedApp() async {

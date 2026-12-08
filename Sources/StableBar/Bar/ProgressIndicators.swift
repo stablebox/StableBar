@@ -9,8 +9,15 @@ struct ProgressRule: View {
     let cornerRadius: Double
     @State private var fraction: Double?
     @State private var barWidth: CGFloat = 0
+    /// The value and target the running animation started from, so a refresh that moves neither visibly keeps it.
+    @State private var targetRun: TargetRun?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.measuringBarWidths) private var measuring
+
+    private struct TargetRun: Equatable {
+        var value: Double
+        var target: Double
+    }
 
     /// Whether moving from `current` to `next` across a `width`-point rule changes at least half a
     /// Retina pixel (or snaps to an exact 0/1 endpoint), so sub-pixel noise doesn't animate.
@@ -37,15 +44,21 @@ struct ProgressRule: View {
         }
         .task(id: ProgressUpdate(value: clamped, target: clampedTarget, animation: animation, reduceMotion: still)) {
             if let clampedTarget, !still {
+                if let run = targetRun,
+                   !Self.isVisiblyDifferent(from: run.value, to: clamped, width: barWidth),
+                   !Self.isVisiblyDifferent(from: run.target, to: clampedTarget, width: barWidth) { return }
+                targetRun = TargetRun(value: clamped, target: clampedTarget)
                 withAnimation(nil) { fraction = clamped }
                 if clampedTarget != clamped {
                     await Task.yield()
                     if !Task.isCancelled { withAnimation(animation.value) { fraction = clampedTarget } }
                 }
             } else if let current = fraction {
+                targetRun = nil
                 guard Self.isVisiblyDifferent(from: current, to: clamped, width: barWidth) else { return }
                 withAnimation(still ? nil : animation.value) { fraction = clamped }
             } else {
+                targetRun = nil
                 fraction = clamped
             }
         }
