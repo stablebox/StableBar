@@ -36,6 +36,8 @@ final class DropZone {
     @ObservationIgnored private weak var bar: NSWindow?
     /// The bar the finished drop landed on; a later drag may have moved `bar` to another display meanwhile.
     @ObservationIgnored private weak var droppedOnBar: NSWindow?
+    /// Where the pointer let go of the finished drop; it may have moved on while the target ran.
+    @ObservationIgnored private var droppedAtX: CGFloat?
     @ObservationIgnored private weak var shelfAnchor: NSView?
     @ObservationIgnored private var graceTimer: Task<Void, Never>?
     @ObservationIgnored private var outsideClicks: [Any] = []
@@ -249,16 +251,18 @@ final class DropZone {
             case let .run(slot):
                 let payload = payload
                 let bar = bar
+                let dropX = NSEvent.mouseLocation.x
                 // The target that took the drop, even if a configuration loads before it runs.
                 let target: DropTarget? = if case let .target(id) = slot { target(id) } else { nil }
                 Task { [weak self] in
                     let opensShelf = await self?.run(slot, target: target, payload: payload, bar: bar) ?? false
                     guard let self else { return }
                     droppedOnBar = bar
+                    droppedAtX = dropX
                     perform(machine.handle(opensShelf ? .shelfDropFinished : .processingFinished))
                 }
             case .showShelf: showShelf(drop: nil)
-            case let .showDroppedShelf(fromOverlay): showShelf(drop: (droppedOnBar, fromOverlay))
+            case let .showDroppedShelf(fromOverlay): showShelf(drop: (droppedOnBar, droppedAtX, fromOverlay))
             case .hideShelf: hideShelf()
             case .showEdgeTab: showEdgeTab()
             case .hideEdgeTab: hideEdgeTab()
@@ -362,7 +366,7 @@ final class DropZone {
 
     /// Opens the shelf under its widget, or, for a finished `drop`, where the drop landed: out of the overlay, or under
     /// the Shelf pill or pointer on the bar dropped on.
-    private func showShelf(drop: (bar: NSWindow?, fromOverlay: Bool)?) {
+    private func showShelf(drop: (bar: NSWindow?, x: CGFloat?, fromOverlay: Bool)?) {
         guard NSApp != nil, !NSScreen.screens.isEmpty else { return }
         let morphFromOverlay = drop?.fromOverlay == true
         if morphFromOverlay, let overlay {
@@ -395,7 +399,7 @@ final class DropZone {
         let barFrame = barWindow?.frame
         let atBottom = (barFrame?.midY ?? anchor?.midY).map { $0 < screen.frame.midY } ?? false
         shelfAtBottom = atBottom
-        let midX = anchor?.midX ?? (drop == nil || morphFromOverlay ? lastDropX : nil) ?? mouse.x
+        let midX = anchor?.midX ?? (drop == nil || morphFromOverlay ? lastDropX : drop?.x) ?? mouse.x
         let x = min(max(midX - size.width / 2, screen.visibleFrame.minX + 8), screen.visibleFrame.maxX - size.width - 8)
         let rawY: CGFloat = if atBottom {
             (anchor?.maxY ?? barFrame?.maxY ?? screen.visibleFrame.minY) + 6
