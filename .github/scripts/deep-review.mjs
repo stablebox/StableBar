@@ -1,7 +1,6 @@
-// Decides when a pull request gets the deep-review label, which starts a CodeRabbit review,
-// when a large post-review rewrite gets one automatic follow-up pass, and when to retry after
-// CodeRabbit's hourly limit holds a review back. .github/workflows/deep-review.yml runs the
-// default branch's copy of this module, so a pull request never runs its own.
+// Decides when a pull request gets the deep-review label, which starts a CodeRabbit review, and when
+// to retry after CodeRabbit's hourly limit holds a review back. .github/workflows/deep-review.yml
+// runs the default branch's copy of this module, so a pull request never runs its own.
 import { readFileSync } from "node:fs";
 import { matchesGlob } from "node:path";
 
@@ -11,9 +10,6 @@ export const deepReviewPaths = readFileSync(new URL("../deep-review-paths", impo
   .filter(Boolean);
 
 export const LINE_THRESHOLD = 400;
-export const FOLLOW_UP_LINE_THRESHOLD = 200;
-export const MAX_AUTO_REVIEWS = 2;
-export const MAX_FOLLOW_UP_COMMITS = 20;
 export const UNCOUNTED_LINE_PATHS = ["Tests/**", "scenes/**", "docs/**", "examples/**"];
 export const CUBIC_GRACE_MS = 30 * 60 * 1000;
 export const DEFAULT_RETRY_WAIT_MS = 30 * 60 * 1000;
@@ -54,52 +50,6 @@ export function needsDeepReview(files, lineThreshold = LINE_THRESHOLD) {
     file.previous_filename ? [file.filename, file.previous_filename] : [file.filename]);
   return countedChangedLines(files) > lineThreshold
     || paths.some((file) => deepReviewPaths.some((path) => matchesGlob(file, path)));
-}
-
-export function summarizeCodeRabbitReviews(reviews) {
-  const commits = new Set();
-  let lastReviewedSha = null;
-  let lastSubmittedAt = -Infinity;
-  for (const review of reviews) {
-    if (!CODERABBIT_LOGINS.has(review.user?.login) || !review.commit_id) continue;
-    commits.add(review.commit_id);
-    const submittedAt = Date.parse(review.submitted_at ?? "");
-    const timestamp = Number.isFinite(submittedAt) ? submittedAt : lastSubmittedAt;
-    if (lastReviewedSha === null || timestamp >= lastSubmittedAt) {
-      lastReviewedSha = review.commit_id;
-      lastSubmittedAt = timestamp;
-    }
-  }
-  return { reviewedCommitCount: commits.size, lastReviewedSha };
-}
-
-// One automatic follow-up pass when post-review commits rewrite a substantial slice of the PR
-// (> 200 production lines or a deep-review path). `ownCommitFiles`, when given, replaces the
-// comparison's files: a merge from the base branch puts the base's changes into the comparison.
-export function needsFollowUpReview({ reviews, headSha, comparison, prFiles, ownCommitFiles }) {
-  const { reviewedCommitCount, lastReviewedSha } = summarizeCodeRabbitReviews(reviews);
-  if (reviewedCommitCount === 0 || reviewedCommitCount >= MAX_AUTO_REVIEWS) return false;
-  if (!lastReviewedSha || lastReviewedSha === headSha) return false;
-  if (!comparison || comparison.status !== "ahead") return false;
-
-  const prPaths = new Set(prFiles.flatMap((file) =>
-    file.previous_filename ? [file.filename, file.previous_filename] : [file.filename]));
-  const deltaFiles = (ownCommitFiles ?? comparison.files ?? []).filter((file) =>
-    prPaths.has(file.filename) || (file.previous_filename ? prPaths.has(file.previous_filename) : false));
-  return needsDeepReview(deltaFiles, FOLLOW_UP_LINE_THRESHOLD);
-}
-
-// The pull request's own commits in a comparison, newest first: the first-parent chain from the
-// head back to the reviewed commit, without merge commits. A merge from the base branch brings the
-// base's commits in through its second parent, and its own diff carries their changes.
-export function ownCommitsIn(comparison, headSha, reviewedSha) {
-  const commits = new Map((comparison?.commits ?? []).map((commit) => [commit.sha, commit]));
-  const own = [];
-  for (let commit = commits.get(headSha); commit && commit.sha !== reviewedSha;
-    commit = commits.get(commit.parents?.[0]?.sha)) {
-    if ((commit.parents?.length ?? 1) < 2) own.push(commit.sha);
-  }
-  return own;
 }
 
 function checkRunTimestamp(run) {
@@ -183,7 +133,10 @@ function latestRateLimitComment(comments) {
   return latest;
 }
 
-function codeRabbitRetryState({ comments, checkRuns = [], now }) {
+// CodeRabbit answers a label it acts on by reviewing, which removes the notice, or by rewriting the
+// notice with a new wait. A notice older than the label means CodeRabbit let the label pass, as it
+// does on a pull request it has already reviewed, so adding the label again would change nothing.
+function codeRabbitRetryState({ comments, checkRuns = [], now, lastLabeledAt = -Infinity }) {
   const crRun = latestCheckRun(checkRuns, (run) => run.app?.slug === "coderabbitai");
   if (crRun && (crRun.status === "queued" || crRun.status === "in_progress")) return "active";
   if (crRun && crRun.status === "completed" && crRun.conclusion === "success") return "reviewed";
@@ -191,14 +144,15 @@ function codeRabbitRetryState({ comments, checkRuns = [], now }) {
   const comment = latestRateLimitComment(comments);
   if (!comment) return "none";
 
-  const elapsed = now - Date.parse(comment.updated_at);
-  return elapsed >= parseRetryWaitMs(comment.body) ? "retry" : "cooling";
+  const noticedAt = Date.parse(comment.updated_at);
+  if (noticedAt <= lastLabeledAt) return "passed";
+  return now - noticedAt >= parseRetryWaitMs(comment.body) ? "retry" : "cooling";
 }
 
 // Whether to add the label anew, which asks CodeRabbit again once its cooldown expires.
 // CodeRabbit edits one summary comment per pull request and removes the rate-limit notice once a review runs.
-export function needsRetry({ comments, checkRuns = [], now }) {
-  return codeRabbitRetryState({ comments, checkRuns, now }) === "retry";
+export function needsRetry({ comments, checkRuns = [], now, lastLabeledAt }) {
+  return codeRabbitRetryState({ comments, checkRuns, now, lastLabeledAt }) === "retry";
 }
 
 export function isRateLimitCooling({ comments, checkRuns = [], now }) {
@@ -207,6 +161,17 @@ export function isRateLimitCooling({ comments, checkRuns = [], now }) {
 
 async function listCheckRuns(github, owner, repo, ref) {
   return github.paginate(github.rest.checks.listForRef, { owner, repo, ref, per_page: 100 });
+}
+
+async function lastDeepReviewLabelAt(github, owner, repo, number) {
+  const events = await github.paginate(github.rest.issues.listEvents, { owner, repo, issue_number: number, per_page: 100 });
+  let latest = -Infinity;
+  for (const event of events) {
+    if (event.event !== "labeled" || event.label?.name !== "deep-review") continue;
+    const createdAt = Date.parse(event.created_at ?? "");
+    if (createdAt > latest) latest = createdAt;
+  }
+  return latest;
 }
 
 async function listReviewThreads(github, owner, repo, number) {
@@ -278,80 +243,17 @@ async function toggleDeepReviewLabel(github, owner, repo, number) {
   }
 }
 
-async function compareCommits(github, owner, repo, baseSha, headSha) {
-  try {
-    const { data } = await github.rest.repos.compareCommitsWithBasehead({
-      owner, repo, basehead: `${baseSha}...${headSha}`,
-    });
-    return data;
-  } catch (error) {
-    // Force-pushes can make the previously reviewed commit unreachable or uncomparable.
-    if (error?.status === 404 || error?.status === 422) return null;
-    throw error;
-  }
-}
-
-// The comparison alone decides unless it includes commits merged in from the base branch; then
-// only the pull request's own commits count, reading at most the newest MAX_FOLLOW_UP_COMMITS.
-async function ownCommitsNeedFollowUp({ github, owner, repo, pr, reviews, comparison, prFiles, reviewedSha }) {
-  const own = ownCommitsIn(comparison, pr.head.sha, reviewedSha);
-  if (own.length === (comparison.commits ?? []).length) return true;
-
-  const ownCommitFiles = [];
-  for (const ref of own.slice(0, MAX_FOLLOW_UP_COMMITS)) {
-    const { data } = await github.rest.repos.getCommit({ owner, repo, ref });
-    ownCommitFiles.push(...(data.files ?? []));
-    if (needsFollowUpReview({ reviews, headSha: pr.head.sha, comparison, prFiles, ownCommitFiles })) return true;
-  }
-  return false;
-}
-
-async function maybeFollowUpPullRequest({ github, owner, repo, pr, checkRuns, now, core }) {
-  const reviews = await github.paginate(github.rest.pulls.listReviews, {
-    owner, repo, pull_number: pr.number, per_page: 100,
-  });
-  const { reviewedCommitCount, lastReviewedSha } = summarizeCodeRabbitReviews(reviews);
-  if (reviewedCommitCount === 0 || reviewedCommitCount >= MAX_AUTO_REVIEWS) return false;
-  if (!lastReviewedSha || lastReviewedSha === pr.head.sha) return false;
-
-  const [comparison, prFiles] = await Promise.all([
-    compareCommits(github, owner, repo, lastReviewedSha, pr.head.sha),
-    github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: pr.number, per_page: 100 }),
-  ]);
-  if (!needsFollowUpReview({ reviews, headSha: pr.head.sha, comparison, prFiles })) return false;
-  if (!await ownCommitsNeedFollowUp({
-    github, owner, repo, pr, reviews, comparison, prFiles, reviewedSha: lastReviewedSha,
-  })) return false;
-
-  if (!await isPullRequestReady({ github, owner, repo, pr, checkRuns, now })) return false;
-  if (!await isStillAt(github, owner, repo, pr)) return false;
-
-  core.info(`Triggering follow-up CodeRabbit review on #${pr.number}.`);
-  await toggleDeepReviewLabel(github, owner, repo, pr.number);
-  return true;
-}
-
 export async function reconcileWorkflowRun({ github, owner, repo, headSha, now = Date.now(), core }) {
   const pulls = await github.paginate(github.rest.pulls.list, {
     owner, repo, state: "open", sort: "created", direction: "asc", per_page: 100,
   });
-  const matching = pulls.filter((pr) => !pr.draft && pr.head.sha === headSha);
+  const matching = pulls.filter((pr) => !pr.draft && pr.head.sha === headSha
+    && !pr.labels.some((label) => label.name === "deep-review"));
   let labeled = 0;
-  let followedUp = 0;
   for (const pr of matching) {
-    const hasLabel = pr.labels.some((label) => label.name === "deep-review");
-    if (!hasLabel) {
-      if (await maybeLabelPullRequest({ github, owner, repo, pr, now, core })) labeled++;
-      continue;
-    }
-    const [comments, checkRuns] = await Promise.all([
-      github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: pr.number, per_page: 100 }),
-      listCheckRuns(github, owner, repo, pr.head.sha),
-    ]);
-    if (codeRabbitRetryState({ comments, checkRuns, now }) !== "none") continue;
-    if (await maybeFollowUpPullRequest({ github, owner, repo, pr, checkRuns, now, core })) followedUp++;
+    if (await maybeLabelPullRequest({ github, owner, repo, pr, now, core })) labeled++;
   }
-  return { checked: matching.length, labeled, followedUp };
+  return { checked: matching.length, labeled };
 }
 
 export async function sweepOpenPullRequests({ github, owner, repo, now = Date.now(), core }) {
@@ -370,7 +272,6 @@ export async function sweepOpenPullRequests({ github, owner, repo, now = Date.no
   }
 
   let retried = 0;
-  const followUpCandidates = [];
   for (const pr of labeledPulls) {
     const author = pr.user?.login ?? "";
     const [comments, checkRuns] = await Promise.all([
@@ -382,12 +283,10 @@ export async function sweepOpenPullRequests({ github, owner, repo, now = Date.no
       coolingAuthors.add(author);
       continue;
     }
-    if (state === "none") {
-      followUpCandidates.push({ pr, checkRuns });
-      continue;
-    }
     if (state !== "retry") continue;
     if ((triggered.get(author) ?? 0) >= MAX_TRIGGERS_PER_AUTHOR) continue;
+    const lastLabeledAt = await lastDeepReviewLabelAt(github, owner, repo, pr.number);
+    if (!needsRetry({ comments, checkRuns, now, lastLabeledAt })) continue;
     // The notice can be from an earlier head: CodeRabbit doesn't retry on a push by itself.
     if (!await isPullRequestReady({ github, owner, repo, pr, checkRuns, now })) continue;
     if (!await isStillAt(github, owner, repo, pr)) continue;
@@ -396,17 +295,6 @@ export async function sweepOpenPullRequests({ github, owner, repo, now = Date.no
     retried++;
     core.info(`Asking CodeRabbit again on #${pr.number}.`);
     await toggleDeepReviewLabel(github, owner, repo, pr.number);
-  }
-
-  let followedUp = 0;
-  for (const { pr, checkRuns } of followUpCandidates) {
-    const author = pr.user?.login ?? "";
-    if (coolingAuthors.has(author)) continue;
-    if ((triggered.get(author) ?? 0) >= MAX_TRIGGERS_PER_AUTHOR) continue;
-    if (await maybeFollowUpPullRequest({ github, owner, repo, pr, checkRuns, now, core })) {
-      triggered.set(author, (triggered.get(author) ?? 0) + 1);
-      followedUp++;
-    }
   }
 
   let labeled = 0;
@@ -420,5 +308,5 @@ export async function sweepOpenPullRequests({ github, owner, repo, now = Date.no
     }
   }
 
-  return { retried, followedUp, labeled };
+  return { retried, labeled };
 }

@@ -1,11 +1,9 @@
 name: Deep review
 
 # Adds the deep-review label once CI's Test job passes and cubic has finished with no unresolved
-# threads, starting a CodeRabbit review; triggers one automatic follow-up pass when post-review
-# commits rewrite > 200 production lines or touch .github/deep-review-paths; and retries every 15
-# minutes once CodeRabbit's hourly limit clears. Runs the default branch's copy of this workflow
-# and of .github/scripts, so a pull request never runs its own code here. The logic and its tests
-# are in .github/scripts/deep-review.mjs.
+# threads, starting a CodeRabbit review, and retries every 15 minutes once CodeRabbit's hourly limit
+# clears. Runs the default branch's copy of this workflow and of .github/scripts, so a pull request
+# never runs its own code here. The logic and its tests are in .github/scripts/deep-review.mjs.
 on:
   workflow_run:
     workflows: [CI]
@@ -46,7 +44,7 @@ jobs:
             const { owner, repo } = context.repo;
             const headSha = context.payload.workflow_run.head_sha;
             const result = await reconcileWorkflowRun({ github, owner, repo, headSha, core });
-            core.info(`Checked ${result.checked} pull request(s), labeled ${result.labeled}, followed up ${result.followedUp}.`);
+            core.info(`Checked ${result.checked} pull request(s), labeled ${result.labeled}.`);
 
   sweep:
     name: Stage and retry deep reviews
@@ -67,4 +65,4 @@ jobs:
             const { sweepOpenPullRequests } = await import(`${process.env.GITHUB_WORKSPACE}/.github/scripts/deep-review.mjs`);
             const { owner, repo } = context.repo;
             const result = await sweepOpenPullRequests({ github, owner, repo, core });
-            core.info(`Retried ${result.retried} pull request(s), followed up ${result.followedUp}, labeled ${result.labeled}.`);
+            core.info(`Retried ${result.retried} pull request(s), labeled ${result.labeled}.`);

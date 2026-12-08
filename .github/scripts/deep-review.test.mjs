@@ -8,12 +8,9 @@ import {
   isCountedPath,
   isReadyForDeepReview,
   needsDeepReview,
-  needsFollowUpReview,
   needsRetry,
-  ownCommitsIn,
   parseRetryWaitMs,
   reconcileWorkflowRun,
-  summarizeCodeRabbitReviews,
   sweepOpenPullRequests,
 } from "./deep-review.mjs";
 
@@ -162,150 +159,30 @@ test("needsRetry waits for the parsed cooldown and skips active or already revie
     checkRuns: [{ app: { slug: "coderabbitai" }, status: "completed", conclusion: "neutral" }],
     now: Date.parse("2026-12-08T09:10:00Z"),
   }), true);
-});
-
-test("summarizeCodeRabbitReviews counts distinct reviewed commits and finds the latest", () => {
-  const reviews = [
-    { user: { login: "cubic-dev-ai[bot]" }, commit_id: "c0", submitted_at: "2026-12-08T10:00:00Z" },
-    { user: { login: "coderabbitai[bot]" }, commit_id: "c1", submitted_at: "2026-12-08T10:05:00Z" },
-    { user: { login: "coderabbitai[bot]" }, commit_id: "c1", submitted_at: "2026-12-08T10:06:00Z" },
-  ];
-  assert.deepEqual(summarizeCodeRabbitReviews(reviews), { reviewedCommitCount: 1, lastReviewedSha: "c1" });
-  reviews.push({ user: { login: "coderabbitai[bot]" }, commit_id: "c2", submitted_at: "2026-12-08T11:00:00Z" });
-  assert.deepEqual(summarizeCodeRabbitReviews(reviews), { reviewedCommitCount: 2, lastReviewedSha: "c2" });
-});
-
-test("needsFollowUpReview triggers one follow-up pass only for substantial PR-scoped post-review changes", () => {
-  const oneReview = [{ user: { login: "coderabbitai[bot]" }, commit_id: "c1", submitted_at: "2026-12-08T10:00:00Z" }];
-  const twoReviews = [
-    ...oneReview,
-    { user: { login: "coderabbitai[bot]" }, commit_id: "c2", submitted_at: "2026-12-08T11:00:00Z" },
-  ];
-  const prFiles = [
-    file("Sources/StableBar/Docking/DockedApps.swift", 800),
-    file("Tests/StableBarTests/DockedAppsTests.swift", 400),
-  ];
-
-  // > 200 production lines in PR files triggers follow-up.
-  assert.equal(needsFollowUpReview({
-    reviews: oneReview,
-    headSha: "c2",
-    comparison: { status: "ahead", files: [file("Sources/StableBar/Docking/DockedApps.swift", 201)] },
-    prFiles,
+  // A notice older than the last label means CodeRabbit let that label pass: retry once per notice.
+  assert.equal(needsRetry({
+    comments: [rateLimit9m], now: Date.parse("2026-12-08T10:00:00Z"), lastLabeledAt: Date.parse("2026-12-08T08:59:00Z"),
   }), true);
-
-  // <= 200 production lines plus large test additions does not.
-  assert.equal(needsFollowUpReview({
-    reviews: oneReview,
-    headSha: "c2",
-    comparison: {
-      status: "ahead",
-      files: [
-        file("Sources/StableBar/Docking/DockedApps.swift", 120),
-        file("Tests/StableBarTests/DockedAppsTests.swift", 500),
-      ],
-    },
-    prFiles,
+  assert.equal(needsRetry({
+    comments: [rateLimit9m], now: Date.parse("2026-12-08T10:00:00Z"), lastLabeledAt: Date.parse("2026-12-08T09:10:00Z"),
   }), false);
-
-  // Unrelated files merged from main are excluded from the delta.
-  assert.equal(needsFollowUpReview({
-    reviews: oneReview,
-    headSha: "c2",
-    comparison: {
-      status: "ahead",
-      files: [
-        file("Sources/StableBar/Bar/UnrelatedMainFile.swift", 600),
-        file("Sources/StableBar/Docking/DockedApps.swift", 40),
-      ],
-    },
-    prFiles,
-  }), false);
-
-  // Touching a deep-review path in the PR triggers follow-up even for a small edit.
-  assert.equal(needsFollowUpReview({
-    reviews: oneReview,
-    headSha: "c2",
-    comparison: { status: "ahead", files: [file("Sources/StableBar/System/PrivateAPI.swift", 5)] },
-    prFiles: [...prFiles, file("Sources/StableBar/System/PrivateAPI.swift", 5)],
-  }), true);
-
-  // Cap at 2 reviewed commits, same head, diverged history (force-push), or 0 reviews all skip.
-  assert.equal(needsFollowUpReview({
-    reviews: twoReviews, headSha: "c3",
-    comparison: { status: "ahead", files: [file("Sources/StableBar/Docking/DockedApps.swift", 500)] }, prFiles,
-  }), false);
-  assert.equal(needsFollowUpReview({
-    reviews: oneReview, headSha: "c1",
-    comparison: { status: "ahead", files: [file("Sources/StableBar/Docking/DockedApps.swift", 500)] }, prFiles,
-  }), false);
-  assert.equal(needsFollowUpReview({
-    reviews: oneReview, headSha: "c2",
-    comparison: { status: "diverged", files: [file("Sources/StableBar/Docking/DockedApps.swift", 500)] }, prFiles,
-  }), false);
-  assert.equal(needsFollowUpReview({
-    reviews: [], headSha: "c2",
-    comparison: { status: "ahead", files: [file("Sources/StableBar/Docking/DockedApps.swift", 500)] }, prFiles,
-  }), false);
-});
-
-test("a merge from the base branch counts only the pull request's own commits toward a follow-up", () => {
-  const reviews = [{ user: { login: "coderabbitai[bot]" }, commit_id: "c1", submitted_at: "2026-12-08T10:00:00Z" }];
-  const prFiles = [file("Sources/StableBar/Docking/DockedApps.swift", 800), file(".github/workflows/ci.yml", 3)];
-  const comparison = {
-    status: "ahead",
-    files: [file("Sources/StableBar/Docking/DockedApps.swift", 320), file(".github/workflows/ci.yml", 40)],
-    commits: [
-      { sha: "main1", parents: [{ sha: "main0" }] },
-      { sha: "own1", parents: [{ sha: "c1" }] },
-      { sha: "merge", parents: [{ sha: "own1" }, { sha: "main1" }] },
-      { sha: "own2", parents: [{ sha: "merge" }] },
-    ],
-  };
-  assert.deepEqual(ownCommitsIn(comparison, "own2", "c1"), ["own2", "own1"]);
-  assert.deepEqual(ownCommitsIn({ status: "ahead" }, "own2", "c1"), []);
-  // A commit missing from the comparison ends the chain there.
-  assert.deepEqual(ownCommitsIn({ commits: comparison.commits.slice(2) }, "own2", "c1"), ["own2"]);
-
-  // The comparison alone qualifies, but the pull request's own commits changed 30 lines.
-  assert.equal(needsFollowUpReview({ reviews, headSha: "own2", comparison, prFiles }), true);
-  assert.equal(needsFollowUpReview({
-    reviews, headSha: "own2", comparison, prFiles,
-    ownCommitFiles: [file("Sources/StableBar/Docking/DockedApps.swift", 10), file("Sources/StableBar/Docking/DockedApps.swift", 20)],
-  }), false);
-  assert.equal(needsFollowUpReview({
-    reviews, headSha: "own2", comparison, prFiles,
-    ownCommitFiles: [file("Sources/StableBar/Docking/DockedApps.swift", 150), file("Sources/StableBar/Docking/DockedApps.swift", 60)],
-  }), true);
 });
 
 function mockGitHub({
-  pulls, filesByPr = {}, commentsByPr = {}, checksBySha = {}, threadsByPr = {}, reviewsByPr = {}, compareByBasehead = {},
-  filesBySha = {}, currentByPr = {},
+  pulls, filesByPr = {}, commentsByPr = {}, eventsByPr = {}, checksBySha = {}, threadsByPr = {}, currentByPr = {},
 }) {
   const actions = [];
-  const commitsRead = [];
   const github = {
     rest: {
       pulls: {
-        list: Symbol("pulls.list"), listFiles: Symbol("pulls.listFiles"), listReviews: Symbol("pulls.listReviews"),
+        list: Symbol("pulls.list"), listFiles: Symbol("pulls.listFiles"),
         get: async ({ pull_number }) =>
           ({ data: currentByPr[pull_number] ?? { state: "open", ...pulls.find((pr) => pr.number === pull_number) } }),
       },
       checks: { listForRef: Symbol("checks.listForRef") },
-      repos: {
-        compareCommitsWithBasehead: async ({ basehead }) => {
-          const entry = compareByBasehead[basehead];
-          if (entry instanceof Error) throw entry;
-          return { data: entry ?? { status: "identical", files: [] } };
-        },
-        getCommit: async ({ ref }) => {
-          commitsRead.push(ref);
-          return { data: { files: filesBySha[ref] ?? [] } };
-        },
-      },
       issues: {
         listComments: Symbol("issues.listComments"),
+        listEvents: Symbol("issues.listEvents"),
         addLabels: async ({ issue_number, labels }) => { actions.push({ op: "add", pr: issue_number, labels }); },
         removeLabel: async ({ issue_number, name }) => { actions.push({ op: "remove", pr: issue_number, name }); },
       },
@@ -313,9 +190,9 @@ function mockGitHub({
     paginate: async (endpoint, params) => {
       if (endpoint === github.rest.pulls.list) return pulls;
       if (endpoint === github.rest.pulls.listFiles) return filesByPr[params.pull_number] ?? [];
-      if (endpoint === github.rest.pulls.listReviews) return reviewsByPr[params.pull_number] ?? [];
       if (endpoint === github.rest.checks.listForRef) return checksBySha[params.ref] ?? [];
       if (endpoint === github.rest.issues.listComments) return commentsByPr[params.issue_number] ?? [];
+      if (endpoint === github.rest.issues.listEvents) return eventsByPr[params.issue_number] ?? [];
       throw new Error("Unexpected endpoint");
     },
     graphql: async (_query, { number }) => ({
@@ -329,10 +206,10 @@ function mockGitHub({
       },
     }),
   };
-  return { github, actions, commitsRead, core: { info: () => {} } };
+  return { github, actions, core: { info: () => {} } };
 }
 
-test("reconcileWorkflowRun labels ready PRs and triggers one follow-up on large post-review rewrites", async () => {
+test("reconcileWorkflowRun labels ready PRs and leaves labeled ones to the sweep", async () => {
   const readyChecks = [
     { id: 1, app: { slug: "github-actions" }, name: "Test", status: "completed", conclusion: "success", completed_at: "2026-12-08T12:00:00Z" },
     { id: 2, app: { slug: "cubic-dev-ai" }, name: "cubic · AI code reviewer", status: "completed", conclusion: "success", completed_at: "2026-12-08T12:00:00Z" },
@@ -346,99 +223,40 @@ test("reconcileWorkflowRun labels ready PRs and triggers one follow-up on large 
       1: [file("Sources/StableBar/Bar/BarView.swift", 450)],
       2: [file("Sources/StableBar/Docking/DockedApps.swift", 800)],
     },
-    reviewsByPr: {
-      2: [{ user: { login: "coderabbitai[bot]" }, commit_id: "sha2-old", submitted_at: "2026-12-08T11:00:00Z" }],
-    },
-    compareByBasehead: {
-      "sha2-old...sha2": { status: "ahead", files: [file("Sources/StableBar/Docking/DockedApps.swift", 250)] },
-    },
     checksBySha: { sha1: readyChecks, sha2: readyChecks },
-  });
-
-  const first = await reconcileWorkflowRun({
-    github, owner: "stablebox", repo: "StableBar", headSha: "sha1",
-    now: Date.parse("2026-12-08T12:05:00Z"), core,
-  });
-  assert.deepEqual(first, { checked: 1, labeled: 1, followedUp: 0 });
-
-  const second = await reconcileWorkflowRun({
-    github, owner: "stablebox", repo: "StableBar", headSha: "sha2",
-    now: Date.parse("2026-12-08T12:05:00Z"), core,
-  });
-  assert.deepEqual(second, { checked: 1, labeled: 0, followedUp: 1 });
-  assert.deepEqual(actions, [
-    { op: "add", pr: 1, labels: ["deep-review"] },
-    { op: "remove", pr: 2, name: "deep-review" },
-    { op: "add", pr: 2, labels: ["deep-review"] },
-  ]);
-});
-
-test("reconcileWorkflowRun leaves out changes merged in from the base branch", async () => {
-  const readyChecks = [
-    { id: 1, app: { slug: "github-actions" }, name: "Test", status: "completed", conclusion: "success", completed_at: "2026-12-08T12:00:00Z" },
-    { id: 2, app: { slug: "cubic-dev-ai" }, name: "cubic · AI code reviewer", status: "completed", conclusion: "success", completed_at: "2026-12-08T12:00:00Z" },
-  ];
-  const mergedFromMain = (sha, old) => ({
-    status: "ahead",
-    files: [file("Sources/StableBar/Docking/DockedApps.swift", 330)],
-    commits: [
-      { sha: `${sha}-main`, parents: [{ sha: "main0" }] },
-      { sha: `${sha}-merge`, parents: [{ sha: old }, { sha: `${sha}-main` }] },
-      { sha, parents: [{ sha: `${sha}-merge` }] },
-    ],
-  });
-  const reviewed = (sha) => [{ user: { login: "coderabbitai[bot]" }, commit_id: sha, submitted_at: "2026-12-08T11:00:00Z" }];
-  const pr = (number, sha) =>
-    ({ number, draft: false, head: { sha }, labels: [{ name: "deep-review" }], user: { login: "alice", type: "User" } });
-  const { github, actions, commitsRead, core } = mockGitHub({
-    pulls: [pr(3, "s3"), pr(4, "s4")],
-    filesByPr: {
-      3: [file("Sources/StableBar/Docking/DockedApps.swift", 800)],
-      4: [file("Sources/StableBar/Docking/DockedApps.swift", 800)],
-    },
-    reviewsByPr: { 3: reviewed("s3-old"), 4: reviewed("s4-old") },
-    compareByBasehead: { "s3-old...s3": mergedFromMain("s3", "s3-old"), "s4-old...s4": mergedFromMain("s4", "s4-old") },
-    filesBySha: {
-      s3: [file("Sources/StableBar/Docking/DockedApps.swift", 25)],
-      s4: [file("Sources/StableBar/Docking/DockedApps.swift", 240)],
-    },
-    checksBySha: { s3: readyChecks, s4: readyChecks },
   });
   const now = Date.parse("2026-12-08T12:05:00Z");
 
-  assert.deepEqual(await reconcileWorkflowRun({ github, owner: "stablebox", repo: "StableBar", headSha: "s3", now, core }),
-    { checked: 1, labeled: 0, followedUp: 0 });
-  assert.deepEqual(await reconcileWorkflowRun({ github, owner: "stablebox", repo: "StableBar", headSha: "s4", now, core }),
-    { checked: 1, labeled: 0, followedUp: 1 });
-  assert.deepEqual(commitsRead, ["s3", "s4"]);
-  assert.deepEqual(actions, [
-    { op: "remove", pr: 4, name: "deep-review" },
-    { op: "add", pr: 4, labels: ["deep-review"] },
-  ]);
+  assert.deepEqual(await reconcileWorkflowRun({ github, owner: "stablebox", repo: "StableBar", headSha: "sha1", now, core }),
+    { checked: 1, labeled: 1 });
+  assert.deepEqual(await reconcileWorkflowRun({ github, owner: "stablebox", repo: "StableBar", headSha: "sha2", now, core }),
+    { checked: 0, labeled: 0 });
+  assert.deepEqual(actions, [{ op: "add", pr: 1, labels: ["deep-review"] }]);
 });
 
-test("sweepOpenPullRequests caps retries, follow-ups and new labels at two per author and handles unreachable commits", async () => {
+test("sweepOpenPullRequests retries each notice once and caps triggers at two per author", async () => {
   const readyChecks = [
     { id: 1, app: { slug: "github-actions" }, name: "Test", status: "completed", conclusion: "success", completed_at: "2026-12-08T12:00:00Z" },
     { id: 2, app: { slug: "cubic-dev-ai" }, name: "cubic · AI code reviewer", status: "completed", conclusion: "success", completed_at: "2026-12-08T12:00:00Z" },
   ];
-  const notFound = Object.assign(new Error("Not Found"), { status: 404 });
+  const notice = (updated_at) => [{
+    user: { login: "coderabbitai[bot]" }, updated_at,
+    body: "<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n**Next included review available in 9 minutes.**",
+  }];
+  const labeledAt = (created_at, name = "deep-review") => ({ event: "labeled", label: { name }, created_at });
+  const pr = (number, login, labels = [{ name: "deep-review" }]) =>
+    ({ number, draft: false, head: { sha: `s${number}` }, labels, user: { login, type: "User" } });
   const { github, actions, core } = mockGitHub({
     pulls: [
-      // Alice has one cooling PR (#10) and one ready unlabeled PR (#11): #11 should wait.
-      { number: 10, draft: false, head: { sha: "s10" }, labels: [{ name: "deep-review" }], user: { login: "alice", type: "User" } },
-      { number: 11, draft: false, head: { sha: "s11" }, labels: [], user: { login: "alice", type: "User" } },
-      // Bob has one retryable PR (#20), one force-pushed PR (#21, 404 compare), one follow-up PR (#22), and one ready unlabeled PR (#23):
-      // #20 + #22 run (cap 2), #23 waits for next sweep.
-      { number: 20, draft: false, head: { sha: "s20" }, labels: [{ name: "deep-review" }], user: { login: "bob", type: "User" } },
-      { number: 21, draft: false, head: { sha: "s21" }, labels: [{ name: "deep-review" }], user: { login: "bob", type: "User" } },
-      { number: 22, draft: false, head: { sha: "s22" }, labels: [{ name: "deep-review" }], user: { login: "bob", type: "User" } },
-      { number: 23, draft: false, head: { sha: "s23" }, labels: [], user: { login: "bob", type: "User" } },
+      // Alice has one cooling PR (#10) and one ready unlabeled PR (#11): #11 waits.
+      pr(10, "alice"), pr(11, "alice", []),
+      // Bob's #21 notice predates its last label, so CodeRabbit let that label pass. #20 and #22
+      // retry (cap 2), and #23 waits for the next sweep.
+      pr(20, "bob"), pr(21, "bob"), pr(22, "bob"), pr(23, "bob", []),
       // Carol's notice expired, but it's from an earlier head and Test failed on the current one.
-      { number: 30, draft: false, head: { sha: "s30" }, labels: [{ name: "deep-review" }], user: { login: "carol", type: "User" } },
+      pr(30, "carol"),
       // Dave's PR got a push after the sweep listed it, and Erin's was closed.
-      { number: 40, draft: false, head: { sha: "s40" }, labels: [], user: { login: "dave", type: "User" } },
-      { number: 50, draft: false, head: { sha: "s50" }, labels: [], user: { login: "erin", type: "User" } },
+      pr(40, "dave", []), pr(50, "erin", []),
     ],
     currentByPr: {
       40: { state: "open", draft: false, head: { sha: "s40-pushed" } },
@@ -446,33 +264,21 @@ test("sweepOpenPullRequests caps retries, follow-ups and new labels at two per a
     },
     filesByPr: {
       11: [file("Sources/StableBar/System/PrivateAPI.swift", 5)],
-      21: [file("Sources/StableBar/Docking/DockedApps.swift", 600)],
-      22: [file("Sources/StableBar/Docking/DockedApps.swift", 600)],
       23: [file("Sources/StableBar/System/PrivateAPI.swift", 5)],
       40: [file("Sources/StableBar/System/PrivateAPI.swift", 5)],
       50: [file("Sources/StableBar/System/PrivateAPI.swift", 5)],
     },
-    reviewsByPr: {
-      21: [{ user: { login: "coderabbitai[bot]" }, commit_id: "s21-gone", submitted_at: "2026-12-08T11:00:00Z" }],
-      22: [{ user: { login: "coderabbitai[bot]" }, commit_id: "s22-old", submitted_at: "2026-12-08T11:00:00Z" }],
-    },
-    compareByBasehead: {
-      "s21-gone...s21": notFound,
-      "s22-old...s22": { status: "ahead", files: [file("Sources/StableBar/Docking/DockedApps.swift", 240)] },
-    },
     commentsByPr: {
-      10: [{
-        user: { login: "coderabbitai[bot]" }, updated_at: "2026-12-08T12:05:00Z",
-        body: "<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n**Next included review available in 9 minutes.**",
-      }],
-      20: [{
-        user: { login: "coderabbitai[bot]" }, updated_at: "2026-12-08T11:55:00Z",
-        body: "<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n**Next included review available in 9 minutes.**",
-      }],
-      30: [{
-        user: { login: "coderabbitai[bot]" }, updated_at: "2026-12-08T11:00:00Z",
-        body: "<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n**Next included review available in 9 minutes.**",
-      }],
+      10: notice("2026-12-08T12:05:00Z"),
+      20: notice("2026-12-08T11:55:00Z"),
+      21: notice("2026-12-08T11:50:00Z"),
+      22: notice("2026-12-08T11:55:00Z"),
+      30: notice("2026-12-08T11:00:00Z"),
+    },
+    eventsByPr: {
+      20: [labeledAt("2026-12-08T11:00:00Z")],
+      21: [labeledAt("2026-12-08T11:00:00Z"), labeledAt("2026-12-08T11:58:00Z")],
+      22: [labeledAt("2026-12-08T11:00:00Z"), labeledAt("2026-12-08T12:00:00Z", "visual-ok")],
     },
     checksBySha: {
       s10: readyChecks, s11: readyChecks, s20: readyChecks, s21: readyChecks, s22: readyChecks, s23: readyChecks,
@@ -484,7 +290,7 @@ test("sweepOpenPullRequests caps retries, follow-ups and new labels at two per a
     github, owner: "stablebox", repo: "StableBar",
     now: Date.parse("2026-12-08T12:10:00Z"), core,
   });
-  assert.deepEqual(result, { retried: 1, followedUp: 1, labeled: 0 });
+  assert.deepEqual(result, { retried: 2, labeled: 0 });
   assert.deepEqual(actions, [
     { op: "remove", pr: 20, name: "deep-review" },
     { op: "add", pr: 20, labels: ["deep-review"] },
