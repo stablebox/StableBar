@@ -56,9 +56,9 @@ final class CommandPalette {
     /// it doesn't follow the app in front.
     var isEnabled: Bool { machine.mode != .off }
     /// What the panel says when it lists nothing.
-    var emptyMessage: String {
-        let query = machine.query
-        guard machine.scope == .clipboard else { return query.isEmpty ? "Nothing to show" : "No commands match “\(query)”" }
+    /// What the panel says when `scope` lists nothing for `query`; a closing panel passes its snapshot's.
+    func emptyMessage(scope: CommandPaletteStateMachine.Scope, query: String) -> String {
+        guard scope == .clipboard else { return query.isEmpty ? "Nothing to show" : "No commands match “\(query)”" }
         if ClipboardHistory.shared.machine.mode == .off { return "Clipboard history is off. Turn it on in Settings › Labs › Command palette." }
         if Autopilot.shared.screenSharing { return "Hidden while your screen is shared" }
         return query.isEmpty ? "Nothing copied yet" : "Nothing you copied matches “\(query)”"
@@ -69,6 +69,8 @@ final class CommandPalette {
 
     func configure(_ configuration: CommandPaletteConfiguration) {
         self.configuration = configuration
+        // Turning the palette off clears its list before the hide runs, so keep what it showed for the fade-out.
+        if isOpen && !configuration.enabled { pendingSnapshot = snapshot(chosenID: nil) }
         perform(machine.handle(.configure(limit: configuration.limit, enabled: configuration.enabled)))
         ClipboardHistory.shared.configure(configuration.enabled ? configuration.clipboard : ClipboardHistoryConfiguration())
         registerShortcuts()
@@ -195,7 +197,8 @@ final class CommandPalette {
     func move(_ rows: Int) {
         guard isOpen else { return }
         let count = machine.results.count
-        if count <= 1 {
+        guard count > 0 else { return }
+        if count == 1 && machine.selection == 0 {
             motion.selection.bumpBoundary(down: rows > 0)
             return
         }

@@ -244,7 +244,7 @@ struct CommandPaletteView: View {
                             .updating($scrubbing) { _, state, _ in state = true }
                             .onChanged { drag in
                                 lastScrubPoint = drag.location
-                                let index = PaletteCardLayout.rowIndex(at: drag.location, rowCount: results.count)
+                                let index = PaletteCardLayout.rowIndex(at: drag.location, rowCount: results.count, acceptsGaps: true)
                                 scrubIndex = index
                                 if let index {
                                     motion.selection.setPressed(results[index].command.isEnabled)
@@ -286,7 +286,7 @@ struct CommandPaletteView: View {
                     Image(systemName: query.isEmpty ? (scope == .clipboard ? "doc.on.clipboard" : "command") : "magnifyingglass")
                         .font(.system(size: 22, weight: .light))
                         .foregroundStyle(.tertiary)
-                    Text(palette.emptyMessage)
+                    Text(palette.emptyMessage(scope: scope, query: query))
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)

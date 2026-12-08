@@ -32,6 +32,26 @@ private func sampleCommand(_ id: String, _ title: String, enabled: Bool = true) 
     #expect(PaletteCardLayout.rowIndex(at: CGPoint(x: 100, y: 2), rowCount: 4) == nil)
     #expect(PaletteCardLayout.rowIndex(at: CGPoint(x: 100, y: 500), rowCount: 4) == nil)
     #expect(PaletteCardLayout.rowIndex(at: CGPoint(x: 100, y: 20), rowCount: 0) == nil)
+
+    // The gap between two rows runs nothing on release, but keeps a scrub on the row above while it crosses.
+    let gap = CGPoint(x: 100, y: first.bottom + PaletteCardLayout.rowSpacing / 2)
+    #expect(PaletteCardLayout.rowIndex(at: gap, rowCount: 4) == nil)
+    #expect(PaletteCardLayout.rowIndex(at: gap, rowCount: 4, acceptsGaps: true) == 0)
+}
+
+@Test func centerMagnetHandsTheCardBackToThePointerWithoutAJump() {
+    let bounds = PaletteDragBounds(visible: testScreen)
+    let radius = PaletteDragBounds.magnetRadius
+    let y = (bounds.minY + bounds.maxY) / 2
+    func mapped(_ dx: Double) -> Double { Double(bounds.dragged(raw: CGPoint(x: bounds.centerX + dx, y: y)).x) - bounds.centerX }
+    #expect(abs(mapped(radius - 0.01) - mapped(radius + 0.01)) < 0.1)
+    #expect(abs(mapped(2)) < 2)
+    var previous = mapped(0)
+    for step in 1...60 {
+        let next = mapped(Double(step) * radius / 40)
+        #expect(next >= previous)
+        previous = next
+    }
 }
 
 // MARK: Floating selection sled and Newton recoil
@@ -107,11 +127,13 @@ private func sampleCommand(_ id: String, _ title: String, enabled: Bool = true) 
     let snapshot = PaletteDepartingSnapshot(scope: .everything, query: "exp",
                                             results: [sampleCommand("export", "Export…")],
                                             selection: 0, chosenID: "export")
+    motion.selection.move(to: 0, rowCount: 1, userDriven: false)
     motion.hide(forCommand: true, snapshot: snapshot)
     #expect(motion.departing == snapshot)
     clock.advance(0.03)
     motion.show(cardFrame: home, visible: testScreen, fromBottom: true)
     #expect(motion.departing == nil)
+    #expect(motion.selection.visibleIndex == nil && motion.selection.opacity.target == 0)
     clock.advance(0.02)
     #expect(motion.cardPose.offsetY > 0)
     #expect(motion.cardPose.scaleAnchor == .bottom)

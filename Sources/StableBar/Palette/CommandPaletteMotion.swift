@@ -29,13 +29,16 @@ enum PaletteCardLayout {
     }
 
     /// Row index under a point in the results list's `LazyVStack` coordinate space, or nil outside its rows.
-    static func rowIndex(at point: CGPoint, rowCount: Int, listWidth: CGFloat = width) -> Int? {
+    /// The gap below a row counts as that row only with `acceptsGaps`, so a scrub stays pressed while crossing it
+    /// but a release in it runs nothing.
+    static func rowIndex(at point: CGPoint, rowCount: Int, listWidth: CGFloat = width, acceptsGaps: Bool = false) -> Int? {
         guard rowCount > 0, point.x >= 0, point.x <= listWidth else { return nil }
         let stride = rowHeight + rowSpacing
         let relativeY = point.y - listVerticalPadding
         guard relativeY >= 0 else { return nil }
         let index = Int(floor(relativeY / stride))
         guard index >= 0, index < rowCount else { return nil }
+        guard acceptsGaps || relativeY - CGFloat(index) * stride < rowHeight else { return nil }
         return index
     }
 
@@ -143,8 +146,10 @@ struct PaletteDragBounds: Equatable {
         } else {
             let dx = Double(raw.x) - centerX
             if abs(dx) < Self.magnetRadius {
+                // The pull fades out toward the radius, where the card is back on the pointer with no jump.
                 let ratio = abs(dx) / Self.magnetRadius
-                x = centerX + dx * pow(ratio, 1.8) * 0.42
+                let ease = ratio * ratio * (3 - 2 * ratio)
+                x = centerX + dx * (pow(ratio, 1.8) * 0.42 * (1 - ease) + ease)
             } else {
                 x = Double(raw.x)
             }
@@ -480,6 +485,7 @@ final class PaletteMotion {
         impactEdge = nil
         clock.cancel(tiltDecayTimer)
         tiltDecayTimer = nil
+        selection.reset()
         dragBounds = PaletteDragBounds(visible: visible)
         lift.jump(0)
         shake.jump(0)
