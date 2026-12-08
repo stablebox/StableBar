@@ -540,7 +540,8 @@ private final class LayoutCountingHostingView<Content: View>: NSHostingView<Cont
         model.text = "25%"
         try await awaitCondition {
             host.layoutSubtreeIfNeeded()
-            return visibleText(host).contains("25%")
+            let text = visibleText(host)
+            return text.contains("25%") && !text.contains("24%")
         }
     }
 }
