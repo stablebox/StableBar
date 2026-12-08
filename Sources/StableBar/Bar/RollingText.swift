@@ -819,7 +819,8 @@ final class RollingTextNSView: NSView {
                 }
             }
             if slots.contains(where: { $0 == nil }) {
-                for layer in slots.compactMap({ $0 }) {
+                let exiting = Set(batchExiting)
+                for layer in slots.compactMap({ $0 }) + oldLayers.filter({ !exiting.contains($0) }) {
                     positionTracks.removeValue(forKey: ObjectIdentifier(layer))
                     layer.removeAllAnimations()
                     layer.removeFromSuperlayer()
