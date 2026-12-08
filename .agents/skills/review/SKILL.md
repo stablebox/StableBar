@@ -12,13 +12,13 @@ without waiting on CodeRabbit's hourly limit.
 
 ## 1. Scope the diff
 
-Find what the branch changes against its base: `origin/main`, or for a stacked pull request the
-branch it targets (`gh pr view --json baseRefName`). Include uncommitted edits and new files, which
-`git diff` leaves out until they're staged:
+Find what the branch changes against the branch its pull request targets, `main` when there's no
+pull request yet; set `base_ref` by hand for a stacked branch without one. Include uncommitted
+edits and new files, which `git diff` leaves out until they're staged:
 
 ```sh
 git fetch origin
-base_ref=origin/main   # origin/<base branch> for a stacked pull request
+base_ref=origin/$(gh pr view --json baseRefName --jq .baseRefName 2>/dev/null || echo main)
 base=$(git merge-base "$base_ref" HEAD)
 git status --short
 git ls-files --others --exclude-standard
