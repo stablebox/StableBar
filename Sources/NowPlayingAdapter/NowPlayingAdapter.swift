@@ -42,7 +42,7 @@ public func watch() {
     queue.async { read(on: queue) }
     // The position moves on its own while something plays, and MediaRemote doesn't announce that.
     let timer = DispatchSource.makeTimerSource(queue: queue)
-    timer.schedule(deadline: .now() + 1, repeating: 1)
+    timer.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(100))
     timer.setEventHandler { Latest.tick() }
     timer.resume()
     dispatchMain()
