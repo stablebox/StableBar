@@ -388,6 +388,61 @@ func workspaceWindowDropMovesIconsToTheDestination(windows: Bool) async throws {
     #expect(labelPixels().light == 0)
 }
 
+@Test @MainActor func workspaceDragLiftDrawsOnEachDisplayAndDismissesWhenHidden() async throws {
+    _ = NSApplication.shared
+    let left = CGRect(x: -400, y: 100, width: 400, height: 300)
+    let right = CGRect(x: 0, y: 0, width: 400, height: 400)
+    var displays = [right, left]
+    let lift = WorkspaceDragLift(screens: { displays }, orderFront: false)
+    defer { lift.close() }
+    let red = NSImage(size: NSSize(width: 20, height: 20), flipped: false) { rect in
+        NSColor.red.setFill()
+        rect.fill()
+        return true
+    }
+    func redPixels(in window: NSWindow) -> Int {
+        guard let view = window.contentView else { return 0 }
+        view.layoutSubtreeIfNeeded()
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return 0 }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        var count = 0
+        for x in stride(from: 0, to: bitmap.pixelsWide, by: 2) {
+            for y in stride(from: 0, to: bitmap.pixelsHigh, by: 2) {
+                if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                   color.redComponent > 0.7, color.alphaComponent > 0.5 {
+                    count += 1
+                }
+            }
+        }
+        return count
+    }
+
+    let home = CGRect(x: 90, y: 370, width: 20, height: 20)
+    lift.lift(red, home: home, scale: 1.5, level: .floating, spring: WorkspaceDragMotion.snap, reduceMotion: false)
+    #expect(lift.windows.map(\.frame) == [right, left])
+    #expect(lift.windows.allSatisfy { !$0.isVisible && $0.level == NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1) })
+    try await awaitCondition { redPixels(in: lift.windows[0]) > 0 }
+    #expect(redPixels(in: lift.windows[1]) == 0)
+
+    // Straddling the seam draws on both displays; moving onto the left display draws there alone.
+    lift.move(to: CGPoint(x: 0, y: 250), lag: nil, spring: WorkspaceDragMotion.snap)
+    try await awaitCondition { redPixels(in: lift.windows[0]) > 0 && redPixels(in: lift.windows[1]) > 0 }
+    lift.move(to: CGPoint(x: -200, y: 250), lag: nil, spring: WorkspaceDragMotion.snap)
+    try await awaitCondition { redPixels(in: lift.windows[0]) == 0 && redPixels(in: lift.windows[1]) > 0 }
+
+    // A newer lift cancels a pending hide, and display changes drop removed screens.
+    lift.hide()
+    displays = [right]
+    lift.lift(red, home: home, scale: 1.5, level: .floating, spring: WorkspaceDragMotion.snap, reduceMotion: false)
+    await Task.yield()
+    #expect(lift.windows.map(\.frame) == [right])
+    #expect(lift.model.image != nil)
+
+    lift.hide()
+    try await awaitCondition { lift.windows.isEmpty }
+    #expect(lift.model.image == nil)
+}
+
 @MainActor private final class WorkspaceDraggingInfo: NSObject, NSDraggingInfo {
     let draggingSource: Any?
     let draggingDestinationWindow: NSWindow?
