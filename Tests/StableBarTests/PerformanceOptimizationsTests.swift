@@ -194,7 +194,7 @@ import Testing
         {"type":"progress","source":"memory","height":4}]}]}
     """#.utf8))
     let liveNeeds = layout.dataNeeds(liveLeaves: true)
-    #expect(liveNeeds.fields == ["cpu", "memory"])
+    #expect(liveNeeds.fields.isEmpty)
     #expect(liveNeeds.values.isEmpty)
     #expect(liveNeeds.targets.isEmpty)
     #expect(liveNeeds.series.isEmpty)
@@ -204,10 +204,20 @@ import Testing
     #expect(!liveNeeds.readsMenu)
     #expect(!liveNeeds.readsAll)
 
+    let allNeeds = layout.dataNeeds(liveLeaves: false)
+    #expect(allNeeds.fields == ["cpu", "memory"])
+    #expect(allNeeds.values == ["memory"])
+    #expect(allNeeds.series == ["cpu"])
+
     let conditioned = try JSONDecoder().decode(PopupBlock.self, from: Data(#"""
     {"type":"progress","source":"memory","height":4,"showWhen":[{"value":"memory","above":0.5}]}
     """#.utf8))
     #expect(conditioned.dataNeeds(liveLeaves: true).values == ["memory"])
+
+    let hiddenWhenEmpty = try JSONDecoder().decode(PopupBlock.self, from: Data(#"""
+    {"type":"field","field":"title","hideWhenEmpty":"title"}
+    """#.utf8))
+    #expect(hiddenWhenEmpty.dataNeeds(liveLeaves: true).fields == ["title"])
 }
 
 @Test @MainActor func progressRuleSkipsSubPixelNoiseAndSnapsToEndpoints() {
@@ -385,18 +395,18 @@ private final class FakeBackgroundMonitor: ChangeMonitor {
         ))
     }
 
-    try await confirmation("Changing a displayed field invalidates blocks without invalidating the tile", expectedCount: 1) { blocksInvalidated in
-        try await confirmation("Tile chrome stays quiet when only a field changes", expectedCount: 0) { tileInvalidated in
-            withObservationTracking { _ = blocks.body } onChange: { blocksInvalidated() }
-            withObservationTracking { _ = tile.body } onChange: { tileInvalidated() }
-            try script.accept(ScriptOutput(
-                text: "15%", icon: "cpu", value: 0.151,
-                fields: ["cpu": "15", "memory": "64", "load": "1.35"],
-                lists: ["cpu": [["name": "Safari", "cpu": "18"]]],
-                values: ["cpu": 0.151, "memory": 0.6418],
-                series: ["cpu": [0.144, 0.151]]
-            ))
-        }
+    try await confirmation("Changing a displayed leaf field leaves both WidgetBlocks and tile chrome quiet", expectedCount: 0) { invalidated in
+        withObservationTracking {
+            _ = blocks.body
+            _ = tile.body
+        } onChange: { invalidated() }
+        try script.accept(ScriptOutput(
+            text: "15%", icon: "cpu", value: 0.151,
+            fields: ["cpu": "15", "memory": "64", "load": "1.35"],
+            lists: ["cpu": [["name": "Safari", "cpu": "18"]]],
+            values: ["cpu": 0.151, "memory": 0.6418],
+            series: ["cpu": [0.144, 0.151]]
+        ))
     }
 }
 
@@ -461,4 +471,247 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
         host.layoutSubtreeIfNeeded()
         return host.layoutCalls > quiet
     }
+}
+
+/// Core Animation `ProgressRule` (including continuous 60-second target sweeps like meeting countdowns)
+/// and `ProgressRing` run their animations in WindowServer with zero SwiftUI layout ticks per frame.
+@Test @MainActor func progressRuleAndRingDoNotTickSwiftUILayoutDuringAnimation() async throws {
+    _ = NSApplication.shared
+    let json = #"""
+    {"widgets":[
+      {"id":"meeting","type":"script","command":"true","position":"left",
+       "layout":{"type":"text","text":"Standup"},
+       "overlay":{"type":"progress","source":"remaining","height":2,"animation":{"duration":60,"curve":"linear"}}},
+      {"id":"ring","type":"script","command":"true","position":"right",
+       "layout":{"type":"ring","source":"cpu","lineWidth":2,"gap":90,"children":[]}}]}
+    """#
+    let config = try JSONDecoder().decode(Configuration.self, from: Data(json.utf8))
+    let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    store.configuration = config
+    let meeting = ScriptWidget()
+    let ring = ScriptWidget()
+    store.widgetScripts.scripts = ["meeting": meeting, "ring": ring]
+    store.barPresentation.preparePresentations()
+    defer { store.stop() }
+    try meeting.accept(ScriptOutput(text: "Standup", values: ["remaining": 0.9], targets: ["remaining": 0.1]))
+    try ring.accept(ScriptOutput(text: "20%", values: ["cpu": 0.2]))
+
+    let host = BarLayoutCounter(rootView: BarView(store: store, display: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil)))
+    host.frame = NSRect(x: 0, y: 0, width: 800, height: 32)
+    let window = NSWindow(contentRect: NSRect(x: -9000, y: -6000, width: 800, height: 32),
+                          styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderFrontRegardless()
+    defer { window.orderOut(nil) }
+
+    var quietPolls = 0
+    for _ in 0..<200 where quietPolls < 5 {
+        let before = host.layoutCalls
+        try await Task.sleep(for: .milliseconds(20))
+        host.layoutSubtreeIfNeeded()
+        quietPolls = host.layoutCalls == before ? quietPolls + 1 : 0
+    }
+    try #require(quietPolls >= 5 && host.layoutCalls > 0)
+
+    // Update the ring value, wait for that single state update to settle by poll count, and verify the
+    // running Core Animation progress sweep and ring animation trigger zero further SwiftUI layout passes.
+    try ring.accept(ScriptOutput(text: "75%", values: ["cpu": 0.75]))
+    quietPolls = 0
+    for _ in 0..<200 where quietPolls < 5 {
+        let before = host.layoutCalls
+        try await Task.sleep(for: .milliseconds(20))
+        host.layoutSubtreeIfNeeded()
+        quietPolls = host.layoutCalls == before ? quietPolls + 1 : 0
+    }
+    try #require(quietPolls >= 5)
+
+    func hasAnimation(named key: String, in layer: CALayer?) -> Bool {
+        guard let layer else { return false }
+        if layer.animation(forKey: key) != nil { return true }
+        return (layer.sublayers ?? []).contains { hasAnimation(named: key, in: $0) }
+    }
+    func hasAnimationInViews(named key: String, in view: NSView) -> Bool {
+        hasAnimation(named: key, in: view.layer) || view.subviews.contains { hasAnimationInViews(named: key, in: $0) }
+    }
+    #expect(hasAnimationInViews(named: "progressWidth", in: host))
+
+    let afterTrigger = host.layoutCalls
+    for _ in 0..<10 {
+        try await Task.sleep(for: .milliseconds(25))
+        host.layoutSubtreeIfNeeded()
+    }
+    #expect(host.layoutCalls == afterTrigger,
+            "animated progress bars/rings triggered \(host.layoutCalls - afterTrigger) extra SwiftUI layout passes")
+}
+
+/// A default ring (`lineWidth: 2`, `gap: 0`) must apply its stroke width and Retina backing scale to its `CAShapeLayer`.
+@Test @MainActor func defaultProgressRingSetsLineWidthAndBackingScaleOnShapeLayer() async throws {
+    _ = NSApplication.shared
+    let ring = ProgressRing(value: 0.5, animation: WidgetAnimation(), color: .accentColor,
+                            track: AnyShapeStyle(Color.gray), lineWidth: 2, gap: 0)
+        .frame(width: 18, height: 18)
+    let host = NSHostingView(rootView: ring)
+    host.frame = NSRect(x: 0, y: 0, width: 18, height: 18)
+    let window = NSWindow(contentRect: NSRect(x: -9000, y: -6000, width: 18, height: 18),
+                          styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderFrontRegardless()
+    defer { window.orderOut(nil) }
+    host.layoutSubtreeIfNeeded()
+
+    func findShapeLayer(in layer: CALayer?) -> CAShapeLayer? {
+        guard let layer else { return nil }
+        if let shape = layer as? CAShapeLayer { return shape }
+        for sub in layer.sublayers ?? [] {
+            if let found = findShapeLayer(in: sub) { return found }
+        }
+        return nil
+    }
+    func findShapeLayerInViews(_ view: NSView) -> CAShapeLayer? {
+        if let found = findShapeLayer(in: view.layer) { return found }
+        for sub in view.subviews {
+            if let found = findShapeLayerInViews(sub) { return found }
+        }
+        return nil
+    }
+    try await awaitCondition { findShapeLayerInViews(host) != nil }
+    let shape = try #require(findShapeLayerInViews(host))
+    #expect(shape.lineWidth == 2)
+    #expect(shape.contentsScale == window.backingScaleFactor)
+}
+
+/// An inherited theme corner radius larger than half a rule's height must clamp on `CALayer`, matching `RoundedRectangle`.
+@Test @MainActor func progressRuleClampsOversizedCornerRadiusToHalfHeight() async throws {
+    _ = NSApplication.shared
+    let rule = ProgressRule(value: 0.85, target: nil, animation: WidgetAnimation(), color: .accentColor,
+                            track: AnyShapeStyle(Color.gray), cornerRadius: 14)
+        .frame(width: 20, height: 5)
+    let host = NSHostingView(rootView: rule)
+    host.frame = NSRect(x: 0, y: 0, width: 20, height: 5)
+    let window = NSWindow(contentRect: NSRect(x: -9000, y: -6000, width: 20, height: 5),
+                          styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderFrontRegardless()
+    defer { window.orderOut(nil) }
+    host.layoutSubtreeIfNeeded()
+
+    func findFillLayer(in layer: CALayer?) -> CALayer? {
+        guard let layer else { return nil }
+        if layer.masksToBounds, let fill = layer.sublayers?.first, fill.anchorPoint == .zero {
+            return fill
+        }
+        for sub in layer.sublayers ?? [] {
+            if let found = findFillLayer(in: sub) { return found }
+        }
+        return nil
+    }
+    func findFillLayerInViews(_ view: NSView) -> CALayer? {
+        if let found = findFillLayer(in: view.layer) { return found }
+        for sub in view.subviews {
+            if let found = findFillLayerInViews(sub) { return found }
+        }
+        return nil
+    }
+    try await awaitCondition {
+        host.layoutSubtreeIfNeeded()
+        return findFillLayerInViews(host)?.bounds.width ?? 0 > 0
+    }
+    let fill = try #require(findFillLayerInViews(host))
+    #expect(abs(fill.bounds.width - 17) < 0.01)
+    #expect(fill.cornerCurve == .circular)
+    #expect(fill.cornerRadius == 2.5)
+}
+
+@Test @MainActor func systemProviderSkipsProcessListsAtIdleAndEnablesThemForPopupsOrBarLists() async throws {
+    let idleJSON = #"""
+    {"providers":{"system":{"type":"system","interval":2,"processes":5}},
+     "widgets":[{"id":"sys","type":"system","details":true,"position":"right",
+                 "layout":{"type":"row","children":[
+                   {"type":"field","field":"cpu"},
+                   {"type":"progress","source":"cpu","height":4}]}}]}
+    """#
+    let idleConfig = try JSONDecoder().decode(Configuration.self, from: Data(idleJSON.utf8))
+    let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    store.configuration = idleConfig
+    defer { store.stop() }
+
+    #expect(!store.widgetScripts.wantsDetailedReads(for: "system", in: idleConfig))
+    store.widgetScripts.popupWidgetID = "sys"
+    #expect(store.widgetScripts.wantsDetailedReads(for: "system", in: idleConfig))
+    store.widgetScripts.popupWidgetID = nil
+    #expect(!store.widgetScripts.wantsDetailedReads(for: "system", in: idleConfig))
+    store.popup.pins.ids.insert("sys")
+    #expect(store.widgetScripts.wantsDetailedReads(for: "system", in: idleConfig))
+    store.popup.pins.ids.remove("sys")
+    #expect(!store.widgetScripts.wantsDetailedReads(for: "system", in: idleConfig))
+
+    let barListJSON = #"""
+    {"providers":{"system":{"type":"system","interval":2,"processes":5}},
+     "widgets":[{"id":"sys","type":"system","position":"right",
+                 "layout":{"type":"list","source":"cpu","row":{"type":"field","field":"name"}}}]}
+    """#
+    let barListConfig = try JSONDecoder().decode(Configuration.self, from: Data(barListJSON.utf8))
+    #expect(store.widgetScripts.wantsDetailedReads(for: "system", in: barListConfig))
+}
+
+@Test @MainActor func wifiMonitorReusesCachedStateOnRSSIOnlyChange() throws {
+    let monitor = WiFiMonitor(monitorLinkQuality: true)
+    monitor.seedCacheForTesting(state: WiFiState(interface: "en0", ssid: "OfficeWiFi", power: true, rssi: -55),
+                                access: .authorizedAlways)
+    let initial = try monitor.read()
+    #expect(initial.fields?["ssid"] == "OfficeWiFi")
+    #expect(initial.fields?["rssi"] == "-55")
+
+    // An RSSI-only update updates the cached state and reads without querying CoreWLAN XPC.
+    #expect(monitor.linkQualityChanged(rssi: -62))
+    let updated = try monitor.read()
+    #expect(updated.fields?["ssid"] == "OfficeWiFi")
+    #expect(updated.fields?["rssi"] == "-62")
+    #expect(updated.fields?["power"] == "on")
+    #expect(!monitor.linkQualityChanged(rssi: -62))
+}
+
+@Test func menuBarStripRawCFArrayParsingMatchesBridgedDictionaryParsing() {
+    let statusLevel = Int(CGWindowLevelForKey(.statusWindow))
+    let menuBarLevel = Int(CGWindowLevelForKey(.mainMenuWindow))
+    let displays: [CGDirectDisplayID: CGRect] = [
+        1: CGRect(x: 0, y: 0, width: 1512, height: 982),
+        2: CGRect(x: 1512, y: 0, width: 2560, height: 1440),
+    ]
+    let windows: [[String: Any]] = [
+        [kCGWindowLayer as String: Int(CGWindowLevelForKey(.desktopWindow)),
+         kCGWindowOwnerName as String: "MenuBarAgent",
+         kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 1512, height: 37).dictionaryRepresentation],
+        [kCGWindowLayer as String: 0,
+         kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 1512, height: 982).dictionaryRepresentation],
+        [kCGWindowLayer as String: statusLevel,
+         kCGWindowOwnerName as String: "MenuBarAgent",
+         kCGWindowBounds as String: CGRect(x: 0, y: 0, width: 1512, height: 37).dictionaryRepresentation],
+        [kCGWindowLayer as String: menuBarLevel,
+         kCGWindowOwnerName as String: "Window Server",
+         kCGWindowBounds as String: CGRect(x: 1512, y: -12, width: 2560, height: 24).dictionaryRepresentation],
+    ]
+    let pointer = CGPoint(x: 200, y: 2)
+    let bridged = MenuBarStripState(windows: windows, displays: displays, pointer: pointer)
+    let raw = MenuBarStripState(rawWindows: windows as CFArray, displays: displays, pointer: pointer)
+    #expect(raw == bridged)
+    #expect(raw.strips == [1])
+    #expect(raw.shownMenuBars == [2])
+    #expect(raw.slidingMenuBars == [2])
+    #expect(raw.pointerAtTop == 1)
+}
+
+@Test func systemVolumesCachedReadMatchesFreshRead() throws {
+    SystemVolumes.invalidateCache()
+    let first = try SystemVolumes().read()
+    let second = try SystemVolumes().read()
+    #expect(second.startup.name == first.startup.name)
+    #expect(second.startup.path == first.startup.path)
+    #expect(second.startup.format == first.startup.format)
+    #expect(second.startup.drive == first.startup.drive)
+    #expect(second.startup.total == first.startup.total)
+    #expect(second.others.map(\.path) == first.others.map(\.path))
 }

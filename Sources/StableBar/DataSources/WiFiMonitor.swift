@@ -17,14 +17,22 @@ struct WiFiState: Equatable, Sendable {
 /// quality or the power changes. Since macOS 14, CoreWLAN gives the network's name only to apps
 /// allowed to use Location Services, so the first read asks for that access.
 final class WiFiMonitor: NSObject, ChangeMonitor, CWEventDelegate, CLLocationManagerDelegate, @unchecked Sendable {
+    private struct ReadCache: Sendable {
+        var lastRSSI: Int?
+        var state: WiFiState?
+        var access: CLAuthorizationStatus?
+        var needsFullRead = true
+        var generation: UInt64 = 0
+        var rssiVersion: UInt64 = 0
+    }
+
     // `start` and `stop` run on the main actor; `read` can run on PushSource's background queue so
     // CoreWLAN's synchronous XPC calls don't stall bar animations.
     var readsOffMainActor: Bool { true }
     private let monitorLinkQuality: Bool
     private let client = CWWiFiClient()
     private let relay = MainQueueRelay()
-    private let lastRSSI = OSAllocatedUnfairLock<Int?>(initialState: nil)
-    private let authorization = OSAllocatedUnfairLock<CLAuthorizationStatus?>(initialState: nil)
+    private let cache = OSAllocatedUnfairLock(initialState: ReadCache())
     private lazy var location: CLLocationManager = {
         let manager = CLLocationManager()
         manager.delegate = self
@@ -51,16 +59,59 @@ final class WiFiMonitor: NSObject, ChangeMonitor, CWEventDelegate, CLLocationMan
 
     deinit { stop() }
 
+    func invalidateCache() {
+        cache.withLock {
+            $0.generation &+= 1
+            $0.needsFullRead = true
+        }
+    }
+
+    /// Seeds cached Wi-Fi state for tests without talking to CoreWLAN.
+    func seedCacheForTesting(state: WiFiState, access: CLAuthorizationStatus) {
+        cache.withLock {
+            $0.generation &+= 1
+            $0.state = state
+            $0.lastRSSI = state.rssi ?? 0
+            $0.access = access
+            $0.needsFullRead = false
+        }
+    }
+
     func read() throws -> ScriptOutput {
+        // RSSI-only updates carry the new value in the delegate callback, so reuse the cached SSID/power
+        // without making synchronous XPC calls to airportd.
+        let snapshot = cache.withLock { state -> (cached: (WiFiState, CLAuthorizationStatus)?, generation: UInt64, rssiVersion: UInt64, access: CLAuthorizationStatus?) in
+            if !state.needsFullRead, let wifi = state.state, let access = state.access {
+                return ((wifi, access), state.generation, state.rssiVersion, access)
+            }
+            return (nil, state.generation, state.rssiVersion, state.access)
+        }
+        if let cached = snapshot.cached {
+            return Self.output(cached.0, access: cached.1)
+        }
         guard let interface = client.interface(), let name = interface.interfaceName else {
             throw CommandFailure(message: "This Mac has no Wi-Fi interface.")
         }
         // CoreWLAN reports an RSSI of 0 while the interface isn't on a network.
         let rssi = interface.rssiValue()
-        lastRSSI.withLock { $0 = rssi }
-        let access = authorization.withLock { $0 } ?? location.authorizationStatus
-        return Self.output(WiFiState(interface: name, ssid: interface.ssid(), power: interface.powerOn(), rssi: rssi == 0 ? nil : rssi),
-                           access: access)
+        let access = snapshot.access ?? location.authorizationStatus
+        let wifiState = WiFiState(interface: name, ssid: interface.ssid(), power: interface.powerOn(), rssi: rssi == 0 ? nil : rssi)
+        let committed = cache.withLock { state -> WiFiState in
+            // Only commit the cache if no invalidation arrived while the full XPC read was in flight.
+            guard state.generation == snapshot.generation else { return wifiState }
+            var merged = wifiState
+            if state.rssiVersion == snapshot.rssiVersion {
+                state.lastRSSI = rssi
+            } else {
+                // Keep a newer RSSI callback that arrived while this full read was in flight.
+                merged.rssi = state.lastRSSI.flatMap { $0 == 0 ? nil : $0 }
+            }
+            state.state = merged
+            state.access = access
+            state.needsFullRead = false
+            return merged
+        }
+        return Self.output(committed, access: access)
     }
 
     /// The output for `state` with Location access `access`. `values.signal` is 0 at -100 dBm and
@@ -81,7 +132,7 @@ final class WiFiMonitor: NSObject, ChangeMonitor, CWEventDelegate, CLLocationMan
             _ = accessObserver
         } else if client.interface() != nil {
             let status = location.authorizationStatus
-            authorization.withLock { $0 = status }
+            cache.withLock { $0.access = status }
         }
         relay.start(changed)
         client.delegate = self
@@ -99,16 +150,29 @@ final class WiFiMonitor: NSObject, ChangeMonitor, CWEventDelegate, CLLocationMan
 
     func stop() {
         relay.stop()
-        lastRSSI.withLock { $0 = nil }
+        cache.withLock { state in
+            state.generation &+= 1
+            state.lastRSSI = nil
+            state.state = nil
+            state.needsFullRead = true
+        }
         try? client.stopMonitoringAllEvents()
     }
 
     func ssidDidChangeForWiFiInterface(withName interfaceName: String) {
-        lastRSSI.withLock { $0 = nil }
+        cache.withLock {
+            $0.generation &+= 1
+            $0.lastRSSI = nil
+            $0.needsFullRead = true
+        }
         relay.notify()
     }
     func linkDidChangeForWiFiInterface(withName interfaceName: String) {
-        lastRSSI.withLock { $0 = nil }
+        cache.withLock {
+            $0.generation &+= 1
+            $0.lastRSSI = nil
+            $0.needsFullRead = true
+        }
         relay.notify()
     }
     func linkQualityDidChangeForWiFiInterface(withName interfaceName: String, rssi: Int, transmitRate: Double) {
@@ -118,19 +182,32 @@ final class WiFiMonitor: NSObject, ChangeMonitor, CWEventDelegate, CLLocationMan
 
     /// Whether a link quality change needs a read: `WiFiState` reports only the RSSI, so transmit-rate jitter doesn't.
     func linkQualityChanged(rssi: Int) -> Bool {
-        lastRSSI.withLock { previous in
-            defer { previous = rssi }
-            return previous != rssi
+        cache.withLock { state in
+            guard state.lastRSSI != rssi else { return false }
+            state.lastRSSI = rssi
+            state.rssiVersion &+= 1
+            if state.state != nil {
+                state.state?.rssi = rssi == 0 ? nil : rssi
+            }
+            return true
         }
     }
     func powerStateDidChangeForWiFiInterface(withName interfaceName: String) {
-        lastRSSI.withLock { $0 = nil }
+        cache.withLock {
+            $0.generation &+= 1
+            $0.lastRSSI = nil
+            $0.needsFullRead = true
+        }
         relay.notify()
     }
     /// Reads again once access is granted, to show the network's name.
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
-        authorization.withLock { $0 = status }
+        cache.withLock {
+            $0.generation &+= 1
+            $0.access = status
+            $0.needsFullRead = true
+        }
         relay.notify()
     }
 }

@@ -1,3 +1,5 @@
+import AppKit
+import QuartzCore
 import SwiftUI
 
 /// What every block of one layout shares: the widget's data, the states it applies and the action
@@ -69,9 +71,11 @@ struct BlockContext {
     var update: AppUpdate?
     /// How text, field and symbol blocks without a transition of their own show changes.
     var motion = BlockMotion()
-    /// When set, leaf graph, progress and ring blocks observe their own slices directly instead of
+    /// When set, leaf field, symbol, graph, progress and ring blocks observe their own slices directly instead of
     /// invalidating the whole widget tree on every sample.
     var liveScript: ScriptWidget? = nil
+    /// The widget's configured fallback icon for leaf blocks that read the `"icon"` field.
+    var defaultIcon: String? = nil
     /// Active temporary field overrides for leaf blocks that fall back to fields.
     var temporaryFields: [String: String]? = nil
     let runAction: (BlockAction, [String: String]) -> Void
@@ -210,72 +214,41 @@ struct PopupBlockView: View {
         case .center: .center
         case .trailing: .trailing
         }
-        let styled = Group {
-            if handlesInteraction {
-                boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
-            } else if let command = block.onClickField.flatMap({ fields[$0] }) ?? block.onClick {
-                Button { context.runAction(.command(command), [:]) } label: {
-                    boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
-                }
-                    .buttonStyle(PressButtonStyle(depth: 0.02))
-                    .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
-            } else if let value = block.openField.flatMap({ fields[$0] }) ?? block.open {
-                Button { if let target = OpenTarget(value) { context.open(target) } } label: {
-                    boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
-                }
-                    .buttonStyle(PressButtonStyle(depth: 0.02))
-                    .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
-            } else if let pid = block.quitField.flatMap({ fields[$0] }).flatMap({ pid_t($0) }) {
-                Button { context.quit(pid) } label: {
-                    boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
-                }
-                    .buttonStyle(PressButtonStyle(depth: 0.02))
-                    .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
-            } else if let reference = block.openMenuBarItem {
-                Button { context.pressMenuBarItem(reference) } label: {
-                    boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
-                }
-                    .buttonStyle(PressButtonStyle(depth: 0.02))
-                    .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
-            } else if let id = block.selectInputSourceField.flatMap({ fields[$0] }) {
-                Button { context.selectInputSource(id) } label: {
-                    boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
-                }
-                    .buttonStyle(PressButtonStyle(depth: 0.02))
-                    .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
-            } else if let id = block.selectOutputDeviceField.flatMap({ fields[$0] }) {
-                Button { context.selectAudioDevice(id, false) } label: {
-                    boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
-                }
-                    .buttonStyle(PressButtonStyle(depth: 0.02))
-                    .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
-            } else if let id = block.selectInputDeviceField.flatMap({ fields[$0] }) {
-                Button { context.selectAudioDevice(id, true) } label: {
-                    boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
-                }
-                    .buttonStyle(PressButtonStyle(depth: 0.02))
-                    .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
-            } else if let command = block.nowPlayingCommand {
-                Button { context.runAction(.nowPlaying(command), [:]) } label: {
-                    boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
-                }
-                    .buttonStyle(PressButtonStyle(depth: 0.02))
-                    .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
-            } else if let view = block.view {
-                Button { context.openView(view) } label: {
-                    boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
-                }
-                    .buttonStyle(PressButtonStyle(depth: 0.02))
-                    .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
-            } else if block.keepsLineHeight {
-                boxed(ZStack {
-                    Text(" ").hidden()
-                    content(drawn, appearance: appearance, foreground: foreground, alignment: alignment)
-                }, box: box, alignment: alignment)
-            } else {
-                boxed(content(drawn, appearance: appearance, foreground: foreground, alignment: alignment), box: box, alignment: alignment)
-            }
+        let clickAction: (() -> Void)? = if handlesInteraction {
+            nil
+        } else if let command = block.onClickField.flatMap({ fields[$0] }) ?? block.onClick {
+            { context.runAction(.command(command), [:]) }
+        } else if let value = block.openField.flatMap({ fields[$0] }) ?? block.open {
+            { if let target = OpenTarget(value) { context.open(target) } }
+        } else if let pid = block.quitField.flatMap({ fields[$0] }).flatMap({ pid_t($0) }) {
+            { context.quit(pid) }
+        } else if let reference = block.openMenuBarItem {
+            { context.pressMenuBarItem(reference) }
+        } else if let id = block.selectInputSourceField.flatMap({ fields[$0] }) {
+            { context.selectInputSource(id) }
+        } else if let id = block.selectOutputDeviceField.flatMap({ fields[$0] }) {
+            { context.selectAudioDevice(id, false) }
+        } else if let id = block.selectInputDeviceField.flatMap({ fields[$0] }) {
+            { context.selectAudioDevice(id, true) }
+        } else if let command = block.nowPlayingCommand {
+            { context.runAction(.nowPlaying(command), [:]) }
+        } else if let view = block.view {
+            { context.openView(view) }
+        } else {
+            nil
         }
+        let keepsLineHeight = clickAction == nil && !handlesInteraction && block.keepsLineHeight
+        let stretchesWithSlider = switch block.content {
+        case .filledSlider: true
+        case .slider where block.automaticallyFillsSlider(roles: context.roles): true
+        default: false
+        }
+        let styled = boxed(
+            content(drawn, appearance: appearance, foreground: foreground, alignment: alignment)
+                .modifier(OptionalLineHeight(active: keepsLineHeight)),
+            box: box, alignment: alignment
+        )
+            .modifier(OptionalBlockButton(action: clickAction, cornerRadius: appearance.cornerRadius))
             .font(appearance.font)
             .foregroundStyle(foreground)
             .tint(appearance.accent)
@@ -285,22 +258,13 @@ struct PopupBlockView: View {
                 RoundedRectangle(cornerRadius: appearance.cornerRadius)
                     .pixelBorder(box.borderColor?.color ?? .clear, width: box.borderWidth ?? 0)
             }
-        return stretchingWithItsSlider(styled)
+        return styled
+            .modifier(OptionalFilledSliderBox(active: stretchesWithSlider))
             .offset(x: box.offsetX ?? 0, y: box.offsetY ?? 0)
             .opacity(box.opacity ?? 1)
             .modifier(OptionalBlockHover(enabled: context.tracksHover && !measuring) { pointerInside = $0 })
             .modifier(OptionalBlockAnimation(enabled: !measuring, animation: reduceMotion ? nil : block.animation, box: box, hovered: hovered))
             .frame(maxWidth: block.fitsWidth && context.fillsWidth ? .infinity : nil, alignment: alignment)
-    }
-
-    /// A filled slider's box is its track when the style gives it a background, so the box stretches with the fill.
-    @ViewBuilder
-    private func stretchingWithItsSlider(_ box: some View) -> some View {
-        switch block.content {
-        case .filledSlider: box.modifier(FilledSliderBox())
-        case .slider where block.automaticallyFillsSlider(roles: context.roles): box.modifier(FilledSliderBox())
-        default: box
-        }
     }
 
     private func resolvedStyle(states: StyleStates) -> BlockStyle {
@@ -309,41 +273,21 @@ struct PopupBlockView: View {
         return block.automaticallyFillsSlider(roles: context.roles) ? style.limitingSliderHeight(to: limit) : style
     }
 
-    private func fieldText(_ text: String) -> Text {
-        block.markdown ? MarkdownBlocks.inline(text) : Text(text)
-    }
-
-    /// A wrapping field's text, with Markdown's blocks when it shows Markdown.
-    @ViewBuilder
-    private func wrappingText(_ text: String) -> some View {
-        if block.markdown {
-            MarkdownBlocks(markdown: text)
-        } else {
-            Text(text)
-        }
-    }
-
     /// The block's content in the box its style gives it. A click anywhere in the box, including its
     /// padding and configured size, reaches the block's action, not only its glyph or text.
-    @ViewBuilder
     private func boxed(_ content: some View, box: WidgetStyle, alignment: Alignment) -> some View {
         // A fixed width wins over the limits. Without either, a block in a popup fills the width.
         let minWidth: CGFloat? = box.width == nil ? box.minWidth.map { CGFloat($0) } : nil
         let maxWidth: CGFloat? = box.width == nil ? box.maxWidth.map { CGFloat($0) } ?? (context.fillsWidth ? .infinity : nil) : nil
-        let padded = content
+        return content
             .padding(.leading, box.paddingLeading ?? box.paddingHorizontal ?? 0)
             .padding(.trailing, box.paddingTrailing ?? box.paddingHorizontal ?? 0)
             .padding(.top, box.paddingTop ?? box.paddingVertical ?? 0)
             .padding(.bottom, box.paddingBottom ?? box.paddingVertical ?? 0)
             .frame(width: box.width.map { CGFloat($0) }, height: box.height.map { CGFloat($0) }, alignment: alignment)
-        if block.fitsWidth {
-            FitWidth(maximum: box.maxWidth.map { CGFloat($0) }) { padded }
-                .contentShape(Rectangle())
-        } else {
-            padded
-                .frame(minWidth: minWidth, maxWidth: maxWidth, alignment: alignment)
-                .contentShape(Rectangle())
-        }
+            .modifier(OptionalBoxFrame(fitsWidth: block.fitsWidth, minWidth: minWidth,
+                                       maxWidth: block.fitsWidth ? box.maxWidth.map { CGFloat($0) } : maxWidth,
+                                       alignment: alignment))
     }
 
     /// A child block, built as a concrete view so SwiftUI diffs it without type erasure.
@@ -394,36 +338,10 @@ struct PopupBlockView: View {
                 .modifier(TransitioningContent(value: text, transition: transition, animation: animation))
             }
         case let .field(name):
-            ResolvedBlockMotion(motion: context.motion, block: block) { transition, animation in
-                if block.scrollSpeed == nil, block.maxHeight == nil, !block.wraps, !block.markdown, !block.shimmer,
-                   transition != .none {
-                    RollingText(text: fields[name] ?? "—",
-                                fontSpec: RollingFontSpec(style: style.text, monospacedDigits: block.monospacedDigits),
-                                foreground: foreground, alignment: alignment,
-                                transition: transition, animation: animation)
-                } else {
-                    Group {
-                        if let speed = block.scrollSpeed {
-                            ScrollingText(text: fields[name] ?? "", font: appearance.font, fontSize: style.text.fontSize ?? 13, speed: speed)
-                        } else if let maxHeight = block.maxHeight {
-                            ScrollView {
-                                wrappingText(fields[name] ?? "—").textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .modifier(FollowsGrowth())
-                            .frame(maxHeight: fillsHeight ? .infinity : maxHeight)
-                            .fixedSize(horizontal: false, vertical: !fillsHeight)
-                        } else if block.wraps {
-                            wrappingText(fields[name] ?? "—").textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                        } else if block.monospacedDigits {
-                            fieldText(fields[name] ?? "—").lineLimit(1).monospacedDigit()
-                        } else {
-                            fieldText(fields[name] ?? "—").lineLimit(1)
-                        }
-                    }
-                    .modifier(Shimmer(active: block.shimmer))
-                    .modifier(TransitioningContent(value: fields[name] ?? "", transition: transition, animation: animation))
-                }
-            }
+            LiveFieldBlock(block: block, name: name, script: context.liveScript, defaultIcon: context.defaultIcon,
+                           temporaryField: context.temporaryFields?[name], fallback: fields[name],
+                           style: style, appearance: appearance, foreground: foreground, alignment: alignment,
+                           motion: context.motion)
         case let .graph(height, source, lineWidth):
             LiveSparkline(script: context.liveScript, source: source,
                           fallback: source.flatMap { context.series[$0] } ?? context.samples,
@@ -535,15 +453,10 @@ struct PopupBlockView: View {
         case .divider:
             Rectangle().fill(appearance.foreground.opacity(0.12)).frame(height: 1)
         case let .symbol(name, source):
-            let symbol = source.flatMap { fields[$0] } ?? name
-            ZStack {
-                if let widest = block.widestSymbol { Image(systemName: widest).font(.system(size: appearance.iconSize)).hidden() }
-                ResolvedBlockMotion(motion: context.motion, block: block) { transition, animation in
-                    Image(systemName: symbol)
-                        .font(.system(size: appearance.iconSize))
-                        .modifier(TransitioningContent(value: symbol, transition: transition, animation: animation, numeric: false))
-                }
-            }
+            LiveSymbolBlock(block: block, name: name, source: source, script: context.liveScript, defaultIcon: context.defaultIcon,
+                            temporaryField: source.flatMap { context.temporaryFields?[$0] },
+                            fallback: source.flatMap { fields[$0] },
+                            iconSize: appearance.iconSize, motion: context.motion)
         case let .image(path, source, fit, tinted):
             WidgetImage(path: source.flatMap { fields[$0] } ?? path, fit: fit, tinted: tinted)
                 .frame(width: style.box.width ?? 52, height: style.box.height ?? 52)
@@ -695,19 +608,280 @@ struct Shimmer: ViewModifier {
     func body(content: Content) -> some View {
         if active && !reduceMotion && !measuring {
             content.overlay {
-                TimelineView(.animation) { timeline in
-                    let phase = (fixedDate ?? timeline.date).timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.8) / 1.8
+                if let fixedDate {
+                    let phase = fixedDate.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.8) / 1.8
                     GeometryReader { proxy in
                         LinearGradient(colors: [.clear, .white.opacity(0.85), .clear], startPoint: .leading, endPoint: .trailing)
                             .frame(width: proxy.size.width * 0.4)
                             .offset(x: proxy.size.width * (1.8 * phase - 0.4))
                     }
+                    .mask(content)
+                    .allowsHitTesting(false)
+                } else {
+                    ShimmerLayer(maskContent: AnyView(Color.white.mask(content)))
+                        .allowsHitTesting(false)
                 }
-                .mask(content)
-                .allowsHitTesting(false)
             }
         } else {
             content
+        }
+    }
+}
+
+/// Drives the shimmer sweep in Core Animation using `layer.mask` over a static SwiftUI silhouette of the text,
+/// so shimmering text stays masked to its glyphs and never wakes SwiftUI at 120 Hz.
+private struct ShimmerLayer: NSViewRepresentable {
+    let maskContent: AnyView
+
+    func makeNSView(context: Context) -> ShimmerNSView { ShimmerNSView() }
+
+    func updateNSView(_ view: ShimmerNSView, context: Context) {
+        view.rootView = AnyView(maskContent.environment(\.self, context.nestedEnvironment))
+    }
+}
+
+private final class ShimmerNSView: NSHostingView<AnyView> {
+    private let maskContainer = CALayer()
+    private let gradient = CAGradientLayer()
+    private var lastBounds: CGRect = .zero
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    init() {
+        super.init(rootView: AnyView(EmptyView()))
+        sizingOptions = []
+        wantsLayer = true
+        maskContainer.masksToBounds = true
+        gradient.colors = [
+            NSColor.black.withAlphaComponent(0).cgColor,
+            NSColor.black.withAlphaComponent(0.85).cgColor,
+            NSColor.black.withAlphaComponent(0).cgColor,
+        ]
+        gradient.startPoint = CGPoint(x: 0, y: 0.5)
+        gradient.endPoint = CGPoint(x: 1, y: 0.5)
+        gradient.anchorPoint = CGPoint(x: 0, y: 0)
+        maskContainer.addSublayer(gradient)
+        layer?.mask = maskContainer
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    @available(*, unavailable)
+    required init(rootView: AnyView) { fatalError() }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        updateScale()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        updateScale()
+    }
+
+    private func updateScale() {
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        maskContainer.contentsScale = scale
+        gradient.contentsScale = scale
+    }
+
+    override func layout() {
+        super.layout()
+        guard bounds != lastBounds else { return }
+        lastBounds = bounds
+        let width = bounds.width
+        let height = bounds.height
+        guard width > 0, height > 0 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        maskContainer.frame = bounds
+        gradient.removeAnimation(forKey: "shimmer")
+        gradient.bounds = CGRect(x: 0, y: 0, width: width * 0.4, height: height)
+        gradient.position = CGPoint(x: -width * 0.4, y: 0)
+        let sweep = CABasicAnimation(keyPath: "position.x")
+        sweep.fromValue = -width * 0.4
+        sweep.toValue = width * 1.4
+        sweep.duration = 1.8
+        sweep.repeatCount = .infinity
+        // Keep the sweep phase across resizes and in sync across sibling shimmering fields.
+        sweep.timeOffset = CACurrentMediaTime().truncatingRemainder(dividingBy: 1.8)
+        gradient.add(sweep, forKey: "shimmer")
+        CATransaction.commit()
+    }
+}
+
+private struct OptionalBlockButton: ViewModifier {
+    let action: (() -> Void)?
+    let cornerRadius: Double
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let action {
+            Button(action: action) { content }
+                .buttonStyle(PressButtonStyle(depth: 0.02))
+                .modifier(FocusRing(cornerRadius: cornerRadius))
+        } else {
+            content
+        }
+    }
+}
+
+private struct OptionalLineHeight: ViewModifier {
+    let active: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if active {
+            ZStack {
+                Text(" ").hidden()
+                content
+            }
+        } else {
+            content
+        }
+    }
+}
+
+private struct OptionalBoxFrame: ViewModifier {
+    let fitsWidth: Bool
+    let minWidth: CGFloat?
+    let maxWidth: CGFloat?
+    let alignment: Alignment
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if fitsWidth {
+            FitWidth(maximum: maxWidth) { content }
+                .contentShape(Rectangle())
+        } else {
+            content
+                .frame(minWidth: minWidth, maxWidth: maxWidth, alignment: alignment)
+                .contentShape(Rectangle())
+        }
+    }
+}
+
+private struct OptionalFilledSliderBox: ViewModifier {
+    let active: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if active {
+            content.modifier(FilledSliderBox())
+        } else {
+            content
+        }
+    }
+}
+
+/// Leaf field view that observes only its own `ScriptWidget` field slice so changing one field
+/// (e.g. `cpu`) leaves sibling blocks and `WidgetBlocks` untouched.
+private struct LiveFieldBlock: View {
+    let block: PopupBlock
+    let name: String
+    let script: ScriptWidget?
+    let defaultIcon: String?
+    let temporaryField: String?
+    let fallback: String?
+    let style: BlockStyle
+    let appearance: WidgetAppearance
+    let foreground: Color
+    let alignment: Alignment
+    let motion: BlockMotion
+    @Environment(\.popupFillsHeight) private var fillsHeight
+
+    private var value: String? {
+        if let temporaryField { return temporaryField }
+        guard let script else { return fallback }
+        switch name {
+        case "text": return script.text
+        case "icon": return (script.icon ?? defaultIcon) ?? ""
+        default: return script.field(name)
+        }
+    }
+
+    private func fieldText(_ text: String) -> Text {
+        block.markdown ? MarkdownBlocks.inline(text) : Text(text)
+    }
+
+    @ViewBuilder
+    private func wrappingText(_ text: String) -> some View {
+        if block.markdown {
+            MarkdownBlocks(markdown: text)
+        } else {
+            Text(text)
+        }
+    }
+
+    var body: some View {
+        let resolved = value
+        ResolvedBlockMotion(motion: motion, block: block) { transition, animation in
+            if block.scrollSpeed == nil, block.maxHeight == nil, !block.wraps, !block.markdown, !block.shimmer,
+               transition != .none {
+                RollingText(text: resolved ?? "—",
+                            fontSpec: RollingFontSpec(style: style.text, monospacedDigits: block.monospacedDigits),
+                            foreground: foreground, alignment: alignment,
+                            transition: transition, animation: animation)
+            } else {
+                Group {
+                    if let speed = block.scrollSpeed {
+                        ScrollingText(text: resolved ?? "", font: appearance.font, fontSize: style.text.fontSize ?? 13, speed: speed)
+                    } else if let maxHeight = block.maxHeight {
+                        ScrollView {
+                            wrappingText(resolved ?? "—").textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .modifier(FollowsGrowth())
+                        .frame(maxHeight: fillsHeight ? .infinity : maxHeight)
+                        .fixedSize(horizontal: false, vertical: !fillsHeight)
+                    } else if block.wraps {
+                        wrappingText(resolved ?? "—").textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    } else if block.monospacedDigits {
+                        fieldText(resolved ?? "—").lineLimit(1).monospacedDigit()
+                    } else {
+                        fieldText(resolved ?? "—").lineLimit(1)
+                    }
+                }
+                .modifier(Shimmer(active: block.shimmer))
+                .modifier(TransitioningContent(value: resolved ?? "", transition: transition, animation: animation))
+            }
+        }
+    }
+}
+
+/// Leaf symbol view that observes only its own `ScriptWidget` field slice when `source` is set.
+private struct LiveSymbolBlock: View {
+    let block: PopupBlock
+    let name: String
+    let source: String?
+    let script: ScriptWidget?
+    let defaultIcon: String?
+    let temporaryField: String?
+    let fallback: String?
+    let iconSize: Double
+    let motion: BlockMotion
+
+    private var symbol: String {
+        guard let source else { return name }
+        if let temporaryField { return temporaryField }
+        guard let script else { return fallback ?? name }
+        let value: String? = switch source {
+        case "text": script.text
+        case "icon": (script.icon ?? defaultIcon) ?? ""
+        default: script.field(source)
+        }
+        return value ?? name
+    }
+
+    var body: some View {
+        let resolved = symbol
+        ZStack {
+            if let widest = block.widestSymbol { Image(systemName: widest).font(.system(size: iconSize)).hidden() }
+            ResolvedBlockMotion(motion: motion, block: block) { transition, animation in
+                Image(systemName: resolved)
+                    .font(.system(size: iconSize))
+                    .modifier(TransitioningContent(value: resolved, transition: transition, animation: animation, numeric: false))
+            }
         }
     }
 }

@@ -535,7 +535,7 @@ extension PopupBlock {
         case .text, .button, .divider, .appIcon, .appUpdate, .appMenu, .menuBarItems:
             break
         case let .field(name):
-            if !insideListRow { needs.fields.insert(name) }
+            if !insideListRow && !liveLeaves { needs.fields.insert(name) }
         case let .graph(_, source, _):
             if !liveLeaves || insideListRow {
                 // A named series that's missing falls back to the history.
@@ -563,8 +563,10 @@ extension PopupBlock {
             if let busy = stop?.busy, !insideListRow { needs.fields.insert(busy) }
         case .menu:
             needs.readsMenu = true
-        case let .image(_, source, _, _), let .symbol(_, source):
+        case let .image(_, source, _, _):
             if let source, !insideListRow { needs.fields.insert(source) }
+        case let .symbol(_, source):
+            if let source, !insideListRow && !liveLeaves { needs.fields.insert(source) }
         case let .progress(source, _, segments):
             if !liveLeaves || insideListRow {
                 needs.values.insert(source)

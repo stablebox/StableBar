@@ -95,6 +95,7 @@ final class WidgetScripts {
                     MergeSource(inputs: provider.providers) { self?.providers[$0] }
                 }
             } else {
+                script.setDetailedReads(wantsDetailedReads(for: name, in: next))
                 script.start(provider: provider, registry: store.registry, environment: environment)
             }
             providers[name] = script
@@ -197,9 +198,14 @@ final class WidgetScripts {
         store.workspaceStore.dockBadges.isWatching = store.managesConnections && pauses.isEmpty && store.configuration?.showsDockBadges == true
         var visible = visibleWidgets.values.reduce(into: Set<String>()) { $0.formUnion($1) }
         if let popupWidgetID { visible.insert(popupWidgetID) }
+        visible.formUnion(store.popup.pins.ids)
         if inspectorOpen, let inspectedWidgetID { visible.insert(inspectedWidgetID) }
-        let readByOpenPanel = store.configuration?.widgets.first { $0.id == popupWidgetID }
-            .map { store.configuration!.providerNames(readByPanelOf: $0) } ?? []
+        var openPanelIDs = store.popup.pins.ids
+        if let popupWidgetID { openPanelIDs.insert(popupWidgetID) }
+        let readByOpenPanel = openPanelIDs.reduce(into: Set<String>()) { names, id in
+            guard let widget = store.configuration?.widgets.first(where: { $0.id == id }) else { return }
+            names.formUnion(store.configuration!.providerNames(readByPanelOf: widget))
+        }
         for (name, provider) in providers {
             let definition = store.configuration?.providers[name]
             let sendsSubscribedEvents = store.registry[definition?.type ?? ""]?.events
@@ -207,6 +213,9 @@ final class WidgetScripts {
             let hidden = !readByOpenPanel.contains(name) && (definition?.whenVisible == true && !sendsSubscribedEvents
                 && !(store.configuration?.widgets.contains { store.configuration!.providerNames(readBy: $0).contains(name) && visible.contains($0.id) } ?? false)
                 || store.configuration?.panelOnlyProviders.contains(name) == true)
+            if let configuration = store.configuration {
+                provider.setDetailedReads(wantsDetailedReads(for: name, in: configuration))
+            }
             if !pauses.isEmpty || hidden { provider.suspend() } else { provider.resume() }
         }
         for widget in store.configuration?.widgets ?? [] {
@@ -214,6 +223,30 @@ final class WidgetScripts {
                 if !pauses.isEmpty { scripts[widget.id]?.suspend() } else { scripts[widget.id]?.resume() }
             }
         }
+    }
+
+    /// Whether any visible bar layout, open popup, pinned popup or inspector currently reads `lists` from `name`.
+    func wantsDetailedReads(for name: String, in configuration: Configuration) -> Bool {
+        var openWidgets = store?.popup.pins.ids ?? []
+        if let popupWidgetID { openWidgets.insert(popupWidgetID) }
+        if inspectorOpen, let inspectedWidgetID { openWidgets.insert(inspectedWidgetID) }
+        for id in openWidgets {
+            guard let widget = configuration.widgets.first(where: { $0.id == id }) else { continue }
+            if configuration.providerNames(readBy: widget).contains(name)
+                || configuration.providerNames(readByPanelOf: widget).contains(name) {
+                return true
+            }
+        }
+        let looks = [configuration] + Array(configuration.screenLooks.values)
+        for look in looks {
+            for widget in look.widgets where widget.enabled && configuration.providerNames(readBy: widget).contains(name) {
+                for block in [widget.layout, widget.hoverLayout, widget.overlay].compactMap({ $0 }) {
+                    let needs = block.dataNeeds(liveLeaves: false)
+                    if !needs.lists.isEmpty || needs.readsAll { return true }
+                }
+            }
+        }
+        return false
     }
 
     private func commandEnvironment(_ widget: WidgetConfiguration, configuration: Configuration) -> [String: String] {

@@ -196,7 +196,7 @@ struct WidgetView: View {
         } else if case let .menuBarItems(openOnHover: true, _, _, hidden) = widget.content, !widget.drawsMenuBarItems,
                   widgetPopup(widget, store: store) == nil, widget.onClick == nil, widget.open == nil {
             hoverMenuBarItems(inside, leavingOut: hidden.references, anchor: popupAnchor)
-        } else if !inlineHoverControls, widget.hoverLayout != nil || (isSound && store.widgetScripts.scripts[widget.id]?.output.values?["volume"] != nil) {
+        } else if !inlineHoverControls, widget.hoverLayout != nil || (isSound && store.widgetScripts.scripts[widget.id]?.value("volume") != nil) {
             store.popup.hover(inside, store: store, anchor: popupAnchor) {
                 store.popup.showControls(widget: widget, defaults: popupDefaults.popupStyle(over: defaults), store: store,
                                          anchor: popupAnchor) { style in hoverControls(style) }
@@ -644,7 +644,8 @@ struct WidgetBlocks: View {
                                                                      selectInputSource: { if store.barEditing.allowsWidgetActions { store.widgetScripts.selectInputSource($0, widget: widget) } },
                                                                      selectAudioDevice: { if store.barEditing.allowsWidgetActions { store.widgetScripts.selectAudioDevice($0, input: $1, widget: widget) } },
                                                                      states: style.states, tracksHover: style.tracksHover, appIcon: nil,
-                                                                     motion: motion, liveScript: script, temporaryFields: temporaryFields,
+                                                                     motion: motion, liveScript: script, defaultIcon: widget.icon,
+                                                                     temporaryFields: temporaryFields,
                                                                      runAction: runAction))
                 if let accessibilityName {
                     blockView

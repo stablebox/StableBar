@@ -1,7 +1,9 @@
+import Darwin
 import DiskArbitration
 import Foundation
 import IOKit
 import IOKit.storage
+import os
 
 struct DiskVolume: Equatable, Sendable {
     var name: String
@@ -70,13 +72,42 @@ protocol VolumeReading: Sendable {
 }
 
 /// The startup disk and the volumes Finder shows, from Foundation's volume resource values.
+/// Static volume metadata (name, format, drive, ejectability) is cached across polls while the
+/// mount table is unchanged, so periodic capacity reads use a single `getfsstat` syscall instead
+/// of creating DiskArbitration sessions and querying IOKit on every tick.
 struct SystemVolumes: VolumeReading {
+    private struct MountSignature: Equatable, Hashable, Sendable {
+        var path: String
+        var device: String
+        var flags: UInt32
+    }
+
+    private struct CachedMetadata: Sendable {
+        var startup: DiskVolume
+        var others: [DiskVolume]
+        var mounts: [MountSignature]
+    }
+
+    private static let cache = OSAllocatedUnfairLock<CachedMetadata?>(initialState: nil)
+
     private static let keys: [URLResourceKey] = [
         .volumeLocalizedNameKey, .volumeTotalCapacityKey, .volumeAvailableCapacityKey, .volumeLocalizedFormatDescriptionKey, .volumeIsLocalKey, .volumeIsInternalKey,
         .volumeIsEjectableKey, .volumeIsRemovableKey, .volumeIsRootFileSystemKey, .volumeIsReadOnlyKey
     ]
 
+    static func invalidateCache() {
+        cache.withLock { $0 = nil }
+    }
+
     func read() throws -> DiskVolumes {
+        let signatures = Self.readMountSignatures()
+        if let signatures, let cached = Self.cache.withLock({ $0 }), cached.mounts == signatures,
+           let startup = Self.updatingCapacity(cached.startup) {
+            let others = cached.others.compactMap(Self.updatingCapacity)
+            if others.count == cached.others.count {
+                return DiskVolumes(startup: startup, others: others)
+            }
+        }
         let session = DASessionCreate(kCFAllocatorDefault)
         guard let startup = try volume(at: URL(filePath: "/"), session: session) else {
             throw CommandFailure(message: "Couldn't read the startup disk.")
@@ -89,7 +120,47 @@ struct SystemVolumes: VolumeReading {
                   !Self.path(of: url).hasPrefix("/System/Volumes/") else { return nil }
             return try? volume(at: url, session: session)
         }
+        if let signatures {
+            Self.cache.withLock { $0 = CachedMetadata(startup: startup, others: others, mounts: signatures) }
+        }
         return DiskVolumes(startup: startup, others: others)
+    }
+
+    /// Reads fresh total and available capacity for a cached volume via `statfs`, since `getfsstat(MNT_NOWAIT)`
+    /// can return stale figures until a blocking `statfs` refreshes the kernel's cached counts.
+    private static func updatingCapacity(_ volume: DiskVolume) -> DiskVolume? {
+        var st = Darwin.statfs()
+        guard statfs(volume.path, &st) == 0 else { return nil }
+        let blockSize = Int64(st.f_bsize)
+        let total = Int64(st.f_blocks) * blockSize
+        let available = Int64(st.f_bavail) * blockSize
+        var updated = volume
+        updated.total = total
+        updated.available = min(max(available, 0), total)
+        return updated
+    }
+
+    private static func readMountSignatures() -> [MountSignature]? {
+        let count = getfsstat(nil, 0, MNT_NOWAIT)
+        guard count > 0 else { return nil }
+        var buffer = Array<Darwin.statfs>(repeating: Darwin.statfs(), count: Int(count) + 8)
+        let actual = buffer.withUnsafeMutableBytes { bytes in
+            getfsstat(bytes.baseAddress?.assumingMemoryBound(to: Darwin.statfs.self), Int32(bytes.count), MNT_NOWAIT)
+        }
+        guard actual > 0 else { return nil }
+        var signatures: [MountSignature] = []
+        signatures.reserveCapacity(Int(actual))
+        for entry in buffer.prefix(Int(actual)) {
+            let mountPath = withUnsafeBytes(of: entry.f_mntonname) { raw -> String in
+                String(cString: raw.baseAddress!.assumingMemoryBound(to: CChar.self))
+            }
+            let device = withUnsafeBytes(of: entry.f_mntfromname) { raw -> String in
+                String(cString: raw.baseAddress!.assumingMemoryBound(to: CChar.self))
+            }
+            let normalized = mountPath.count > 1 && mountPath.hasSuffix("/") ? String(mountPath.dropLast()) : mountPath
+            signatures.append(MountSignature(path: normalized, device: device, flags: entry.f_flags))
+        }
+        return signatures
     }
 
     private func volume(at url: URL, session: DASession?) throws -> DiskVolume? {

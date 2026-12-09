@@ -71,6 +71,69 @@ struct ProcessSample: Sendable {
     let cpuTime: UInt64
 }
 
+/// Extracts the enclosing `.app` bundle path from an executable path without Foundation Unicode scanning.
+func appBundlePath(of path: String) -> String? {
+    let utf8 = path.utf8
+    let needle: [UInt8] = [0x2e, 0x61, 0x70, 0x70, 0x2f] // ".app/"
+    var index = utf8.startIndex
+    while index < utf8.endIndex {
+        if utf8[index] == needle[0] {
+            var cursor = index
+            var matched = true
+            for byte in needle {
+                guard cursor < utf8.endIndex, utf8[cursor] == byte else {
+                    matched = false
+                    break
+                }
+                cursor = utf8.index(after: cursor)
+            }
+            if matched {
+                let end = utf8.index(index, offsetBy: 4)
+                return String(path[..<end])
+            }
+        }
+        index = utf8.index(after: index)
+    }
+    return nil
+}
+
+/// The final path component without bridging to `NSString`.
+private func lastPathComponentFast(_ path: String) -> String {
+    let utf8 = path.utf8
+    var end = utf8.endIndex
+    while end > utf8.startIndex {
+        let prev = utf8.index(before: end)
+        if utf8[prev] != 0x2f { break } // '/'
+        end = prev
+    }
+    var start = end
+    while start > utf8.startIndex {
+        let prev = utf8.index(before: start)
+        if utf8[prev] == 0x2f { break }
+        start = prev
+    }
+    return String(path[start..<end])
+}
+
+/// Keeps the top `count` elements in descending order according to `comesBefore`, avoiding sorting the entire array.
+private func topElements<T>(_ elements: some Sequence<T>, count: Int, by comesBefore: (T, T) -> Bool) -> [T] {
+    guard count > 0 else { return [] }
+    var best: [T] = []
+    best.reserveCapacity(count + 1)
+    for item in elements {
+        if best.count == count, !comesBefore(item, best[count - 1]) { continue }
+        var insertAt = best.count
+        while insertAt > 0, comesBefore(item, best[insertAt - 1]) {
+            insertAt -= 1
+        }
+        if best.count == count {
+            best.removeLast()
+        }
+        best.insert(item, at: insertAt)
+    }
+    return best
+}
+
 /// The `count` rows using the most memory and the most CPU. A process whose program lies inside the
 /// bundle of a running app in `apps`, keyed by bundle path, adds to that app's row, which has the
 /// app's PID; other processes have rows of their own. `cpu` holds each PID's share of one core.
@@ -84,8 +147,9 @@ func processLists(_ samples: [ProcessSample], cpu: [pid_t: Double], apps: [Strin
         var cpu = 0.0
     }
     var rows: [String: Row] = [:]
+    rows.reserveCapacity(min(samples.count, 256))
     for sample in samples {
-        let bundle = sample.path.range(of: ".app/").map { String(sample.path[..<$0.lowerBound]) + ".app" }
+        let bundle = appBundlePath(of: sample.path)
         let key: String
         var row: Row
         if let bundle, let app = apps[bundle] {
@@ -93,24 +157,127 @@ func processLists(_ samples: [ProcessSample], cpu: [pid_t: Double], apps: [Strin
             row = rows[key] ?? Row(name: app.name, pid: app.pid, path: bundle)
         } else {
             key = String(sample.pid)
-            row = Row(name: (sample.path as NSString).lastPathComponent, pid: sample.pid, path: sample.path)
+            row = Row(name: lastPathComponentFast(sample.path), pid: sample.pid, path: sample.path)
         }
         row.memory += sample.memory
         row.cpu += cpu[sample.pid] ?? 0
         rows[key] = row
     }
-    let formatter = ByteCountFormatter()
-    formatter.countStyle = .memory
     let fields = { (row: Row) in
         ["name": row.name, "pid": String(row.pid), "path": row.path, "cpu": String(Int(row.cpu * 100)),
-         "memory": formatter.string(fromByteCount: Int64(row.memory))]
+         "memory": ByteCountFormatter.string(fromByteCount: Int64(row.memory), countStyle: .memory)]
     }
-    return ["memory": rows.values.sorted { $0.memory != $1.memory ? $0.memory > $1.memory : $0.name < $1.name }.prefix(count).map(fields),
-            "cpu": rows.values.sorted { $0.cpu != $1.cpu ? $0.cpu > $1.cpu : $0.name < $1.name }.prefix(count).map(fields)]
+    let byMemory = topElements(rows.values, count: count) { $0.memory != $1.memory ? $0.memory > $1.memory : $0.name < $1.name }
+    let byCPU = topElements(rows.values, count: count) { $0.cpu != $1.cpu ? $0.cpu > $1.cpu : $0.name < $1.name }
+    return ["memory": byMemory.map(fields), "cpu": byCPU.map(fields)]
+}
+
+/// Tracks running apps (including accessory and background apps) by resolved bundle path via KVO on
+/// `NSWorkspace.shared.runningApplications` so `ProcessMetrics` doesn't hit LaunchServices XPC on every poll.
+final class RunningAppsCache: @unchecked Sendable {
+    static let shared = RunningAppsCache()
+
+    private struct AppInfo: Sendable {
+        let pid: pid_t
+        let bundlePath: String
+        let name: String
+    }
+
+    private struct State: Sendable {
+        var started = false
+        var appsByBundle: [String: (pid: pid_t, name: String)] = [:]
+    }
+
+    private struct CachedApp {
+        // Retains the live NSRunningApplication only until the next sync drops terminated apps,
+        // preventing allocator address reuse from colliding on ObjectIdentifier.
+        let app: NSRunningApplication
+        let info: AppInfo
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    // Main-actor-only KVO token and per-instance metadata cache so unchanged apps avoid re-querying LaunchServices.
+    private var observation: NSKeyValueObservation?
+    private var instanceCache: [ObjectIdentifier: CachedApp] = [:]
+    private var resolvedPaths: [URL: String] = [:]
+
+    @MainActor
+    func start() {
+        let shouldStart = state.withLock { state -> Bool in
+            guard !state.started else { return false }
+            state.started = true
+            return true
+        }
+        guard shouldStart else { return }
+        sync(NSWorkspace.shared.runningApplications)
+        observation = NSWorkspace.shared.observe(\.runningApplications, options: []) { [weak self] _, _ in
+            if Thread.isMainThread {
+                MainActor.assumeIsolated { self?.sync(NSWorkspace.shared.runningApplications) }
+            } else {
+                Task { @MainActor [weak self] in self?.sync(NSWorkspace.shared.runningApplications) }
+            }
+        }
+    }
+
+    @MainActor
+    private func sync(_ applications: [NSRunningApplication]) {
+        var nextInstanceCache: [ObjectIdentifier: CachedApp] = [:]
+        nextInstanceCache.reserveCapacity(applications.count)
+        var byBundle: [String: (pid: pid_t, name: String)] = [:]
+        byBundle.reserveCapacity(applications.count)
+        for app in applications {
+            let key = ObjectIdentifier(app)
+            let info: AppInfo
+            if let cached = instanceCache[key], cached.app === app {
+                info = cached.info
+            } else {
+                guard let url = app.bundleURL else { continue }
+                let resolved = Self.resolve(url, cache: &resolvedPaths)
+                info = AppInfo(pid: app.processIdentifier, bundlePath: resolved,
+                               name: app.localizedName ?? url.deletingPathExtension().lastPathComponent)
+            }
+            nextInstanceCache[key] = CachedApp(app: app, info: info)
+            if byBundle[info.bundlePath] == nil {
+                byBundle[info.bundlePath] = (pid: info.pid, name: info.name)
+            }
+        }
+        instanceCache = nextInstanceCache
+        let snapshot = byBundle
+        state.withLock { $0.appsByBundle = snapshot }
+    }
+
+    private static func resolve(_ url: URL, cache: inout [URL: String]) -> String {
+        if let cached = cache[url] { return cached }
+        if cache.count >= 512 { cache.removeAll(keepingCapacity: true) }
+        let resolved = url.resolvingSymlinksInPath().path
+        cache[url] = resolved
+        return resolved
+    }
+
+    /// Returns the cached running apps map, falling back to a one-time direct read if `start()` wasn't called (e.g. unit tests).
+    func snapshot() -> [String: (pid: pid_t, name: String)] {
+        let (started, apps) = state.withLock { ($0.started, $0.appsByBundle) }
+        if started { return apps }
+        var fallback: [String: (pid: pid_t, name: String)] = [:]
+        var resolvedCache: [URL: String] = [:]
+        for app in NSWorkspace.shared.runningApplications {
+            guard let url = app.bundleURL else { continue }
+            let resolved = Self.resolve(url, cache: &resolvedCache)
+            if fallback[resolved] == nil {
+                fallback[resolved] = (pid: app.processIdentifier, name: app.localizedName ?? url.deletingPathExtension().lastPathComponent)
+            }
+        }
+        return fallback
+    }
 }
 
 /// Samples your own processes off the main thread, where reading each one takes too long.
 actor ProcessMetrics {
+    private struct CachedProcess {
+        let startTime: UInt64
+        let path: String
+    }
+
     private let timebase: mach_timebase_info_data_t = {
         var info = mach_timebase_info_data_t()
         mach_timebase_info(&info)
@@ -118,49 +285,76 @@ actor ProcessMetrics {
     }()
     private var times: [pid_t: UInt64] = [:]
     private var time: ContinuousClock.Instant?
-    private var resolvedBundlePaths: [URL: String] = [:]
+    private var processPaths: [pid_t: CachedProcess] = [:]
+    private var generation: UInt64 = 0
 
-    func lists(count: Int) -> [String: [[String: String]]] {
-        var size = proc_listpids(UInt32(PROC_UID_ONLY), getuid(), nil, 0)
-        var pids = [pid_t](repeating: 0, count: Int(size) / MemoryLayout<pid_t>.size + 64)
-        size = proc_listpids(UInt32(PROC_UID_ONLY), getuid(), &pids, Int32(pids.count * MemoryLayout<pid_t>.size))
-        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
-        var samples: [ProcessSample] = []
-        for pid in pids.prefix(Int(size) / MemoryLayout<pid_t>.size) {
-            var usage = rusage_info_v0()
-            let status = withUnsafeMutablePointer(to: &usage) {
-                $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V0, $0) }
+    func reset() {
+        generation &+= 1
+        times.removeAll(keepingCapacity: false)
+        time = nil
+        processPaths.removeAll(keepingCapacity: false)
+    }
+
+    func lists(count: Int) async -> (lists: [String: [[String: String]]], hadBaseline: Bool) {
+        generation &+= 1
+        let myGeneration = generation
+        let previousTime = time
+        let previousTimes = times
+        let cachedPaths = processPaths
+        let timebase = timebase
+        let raw: (samples: [ProcessSample], nextPaths: [pid_t: CachedProcess]) = (try? await BlockingWork.run {
+            var size = proc_listpids(UInt32(PROC_UID_ONLY), getuid(), nil, 0)
+            var pids = [pid_t](repeating: 0, count: max(Int(size) / MemoryLayout<pid_t>.size + 64, 64))
+            size = proc_listpids(UInt32(PROC_UID_ONLY), getuid(), &pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+            let pidCount = max(Int(size) / MemoryLayout<pid_t>.size, 0)
+            var pathBuffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+            var samples: [ProcessSample] = []
+            samples.reserveCapacity(pidCount)
+            var nextPaths: [pid_t: CachedProcess] = [:]
+            nextPaths.reserveCapacity(pidCount)
+            for pid in pids.prefix(pidCount) where pid > 0 {
+                var usage = rusage_info_v0()
+                let status = withUnsafeMutablePointer(to: &usage) {
+                    $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V0, $0) }
+                }
+                guard status == 0 else { continue }
+                let resolvedPath: String
+                if let cached = cachedPaths[pid], cached.startTime == usage.ri_proc_start_abstime {
+                    resolvedPath = cached.path
+                    nextPaths[pid] = cached
+                } else {
+                    guard proc_pidpath(pid, &pathBuffer, UInt32(pathBuffer.count)) > 0 else { continue }
+                    resolvedPath = pathBuffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+                    nextPaths[pid] = CachedProcess(startTime: usage.ri_proc_start_abstime, path: resolvedPath)
+                }
+                samples.append(ProcessSample(pid: pid, path: resolvedPath, memory: usage.ri_phys_footprint,
+                                             cpuTime: (usage.ri_user_time + usage.ri_system_time) * UInt64(timebase.numer) / UInt64(timebase.denom)))
             }
-            guard status == 0, proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { continue }
-            samples.append(ProcessSample(pid: pid, path: path.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }, memory: usage.ri_phys_footprint,
-                                         cpuTime: (usage.ri_user_time + usage.ri_system_time) * UInt64(timebase.numer) / UInt64(timebase.denom)))
-        }
+            return (samples, nextPaths)
+        }) ?? ([], cachedPaths)
+
         let now = ContinuousClock.now
+        let hadBaseline = previousTime != nil
         var cpu: [pid_t: Double] = [:]
-        if let time {
-            let elapsed = time.duration(to: now) / .nanoseconds(1)
-            for sample in samples {
-                if let previous = times[sample.pid], sample.cpuTime >= previous { cpu[sample.pid] = Double(sample.cpuTime - previous) / elapsed }
+        if let previousTime {
+            let elapsed = previousTime.duration(to: now) / .nanoseconds(1)
+            if elapsed > 0 {
+                cpu.reserveCapacity(raw.samples.count)
+                for sample in raw.samples {
+                    if let previous = previousTimes[sample.pid], sample.cpuTime >= previous {
+                        cpu[sample.pid] = Double(sample.cpuTime - previous) / elapsed
+                    }
+                }
             }
         }
-        times = Dictionary(samples.map { ($0.pid, $0.cpuTime) }) { first, _ in first }
-        time = now
-        var apps: [String: (pid: pid_t, name: String)] = [:]
-        for app in NSWorkspace.shared.runningApplications {
-            guard let url = app.bundleURL else { continue }
-            let resolved: String
-            if let cached = resolvedBundlePaths[url] {
-                resolved = cached
-            } else {
-                if resolvedBundlePaths.count >= 512 { resolvedBundlePaths.removeAll(keepingCapacity: true) }
-                resolved = url.resolvingSymlinksInPath().path
-                resolvedBundlePaths[url] = resolved
-            }
-            if apps[resolved] == nil {
-                apps[resolved] = (pid: app.processIdentifier, name: app.localizedName ?? url.deletingPathExtension().lastPathComponent)
-            }
+        // Only commit baseline and cache if no newer call or reset happened while BlockingWork ran.
+        if !Task.isCancelled && generation == myGeneration {
+            processPaths = raw.nextPaths
+            times = Dictionary(raw.samples.map { ($0.pid, $0.cpuTime) }) { first, _ in first }
+            time = now
         }
-        return processLists(samples, cpu: cpu, apps: apps, count: count)
+        let apps = RunningAppsCache.shared.snapshot()
+        return (processLists(raw.samples, cpu: cpu, apps: apps, count: count), hadBaseline)
     }
 }
 

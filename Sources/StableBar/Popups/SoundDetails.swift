@@ -322,7 +322,8 @@ struct SoundDetails: View {
 
     /// Plays the app's last seconds again from memory, and shows how far a replay has played.
     private func rewind(_ app: MixerState.App) -> some View {
-        TimelineView(.periodic(from: .now, by: 0.2)) { _ in
+        let playingThisApp = if case let .playing(playing, _, _) = mixer.replay.mode { playing == app.id } else { false }
+        return TimelineView(.periodic(from: .now, by: playingThisApp ? 0.2 : 1.0)) { _ in
             HStack(spacing: 8) {
                 if case let .playing(playing, seconds, _) = mixer.replay.mode, playing == app.id {
                     let elapsed = min(mixer.replayElapsed ?? 0, seconds)

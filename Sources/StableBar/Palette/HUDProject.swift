@@ -143,6 +143,7 @@ final class HUDProject {
     private(set) var root: URL?
     @ObservationIgnored private var watching: (pid: pid_t, ci: Bool)?
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var repoMeta: (folder: URL, root: URL, repository: String?, expiresAt: ContinuousClock.Instant)?
 
     /// Follows the front window of the app `pid`, asking GitHub too when `ci`; nil stops.
     func watch(pid: pid_t?, ci: Bool) {
@@ -163,8 +164,22 @@ final class HUDProject {
             while !Task.isCancelled {
                 let folder = try? await BlockingWork.run { ProjectFolder.read(pid: wanted.pid) }
                 guard !Task.isCancelled, let self else { return }
-                let status = await Self.status(in: folder ?? nil)
+                let now = ContinuousClock.now
+                let cachedMeta: (root: URL?, repository: String?)? = if let resolvedFolder = folder ?? nil,
+                    let cached = self.repoMeta, cached.folder == resolvedFolder, now < cached.expiresAt {
+                    (root: cached.root, repository: cached.repository)
+                } else {
+                    nil
+                }
+                let status = await Self.status(in: folder ?? nil, cachedMeta: cachedMeta)
                 guard !Task.isCancelled else { return }
+                if let resolvedFolder = folder ?? nil, let root = status?.root {
+                    // Expire earlier when no origin remote was found so newly added remotes or transient failures recover.
+                    let ttl: Duration = status?.repository != nil ? .seconds(60) : .seconds(15)
+                    self.repoMeta = (resolvedFolder, root, status?.repository, now.advanced(by: ttl))
+                } else if folder == nil {
+                    self.repoMeta = nil
+                }
                 self.update(folder: folder ?? nil, git: status?.git, root: status?.root)
                 let event: CICheckStateMachine.Event = if wanted.ci, let commit = status?.git.commit, let repository = status?.repository {
                     .project(repository: repository, commit: commit, running: self.ci?.state == .running, sinceAsked: asked.duration(to: .now))
@@ -192,6 +207,7 @@ final class HUDProject {
         git = nil
         ci = nil
         root = nil
+        repoMeta = nil
     }
 
     private func update(folder: URL?, git: GitStatus?, root: URL?) {
@@ -201,7 +217,7 @@ final class HUDProject {
         if git == nil, ci != nil { ci = nil }
     }
 
-    private static func status(in folder: URL?) async -> (git: GitStatus, root: URL?, repository: String?)? {
+    private static func status(in folder: URL?, cachedMeta: (root: URL?, repository: String?)? = nil) async -> (git: GitStatus, root: URL?, repository: String?)? {
         guard let folder, let git = await GitTool.executable() else { return nil }
         let run = { (arguments: [String]) in
             try? await runCommand(git, arguments: GitTool.safely + ["-C", folder.path] + arguments, timeout: 5)
@@ -209,6 +225,9 @@ final class HUDProject {
         guard let config = await run(["config", "--list", "--show-scope", "-z"]), !GitTool.runsCommands(config: config),
               let output = await run(["status", "--porcelain=v2", "--branch", "--untracked-files=all", "--ignore-submodules=all"]),
               let status = GitStatus(porcelain: String(decoding: output, as: UTF8.self)) else { return nil }
+        if let cachedMeta {
+            return (status, cachedMeta.root, cachedMeta.repository)
+        }
         let root = await run(["rev-parse", "--show-toplevel"])
             .map { String(decoding: $0, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) }
             .flatMap { $0.isEmpty ? nil : URL(filePath: $0, directoryHint: .isDirectory) }

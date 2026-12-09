@@ -375,7 +375,6 @@ private func formattersBuiltOutsideStaticProperties(_ code: String) throws -> In
     #expect(files.count > 100)
     let allowed = [
         "StableBar/Bar/WidgetLabel.swift": 1,
-        "StableBar/DataSources/NativeMetrics.swift": 1,
         "StableBar/Configuration/WidgetSettings.swift": 1,
         "StableBar/App/CrashReport.swift": 2,
         "StableBar/Popups/ClockCalendar.swift": 1,
@@ -461,14 +460,12 @@ private func blockingCallsOutsideBlockingWork(_ code: String) throws -> Int {
         "StableBar/DataSources/AudioMixer.swift": 1,
         "StableBar/DataSources/AudioMonitor.swift": 14,
         "StableBar/DataSources/AudioRewindPlayer.swift": 1,
-        "StableBar/DataSources/DockBadges.swift": 1,
         "StableBar/DataSources/NetworkDetails.swift": 2,
         "StableBar/Docking/DockStation.swift": 2,
         "StableBar/Docking/DockedApps.swift": 16,
         "StableBar/MenuBar/AppMenu.swift": 6,
         "StableBar/MenuBar/MenuBarDelay.swift": 1,
         "StableBar/MenuBar/MenuBarItemMirror.swift": 1,
-        "StableBar/MenuBar/MenuBarStrip.swift": 1,
         "StableBar/MenuBar/WindowClearance.swift": 5,
         "StableBar/Palette/CommandPalette.swift": 1,
         "StableBar/Palette/HUDProject.swift": 2,

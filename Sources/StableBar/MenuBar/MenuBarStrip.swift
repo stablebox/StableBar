@@ -51,6 +51,51 @@ struct MenuBarStripState: Equatable {
         pointerAtTop = pointer.flatMap { pointer in displays.first { Self.nearsTop(pointer, of: $1) }?.key }
     }
 
+    /// Reads the raw `CFArray` from `CGWindowListCopyWindowInfo` directly without bridging every
+    /// application window dictionary to Swift, skipping windows below menu-bar level immediately.
+    init(rawWindows: CFArray?, displays: [CGDirectDisplayID: CGRect], pointer: CGPoint? = nil) {
+        let statusLevel = Int(CGWindowLevelForKey(.statusWindow))
+        let menuBarLevel = Int(CGWindowLevelForKey(.mainMenuWindow))
+        let layerKey = Unmanaged.passUnretained(kCGWindowLayer).toOpaque()
+        let boundsKey = Unmanaged.passUnretained(kCGWindowBounds).toOpaque()
+        let ownerKey = Unmanaged.passUnretained(kCGWindowOwnerName).toOpaque()
+        let menuBarAgent = "MenuBarAgent" as CFString
+        if let rawWindows {
+            let count = CFArrayGetCount(rawWindows)
+            for index in 0..<count {
+                guard let rawDict = CFArrayGetValueAtIndex(rawWindows, index) else { continue }
+                let dict = Unmanaged<CFDictionary>.fromOpaque(rawDict).takeUnretainedValue()
+                guard let rawLayer = CFDictionaryGetValue(dict, layerKey) else { continue }
+                var layer32: Int32 = 0
+                guard CFNumberGetValue(Unmanaged<CFNumber>.fromOpaque(rawLayer).takeUnretainedValue(), .sInt32Type, &layer32) else { continue }
+                let layer = Int(layer32)
+                guard layer == menuBarLevel || layer >= statusLevel,
+                      let rawBounds = CFDictionaryGetValue(dict, boundsKey),
+                      let bounds = CGRect(dictionaryRepresentation: Unmanaged<CFDictionary>.fromOpaque(rawBounds).takeUnretainedValue())
+                else { continue }
+                for (id, display) in displays
+                where bounds.minX <= display.minX + 1 && bounds.maxX >= display.maxX - 1 && bounds.minY <= display.minY + 1 {
+                    let barSized = bounds.height < display.height / 4
+                    if layer == menuBarLevel, barSized, bounds.maxY > display.minY + 1 {
+                        shownMenuBars.insert(id)
+                        if bounds.minY < display.minY - 1 {
+                            slidingMenuBars.insert(id)
+                        } else if let pointer, bounds.contains(pointer), !Self.nearsTop(pointer, of: display) {
+                            pointerOnMenuBar = id
+                        }
+                    }
+                    if layer >= statusLevel,
+                       let rawOwner = CFDictionaryGetValue(dict, ownerKey),
+                       CFEqual(Unmanaged<CFTypeRef>.fromOpaque(rawOwner).takeUnretainedValue(), menuBarAgent),
+                       bounds.minY >= display.minY - 1, barSized {
+                        strips.insert(id)
+                    }
+                }
+            }
+        }
+        pointerAtTop = pointer.flatMap { pointer in displays.first { Self.nearsTop(pointer, of: $1) }?.key }
+    }
+
     func showsMenuBar(on display: CGDirectDisplayID) -> Bool {
         shownMenuBars.contains(display)
     }
@@ -80,6 +125,8 @@ final class MenuBarStrip: NSResponder {
     private var timer: Timer?
     private var interval: TimeInterval?
     private var lastRead: TimeInterval = 0
+    private var refreshTask: Task<Void, Never>?
+    private var refreshPending = false
 
     func update(panels: [CGDirectDisplayID: BarPanel]) {
         for (id, panel) in panels where self.panels[id] !== panel {
@@ -95,6 +142,13 @@ final class MenuBarStrip: NSResponder {
     }
 
     func stop() {
+        stopTimer()
+        refreshTask?.cancel()
+        refreshTask = nil
+        refreshPending = false
+    }
+
+    private func stopTimer() {
         timer?.invalidate()
         timer = nil
         interval = nil
@@ -105,18 +159,33 @@ final class MenuBarStrip: NSResponder {
     }
 
     private func refresh() {
-        let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
-        let state = MenuBarStripState(windows: windows, displays: panels.keys.reduce(into: [:]) { $0[$1] = CGDisplayBounds($1) },
-                                      pointer: CGEvent(source: nil)?.location)
-        lastRead = ProcessInfo.processInfo.systemUptime
-        for effect in levels.handle(.read(state, displays: Set(panels.keys), at: lastRead)) {
-            switch effect {
-            case .place(let id, let aboveStrip):
-                let level: NSWindow.Level = aboveStrip ? .aboveMenuBarStrip : .floating
-                if let panel = panels[id], panel.level != level { panel.level = level }
+        if refreshTask != nil {
+            refreshPending = true
+            return
+        }
+        let displays = panels.keys.reduce(into: [CGDirectDisplayID: CGRect]()) { $0[$1] = CGDisplayBounds($1) }
+        let pointer = CGEvent(source: nil)?.location
+        refreshTask = Task { [weak self] in
+            let state = (try? await BlockingWork.run {
+                let raw = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID)
+                return MenuBarStripState(rawWindows: raw, displays: displays, pointer: pointer)
+            }) ?? MenuBarStripState()
+            guard !Task.isCancelled, let self else { return }
+            self.refreshTask = nil
+            self.lastRead = ProcessInfo.processInfo.systemUptime
+            for effect in self.levels.handle(.read(state, displays: Set(self.panels.keys), at: self.lastRead)) {
+                switch effect {
+                case .place(let id, let aboveStrip):
+                    let level: NSWindow.Level = aboveStrip ? .aboveMenuBarStrip : .floating
+                    if let panel = self.panels[id], panel.level != level { panel.level = level }
+                }
+            }
+            self.schedule()
+            if self.refreshPending {
+                self.refreshPending = false
+                self.refresh()
             }
         }
-        schedule()
     }
 
     /// Checks every two seconds also for a menu bar shown from the keyboard or auto-hide turned off.
@@ -130,7 +199,7 @@ final class MenuBarStrip: NSResponder {
         let interval = MenuBarStripState.checkInterval(strips: levels.strips, notched: notched, readsClosely: levels.readsClosely,
                                                        hovering: hovering)
         guard interval != self.interval else { return }
-        stop()
+        stopTimer()
         guard let interval else { return }
         self.interval = interval
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in

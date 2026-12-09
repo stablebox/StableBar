@@ -1,6 +1,7 @@
 import AppKit
 import EventKit
 import Foundation
+import os
 
 /// A kind of data source that providers name in `type`: the settings it reads, how StableBar runs
 /// it, the events it sends and the access it needs. Adding a source means adding one entry to
@@ -203,14 +204,34 @@ extension DataSourceType {
     /// With `processes`, its output also lists the apps and processes using the most memory and CPU.
     static let system = DataSourceType(name: "system", isNative: true, symbol: "cpu", settings: [], optionalSettings: [.processes, .sortBy, .cpuWarning, .memoryWarning],
                                        continuous: false) { provider, _ in
+        RunningAppsCache.shared.start()
         let metrics = NativeMetrics()
         let processes = ProcessMetrics()
-        return PollingSource { _ in
-            let lists = provider.processes > 0 ? await processes.lists(count: provider.processes) : nil
+        let wantsProcesses = OSAllocatedUnfairLock(initialState: true)
+        return PollingSource(onDetailedReads: { needed in
+            let wasNeeded = wantsProcesses.withLock { current in
+                defer { current = needed }
+                return current
+            }
+            if !needed && wasNeeded {
+                Task { await processes.reset() }
+            }
+            return provider.processes > 0 && needed && !wasNeeded
+        }) { _ in
+            let includeProcesses = provider.processes > 0 && wantsProcesses.withLock { $0 }
+            let processResult: (lists: [String: [[String: String]]], hadBaseline: Bool)? = if includeProcesses {
+                await processes.lists(count: provider.processes)
+            } else {
+                nil
+            }
             do {
                 var output = try await BlockingWork.run { try metrics.system(provider) }
-                output.lists = lists
-                output.lists?["apps"] = lists?[provider.sortBy.rawValue]
+                if let processResult {
+                    output.lists = processResult.lists
+                    output.lists?["apps"] = processResult.lists[provider.sortBy.rawValue]
+                    // After a cold popup open, schedule one quick follow-up read so per-process CPU % fills in immediately.
+                    if !processResult.hadBaseline { output.interval = min(provider.interval, 0.35) }
+                }
                 return .output(.success(output))
             } catch {
                 return .output(.failure(error))
@@ -248,7 +269,8 @@ extension DataSourceType {
                        changeNotifications: [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification,
                                              NSWorkspace.didRenameVolumeNotification],
                        changeCenter: .workspace, defaultInterval: 60) { provider, _ in
-            PollingSource { _ in
+            PollingSource { event in
+                if event.sender == "disk" { SystemVolumes.invalidateCache() }
                 do {
                     let volumes = try await BlockingWork.run { try reader.read() }
                     return .output(.success(diskOutput(volumes, warning: provider.diskWarning, critical: provider.diskCritical)))

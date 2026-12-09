@@ -81,7 +81,7 @@ struct WorkspaceView: View {
                                 .help(magnification == nil ? window.title : "")
                                 .accessibilityLabel("\(window.app.name): \(window.title)\(window.stackIndex > 0 ? ", stack position \(window.stackIndex)" : "")\(window.isFocused ? ", focused" : "")")
                                 .accessibilityAddTraits(window.isFocused ? .isSelected : [])
-                                .accessibilityValue(badgeValue(for: window.app))
+                                .modifier(LiveWorkspaceBadgeAccessibility(badges: workspaceStore.dockBadges, enabled: configuration?.badges != nil, bundleID: window.app.bundleID))
                             }
                         } else {
                             ForEach(workspace.apps) { app in
@@ -100,7 +100,7 @@ struct WorkspaceView: View {
                                     }
                                 }
                                 .help(magnification == nil ? app.name : "")
-                                .accessibilityValue(badgeValue(for: app))
+                                .modifier(LiveWorkspaceBadgeAccessibility(badges: workspaceStore.dockBadges, enabled: configuration?.badges != nil, bundleID: app.bundleID))
                                 .accessibilityLabel("\(app.name)\(focused ? ", focused" : "")")
                                 .accessibilityAddTraits(focused ? .isSelected : [])
                             }
@@ -200,11 +200,11 @@ struct WorkspaceView: View {
             }
         }
         .contentShape(Rectangle())
-        .onContinuousHover(coordinateSpace: .global) { phase in
+        .modifier(OptionalContinuousHover(enabled: !measuring && magnification != nil) { phase in
             if workspaceStore.windowDrag.active == nil { magnifier.track(phase) }
-        }
+        })
         .onChange(of: workspaceStore.windowDrag.active != nil) { _, dragging in
-            if dragging { magnifier.track(.ended) }
+            if dragging, magnification != nil { magnifier.track(.ended) }
         }
         .fixedSize(horizontal: true, vertical: false)
         .animation(reduceMotion || measuring ? nil : animation.value, value: workspaces)
@@ -212,7 +212,6 @@ struct WorkspaceView: View {
 
     private var magnification: CGFloat? { configuration?.magnification.map { CGFloat($0) } }
 
-    /// The magnifier tracks the pointer even with magnification off, when nothing zooms.
     private var magnifying: Bool { magnification != nil && magnifier.isActive }
 
     private var canDragWindows: Bool {
@@ -262,11 +261,6 @@ struct WorkspaceView: View {
         return "\(layout) layout"
     }
 
-    private func badgeValue(for app: WorkspaceApp) -> String {
-        guard configuration?.badges != nil, let label = workspaceStore.dockBadges.label(for: app.bundleID) else { return "" }
-        return "Badge \(label)"
-    }
-
     @ViewBuilder private func appIcon(_ app: WorkspaceApp, style: WidgetStyle, color: Color, spacing: CGFloat,
                                       highlight: FocusedWindowHighlight? = nil) -> some View {
         let zoom = magnification ?? 1
@@ -290,8 +284,8 @@ struct WorkspaceView: View {
         // Inside the icon, so magnification zooms and slides the highlight with it.
         .background { highlight }
         .overlay(alignment: .topTrailing) {
-            if let badges = configuration?.badges, let label = workspaceStore.dockBadges.label(for: app.bundleID) {
-                DockBadge(style: badges, label: label, iconHeight: style.height ?? 14)
+            if let badges = configuration?.badges {
+                LiveWorkspaceBadgeOverlay(badges: workspaceStore.dockBadges, style: badges, bundleID: app.bundleID, iconHeight: style.height ?? 14)
             }
         }
         if let magnification {
@@ -333,4 +327,45 @@ func appGlyph(for app: WorkspaceApp, in glyphs: [String: String]) -> String? {
 /// Whether an `appGlyphs` or `hideApps` key names the app: its bundle ID, its name, or a name prefix followed by `*`.
 func appMatches(_ app: WorkspaceApp, key: String) -> Bool {
     key == app.bundleID || key == app.name || key.hasSuffix("*") && app.name.hasPrefix(key.dropLast())
+}
+
+/// Attaches `.onContinuousHover` only when workspace magnification is enabled outside the measuring copy.
+private struct OptionalContinuousHover: ViewModifier {
+    let enabled: Bool
+    let action: (HoverPhase) -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.onContinuousHover(coordinateSpace: .global, perform: action)
+        } else {
+            content
+        }
+    }
+}
+
+/// Leaf badge overlay that observes only `bundleID`'s badge cell so badge changes don't re-evaluate `WorkspaceView`.
+private struct LiveWorkspaceBadgeOverlay: View {
+    let badges: DockBadges
+    let style: DockBadgeStyle
+    let bundleID: String
+    let iconHeight: CGFloat
+
+    var body: some View {
+        if let label = badges.label(for: bundleID) {
+            DockBadge(style: style, label: label, iconHeight: iconHeight)
+        }
+    }
+}
+
+/// Leaf accessibility modifier that observes only `bundleID`'s badge cell without invalidating `WorkspaceView`.
+private struct LiveWorkspaceBadgeAccessibility: ViewModifier {
+    let badges: DockBadges
+    let enabled: Bool
+    let bundleID: String
+
+    func body(content: Content) -> some View {
+        let value = enabled ? (badges.label(for: bundleID).map { "Badge \($0)" } ?? "") : ""
+        content.accessibilityValue(value)
+    }
 }

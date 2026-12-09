@@ -771,6 +771,8 @@ final class WidgetPopup {
         let panel = panel!
         finishMorph()
         stopWatching()
+        // Record the pin before clearing `popupWidgetID` so `updateSuspension()` never sees the widget as closed in between.
+        pins.ids.insert(id)
         store!.setPopupVisibleWidget(nil)
         pinnedPopups[id] = PinnedPopup(panel: panel, shadow: shadowWindow, anchor: anchor, store: store!,
                                        home: NSPoint(x: panel.frame.minX, y: panel.opensUpward ? panel.frame.minY : panel.frame.maxY),
@@ -778,7 +780,6 @@ final class WidgetPopup {
                                        shown: shown!, animation: animation!, transition: transition, source: source, morphPopups: morphPopups,
                                        onClose: onClose)
         onClose = nil
-        pins.ids.insert(id)
         panel.resizeEdges?.resizable = .all
         panel.onEscape = { [weak self] in self?.closePinned(id) }
         if let shadowWindow { panel.addChildWindow(shadowWindow, ordered: .below) }
@@ -799,12 +800,13 @@ final class WidgetPopup {
     func unpin(_ id: String) {
         let popup = pinnedPopups.removeValue(forKey: id)!
         popup.panel.onEscape = nil
-        pins.ids.remove(id)
         spots[id] = (popup.panel.frame, false)
         close()
         // The widget can leave the bar, with a configuration change or its display, while its popup is pinned.
         guard let anchor = popup.anchor, let store = popup.store else {
+            pins.ids.remove(id)
             if let onClose = popup.onClose { popup.store?.widgetScripts.runAction(onClose.command, widget: onClose.widget, event: ScriptEvent(sender: "popup.closed")) }
+            popup.store?.widgetScripts.updateSuspension()
             dismiss([popup.panel, popup.shadow].compactMap { $0 }, transition: popup.transition, source: popup.source,
                     upward: popup.panel.opensUpward, animation: popup.animation)
             return
@@ -822,7 +824,9 @@ final class WidgetPopup {
         morphPopups = popup.morphPopups
         onClose = popup.onClose
         pinned = true
+        // Keep the pin recorded across `close()` and `setPopupVisibleWidget(id)` so `updateSuspension()` never sees it closed in between.
         store.setPopupVisibleWidget(id, anchor: anchor)
+        pins.ids.remove(id)
         watchEvents(anchor: anchor, pinnable: true)
         // A popup keeps the size it was given, so a wider one may need to move left to stay on its screen.
         let size = popup.panel.frame.size
@@ -838,6 +842,7 @@ final class WidgetPopup {
         spots[id] = (popup.panel.frame, true)
         pins.resized.remove(id)
         if let onClose = popup.onClose { popup.store?.widgetScripts.runAction(onClose.command, widget: onClose.widget, event: ScriptEvent(sender: "popup.closed")) }
+        popup.store?.widgetScripts.updateSuspension()
         dismiss([popup.panel, popup.shadow].compactMap { $0 }, transition: popup.transition, source: popup.source,
                 upward: popup.panel.opensUpward, animation: popup.animation)
     }

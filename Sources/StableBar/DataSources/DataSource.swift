@@ -19,6 +19,16 @@ protocol DataSource: AnyObject {
     /// Ends the run: cancels work, ends processes and removes listeners. Later updates are ignored,
     /// and stopping a source that has already stopped, or never started, does nothing.
     func stop()
+    /// Tells sources with optional detail reads (such as `system` process lists) whether any visible bar widget,
+    /// open popup, pinned popup or inspector currently reads them. Returns true when the source needs an immediate
+    /// refresh to populate newly requested details.
+    @discardableResult
+    func setDetailedReads(_ needed: Bool) -> Bool
+}
+
+extension DataSource {
+    @discardableResult
+    func setDetailedReads(_ needed: Bool) -> Bool { false }
 }
 
 /// What a data source reports to its runner.
@@ -61,11 +71,18 @@ struct SourceChange: Equatable, Sendable {
 @MainActor
 final class PollingSource: DataSource {
     private let read: @MainActor (ScriptEvent) async -> SourceUpdate
+    private let onDetailedReads: (@MainActor (Bool) -> Bool)?
     private var emit: (@Sendable (SourceUpdate) -> Void)?
     private var task: Task<Void, Never>?
 
-    init(read: @escaping @MainActor (ScriptEvent) async -> SourceUpdate) {
+    init(onDetailedReads: (@MainActor (Bool) -> Bool)? = nil, read: @escaping @MainActor (ScriptEvent) async -> SourceUpdate) {
+        self.onDetailedReads = onDetailedReads
         self.read = read
+    }
+
+    @discardableResult
+    func setDetailedReads(_ needed: Bool) -> Bool {
+        onDetailedReads?(needed) ?? false
     }
 
     func start(emit: @escaping @Sendable (SourceUpdate) -> Void) {
@@ -189,10 +206,13 @@ protocol ChangeMonitor: AnyObject, Sendable {
     /// started again after it stops.
     func start(changed: @escaping @Sendable () -> Void) throws
     func stop()
+    /// Drops any cached state before an explicit refresh so wake or user-triggered refreshes read fresh values.
+    func invalidateCache()
 }
 
 extension ChangeMonitor {
     var readsOffMainActor: Bool { false }
+    func invalidateCache() {}
 }
 
 /// Hands a monitor's changes from the thread that hears of them to the main queue. At most one hop
@@ -333,6 +353,7 @@ final class PushSource: DataSource {
     }
 
     func refresh(event: ScriptEvent) {
+        monitor.invalidateCache()
         if let queue {
             scheduleBackgroundRead(force: true, queue: queue, background: background, monitor: monitor)
             return

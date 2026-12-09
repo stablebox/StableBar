@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import os
 import SwiftUI
 
 /// How a workspace's app icons show an app's Dock badge.
@@ -14,6 +15,40 @@ enum DockBadgeStyle: String, Decodable, Sendable {
     }
 }
 
+/// Caches the Dock's PID and app URL-to-bundle-ID mappings across badge polls so each poll avoids
+/// LaunchServices XPC and repeated `Info.plist` disk reads.
+private final class DockBadgeCache: Sendable {
+    private struct State: Sendable {
+        var dockPID: pid_t?
+        var bundleIDs: [URL: String] = [:]
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+
+    func dockPID() -> pid_t? {
+        if let cached = state.withLock({ $0.dockPID }) { return cached }
+        guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first?.processIdentifier else {
+            return nil
+        }
+        state.withLock { $0.dockPID = pid }
+        return pid
+    }
+
+    func invalidateDockPID() {
+        state.withLock { $0.dockPID = nil }
+    }
+
+    func bundleIdentifier(for url: URL) -> String? {
+        if let cached = state.withLock({ $0.bundleIDs[url] }) { return cached }
+        guard let id = Bundle(url: url)?.bundleIdentifier else { return nil }
+        state.withLock { state in
+            if state.bundleIDs.count >= 256 { state.bundleIDs.removeAll(keepingCapacity: true) }
+            state.bundleIDs[url] = id
+        }
+        return id
+    }
+}
+
 /// The Dock's badges for the workspace app icons, by bundle identifier.
 @MainActor @Observable
 final class DockBadges {
@@ -22,15 +57,70 @@ final class DockBadges {
     }
     @ObservationIgnored private var currentLabels: [String: String] = [:]
     @ObservationIgnored private var cells: [String: ObservableCell<String?>] = [:]
+    @ObservationIgnored private let cache = DockBadgeCache()
     /// Whether a bar that someone can see shows badges. The Dock posts nothing when a badge changes, so they're read
     /// again every few seconds.
     @ObservationIgnored var isWatching = false {
         didSet {
             guard isWatching != oldValue else { return }
             task?.cancel()
+            let cache = cache
             task = isWatching ? Task { [weak self] in
                 while !Task.isCancelled {
-                    let labels = (try? await BlockingWork.run { readDockBadges() }) ?? nil
+                    let labels: [String: String]? = (try? await BlockingWork.run {
+                        struct Unreadable: Error {}
+                        func value(_ name: String, of element: AXUIElement) throws -> CFTypeRef? {
+                            AXUIElementSetMessagingTimeout(element, 0.1)
+                            var value: CFTypeRef?
+                            switch AXUIElementCopyAttributeValue(element, name as CFString, &value) {
+                            case .success: return value
+                            case .noValue, .attributeUnsupported: return nil
+                            default: throw Unreadable()
+                            }
+                        }
+                        func children(of element: AXUIElement) throws -> [AXUIElement] {
+                            guard let children = try value(kAXChildrenAttribute, of: element) as? [AXUIElement] else { throw Unreadable() }
+                            return children
+                        }
+                        func unpack(_ raw: AnyObject) throws -> AnyObject? {
+                            if CFGetTypeID(raw) == AXValueGetTypeID() {
+                                let axValue = raw as! AXValue
+                                if AXValueGetType(axValue) == .axError {
+                                    var error: AXError = .success
+                                    AXValueGetValue(axValue, .axError, &error)
+                                    if error == .noValue || error == .attributeUnsupported { return nil }
+                                    throw Unreadable()
+                                }
+                            }
+                            return raw
+                        }
+                        guard AXIsProcessTrusted() else { return [:] }
+                        guard let pid = cache.dockPID() else { return nil }
+                        let tileAttributes = [kAXSubroleAttribute, "AXStatusLabel", kAXURLAttribute] as CFArray
+                        do {
+                            var labels: [String: String] = [:]
+                            for list in try children(of: AXUIElementCreateApplication(pid))
+                            where try value(kAXRoleAttribute, of: list) as? String == kAXListRole {
+                                for tile in try children(of: list) {
+                                    AXUIElementSetMessagingTimeout(tile, 0.1)
+                                    var values: CFArray?
+                                    let status = AXUIElementCopyMultipleAttributeValues(tile, tileAttributes, [], &values)
+                                    guard status == .success, let values, CFArrayGetCount(values) == 3 else { throw Unreadable() }
+                                    let subrole = try unpack(Unmanaged<AnyObject>.fromOpaque(CFArrayGetValueAtIndex(values, 0)).takeUnretainedValue())
+                                    guard (subrole as? String) == "AXApplicationDockItem" else { continue }
+                                    let statusLabel = try unpack(Unmanaged<AnyObject>.fromOpaque(CFArrayGetValueAtIndex(values, 1)).takeUnretainedValue())
+                                    guard let label = statusLabel as? String, !label.isEmpty else { continue }
+                                    let rawURL = try unpack(Unmanaged<AnyObject>.fromOpaque(CFArrayGetValueAtIndex(values, 2)).takeUnretainedValue())
+                                    guard let url = rawURL as? URL, let id = cache.bundleIdentifier(for: url) else { continue }
+                                    labels[id] = label
+                                }
+                            }
+                            return labels
+                        } catch {
+                            cache.invalidateDockPID()
+                            return nil
+                        }
+                    }) ?? nil
                     guard !Task.isCancelled, let self else { return }
                     if let labels, labels != self.labels { self.labels = labels }
                     try? await Task.sleep(for: .seconds(5))
@@ -51,43 +141,6 @@ final class DockBadges {
     private func syncCells() {
         currentLabels = labels
         for (bundleID, cell) in cells { cell.set(labels[bundleID]) }
-    }
-}
-
-/// Reads each app's badge from the Dock's own tiles through Accessibility: macOS has no API for another app's badge.
-/// Nil when the Dock can't be read right now, which says nothing about its badges; without Accessibility access
-/// there are none to show.
-private func readDockBadges() -> [String: String]? {
-    struct Unreadable: Error {}
-    /// An element's attribute, nil when it has none. Throws when the Dock doesn't answer.
-    func value(_ name: String, of element: AXUIElement) throws -> CFTypeRef? {
-        AXUIElementSetMessagingTimeout(element, 0.1)
-        var value: CFTypeRef?
-        switch AXUIElementCopyAttributeValue(element, name as CFString, &value) {
-        case .success: return value
-        case .noValue, .attributeUnsupported: return nil
-        default: throw Unreadable()
-        }
-    }
-    func children(of element: AXUIElement) throws -> [AXUIElement] {
-        guard let children = try value(kAXChildrenAttribute, of: element) as? [AXUIElement] else { throw Unreadable() }
-        return children
-    }
-    guard AXIsProcessTrusted() else { return [:] }
-    guard let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return nil }
-    do {
-        var labels: [String: String] = [:]
-        for list in try children(of: AXUIElementCreateApplication(dock.processIdentifier))
-        where try value(kAXRoleAttribute, of: list) as? String == kAXListRole {
-            for tile in try children(of: list) where try value(kAXSubroleAttribute, of: tile) as? String == "AXApplicationDockItem" {
-                guard let label = try value("AXStatusLabel", of: tile) as? String, !label.isEmpty,
-                      let url = try value(kAXURLAttribute, of: tile) as? URL, let id = Bundle(url: url)?.bundleIdentifier else { continue }
-                labels[id] = label
-            }
-        }
-        return labels
-    } catch {
-        return nil
     }
 }
 

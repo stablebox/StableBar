@@ -266,6 +266,8 @@ final class ScriptWidget {
     private var source: (any DataSource)?
     private var schedule = SourceSchedule()
     private var changeObservers: [any NSObjectProtocol] = []
+    /// Whether sources with optional detail reads (such as `system` process lists) should include them.
+    @ObservationIgnored private var detailedReads = true
     /// A continuous run open this long is steady: an update it sends, or the failure that ends it,
     /// starts a new failure streak. Tests shorten it.
     @ObservationIgnored var steadyRun: Duration = .seconds(10)
@@ -306,9 +308,17 @@ final class ScriptWidget {
         begin(ScriptEvent(sender: "startup"))
     }
 
+    func setDetailedReads(_ needed: Bool) {
+        detailedReads = needed
+        if source?.setDetailedReads(needed) == true {
+            refresh(ScriptEvent(sender: "details"))
+        }
+    }
+
     private func begin(_ firstEvent: ScriptEvent) {
         guard let makeSource else { return }
         let source = makeSource()
+        source.setDetailedReads(detailedReads)
         let schedule = schedule
         self.source = source
         diagnostics.suspended = false
