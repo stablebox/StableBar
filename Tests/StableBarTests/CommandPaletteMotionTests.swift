@@ -22,21 +22,35 @@ private func sampleCommand(_ id: String, _ title: String, enabled: Bool = true) 
     #expect(PaletteCardLayout.cardRectInWindow.size == panelSize)
 }
 
-@Test func listPointMapsToItsRowAndNilOutside() {
-    let first = PaletteCardLayout.rowFrame(at: 0)
-    let third = PaletteCardLayout.rowFrame(at: 2)
-    #expect(PaletteCardLayout.rowIndex(at: CGPoint(x: 100, y: (first.top + first.bottom) / 2), rowCount: 4) == 0)
-    #expect(PaletteCardLayout.rowIndex(at: CGPoint(x: 100, y: (third.top + third.bottom) / 2), rowCount: 4) == 2)
-    #expect(PaletteCardLayout.rowIndex(at: CGPoint(x: -4, y: first.top + 10), rowCount: 4) == nil)
-    #expect(PaletteCardLayout.rowIndex(at: CGPoint(x: PaletteCardLayout.width + 4, y: first.top + 10), rowCount: 4) == nil)
-    #expect(PaletteCardLayout.rowIndex(at: CGPoint(x: 100, y: 2), rowCount: 4) == nil)
-    #expect(PaletteCardLayout.rowIndex(at: CGPoint(x: 100, y: 500), rowCount: 4) == nil)
-    #expect(PaletteCardLayout.rowIndex(at: CGPoint(x: 100, y: 20), rowCount: 0) == nil)
+@Test @MainActor func aSmallScreensSmallerCrossKeepsItsPaddingAndStaysOnScreen() {
+    let small = CGRect(x: 0, y: 0, width: 640, height: 400)
+    let size = PalettePlacement.size(CommandPalettePanel.size, visible: small)
+    #expect(size == small.size)
+    let card = PalettePlacement.frame(size: size, visible: small, saved: nil)
+    let window = PaletteCardLayout.windowFrame(for: card)
+    #expect(PaletteCardLayout.cardFrame(for: window) == card)
+    #expect(PaletteCardLayout.cardRect(inWindowOf: window.size).size == size)
+    let bounds = PaletteDragBounds(visible: small, card: size)
+    #expect(bounds.clamp(CGPoint(x: 500, y: 300)) == CGPoint(x: 0, y: 0))
 
-    // The gap between two rows runs nothing on release, but keeps a scrub on the row above while it crosses.
-    let gap = CGPoint(x: 100, y: first.bottom + PaletteCardLayout.rowSpacing / 2)
-    #expect(PaletteCardLayout.rowIndex(at: gap, rowCount: 4) == nil)
-    #expect(PaletteCardLayout.rowIndex(at: gap, rowCount: 4, acceptsGaps: true) == 0)
+    let clock = SpringClock(manual: true)
+    let motion = PaletteMotion(clock: clock)
+    motion.show(cardFrame: card, visible: small)
+    #expect(motion.cardSize == size)
+}
+
+@Test @MainActor func anArmsEndPushesTheCrossBackTheWayTheArrowWent() {
+    let clock = SpringClock(manual: true)
+    let motion = PaletteMotion(clock: clock)
+    let home = PalettePlacement.frame(size: CommandPalettePanel.size, visible: testScreen, saved: nil)
+    motion.show(cardFrame: home, visible: testScreen)
+    clock.advance(1.0)
+    motion.pushBack(x: 1, y: 0)
+    #expect(clock.played.last == .levelChange)
+    clock.advance(0.03)
+    #expect(motion.cardPose.offsetX > 0)
+    clock.advance(1.0)
+    #expect(abs(motion.cardPose.offsetX) < 0.05)
 }
 
 @Test func centerMagnetHandsTheCardBackToThePointerWithoutAJump() {
@@ -312,43 +326,4 @@ private func sampleCommand(_ id: String, _ title: String, enabled: Bool = true) 
     motion.selection.move(to: 2, rowCount: 4, userDriven: true)
     #expect(!motion.selection.top.isMoving && !motion.selection.bottom.isMoving)
     #expect(motion.selection.top.value == Double(PaletteCardLayout.rowFrame(at: 2).top))
-}
-
-// MARK: Press-and-slide scrubbing
-
-@Test func scrubPressesAndSelectsRowsItCrossesAndRunsTheOneLetGoOn() {
-    var scrub = PaletteScrub()
-    let visible: ClosedRange<CGFloat> = 0...308
-    let second = PaletteCardLayout.rowFrame(at: 1)
-    let middle = CGPoint(x: 100, y: (second.top + second.bottom) / 2)
-    #expect(scrub.handle(.moved(middle, visible: visible, enabled: [true, false, true])) == [.press(false), .select(1)])
-    #expect(scrub.pressedRow == 1)
-    let first = PaletteCardLayout.rowFrame(at: 0)
-    #expect(scrub.handle(.moved(CGPoint(x: 100, y: first.top + 4), visible: visible, enabled: [true, false, true]))
-        == [.press(true), .select(0)])
-    #expect(scrub.handle(.released(CGPoint(x: 100, y: first.top + 4), visible: visible, rowCount: 3)) == [.press(false), .choose(0)])
-    #expect(scrub.mode == .idle)
-    // The gesture ending after a release changes nothing more.
-    #expect(scrub.handle(.cancelled) == [])
-}
-
-@Test func scrubRunsNothingLetGoOffTheRowsTheListShows() {
-    var scrub = PaletteScrub()
-    let visible: ClosedRange<CGFloat> = 0...308
-    let eighth = PaletteCardLayout.rowFrame(at: 7)
-    let hidden = CGPoint(x: 100, y: (eighth.top + eighth.bottom) / 2)
-    #expect(hidden.y > visible.upperBound)
-    let enabled = Array(repeating: true, count: 10)
-    #expect(scrub.handle(.moved(hidden, visible: visible, enabled: enabled)) == [.press(false)])
-    #expect(scrub.pressedRow == nil)
-    #expect(scrub.handle(.released(hidden, visible: visible, rowCount: 10)) == [.press(false)])
-
-    // Scrolled down, the same row is on screen and runs.
-    _ = scrub.handle(.moved(hidden, visible: 200...508, enabled: enabled))
-    #expect(scrub.handle(.released(hidden, visible: 200...508, rowCount: 10)) == [.press(false), .choose(7)])
-
-    // A gesture that ends without a release lets go of the row and runs nothing.
-    _ = scrub.handle(.moved(hidden, visible: 200...508, enabled: enabled))
-    #expect(scrub.handle(.cancelled) == [.press(false)])
-    #expect(scrub.mode == .idle)
 }

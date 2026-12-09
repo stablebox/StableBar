@@ -239,7 +239,8 @@ private let sample = [
     var palette = CommandPaletteStateMachine(recents: ["export"])
     _ = palette.handle(.open(.everything))
     _ = palette.handle(.commandsLoaded(sample, finished: true))
-    #expect(palette.handle(.choose("print")).isEmpty)
+    // A disabled command pushes back instead of running.
+    #expect(palette.handle(.choose("print")) == [.edge])
     #expect(palette.mode == .open)
     #expect(palette.handle(.choose("missing")).isEmpty)
     #expect(palette.handle(.choose("dark")) == [.hide])
@@ -340,9 +341,12 @@ private let sample = [
 @Test func thePaletteOpensWhereItWasLeftOnAnyScreen() {
     let size = CGSize(width: 640, height: 392)
     let laptop = CGRect(x: 0, y: 0, width: 1512, height: 944)
-    // Without a place of its own, it's centered, near the top.
+    // Without a place of its own, it's in the middle of the screen, and never bigger than it.
     let centered = PalettePlacement.frame(size: size, visible: laptop, saved: nil)
-    #expect(centered.midX == laptop.midX && centered.maxY == (laptop.maxY - laptop.height * 0.18).rounded())
+    #expect(centered.midX == laptop.midX && centered.midY == laptop.midY)
+    #expect(PalettePlacement.size(CruciformLayout.panel, visible: CGRect(x: 0, y: 0, width: 800, height: 500))
+        == CGSize(width: 800, height: 500))
+    #expect(PalettePlacement.size(CruciformLayout.panel, visible: laptop) == CruciformLayout.panel)
     // Moved to the left, it opens there again, and at the same place on a bigger screen.
     let moved = CGRect(x: 100, y: 300, width: size.width, height: size.height)
     let saved = PalettePlacement.saved(moved, visible: laptop)

@@ -200,6 +200,11 @@ enum PaletteSources {
         }
     }
 
+    /// The copies alone, for the west arm of everything; nothing while the history is off or the screen is shared.
+    static func memory(_ history: ClipboardHistory = .shared, sharing: Bool = Autopilot.shared.screenSharing) -> [PaletteEntry] {
+        clipboard(history, sharing: sharing).filter { $0.command.kind == .clipboard }
+    }
+
     /// The clipboard history, newest first, for the palette's clipboard scope; nothing while the screen is shared.
     static func clipboard(_ history: ClipboardHistory = .shared, sharing: Bool = Autopilot.shared.screenSharing) -> [PaletteEntry] {
         history.expire()
@@ -357,8 +362,9 @@ enum PaletteSources {
     private static func audio(_ target: NSRunningApplication?) -> [PaletteEntry] {
         var entries: [PaletteEntry] = []
         let microphoneMuted = (try? AudioMonitor(input: true).read().fields?["muted"]) == "true"
-        entries.append(PaletteEntry(command: PaletteCommand(id: "audio:mic", title: microphoneMuted ? "Unmute Microphone" : "Mute Microphone",
-                                                            kind: .audio, symbol: microphoneMuted ? "mic" : "mic.slash", keywords: ["input"])) {
+        entries.append(PaletteEntry(command: PaletteCommand(id: "audio:mic", title: "Mute Microphone", kind: .audio, symbol: "mic.slash",
+                                                            keywords: ["input", "unmute"], isOn: microphoneMuted),
+                                    flip: { muted in PaletteEntry.attempt { try AudioMonitor.setMuted(muted, input: true) } }) {
             try? AudioMonitor.setMuted(!microphoneMuted, input: true)
         })
         guard AudioMixer.isAvailable else { return entries }
@@ -366,8 +372,13 @@ enum PaletteSources {
         if let app = target?.bundleIdentifier, let name = target?.localizedName {
             let setting = mixer.state.setting(app)
             let muted = mixer.state.isMuted(app)
-            entries.append(PaletteEntry(command: PaletteCommand(id: "audio:mute", title: "\(muted ? "Unmute" : "Mute") \(name)", kind: .audio,
-                                                                symbol: muted ? "speaker.wave.2" : "speaker.slash", keywords: ["sound", "silence"])) {
+            entries.append(PaletteEntry(command: PaletteCommand(id: "audio:mute", title: "Mute \(name)", kind: .audio, symbol: "speaker.slash",
+                                                                keywords: ["sound", "silence", "unmute"], appIcon: app, isOn: muted),
+                                        flip: { muted in
+                                            mixer.start()
+                                            mixer.setMuted(muted, of: app)
+                                            return nil
+                                        }) {
                 mixer.start()
                 mixer.setMuted(!muted, of: app)
             })
@@ -379,8 +390,13 @@ enum PaletteSources {
             }
         }
         let ducking = mixer.ducking.override == .duck
-        entries.append(PaletteEntry(command: PaletteCommand(id: "audio:duck", title: ducking ? "Stop Ducking" : "Duck Other Sounds", kind: .audio,
-                                                            symbol: "waveform.badge.minus", keywords: ["music", "quiet", "lower"])) {
+        entries.append(PaletteEntry(command: PaletteCommand(id: "audio:duck", title: "Duck Other Sounds", kind: .audio,
+                                                            symbol: "waveform.badge.minus", keywords: ["music", "quiet", "lower", "stop ducking"],
+                                                            isOn: ducking),
+                                    flip: { duck in
+                                        mixer.setDuckingOverride(duck ? .duck : nil)
+                                        return nil
+                                    }) {
             mixer.setDuckingOverride(ducking ? nil : .duck)
             FeedbackToast.shared.show(ducking ? "Ducking stopped" : "Ducking other sounds", symbol: "waveform.badge.minus", tone: .neutral)
         })
@@ -414,8 +430,9 @@ enum PaletteSources {
         var entries: [PaletteEntry] = []
         for tile in QuickTile.allCases {
             if let on = toggles.states[tile] {
-                entries.append(PaletteEntry(command: PaletteCommand(id: "toggle:\(tile.rawValue)", title: "Toggle \(tile.title)", kind: .toggle,
-                                                                    subtitle: on ? "On" : "Off", keywords: [tile.help])) {
+                entries.append(PaletteEntry(command: PaletteCommand(id: "toggle:\(tile.rawValue)", title: tile.title, kind: .toggle, symbol: tile.symbol,
+                                                                    keywords: [tile.help, "toggle \(tile.title)"], isOn: on),
+                                            flip: { on in toggles.toggle(tile, from: !on) }) {
                     warnIfFails(tile, toggles.toggle(tile, from: on))
                 })
             }
@@ -430,15 +447,19 @@ enum PaletteSources {
         }
         let keepAwake = toggles.keepAwake
         let awake = keepAwake.state.mode != .off
-        entries.append(PaletteEntry(command: PaletteCommand(id: "toggle:keepAwake", title: awake ? "Stop Keeping Awake" : "Keep Awake",
-                                                            kind: .toggle, symbol: "cup.and.saucer", keywords: ["caffeinate", "sleep"])) {
+        entries.append(PaletteEntry(command: PaletteCommand(id: "toggle:keepAwake", title: "Keep Awake", kind: .toggle, symbol: "cup.and.saucer",
+                                                            keywords: ["caffeinate", "sleep", "stop keeping awake"], isOn: awake),
+                                    flip: { on in
+                                        if on { keepAwake.turnOn(.turnedOff) } else { keepAwake.turnOff() }
+                                        return nil
+                                    }) {
             if awake { keepAwake.turnOff() } else { keepAwake.turnOn(.turnedOff) }
         })
         return entries
     }
 
-    /// Shows why a quick toggle failed once its work is done, as the palette is gone by then and the Quick toggles panel
-    /// shows its errors only while it's open.
+    /// Shows why a quick toggle failed once its work is done, as the palette may be gone by then and the Quick toggles
+    /// panel shows its errors only while it's open.
     private static func warnIfFails(_ tile: QuickTile, _ work: Task<String?, Never>?) {
         guard let work else { return }
         Task {

@@ -2,14 +2,14 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// Fixed dimensions and window padding of the command palette card. The transparent panel leaves generous room around
-/// the card so drag banking, wall-impact squash, refusal shake, lifting shadow and opening scale animate without
-/// clipping against the window edge.
+/// The command palette's card, the whole cross of the search field and its arms, and the window padding around it. The
+/// transparent panel leaves room around the card so drag banking, wall-impact squash, refusal shake, lifting shadow and
+/// opening scale animate without clipping against the window edge. A small screen shrinks the card.
 enum PaletteCardLayout {
-    static let width: CGFloat = 640
-    static let maxHeight: CGFloat = 392
-    static let headerHeight: CGFloat = 52
-    static let footerHeight: CGFloat = 30
+    static let width: CGFloat = CruciformLayout.panel.width
+    static let maxHeight: CGFloat = CruciformLayout.panel.height
+    static let size = CGSize(width: width, height: maxHeight)
+    /// The rows the selection motion measures its travel in.
     static let rowHeight: CGFloat = 44
     static let rowSpacing: CGFloat = 2
     static let listVerticalPadding: CGFloat = 6
@@ -21,24 +21,10 @@ enum PaletteCardLayout {
 
     static let panelSize = CGSize(width: width + horizontalInset * 2, height: maxHeight + topInset + bottomInset)
 
-    /// Top and bottom Y coordinates of row `index` inside the results list's `LazyVStack`.
+    /// Top and bottom Y coordinates of row `index` in a list of rows.
     static func rowFrame(at index: Int) -> (top: CGFloat, bottom: CGFloat) {
         let top = listVerticalPadding + CGFloat(index) * (rowHeight + rowSpacing)
         return (top, top + rowHeight)
-    }
-
-    /// Row index under a point in the results list's `LazyVStack` coordinate space, or nil outside its rows.
-    /// The gap below a row counts as that row only with `acceptsGaps`, so a scrub stays pressed while crossing it
-    /// but a release in it runs nothing.
-    static func rowIndex(at point: CGPoint, rowCount: Int, listWidth: CGFloat = width, acceptsGaps: Bool = false) -> Int? {
-        guard rowCount > 0, point.x >= 0, point.x <= listWidth else { return nil }
-        let stride = rowHeight + rowSpacing
-        let relativeY = point.y - listVerticalPadding
-        guard relativeY >= 0 else { return nil }
-        let index = Int(floor(relativeY / stride))
-        guard index >= 0, index < rowCount else { return nil }
-        guard acceptsGaps || relativeY - CGFloat(index) * stride < rowHeight else { return nil }
-        return index
     }
 
     /// The padded `NSPanel` frame that places the card at `cardFrame` in screen coordinates.
@@ -53,12 +39,17 @@ enum PaletteCardLayout {
     static func cardFrame(for windowFrame: CGRect) -> CGRect {
         CGRect(x: windowFrame.minX + horizontalInset,
                y: windowFrame.minY + bottomInset,
-               width: width,
-               height: maxHeight)
+               width: windowFrame.width - horizontalInset * 2,
+               height: windowFrame.height - topInset - bottomInset)
     }
 
-    /// The visible card rectangle in AppKit window coordinates (origin bottom-left).
-    static let cardRectInWindow = CGRect(x: horizontalInset, y: bottomInset, width: width, height: maxHeight)
+    /// The full-size card's rectangle in AppKit window coordinates (origin bottom-left).
+    static let cardRectInWindow = cardRect(inWindowOf: panelSize)
+
+    /// The card's rectangle in AppKit window coordinates (origin bottom-left) in a padded window of `size`.
+    static func cardRect(inWindowOf size: CGSize) -> CGRect {
+        CGRect(x: horizontalInset, y: bottomInset, width: size.width - horizontalInset * 2, height: size.height - topInset - bottomInset)
+    }
 }
 
 /// Which edge of the palette card just struck a screen boundary during a throw.
@@ -105,17 +96,17 @@ struct PaletteDragBounds: Equatable {
     let centerX: Double
     let openEdges: PaletteOpenEdges
 
-    /// Legal origins for the card so it stays inside `visible`.
-    init(visible: CGRect, openEdges: PaletteOpenEdges = []) {
+    /// Legal origins for a card of `card` size so it stays inside `visible`.
+    init(visible: CGRect, openEdges: PaletteOpenEdges = [], card: CGSize = PaletteCardLayout.size) {
         let left = Double(visible.minX)
-        let right = Double(max(visible.minX, visible.maxX - PaletteCardLayout.width))
-        let topLimit = Double(visible.maxY - PaletteCardLayout.maxHeight)
+        let right = Double(max(visible.minX, visible.maxX - card.width))
+        let topLimit = Double(visible.maxY - card.height)
         let bottomLimit = Double(visible.minY)
         minX = left
         maxX = right
         minY = min(bottomLimit, topLimit)
         maxY = topLimit
-        centerX = min(max(Double(visible.midX - PaletteCardLayout.width / 2), left), right)
+        centerX = min(max(Double(visible.midX - card.width / 2), left), right)
         self.openEdges = openEdges
     }
 
@@ -174,13 +165,15 @@ struct PaletteDragBounds: Equatable {
 }
 
 /// Snapshot kept visible while the palette animates out, so the chosen command confirms and departs cleanly instead of
-/// flashing an empty list once the state machine clears its state.
+/// flashing empty arms once the state machine clears its state.
 struct PaletteDepartingSnapshot: Equatable {
     let scope: CommandPaletteStateMachine.Scope
     let query: String
     let results: [RankedPaletteCommand]
     let selection: Int?
     let chosenID: String?
+    /// The whole search as it was, arms and focus included, which the cross draws while it leaves.
+    var machine: CommandPaletteStateMachine?
 }
 
 /// Drives the floating selection sled behind the palette's rows: its leading edge shoots ahead and its trailing edge
@@ -325,6 +318,7 @@ final class PaletteMotion {
     let shake: Spring
     let x: Spring
     let y: Spring
+    let recoilX: Spring
     let recoilY: Spring
     let bankZ: Spring
     let flipSqueeze: Spring
@@ -356,6 +350,8 @@ final class PaletteMotion {
     /// Horizontal lever arm from the card's center to where the user grabbed it (-1 left edge ... +1 right edge).
     @ObservationIgnored private var grabArmX = 0.0
     @ObservationIgnored private var dragBounds: PaletteDragBounds?
+    /// The card's size on the screen it opened on, which a small screen shrinks.
+    @ObservationIgnored private(set) var cardSize = PaletteCardLayout.size
     @ObservationIgnored private var saveOnSettle = false
     @ObservationIgnored private var edgeImpactPending = false
     @ObservationIgnored private var tiltDecayTimer: Int?
@@ -374,6 +370,7 @@ final class PaletteMotion {
         shake = Spring(0, role: .shake, epsilon: 0.05, clock: clock)
         x = Spring(0, role: .snap, epsilon: 0.2, clock: clock)
         y = Spring(0, role: .snap, epsilon: 0.2, clock: clock)
+        recoilX = Spring(0, role: .press, epsilon: 0.02, clock: clock)
         recoilY = Spring(0, role: .press, epsilon: 0.02, clock: clock)
         bankZ = Spring(0, role: .press, epsilon: 0.01, clock: clock)
         flipSqueeze = Spring(0, role: .snap, epsilon: 0.02, clock: clock)
@@ -456,7 +453,7 @@ final class PaletteMotion {
 
         let dir = opensFromBottom ? 1.0 : -1.0
         let dropDistance = isHiding ? (closingForCommand ? 10.0 : 12.0) * dir : 18.0 * dir
-        let offsetX = shake.value * travel
+        let offsetX = (shake.value + rubberBand(recoilX.value, limit: 4.5)) * travel
         let clampedRecoil = rubberBand(recoilY.value, limit: 4.5)
         let offsetY = ((1 - reveal.value) * dropDistance - 4.0 * lift.value + clampedRecoil) * travel
 
@@ -490,9 +487,11 @@ final class PaletteMotion {
         clock.cancel(tiltDecayTimer)
         tiltDecayTimer = nil
         selection.reset()
-        dragBounds = PaletteDragBounds(visible: visible)
+        cardSize = cardFrame.size
+        dragBounds = PaletteDragBounds(visible: visible, card: cardSize)
         lift.jump(0)
         shake.jump(0)
+        recoilX.jump(0)
         recoilY.jump(0)
         bankZ.jump(0)
         flipSqueeze.jump(0)
@@ -535,6 +534,21 @@ final class PaletteMotion {
         shake.kick(190)
     }
 
+    /// A detent as the focus or the selection moves a step.
+    func detent() { Haptic.detent(clock) }
+
+    /// A click as a switch flips in place.
+    func click() { Haptic.pop(clock) }
+
+    /// The focus pushed against the end of an arm: a low thunk, and the cross gives a little the way it was pushed, in
+    /// points, before springing back.
+    func pushBack(x: Double, y: Double) {
+        Haptic.thunk(clock)
+        guard !clock.feel.reduced else { return }
+        recoilX.kick(x * 9)
+        recoilY.kick(y * 9)
+    }
+
     /// Elastic squeeze pulse when switching between Everything and Clipboard while open.
     func flipScope(toClipboard: Bool) {
         Haptic.pop(clock)
@@ -569,7 +583,7 @@ final class PaletteMotion {
 
     func beginDrag(mouse: CGPoint, cardOrigin: CGPoint, visible: CGRect,
                    openEdges: PaletteOpenEdges = [], grabOffsetX: Double = 0) {
-        let bounds = PaletteDragBounds(visible: visible, openEdges: openEdges)
+        let bounds = PaletteDragBounds(visible: visible, openEdges: openEdges, card: cardSize)
         dragBounds = bounds
         saveOnSettle = false
         edgeImpactPending = false
@@ -579,7 +593,7 @@ final class PaletteMotion {
         y.jump(Double(cardOrigin.y))
         dragStartMouse = mouse
         dragStartOrigin = cardOrigin
-        grabArmX = clampValue(grabOffsetX / Double(PaletteCardLayout.width / 2), -1, 1)
+        grabArmX = clampValue(grabOffsetX / Double(cardSize.width / 2), -1, 1)
         isDragging = true
         snappedToCenter = abs(Double(cardOrigin.x) - bounds.centerX) <= PaletteDragBounds.snapEnterRadius
         velocityX.reset(Double(mouse.x))
@@ -589,7 +603,7 @@ final class PaletteMotion {
 
     func drag(mouse: CGPoint, visible: CGRect, openEdges: PaletteOpenEdges = []) {
         guard isDragging else { return }
-        let bounds = PaletteDragBounds(visible: visible, openEdges: openEdges)
+        let bounds = PaletteDragBounds(visible: visible, openEdges: openEdges, card: cardSize)
         dragBounds = bounds
         velocityX.push(Double(mouse.x))
         velocityY.push(Double(mouse.y))
@@ -624,7 +638,7 @@ final class PaletteMotion {
     @discardableResult
     func endDrag(visible: CGRect) -> Bool {
         guard isDragging else { return false }
-        let bounds = PaletteDragBounds(visible: visible)
+        let bounds = PaletteDragBounds(visible: visible, card: cardSize)
         dragBounds = bounds
         isDragging = false
         clock.cancel(tiltDecayTimer)
@@ -711,7 +725,7 @@ final class PaletteMotion {
         edgeImpactPending = false
         clock.cancel(tiltDecayTimer)
         tiltDecayTimer = nil
-        dragBounds = PaletteDragBounds(visible: visible)
+        dragBounds = PaletteDragBounds(visible: visible, card: cardSize)
         lift.to(0)
         Haptic.detent(clock)
         x.role = .snap

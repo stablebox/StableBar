@@ -60,6 +60,9 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
     var answer: PaletteAnswer?
     /// What Return does to it when that isn't its kind's, such as Open for an app that isn't running.
     var verb: String?
+    /// The state of a switch it flips in place, keeping the palette open, such as a quick toggle's; nil for a command
+    /// that runs once the palette is gone.
+    var isOn: Bool?
     /// Whether it's listed before anything is typed.
     enum Listing: Sendable { case always, whenRecent, never }
     /// An app that isn't running is listed before typing only when run lately, so the many installed apps don't crowd
@@ -111,28 +114,36 @@ enum PaletteRanking {
     }
 
     private static func fuzzyRank(_ commands: [PaletteCommand], _ trimmed: String, _ recency: [String: Int]) -> [RankedPaletteCommand] {
-        var ranked: [(RankedPaletteCommand, Int)] = []
+        let query = FuzzyMatcher.Query(trimmed)
+        let best = FuzzyMatcher.bestScore(for: query)
+        // With the title's length, counted once rather than in every comparison of the sort.
+        var ranked: [(RankedPaletteCommand, order: Int, length: Int)] = []
         for (order, command) in commands.enumerated() {
-            let title = FuzzyMatcher.match(trimmed, in: command.title)
+            let title = FuzzyMatcher.mayMatch(query, in: [command.title]) ? FuzzyMatcher.match(trimmed, in: command.title) : nil
             var score = title?.score
-            if !command.path.isEmpty, let path = FuzzyMatcher.match(trimmed, in: command.pathTitle) {
+            // Each other field counts for less than the title, so it's matched only when it could still raise the score.
+            func raises(_ penalty: Int) -> Bool { score.map { best - penalty > $0 } ?? true }
+            // The path is checked in parts, so its joined title is made only for the few that can match.
+            if !command.path.isEmpty, raises(4), FuzzyMatcher.mayMatch(query, in: command.path + [command.title]),
+               let path = FuzzyMatcher.match(trimmed, in: command.pathTitle) {
                 score = max(score ?? .min, path.score - 4)
             }
-            for keyword in command.keywords {
+            for keyword in command.keywords where raises(8) && FuzzyMatcher.mayMatch(query, in: [keyword]) {
                 if let match = FuzzyMatcher.match(trimmed, in: keyword) { score = max(score ?? .min, match.score - 8) }
             }
-            if let subtitle = command.subtitle, let match = FuzzyMatcher.match(trimmed, in: subtitle) {
+            if let subtitle = command.subtitle, raises(14), FuzzyMatcher.mayMatch(query, in: [subtitle]),
+               let match = FuzzyMatcher.match(trimmed, in: subtitle) {
                 score = max(score ?? .min, match.score - 14)
             }
             guard var total = score else { continue }
             if let recent = recency[command.id] { total += max(0, 24 - 3 * recent) }
             if !command.isEnabled { total -= 40 }
-            ranked.append((RankedPaletteCommand(command: command, score: total, titleMatches: title?.indices ?? []), order))
+            ranked.append((RankedPaletteCommand(command: command, score: total, titleMatches: title?.indices ?? []), order, command.title.count))
         }
         ranked.sort { lhs, rhs in
             if lhs.0.score != rhs.0.score { return lhs.0.score > rhs.0.score }
-            if lhs.0.command.title.count != rhs.0.command.title.count { return lhs.0.command.title.count < rhs.0.command.title.count }
-            return lhs.1 < rhs.1
+            if lhs.length != rhs.length { return lhs.length < rhs.length }
+            return lhs.order < rhs.order
         }
         return ranked.map(\.0)
     }
@@ -142,11 +153,15 @@ enum PaletteRanking {
     static func filter(_ commands: [PaletteCommand], query: String, limit: Int) -> [RankedPaletteCommand] {
         let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        let ascii = words.map(isPrintableASCII)
+        func contains(_ text: String, _ index: Int) -> Bool {
+            if ascii[index], let found = asciiContains(text, words[index]) { return found }
+            // NSString searches a long text, such as a whole copy, many times faster than String does.
+            return (text as NSString).range(of: words[index], options: options).location != NSNotFound
+        }
         return commands.lazy.filter { command in
-            words.allSatisfy { word in
-                // NSString searches a long text, such as a whole copy, many times faster than String does.
-                command.title.range(of: word, options: options) != nil
-                    || command.keywords.contains { ($0 as NSString).range(of: word, options: options).location != NSNotFound }
+            words.indices.allSatisfy { index in
+                contains(command.title, index) || command.keywords.contains { contains($0, index) }
             }
         }
         .prefix(limit)
@@ -157,6 +172,23 @@ enum PaletteRanking {
                 return Array(start..<(start + command.title[range].count))
             }
             return RankedPaletteCommand(command: command, score: 0, titleMatches: matches)
+        }
+    }
+
+    /// Whether `word` is printable ASCII, which `asciiContains` can look for.
+    private static func isPrintableASCII(_ word: String) -> Bool {
+        !word.isEmpty && word.utf8.allSatisfy { $0 >= 0x20 && $0 < 0x7F }
+    }
+
+    /// Whether ASCII `text` holds printable ASCII `word` in any case, which is what a search ignoring case and accents
+    /// finds there, with C's search; nil for other text, which NSString searches instead.
+    static func asciiContains(_ text: String, _ word: String) -> Bool? {
+        guard text.canBeConverted(to: .ascii) else { return nil }
+        let length = text.utf8.count
+        return text.withCString { pointer -> Bool? in
+            // C stops at a NUL, which would hide the rest of the text.
+            guard memchr(pointer, 0, length) == nil else { return nil }
+            return word.withCString { strcasestr(pointer, $0) != nil }
         }
     }
 }
