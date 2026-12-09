@@ -3,17 +3,18 @@ import Observation
 import SwiftUI
 
 /// Draws the dragged workspace icon above every window. AppKit draws a dragging session's image itself and only slides
-/// it in fixed curves, so the session's image is blank and this window carries the icon instead: lifted, stretched,
-/// and settling with springs that pick up from wherever an interrupted one left off.
+/// it in fixed curves, so the session's image is blank and these windows carry the icon instead: lifted, stretched,
+/// and settling with springs that pick up from wherever an interrupted one left off. One window per display: with
+/// separate Spaces, macOS clips a single window spanning displays to one of them.
 @MainActor
 final class WorkspaceDragLift {
     @MainActor @Observable
     final class Model {
         var image: NSImage?
         var size = CGSize.zero
-        /// The icon's center, in the window's top-left coordinates.
+        /// The icon's center, in AppKit screen coordinates.
         var center = CGPoint.zero
-        /// How far the icon trails `center`, springing back to zero after it tears free.
+        /// How far the icon trails `center`, in top-left view coordinates, springing back to zero after it tears free.
         var lag = CGSize.zero
         var scale = 1.0
         var lifted = false
@@ -23,34 +24,40 @@ final class WorkspaceDragLift {
     let model = Model()
     /// An app's icon fills its slot, stretched as the bar draws it; a snapshot of the bar keeps its proportions.
     var fillsSlot = true
-    private var window: NSPanel?
+    private(set) var windows: [PassiveBarPanel] = []
+    private let screens: () -> [CGRect]
+    private let orderFront: Bool
     /// Counts lifts, so a fade or glide that finishes after the next lift began leaves that one alone.
     private var generation = 0
     /// Counts glides, so one that a later glide took over doesn't report coming to rest.
     private var glides = 0
 
+    init(screens: @escaping () -> [CGRect] = { NSScreen.screens.map(\.frame) }, orderFront: Bool = true) {
+        self.screens = screens
+        self.orderFront = orderFront
+    }
+
     /// Shows `image` over `home`, at the level above `level`, then lifts it to `scale`.
     func lift(_ image: NSImage, home: CGRect, scale: Double, level: NSWindow.Level, spring: WorkspaceDragMotion.Spring,
               reduceMotion: Bool) {
         generation += 1
-        let window = window ?? makeWindow()
-        self.window = window
-        window.level = NSWindow.Level(rawValue: level.rawValue + 1)
-        let screens = NSScreen.screens.reduce(CGRect.null) { $0.union($1.frame) }
-        if window.frame != screens { window.setFrame(screens.isNull ? home.insetBy(dx: -200, dy: -200) : screens, display: false) }
+        syncWindows(frames: screenFrames(home: home), level: NSWindow.Level(rawValue: level.rawValue + 1))
         var still = Transaction()
         still.disablesAnimations = true
         withTransaction(still) {
             model.image = image
             model.size = home.size
-            model.center = local(CGPoint(x: home.midX, y: home.midY))
+            model.center = CGPoint(x: home.midX, y: home.midY)
             model.lag = .zero
             model.scale = 1
             model.lifted = false
             model.opacity = 1
         }
-        window.orderFrontRegardless()
-        window.displayIfNeeded()
+        for window in windows {
+            window.contentView?.layoutSubtreeIfNeeded()
+            if orderFront { window.orderFrontRegardless() }
+            window.displayIfNeeded()
+        }
         // With Reduce Motion, the lifted icon fades in at its size instead of growing.
         if reduceMotion {
             withTransaction(still) {
@@ -79,7 +86,7 @@ final class WorkspaceDragLift {
         var still = Transaction()
         still.disablesAnimations = true
         withTransaction(still) {
-            model.center = local(center)
+            model.center = center
             if let lag { model.lag = CGSize(width: lag.dx, height: -lag.dy) }
         }
         guard lag != nil else { return }
@@ -99,7 +106,7 @@ final class WorkspaceDragLift {
         glides += 1
         let glide = glides
         withAnimation(.spring(spring), completionCriteria: .logicallyComplete) {
-            model.center = local(CGPoint(x: frame.midX, y: frame.midY))
+            model.center = CGPoint(x: frame.midX, y: frame.midY)
             model.size = size
             model.lag = .zero
             model.scale = 1
@@ -118,30 +125,57 @@ final class WorkspaceDragLift {
         }
     }
 
-    /// Takes the window away a turn later, once the bar has drawn its own icon in the same place.
+    /// Takes the windows away a turn later, once the bar has drawn its own icon in the same place.
     func hide() {
         let generation = generation
         DispatchQueue.main.async { [weak self] in
             guard let self, self.generation == generation else { return }
-            self.window?.orderOut(nil)
+            self.dismissWindows()
             self.model.image = nil
         }
     }
 
     func close() {
         generation += 1
-        window?.orderOut(nil)
-        window = nil
+        dismissWindows()
         model.image = nil
     }
 
-    private func local(_ point: CGPoint) -> CGPoint {
-        guard let frame = window?.frame else { return point }
-        return CGPoint(x: point.x - frame.minX, y: frame.maxY - point.y)
+    private func screenFrames(home: CGRect) -> [CGRect] {
+        let frames = screens().filter { !$0.isEmpty }
+        return frames.isEmpty ? [home.insetBy(dx: -200, dy: -200)] : frames
     }
 
-    private func makeWindow() -> NSPanel {
-        let window = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+    private func syncWindows(frames: [CGRect], level: NSWindow.Level) {
+        while windows.count > frames.count {
+            let extra = windows.removeLast()
+            extra.orderOut(nil)
+            extra.close()
+        }
+        for (index, frame) in frames.enumerated() {
+            if index < windows.count {
+                let window = windows[index]
+                window.level = level
+                if window.frame != frame {
+                    window.setFrame(frame, display: false)
+                    (window.contentView as? NSHostingView<WorkspaceDragLiftView>)?.rootView = WorkspaceDragLiftView(model: model, screen: window.frame)
+                }
+            } else {
+                windows.append(makeWindow(frame: frame, level: level))
+            }
+        }
+    }
+
+    private func dismissWindows() {
+        for window in windows {
+            window.orderOut(nil)
+            window.close()
+        }
+        windows.removeAll()
+    }
+
+    private func makeWindow(frame: CGRect, level: NSWindow.Level) -> PassiveBarPanel {
+        let window = PassiveBarPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = false
@@ -149,9 +183,10 @@ final class WorkspaceDragLift {
         window.hidesOnDeactivate = false
         window.isReleasedWhenClosed = false
         window.animationBehavior = .none
+        window.level = level
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
         window.setAccessibilityElement(false)
-        let host = NSHostingView(rootView: WorkspaceDragLiftView(model: model))
+        let host = NSHostingView(rootView: WorkspaceDragLiftView(model: model, screen: window.frame))
         host.sizingOptions = []
         host.setAccessibilityElement(false)
         window.contentView = host
@@ -161,10 +196,13 @@ final class WorkspaceDragLift {
 
 private struct WorkspaceDragLiftView: View {
     let model: WorkspaceDragLift.Model
+    /// This panel's frame in AppKit screen coordinates.
+    let screen: CGRect
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             if let image = model.image {
+                let center = CGPoint(x: model.center.x - screen.minX, y: screen.maxY - model.center.y)
                 // Sized rather than scaled, so an app's icon is drawn sharp at every size it passes through.
                 Image(nsImage: image)
                     .resizable()
@@ -173,7 +211,7 @@ private struct WorkspaceDragLiftView: View {
                     .shadow(color: .black.opacity(model.lifted ? 0.35 : 0), radius: model.lifted ? 5 : 0, y: model.lifted ? 3 : 0)
                     .opacity(model.opacity)
                     .offset(model.lag)
-                    .position(model.center)
+                    .position(center)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -381,7 +381,10 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
     #expect(model.squash.value == 0)
     #expect(model.release(track: bar, from: .value(0.8), flick: true) == .value(1))
     #expect(model.fill.value == 288 && model.bump.value == 0)
-    #expect(!clock.isRunning)
+    #expect(!model.fill.isMoving && !model.bump.isMoving && !model.squash.isMoving)
+    #expect(model.press.isMoving, "Press feedback still fades out under Reduce Motion")
+    clock.advance(1)
+    #expect(model.press.value == 0 && !clock.isRunning)
 }
 
 @Test @MainActor func aCancelledDragPastTheEndSpringsBackToRest() {
@@ -465,4 +468,21 @@ private let minutes = FilledSliderTrack(width: 288, height: 40, minimum: 15, max
     clock.advance(2)
     #expect(model.fill.value == 164)
     #expect(!clock.isRunning)
+}
+
+@Test @MainActor func aFilledSliderPressesWhileDraggedAndSettlesBack() {
+    let clock = SpringClock(manual: true)
+    let model = FilledSliderModel(clock: clock)
+    model.place(164)
+    model.drag(x: 144, target: 164, transition: false)
+    clock.advance(0.2)
+    #expect(model.press.value > 0.8)
+    _ = model.release(track: bar, from: .value(0.5), flick: false)
+    clock.advance(2)
+    #expect(model.press.value == 0 && !clock.isRunning)
+    model.drag(x: 144, target: 164, transition: false)
+    clock.advance(0.1)
+    model.cancel()
+    clock.advance(2)
+    #expect(model.press.value == 0 && !clock.isRunning)
 }

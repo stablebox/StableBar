@@ -179,7 +179,7 @@ final class WidgetPopup {
     func toggle(_ popup: PopupConfiguration, widget: WidgetConfiguration, defaults: WidgetStyle,
                 store: BarStore, anchor: NSView) {
         guard store.barEditing.allowsWidgetActions, !toggleIfOpen(widget.id, anchor: anchor) else { return }
-        open(popup, widget: widget, defaults: defaults, store: store, anchor: anchor, onHover: false)
+        open(popup, widget: widget, defaults: defaults, store: store, anchor: anchor, onHover: false, userInitiated: true)
     }
 
     /// Handles a click on the widget whose popup is open under `anchor`: one opened on hover stays open, one opened by a
@@ -438,7 +438,7 @@ final class WidgetPopup {
     }
 
     func open(_ popup: PopupConfiguration, widget: WidgetConfiguration, defaults: WidgetStyle,
-              store: BarStore, anchor: NSView, onHover: Bool) {
+              store: BarStore, anchor: NSView, onHover: Bool, userInitiated: Bool = false) {
         if pinnedPopups[widget.id] != nil {
             if !onHover { closePinned(widget.id) }
             return
@@ -558,7 +558,7 @@ final class WidgetPopup {
         if let from {
             morph(from, into: panel, inset: shadowInset, shadow: shadow, style: style, glass: bar.glass, onHover: onHover)
         } else {
-            reveal(panel, shadow: shadow, onHover: onHover, with: animation)
+            reveal(panel, shadow: shadow, onHover: onHover, with: animation, pop: userInitiated && !pinsAgain && parentPopup == nil)
         }
         attachToParentPopup()
         if pinsAgain { pin() }
@@ -663,11 +663,12 @@ final class WidgetPopup {
     }
 
     /// Presents `panel` and its shadow's window, fading them in with the popup's transition.
-    private func reveal(_ panel: PopupPanel, shadow: NSPanel?, onHover: Bool, with animation: WidgetAnimation) {
+    private func reveal(_ panel: PopupPanel, shadow: NSPanel?, onHover: Bool, with animation: WidgetAnimation, pop: Bool = false) {
         let windows = [panel, shadow].compactMap { $0 }
         panel.alphaValue = 0
         present(panel, onHover)
         if panel.isVisible { shadow?.order(.below, relativeTo: panel.windowNumber) }
+        if pop { Haptic.pop(springClock) }
         if animation.duration > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             CATransaction.begin()
             CATransaction.setCompletionBlock { [weak self] in

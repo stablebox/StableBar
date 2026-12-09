@@ -43,9 +43,37 @@ final class DropZone {
     @ObservationIgnored private var opensAtEdgeTab = false
     @ObservationIgnored private var graceTimer: Task<Void, Never>?
     @ObservationIgnored private var outsideClicks: [Any] = []
+    @ObservationIgnored private let sensor = DragSensor()
+    @ObservationIgnored private let bulge = DropZoneBulge()
+    @ObservationIgnored private var bulgePanel: DropZoneBulgePanel?
+    /// The bar's edge the bulge hangs from, once it shows.
+    @ObservationIgnored private var bulgeEdge: CGRect?
+    /// The look the bulge is drawn in, which a script can change during a drag.
+    @ObservationIgnored private var bulgeLook: DropZoneLook?
+    /// The bar a drag from another app is nearing.
+    @ObservationIgnored private var approach: Approach?
+
+    private struct Approach {
+        /// The bar's visible rect on screen.
+        var edge: CGRect
+        var upward: Bool
+        var kind: ScreenKind
+        var level: NSWindow.Level
+        var behavior: NSWindow.CollectionBehavior
+        /// The scheme macOS last gave the display's menu bar.
+        var menuBar: ColorScheme?
+        var x: CGFloat
+        var distance: Double
+    }
 
     init() {
         watchShelfStore()
+        sensor.onReading = { [weak self] in self?.sensed($0) }
+        bulge.onHidden = { [weak self] in
+            self?.bulgePanel?.orderOut(nil)
+            self?.bulgeEdge = nil
+            self?.bulgeLook = nil
+        }
     }
 
     func configure(_ configuration: DropZoneConfiguration) {
@@ -55,6 +83,7 @@ final class DropZone {
         perform(machine.handle(.shelfWidgetChanged(hasShelfWidgetOnScreen(edgeTabScreen))))
         perform(machine.handle(.shelfItemsChanged(!DropShelfStore.shared.items.isEmpty)))
         if machine.edgeTabOut { showEdgeTab() }
+        if configuration.enabled, NSApp != nil { sensor.start() } else { sensor.stop() }
     }
 
     /// Registers the Shelf pill's view so CLI (`--shelf --open`) and palette open directly under the pill.
@@ -69,6 +98,26 @@ final class DropZone {
     }
 
     func clearShelf() { DropShelfStore.shared.clear() }
+
+    /// Shows a scene's drag and tab without a panel: the scene draws the views. The machine handles the drag's events, and
+    /// its effects, which would open panels and run targets, are dropped.
+    func showSample(_ sample: SceneFile.DropZone, configuration: DropZoneConfiguration, tabTopInset: CGFloat) {
+        self.configuration = configuration
+        payload = switch sample.payload {
+        case .files: DropPayload(files: [URL(filePath: "/Users/Shared/Quarterly report.pdf")])
+        case .image: DropPayload(files: [URL(filePath: "/Users/Shared/Photo.png")])
+        case .text: DropPayload(text: "Meet at the café at 6")
+        case .link: DropPayload(links: [URL(string: "https://github.com/stablebar/stablebar")!])
+        }
+        edgeTabStyle = sample.tab
+        edgeTabTopInset = tabTopInset
+        _ = machine.handle(.configure(overlay: true))
+        _ = machine.handle(.shelfItemsChanged(!DropShelfStore.shared.items.isEmpty))
+        guard let id = sample.hover ?? sample.processing else { return }
+        _ = machine.handle(.dragEntered)
+        _ = machine.handle(.dragMoved(.target(id)))
+        if sample.processing != nil { _ = machine.handle(.dropped(.target(id))) }
+    }
 
     func toggleShelf(anchor: NSView?) {
         if let anchor { shelfAnchor = anchor }
@@ -118,6 +167,59 @@ final class DropZone {
         return (bar?.isVisible == true ? bar?.screen : nil)
             ?? NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) })
             ?? NSScreen.main
+    }
+
+    // MARK: Approach
+
+    /// How far `pointer` is from a bar whose visible rect on screen is `barFrame`, toward the screen's middle, or nil
+    /// beside the bar's ends.
+    nonisolated static func approachDistance(pointer: CGPoint, barFrame: CGRect, atBottom: Bool) -> Double? {
+        guard pointer.x >= barFrame.minX, pointer.x <= barFrame.maxX else { return nil }
+        return atBottom ? pointer.y - barFrame.maxY : barFrame.minY - pointer.y
+    }
+
+    private func sensed(_ reading: DragSensor.Reading?) {
+        guard let reading, reading.takeable, let approach = approach(to: reading.location) else {
+            approach = nil
+            return send(.dragWentAway)
+        }
+        self.approach = approach
+        send(.dragApproached(distance: approach.distance))
+    }
+
+    /// Hands `event` to the machine, writing it back only when it changed: the sensor reports a still drag on every tick,
+    /// and an in-place mutation would redraw the views that read the machine each time.
+    func send(_ event: DropZoneStateMachine.Event) {
+        var next = machine
+        let effects = next.handle(event)
+        if next != machine { machine = next }
+        perform(effects)
+    }
+
+    /// The bar on the screen under `point`, if `point` is along it.
+    private func approach(to point: CGPoint) -> Approach? {
+        guard let store, let configuration = store.configuration,
+              let screen = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) }) else { return nil }
+        let display = BarDisplay(screen: screen)
+        guard let bar = store.barPanel(display.id), bar.isVisible else { return nil }
+        // The bar's window can be taller than the bar it draws, by its margins.
+        let visible = configuration.barGeometry(for: display).visibleRect(width: bar.frame.width)
+        let edge = CGRect(x: bar.frame.minX + visible.minX, y: bar.frame.maxY - visible.maxY, width: visible.width, height: visible.height)
+        let upward = edge.midY < screen.frame.midY
+        guard let distance = Self.approachDistance(pointer: point, barFrame: edge, atBottom: upward) else { return nil }
+        return Approach(edge: edge, upward: upward, kind: ScreenKind(display), level: bar.level, behavior: bar.collectionBehavior,
+                        menuBar: MenuBarAppearance.shared.schemes[display.id], x: point.x, distance: distance)
+    }
+
+    private func showBulge(_ proximity: Double) {
+        guard let approach, let store, let look = DropZoneLook.resolve(store: store, kind: approach.kind, menuBar: approach.menuBar) else { return }
+        if !bulge.isShowing || bulgeEdge != approach.edge || bulgeLook != look {
+            let panel = bulgePanel ?? DropZoneBulgePanel()
+            bulgePanel = panel
+            (bulgeEdge, bulgeLook) = (approach.edge, look)
+            panel.show(bulge, look: look, edge: approach.edge, upward: approach.upward, level: approach.level, behavior: approach.behavior)
+        }
+        bulge.approach(proximity: proximity, x: DropZoneBulge.centre(for: approach.x, along: approach.edge))
     }
 
     // MARK: Drags
@@ -250,6 +352,8 @@ final class DropZone {
             case .hideOverlay:
                 if let overlay { overlayMotion.hide(overlay, travel: overlayAtBottom ? -8 : 8, duration: 0.16) }
             case .highlight: break
+            case let .bulge(proximity): showBulge(proximity)
+            case .flattenBulge: bulge.flatten()
             case let .startGraceTimer(seconds, timer):
                 graceTimer?.cancel()
                 graceTimer = Task { [weak self] in
@@ -577,7 +681,7 @@ final class DropZoneOverlayView: NSView {
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { DropZone.shared.drop(sender, slot: slot(sender)) }
 }
 
-private struct DropZoneOverlayContent: View {
+struct DropZoneOverlayContent: View {
     private var zone: DropZone { .shared }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -670,7 +774,7 @@ final class DropShelfPanel: NSPanel {
 }
 
 /// The shelf's items, to drag out, copy or remove, and a drop area for more.
-private struct DropShelfView: View {
+struct DropShelfView: View {
     private var shelf: DropShelfStore { .shared }
     private var zone: DropZone { .shared }
     @State private var targeted = false
@@ -909,7 +1013,7 @@ private final class DropShelfEdgeTabView: NSView {
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { DropZone.shared.dropOnEdgeTab(sender) }
 }
 
-private struct DropShelfEdgeTabContent: View {
+struct DropShelfEdgeTabContent: View {
     private var shelf: DropShelfStore { .shared }
     private var zone: DropZone { .shared }
     @State private var hovered = false

@@ -432,3 +432,169 @@ private func segmentModel(_ clock: SpringClock, selected: Int = 0) -> PhysicalSe
     #expect(abs(row.sizeThatFits(in: proposal).height - native.sizeThatFits(in: proposal).height) < 0.5)
     #expect(row.sizeThatFits(in: proposal).width < 200, "It doesn't take the whole width offered")
 }
+
+@MainActor @Test func hoverLensJumpsInPlaceFirstThenGlidesAndStretchesBetweenRows() {
+    let clock = SpringClock(manual: true)
+    let lens = HoverLensModel(clock: clock)
+    let row0 = CGRect(x: 0, y: 0, width: 240, height: 32)
+    let row2 = CGRect(x: 0, y: 64, width: 240, height: 32)
+    let id0 = UUID(), id2 = UUID()
+
+    lens.hover(row0, row: id0)
+    #expect(lens.frame == row0, "Appears in place when entering from hidden")
+    clock.advance(0.3)
+    #expect(lens.opacity.value > 0.9)
+
+    lens.hover(row2, row: id2)
+    lens.leave(row: id0)
+    #expect(lens.opacity.target == 1, "Leaving an earlier row doesn't hide the newly hovered one")
+    clock.advance(0.05)
+    #expect(lens.frame.minY > 0 && lens.frame.minY < 64)
+    #expect(lens.scale.y > 1 && lens.scale.x < 1, "Stretches vertically while gliding")
+
+    clock.advance(3)
+    #expect(lens.frame == row2 && lens.scale.y == 1 && !clock.isRunning)
+
+    lens.hover(row0, row: id0, enabled: false)
+    #expect(lens.opacity.target == 0, "Hovering a disabled row clears the lens")
+    clock.advance(1)
+    #expect(lens.opacity.value == 0 && !clock.isRunning)
+
+    lens.hover(row2, row: id2)
+    clock.advance(0.3)
+    lens.leave(row: id2)
+    clock.advance(1)
+    #expect(lens.opacity.value == 0 && !clock.isRunning)
+
+    clock.reduceMotion = true
+    lens.hover(row0, row: id0)
+    clock.advance(0.3)
+    lens.hover(row2, row: id2)
+    #expect(lens.frame == row2 && lens.scale.y == 1, "Reduced motion jumps without stretching")
+}
+
+@Test func drawnCheckmarkDrawsOnSmoothAndFadesWholeUnderReduceMotion() {
+    let smooth = DrawnCheckmarkLook.look(value: 0.4, feel: .of(.smooth, reduceMotion: false))
+    #expect(smooth.trim == 0.4 && smooth.opacity == 1)
+    #expect(DrawnCheckmarkLook.look(value: 0, feel: .of(.smooth, reduceMotion: false)).opacity == 0)
+    for reduced in [SpringFeel.of(.smooth, reduceMotion: true), .of(.none, reduceMotion: false)] {
+        let look = DrawnCheckmarkLook.look(value: 0.4, feel: reduced)
+        #expect(look.trim == 1 && look.opacity == 0.4)
+    }
+}
+
+@MainActor @Test func physicalSwitchTogglesOnClickDragsAndSquashesAtEnds() {
+    let clock = SpringClock(manual: true)
+    let model = PhysicalSwitchModel(isOn: false, clock: clock)
+    model.begin(10)
+    clock.advance(0.2)
+    #expect(model.press.value > 0.8)
+    #expect(model.end(current: false) == true)
+    #expect(clock.played == [.alignment])
+    clock.advance(3)
+    #expect(model.pos.value == 1 && model.press.value == 0 && !clock.isRunning)
+
+    // Drag back past halfway flips it off.
+    model.begin(26)
+    model.move(10, travel: 14)
+    clock.advance(0.05)
+    #expect(model.end(current: true) == false)
+    clock.advance(3)
+    #expect(model.pos.value == 0 && !clock.isRunning)
+
+    // Cancelled drag returns to the starting state.
+    model.begin(6)
+    model.move(22, travel: 14)
+    model.cancel(current: false)
+    clock.advance(3)
+    #expect(model.pos.value == 0)
+
+    // Releasing a click outside without dragging cancels without toggling.
+    model.begin(6)
+    #expect(model.end(current: false, inside: false) == false)
+    clock.advance(3)
+    #expect(model.pos.value == 0 && !clock.isRunning)
+
+    // Under Reduce Motion, the thumb jumps while the track fill fades.
+    clock.reduceMotion = true
+    model.begin(6)
+    #expect(model.end(current: false, inside: true) == true)
+    #expect(model.pos.value == 1, "Thumb jumps under Reduce Motion")
+    #expect(model.fill.value < 1 && clock.isRunning, "Track fill still fades")
+    clock.advance(1)
+    #expect(model.fill.value == 1 && !clock.isRunning)
+
+    // Look widens on press and squashes on overshoot under smooth motion, and stays rigid under Reduce Motion.
+    let smooth = SpringFeel.of(.smooth, reduceMotion: false)
+    let resting = PhysicalSwitchModel.look(pos: 0, velocity: 0, press: 0, width: 34, height: 20, feel: smooth)
+    let pressed = PhysicalSwitchModel.look(pos: 0, velocity: 0, press: 1, width: 34, height: 20, feel: smooth)
+    let squashed = PhysicalSwitchModel.look(pos: 1.2, velocity: 0, press: 0, width: 34, height: 20, feel: smooth)
+    #expect(pressed.thumbWidth > resting.thumbWidth)
+    #expect(squashed.thumbWidth < resting.thumbWidth)
+
+    let reduced = SpringFeel.of(.smooth, reduceMotion: true)
+    let reducedPressed = PhysicalSwitchModel.look(pos: 0, velocity: 10, press: 1, width: 34, height: 20, feel: reduced)
+    #expect(reducedPressed.thumbWidth == resting.thumbWidth)
+}
+
+@MainActor @Test func placingASegmentFromUnselectedJumpsInPlaceWithAConsistentTick() {
+    let clock = SpringClock(manual: true)
+    let model = segmentModel(clock, selected: 0)
+    model.place(0, haptic: true)
+    #expect(model.pill == segments.frames[0] && clock.played == [.alignment] && !clock.isRunning)
+    model.place(2, haptic: true)
+    #expect(model.pill == segments.frames[2] && clock.played == [.alignment, .alignment] && !clock.isRunning)
+}
+
+@Test func smoothAndSpringPopupLayerAnimationsHaveNoBounce() throws {
+    for curve in [WidgetAnimation.Curve.smooth, .spring] {
+        let spring = try #require(WidgetAnimation(curve: curve, duration: 0.25).layerAnimation(keyPath: "transform") as? CASpringAnimation)
+        let critical = 2 * sqrt(spring.stiffness * spring.mass)
+        #expect(spring.damping >= critical - 1e-4, "\(curve) should be critically damped")
+    }
+    for curve in [WidgetAnimation.Curve.snappy, .bouncy] {
+        let spring = try #require(WidgetAnimation(curve: curve, duration: 0.35).layerAnimation(keyPath: "transform") as? CASpringAnimation)
+        let critical = 2 * sqrt(spring.stiffness * spring.mass)
+        #expect(spring.damping < critical, "\(curve) should overshoot")
+    }
+}
+
+@Test func audioDeviceSymbolsAvoidFalseSubstringMatches() {
+    #expect(SoundDetails.deviceSymbol(named: "Elgato Wave:3", input: false) == "hifispeaker.fill")
+    #expect(SoundDetails.deviceSymbol(named: "Plugable USB Audio", input: false) == "hifispeaker.fill")
+    #expect(SoundDetails.deviceSymbol(named: "Yamaha Studio Monitors", input: false) == "hifispeaker.fill")
+    #expect(SoundDetails.deviceSymbol(named: "LG HDR 4K", input: false) == "display")
+    #expect(SoundDetails.deviceSymbol(named: "Studio Display", input: false) == "display")
+    #expect(SoundDetails.deviceSymbol(named: "MacBook Pro Speakers", input: false) == "laptopcomputer")
+    #expect(SoundDetails.deviceSymbol(named: "AirPods Pro", input: false) == "airpodspro")
+    #expect(SoundDetails.deviceSymbol(named: "MacBook Pro Microphone", input: true) == "mic.fill")
+}
+
+@Test func playPauseShapeBuildsPathsAcrossItsMorph() {
+    let rect = CGRect(x: 0, y: 0, width: 18, height: 18)
+    for morph in [-0.1, 0.0, 0.5, 1.0, 1.1] {
+        #expect(!PlayPauseShape(morph: morph).path(in: rect).isEmpty)
+    }
+}
+
+@MainActor @Test func nowPlayingArtworkCacheLoadsEachPathOnce() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "stablebar-artwork-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let first = dir.appending(path: "a.png")
+    let second = dir.appending(path: "b.png")
+    let png = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2, bitsPerSample: 8,
+                                            samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)?
+        .representation(using: .png, properties: [:]))
+    try png.write(to: first)
+    try png.write(to: second)
+
+    let loaded = try #require(NowPlayingArtworkCache.image(at: first.path))
+    try FileManager.default.removeItem(at: first)
+    #expect(NowPlayingArtworkCache.image(at: first.path) === loaded, "Same path reuses the cached image without re-reading disk")
+    let next = try #require(NowPlayingArtworkCache.image(at: second.path))
+    #expect(next !== loaded)
+    #expect(NowPlayingArtworkCache.image(at: nil) == nil)
+}

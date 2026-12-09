@@ -52,6 +52,10 @@ struct DropZoneStateMachine: StateMachine, Equatable {
         case pressedOutside(CGPoint)
         case releasedOutside(CGPoint)
         case mask(Bool)
+        /// A drag from another app is `distance` points from the bar's edge, before it reaches the bar.
+        case dragApproached(distance: Double)
+        /// The drag ended, or left the bar's reach or its ends.
+        case dragWentAway
     }
 
     enum Effect: Equatable {
@@ -66,16 +70,22 @@ struct DropZoneStateMachine: StateMachine, Equatable {
         case hideShelf
         case showEdgeTab
         case hideEdgeTab
+        /// Swells the bar toward an approaching drag, from 0 at the edge of its reach to 1 at the bar.
+        case bulge(Double)
+        case flattenBulge
     }
 
     /// How long a drag can be away from the bar and the overlay, crossing between them, before the zone disarms.
     static let grace = 0.35
+    /// How far from the bar's edge, in points, a drag starts swelling the bar.
+    static let approachReach = 150.0
 
     private(set) var mode = Mode.idle
     private(set) var showsOverlay = false
     private(set) var hasShelfItems = false
     private(set) var hasShelfWidget = false
     private(set) var edgeTabOut = false
+    private(set) var bulging = false
     private var overlayOut = false
     private var timers = 0
     /// The drop still running when the zone was masked, which unmasking waits for, so its end can't finish a later one.
@@ -96,6 +106,11 @@ struct DropZoneStateMachine: StateMachine, Equatable {
     mutating func handle(_ event: Event) -> [Effect] {
         var effects = transition(event)
         syncEdgeTab(&effects)
+        // Only an idle zone swells: once the drag arms it, or it's off, masked or showing the shelf, the bulge goes.
+        if bulging, !(showsOverlay && mode == .idle) {
+            bulging = false
+            effects.insert(.flattenBulge, at: 0)
+        }
         return effects
     }
 
@@ -225,7 +240,19 @@ struct DropZoneStateMachine: StateMachine, Equatable {
             mode = runningWhileMasked.map(Mode.processing) ?? .idle
             runningWhileMasked = nil
             return []
+        case let .dragApproached(distance):
+            guard showsOverlay, mode == .idle, distance > 0, distance < Self.approachReach else { return flattenBulge() }
+            bulging = true
+            return [.bulge(1 - distance / Self.approachReach)]
+        case .dragWentAway:
+            return flattenBulge()
         }
+    }
+
+    private mutating func flattenBulge() -> [Effect] {
+        guard bulging else { return [] }
+        bulging = false
+        return [.flattenBulge]
     }
 
     private mutating func syncEdgeTab(_ effects: inout [Effect]) {

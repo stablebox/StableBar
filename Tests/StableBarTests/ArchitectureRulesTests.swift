@@ -101,7 +101,7 @@ private let stateMachineReaches: [(pattern: String, name: String)] = [
 ]
 
 /// `text` without its comments and the literal parts of its strings, which name things without reaching them. What a
-/// string interpolates runs, so it stays, a raw string's `\#(` included.
+/// string interpolates runs, so it stays, a raw string's `\#(` included. Line breaks stay, so lines match the file's.
 private func code(_ text: String) -> String {
     let characters = Array(text)
     var code = ""
@@ -121,7 +121,9 @@ private func code(_ text: String) -> String {
                 strings.removeLast()
                 index += close.count
             } else {
-                index += string.hashes == 0 && characters[index] == "\\" ? 2 : 1
+                let skipped = string.hashes == 0 && characters[index] == "\\" ? 2 : 1
+                code.append(contentsOf: characters[index..<min(index + skipped, characters.count)].filter { $0 == "\n" })
+                index += skipped
             }
             continue
         }
@@ -132,7 +134,9 @@ private func code(_ text: String) -> String {
         // A space keeps `struct/* … */Hold` two words.
         if at("/*") {
             var depth = 0
+            var lineBreaks = 0
             repeat {
+                if characters[index] == "\n" { lineBreaks += 1 }
                 if at("/*") {
                     depth += 1
                     index += 2
@@ -143,7 +147,7 @@ private func code(_ text: String) -> String {
                     index += 1
                 }
             } while depth > 0 && index < characters.count
-            code.append(" ")
+            code.append(lineBreaks > 0 ? String(repeating: "\n", count: lineBreaks) : " ")
             continue
         }
         let hashes = characters[index...].prefix { $0 == "#" }.count
@@ -289,4 +293,253 @@ private func stateMachinePart(named names: Set<String>) throws -> Regex<AnyRegex
     #expect(try stateMachineViolations(code("let defaults = UserDefaults.standard")) == ["the system"])
     #expect(try stateMachineViolations(code("let host = ProcessInfo.processInfo.hostName")) == ["the system"])
     #expect(try stateMachineViolations(code("let text = \"\"\"\n    a Task\n    \"\"\"")).isEmpty)
+}
+
+
+// Performance rules: patterns behind past regressions in what the bar costs at rest. The counts per file are today's
+// code and may only go down, as above.
+
+/// Every Swift file's code, read once for all the performance checks below.
+private let sourceCode = Result { try swiftSources().map { (path: $0.path, code: code($0.text)) } }
+
+/// The line of `code` that `index` falls on, counted from 1.
+private func line(of index: String.Index, in code: String) -> Int {
+    code[..<index].count { $0 == "\n" } + 1
+}
+
+/// How often `pattern` matches in `code` outside the blocks whose opening brace ends text that `opener` matches, and
+/// outside the lines where the text before the match ends that way too.
+private func matches(of pattern: Regex<AnyRegexOutput>, in code: String,
+                     outside opener: Regex<AnyRegexOutput>) -> Int {
+    let opens = opener.wordBoundaryKind(.simple)
+    var count = 0
+    for match in code.matches(of: pattern.wordBoundaryKind(.simple)) {
+        // The blocks around the match, read from the braces before it, and what came before each.
+        var blocks: [Substring] = []
+        var start = code.startIndex
+        var index = code.startIndex
+        while index < match.range.lowerBound {
+            if code[index] == "{" {
+                blocks.append(code[start..<index])
+                start = code.index(after: index)
+            } else if code[index] == "}" {
+                _ = blocks.popLast()
+                start = code.index(after: index)
+            }
+            index = code.index(after: index)
+        }
+        let lineStart = code[..<match.range.lowerBound].lastIndex(of: "\n").map { code.index(after: $0) } ?? code.startIndex
+        let exempt = blocks.contains { $0.contains(opens) } || code[lineStart..<match.range.lowerBound].contains(opens)
+        if !exempt { count += 1 }
+    }
+    return count
+}
+
+/// SwiftUI's numeric text transition updates its view graph every frame until the digits settle, and blurs the glyphs
+/// on the CPU (#1037). Text that rolls on the bar goes through `RollingText`, which animates in Core Animation.
+private func numericTextTransitions(_ code: String) -> Int {
+    code.matches(of: #/\.numericText\b/#.wordBoundaryKind(.simple)).count
+}
+
+@Test func digitsRollInCoreAnimation() throws {
+    let files = try sourceCode.get()
+    #expect(files.count > 100)
+    let allowed = [
+        "StableBar/Popups/PopupBlockView.swift": 1,
+        "StableBar/Popups/SoundDetails.swift": 1,
+        "StableBar/DropZone/DropZone.swift": 3,
+        "StableBar/Palette/ContextualHUD.swift": 2,
+        "StableBar/Palette/CommandPaletteView.swift": 2,
+    ]
+    for file in files {
+        let count = numericTextTransitions(file.code), allowance = allowed[file.path] ?? 0
+        if count > allowance {
+            Issue.record("""
+                \(file.path) uses .numericText() \(count) times, \(allowance) allowed: it redraws SwiftUI every frame \
+                while digits roll, so show the value with RollingText (#1037)
+                """)
+        }
+    }
+}
+
+/// The formatters `code` builds outside a `static` or `lazy` property's initial value, where each is built only once.
+private func formattersBuiltOutsideStaticProperties(_ code: String) throws -> Int {
+    let formatter = try Regex(#"\b(Date|Number|ByteCount|Measurement|DateComponents|DateInterval|ISO8601Date|RelativeDateTime|List|PersonNameComponents)Formatter\s*(\.init)?\s*\(\s*\)"#)
+    return matches(of: formatter, in: code, outside: try Regex(#"\b(static|lazy)\b[^\n;{}]*=\s*\z"#))
+}
+
+/// A formatter is slow to build, and a view or a clock that builds one for each value it shows pays that on every
+/// update (#995). Build it once and keep it, in a `static` property or a cache like `WidgetLabel`'s clock formatters.
+@Test func formattersAreBuiltOnce() throws {
+    let files = try sourceCode.get()
+    #expect(files.count > 100)
+    let allowed = [
+        "StableBar/Bar/WidgetLabel.swift": 1,
+        "StableBar/DataSources/NativeMetrics.swift": 1,
+        "StableBar/Configuration/WidgetSettings.swift": 1,
+        "StableBar/App/CrashReport.swift": 2,
+        "StableBar/Popups/ClockCalendar.swift": 1,
+    ]
+    for file in files {
+        let count = try formattersBuiltOutsideStaticProperties(file.code), allowance = allowed[file.path] ?? 0
+        if count > allowance {
+            Issue.record("""
+                \(file.path) builds \(count) formatters outside a static or lazy property, \(allowance) allowed: build \
+                each once and keep it (#995)
+                """)
+        }
+    }
+}
+
+/// The text of the parenthesized arguments that open at `start`, just after their `(`; nil when they don't close.
+private func arguments(in code: String, from start: String.Index) -> Substring? {
+    var depth = 1
+    var index = start
+    while index < code.endIndex {
+        if code[index] == "(" { depth += 1 }
+        if code[index] == ")" { depth -= 1 }
+        if depth == 0 { return code[start..<index] }
+        index = code.index(after: index)
+    }
+    return nil
+}
+
+/// The lines of the repeating timers in `code` that set no tolerance or leeway, where they're made or on the variable or
+/// property that holds them in the 30 lines after. Without one, macOS can't fold the timer's wakeups into others'.
+private func repeatingTimersWithoutTolerance(_ code: String) throws -> [Int] {
+    let made = #/(?:\b(\w+)\??\s*\.\s*schedule|\bTimer\s*\.\s*(scheduledTimer|publish)|\bTimer)\s*\(/#.wordBoundaryKind(.simple)
+    return try code.matches(of: made).compactMap { match -> Int? in
+        guard let arguments = arguments(in: code, from: match.range.upperBound) else { return nil }
+        let repeating = match.output.2 == "publish" || arguments.contains(#/\brepeats:\s*true\b/#.wordBoundaryKind(.simple))
+            || (arguments.contains(#/\brepeating:/#.wordBoundaryKind(.simple))
+                && !arguments.contains(#/\brepeating:\s*\.(never|infinity)\b/#.wordBoundaryKind(.simple)))
+        guard repeating, !arguments.contains(#/\b(tolerance|leeway):/#.wordBoundaryKind(.simple)) else { return nil }
+        let lineStart = code[..<match.range.lowerBound].lastIndex(of: "\n").map { code.index(after: $0) } ?? code.startIndex
+        let holder = match.output.1.map(String.init)
+            ?? code[lineStart..<match.range.lowerBound].firstMatch(of: #/(\w+)\s*=\s*\z/#).map { String($0.1) }
+        if let holder {
+            let after = code[arguments.endIndex...].split(separator: "\n", maxSplits: 30, omittingEmptySubsequences: false)
+                .prefix(30).joined(separator: "\n")
+            if after.contains(try Regex(#"\b"# + holder + #"\??\s*\.\s*tolerance\s*="#).wordBoundaryKind(.simple)) { return nil }
+        }
+        return line(of: match.range.lowerBound, in: code)
+    }
+}
+
+/// Repeating timers set a tolerance, so their wakeups can share an idle processor's waking with others' (#995).
+@Test func repeatingTimersSetATolerance() throws {
+    let files = try sourceCode.get()
+    #expect(files.count > 100)
+    // Its panel follows System Settings' window 30 times a second, which a tolerance would make lag behind.
+    let allowed = ["StableBar/App/AccessibilityGuide.swift": 1]
+    for file in files {
+        let lines = try repeatingTimersWithoutTolerance(file.code)
+        guard lines.count > allowed[file.path] ?? 0 else { continue }
+        Issue.record("""
+            \(file.path) repeats timers without a tolerance at lines \(lines.map(String.init).joined(separator: ", ")): \
+            set one, such as a tenth of the interval, so their wakeups can be folded into others' (#995)
+            """)
+    }
+}
+
+/// The calls in `code` that wait for another process, or the audio or network daemons, to answer, outside the text of a
+/// closure passed to `BlockingWork.run`, which runs them on a thread of their own.
+private func blockingCallsOutsideBlockingWork(_ code: String) throws -> Int {
+    let call = try Regex(#"\b(AXUIElementCopyAttributeValues?|AXUIElementCopyMultipleAttributeValues|AXUIElementCopyAttributeNames|AXUIElementCopyElementAtPosition|AXUIElementGetAttributeValueCount|AXUIElementPerformAction|AXUIElementSetAttributeValue|CGWindowListCopyWindowInfo|CGWindowListCreateImage|CGWindowListCreateDescriptionFromArray|AudioObjectGetPropertyData(Size)?|SCDynamicStoreCopyValue)\s*\("#)
+    return matches(of: call, in: code, outside: try Regex(#"\bBlockingWork\.run\s*(\(\s*\)?)?\s*\z"#))
+}
+
+/// Accessibility, window-list, CoreAudio and SystemConfiguration calls wait for another process to answer, so on the
+/// main actor they stall the bar and its animations (#995, #1036). New ones run inside `BlockingWork.run`.
+@Test func blockingCallsRunOffTheMainThread() throws {
+    let files = try sourceCode.get()
+    #expect(files.count > 100)
+    let allowed = [
+        "StableBar/App/AccessibilityGuide.swift": 1,
+        "StableBar/Bar/AppWatcher.swift": 1,
+        "StableBar/DataSources/AppAudioTap.swift": 3,
+        "StableBar/DataSources/AudioMixer.swift": 1,
+        "StableBar/DataSources/AudioMonitor.swift": 14,
+        "StableBar/DataSources/AudioRewindPlayer.swift": 1,
+        "StableBar/DataSources/DockBadges.swift": 1,
+        "StableBar/DataSources/NetworkDetails.swift": 2,
+        "StableBar/Docking/DockStation.swift": 2,
+        "StableBar/Docking/DockedApps.swift": 16,
+        "StableBar/MenuBar/AppMenu.swift": 6,
+        "StableBar/MenuBar/MenuBarDelay.swift": 1,
+        "StableBar/MenuBar/MenuBarItemMirror.swift": 1,
+        "StableBar/MenuBar/MenuBarStrip.swift": 1,
+        "StableBar/MenuBar/WindowClearance.swift": 5,
+        "StableBar/Palette/CommandPalette.swift": 1,
+        "StableBar/Palette/HUDProject.swift": 2,
+        "StableBar/Palette/MenuCommands.swift": 1,
+        "StableBar/Workspaces/Spaces.swift": 1,
+    ]
+    for file in files {
+        let count = try blockingCallsOutsideBlockingWork(file.code), allowance = allowed[file.path] ?? 0
+        if count > allowance {
+            // The check reads only the closure's own text, so a helper the closure calls counts as outside.
+            Issue.record("""
+                \(file.path) makes \(count) calls that wait on another process outside the text of a \
+                BlockingWork.run closure, \(allowance) allowed: write new ones inside such a closure so they can't \
+                stall the bar (#995)
+                """)
+        }
+    }
+}
+
+/// The performance checks above find what they look for and only that.
+@Test func thePerformanceChecksFindWhatTheyLookFor() throws {
+    #expect(numericTextTransitions(code("Text(v).contentTransition(.numericText())")) == 1)
+    #expect(numericTextTransitions(code("// .contentTransition(.numericText())\nRollingText(v)")) == 0)
+
+    #expect(try formattersBuiltOutsideStaticProperties(code("func f() { let f = DateFormatter() }")) == 1)
+    #expect(try formattersBuiltOutsideStaticProperties(code("let f = Foundation.NumberFormatter.init()")) == 1)
+    #expect(try formattersBuiltOutsideStaticProperties(code("static let f = DateFormatter()")) == 0)
+    #expect(try formattersBuiltOutsideStaticProperties(code("""
+        private static let f: DateFormatter = {
+            let formatter = DateFormatter()
+            if true { formatter.dateStyle = .short }
+            return formatter
+        }()
+        lazy var g = ByteCountFormatter()
+        static func h() -> String { ISO8601DateFormatter().string(from: .now) }
+        """)) == 1)
+
+    func timers(_ text: String) throws -> [Int] { try repeatingTimersWithoutTolerance(code(text)) }
+    #expect(try timers("let t = Timer(timeInterval: 1, repeats: true) { _ in }") == [1])
+    #expect(try timers("Timer.scheduledTimer(withTimeInterval: 1, repeats: false) { _ in }").isEmpty)
+    #expect(try timers("let t = Timer(\n    timeInterval: 1,\n    repeats: true\n) { _ in }") == [1])
+    #expect(try timers("let t = Timer(timeInterval: 1, repeats: true) { _ in\n" + String(repeating: "work()\n", count: 20)
+                       + "}\nt.tolerance = 0.1").isEmpty)
+    #expect(try timers("self.poll = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in }\npoll?.tolerance = 0.1").isEmpty)
+    #expect(try timers("let a = Timer(timeInterval: 1, repeats: true) { _ in }\nb.tolerance = 0.1") == [1])
+    #expect(try timers("timer.schedule(\n    deadline: .now() + 1,\n    repeating: 1\n)") == [1])
+    #expect(try timers("timer.schedule(deadline: .now(), repeating: 1, leeway: .milliseconds(100))").isEmpty)
+    #expect(try timers("timer.schedule(deadline: .now() + 5, repeating: .never)").isEmpty)
+    #expect(try timers("Timer.publish(every: 1, on: .main, in: .common)") == [1])
+    #expect(try timers("/* a\n note */\nlet t = Timer(timeInterval: 1, repeats: true) { _ in }") == [3])
+
+    func blocking(_ text: String) throws -> Int { try blockingCallsOutsideBlockingWork(code(text)) }
+    #expect(try blocking("AXUIElementCopyAttributeValue(app, name, &value)") == 1)
+    #expect(try blocking("""
+        let value = try await BlockingWork.run { [app] in
+            if true { AXUIElementCopyAttributeValue(app, name, &value) }
+        }
+        CGWindowListCopyWindowInfo(.optionAll, 0)
+        """) == 1)
+    #expect(try blocking("""
+        let a = try await BlockingWork.run { 1 }
+        let b = try await BlockingWork.run {
+            AXUIElementCopyAttributeValue(app, name, &value)
+        }
+        """) == 0)
+    #expect(try blocking("""
+        let x = try? await BlockingWork.run(readInitial)
+        if let x {
+            AXUIElementCopyAttributeValue(app, name, &value)
+        }
+        """) == 1)
+    #expect(try blocking("let v = try await BlockingWork.run({ AXUIElementCopyAttributeValue(app, name, &value) })") == 0)
+    #expect(try blocking(#"let s = "AXUIElementCopyAttributeValue(""#) == 0)
 }

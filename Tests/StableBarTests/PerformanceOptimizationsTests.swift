@@ -399,3 +399,66 @@ private final class FakeBackgroundMonitor: ChangeMonitor {
         }
     }
 }
+
+private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
+    var layoutCalls = 0
+    override func layout() {
+        layoutCalls += 1
+        super.layout()
+    }
+}
+
+/// A bar on screen lays nothing out again while its scripts repeat their output or change only data no widget draws
+/// (#1035), and still lays out for a change it draws.
+@Test @MainActor func aHostedBarLaysOutNothingWhileScriptsRepeatOrChangeUndrawnData() async throws {
+    _ = NSApplication.shared
+    let json = #"""
+    {"widgets":[{"id":"a","type":"script","command":"true","position":"left"},
+                {"id":"b","type":"script","command":"true","position":"right"},
+                {"id":"c","type":"text","text":"C","position":"right"}]}
+    """#
+    let config = try JSONDecoder().decode(Configuration.self, from: Data(json.utf8))
+    let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    store.configuration = config
+    let a = ScriptWidget()
+    let b = ScriptWidget()
+    store.widgetScripts.scripts = ["a": a, "b": b]
+    store.barPresentation.preparePresentations()
+    defer { store.stop() }
+    try a.accept(ScriptOutput.read(Data(#"{"text":"A","fields":{"load":"0"}}"#.utf8)))
+    try b.accept(ScriptOutput.read(Data(#"{"text":"B"}"#.utf8)))
+
+    let host = BarLayoutCounter(rootView: BarView(store: store, display: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil)))
+    host.frame = NSRect(x: 0, y: 0, width: 800, height: 32)
+    let window = NSWindow(contentRect: NSRect(x: -9000, y: -6000, width: 800, height: 32),
+                          styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderFrontRegardless()
+    defer { window.orderOut(nil) }
+    // Settled once a few polls in a row lay nothing out.
+    var quietPolls = 0
+    for _ in 0..<200 where quietPolls < 5 {
+        let before = host.layoutCalls
+        try await Task.sleep(for: .milliseconds(20))
+        host.layoutSubtreeIfNeeded()
+        quietPolls = host.layoutCalls == before ? quietPolls + 1 : 0
+    }
+    try #require(quietPolls >= 5 && host.layoutCalls > 0)
+
+    let settled = host.layoutCalls
+    for tick in 1...10 {
+        try a.accept(ScriptOutput.read(Data(#"{"text":"A","fields":{"load":"\#(tick)"}}"#.utf8)))
+        try b.accept(ScriptOutput.read(Data(#"{"text":"B"}"#.utf8)))
+        try await Task.sleep(for: .milliseconds(20))
+        host.layoutSubtreeIfNeeded()
+    }
+    #expect(host.layoutCalls == settled, "the bar laid out \(host.layoutCalls - settled) times for updates it doesn't draw")
+
+    let quiet = host.layoutCalls
+    try a.accept(ScriptOutput.read(Data(#"{"text":"A wider text","fields":{"load":"10"}}"#.utf8)))
+    try await awaitCondition {
+        host.layoutSubtreeIfNeeded()
+        return host.layoutCalls > quiet
+    }
+}

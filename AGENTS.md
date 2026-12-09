@@ -66,6 +66,16 @@ Sources are grouped by area, one folder each ([CONTRIBUTING.md](CONTRIBUTING.md#
 - A decision about state, such as where setup puts the bar (`SetupPlacement`), lives in a `StateMachine`: one enum for its mode rather than separate `Bool`s, and `handle(event)` returning an effect. Its owner holds the windows, timers and tasks, sends it events and performs each effect after `handle` returns. The state machine's file imports no UI framework and starts no work, so a plain unit test covers every transition. New state starts this way; existing state moves over when a bug in it is fixed.
 - The configuration file is StableBar's public API: people's files, Store packages and themes depend on it. Keep changes additive. Renaming or removing a property, or changing what it means, needs a migration, a test that loads the old form and a maintainer's OK. An older build skips the properties of a file saved by a newer release, with a warning; keep that working.
 
+## Keep the bar cheap at rest
+
+The bar runs all day, so a small cost on every update adds up. `ArchitectureRulesTests` also checks the first four of these, file by file, with counts that may only go down:
+
+- Text that rolls its digits uses `RollingText`, never SwiftUI's `.numericText()`, which redraws every frame while the digits settle.
+- Formatters are built once and kept, in a `static` or `lazy` property or a cache, never for each value shown.
+- A repeating timer sets a tolerance, about a tenth of its interval, so macOS can group its wakeups with others.
+- Accessibility, window-list, CoreAudio and SystemConfiguration calls wait on another process: new ones are written inside a `BlockingWork.run` closure, off the main thread. The check reads only the closure's own text, so a helper it calls still counts.
+- An update that changes nothing visible redraws nothing: observe the narrowest value a view draws, and don't write state that didn't change. `PerformanceOptimizationsTests` counts redraws for this; add a case there when you add a widget or a data source.
+
 ## Make it feel physical
 
 StableBar should feel like the Dock: what the user touches responds at once, moves continuously and settles naturally. New interactions start this way; existing ones move over when they're next changed. In every drag, hover and change of state:

@@ -348,9 +348,12 @@ enum SceneRenderer {
         let macOSVersion = MacOSVersion(major: scene.macOSMajorVersion)
         switch scene.draw {
         case .bar:
-            let height = CGFloat(scene.height ?? configuration.barGeometry(for: display).panelHeight)
+            let approach = scene.dropZone?.approach
+            let height = CGFloat(scene.height ?? configuration.barGeometry(for: display).panelHeight + (approach == nil ? 0 : DropZoneBulgePanel.height))
             let view = if let id = scene.widget {
                 AnyView(try barWithPopup(of: id, store: store))
+            } else if let approach {
+                AnyView(barWithBulge(store: store, approach: approach, width: width))
             } else {
                 AnyView(bar(store))
             }
@@ -496,11 +499,18 @@ enum SceneRenderer {
             palette.showSample(sample.commands.enumerated().map { index, command in
                 PaletteCommand(id: "scene:\(index)", title: command.title, kind: command.kind, path: command.path, subtitle: command.subtitle,
                                shortcut: command.shortcut, symbol: command.symbol, isEnabled: command.enabled)
-            }, query: sample.query)
-            try await OffscreenSnapshot.write(CommandPaletteView(palette: palette, focusOnAppear: false).padding(24).background { backdrop(wallpaper, dark: dark) },
+            }, query: sample.query, look: PaletteLook(store.configuration, on: ScreenKind(Self.display),
+                                                       mode: store.barPresentation.modePresentation(on: ScreenKind(Self.display))))
+            // The palette wears the theme's own light or dark, as its panel does on screen; the wallpaper stays the scene's.
+            let paletteScheme = palette.look.appearance?.colorScheme ?? (dark ? .dark : .light)
+            try await OffscreenSnapshot.write(CommandPaletteView(palette: palette, focusOnAppear: false, insetsForMotion: false)
+                                                .environment(\.colorScheme, paletteScheme)
+                                                .padding(24).background { backdrop(wallpaper, dark: dark) },
                                               size: NSSize(width: CGFloat(scene.width ?? CommandPalettePanel.size.width + 48),
                                                            height: CGFloat(scene.height ?? CommandPalettePanel.size.height + 48)),
                                               dark: dark, to: url)
+        case .dropZone, .shelf, .shelfTab:
+            try await drawDropZone(scene, configuration: configuration.dropZone, wallpaper: wallpaper, dark: dark, to: url)
         case .setup:
             try await drawSetup(scene.setup ?? SceneFile.Setup(), move: scene.applicationMove, store: store, macOSVersion: macOSVersion,
                                 wallpaper: wallpaper,
@@ -611,6 +621,26 @@ enum SceneRenderer {
         }
     }
 
+    /// The bar swelling toward a drag from another app `approach` points away, under the bar's middle.
+    private static func barWithBulge(store: BarStore, approach: Double, width: CGFloat) -> some View {
+        let configuration = store.configuration!
+        let geometry = configuration.barGeometry(for: display)
+        let upward = configuration.look(on: .monitor).bar.position == .bottom
+        let bulge = DropZoneBulge()
+        bulge.approach(proximity: 1 - approach / DropZoneStateMachine.approachReach, x: width / 2)
+        return ZStack(alignment: upward ? .bottom : .top) {
+            if let look = DropZoneLook.resolve(store: store, kind: .monitor, menuBar: nil) {
+                DropZoneBulgeView(bulge: bulge, look: look, upward: upward, originX: 0, bar: geometry.visibleRect(width: width))
+                    .frame(width: width, height: DropZoneBulgePanel.height)
+                    .padding(upward ? .bottom : .top, geometry.visibleBottom)
+            }
+            BarView(store: store, display: display)
+                .environment(\.screenKind, .monitor)
+                .frame(height: geometry.panelHeight)
+        }
+        .frame(maxHeight: .infinity, alignment: upward ? .bottom : .top)
+    }
+
     /// The bar on the edge it sits on, with the popup of the widget `id` open under it, or above it at the bottom. A
     /// widget without a popup shows its hover controls in their tooltip instead.
     private static func barWithPopup(of id: String, store: BarStore) throws -> some View {
@@ -689,6 +719,53 @@ enum SceneRenderer {
     }
 
     /// The scene's wallpaper, filling the drawing from its top edge, or the tour's backdrop without one.
+    /// Draws the drop zone's overlay, shelf or shelf tab with the scene's sample in fresh copies of the zone and the
+    /// shelf, which those views read, and puts the app's back afterwards.
+    private static func drawDropZone(_ scene: SceneFile, configuration: DropZoneConfiguration, wallpaper: NSImage?, dark: Bool,
+                                     to url: URL) async throws {
+        let sample = scene.dropZone ?? SceneFile.DropZone()
+        for id in [sample.hover, sample.processing].compactMap(\.self) where !configuration.targets.contains(where: { $0.id == id }) {
+            throw CommandFailure(message: "dropZone: The configuration's drop zone has no target \(id).")
+        }
+        let (zone, shelf) = (DropZone.shared, DropShelfStore.shared)
+        defer { (DropZone.shared, DropShelfStore.shared) = (zone, shelf) }
+        // Filled before the zone exists, so its watch on the shelf never shows the tab's panel.
+        DropShelfStore.shared = DropShelfStore()
+        // The shelf puts the last item it's given on top.
+        DropShelfStore.shared.add(sample.items.reversed().map { item in
+            switch item {
+            case let .file(name): ShelfItem(.file(URL(filePath: "/Users/Shared").appending(path: name)))
+            case let .link(link): ShelfItem(.link(link))
+            case let .text(text): ShelfItem(.text(text))
+            }
+        })
+        DropZone.shared = DropZone()
+        // A 1512 by 982 point screen with a 32 point bar on top, or at the bottom for a bottom tab, and a notch under its camera.
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let bar = sample.tab == .bottomAttached ? CGRect(x: 0, y: 0, width: 1512, height: 32) : CGRect(x: 0, y: 950, width: 1512, height: 32)
+        let notch: ClosedRange<CGFloat>? = sample.tab == .underNotch ? 656...856 : nil
+        DropZone.shared.showSample(sample, configuration: configuration, tabTopInset: sample.tab == .underNotch ? bar.height : 0)
+        let size: CGSize
+        let content: AnyView
+        switch scene.draw {
+        case .dropZone:
+            size = DropZoneLayout.size(slots: DropZone.shared.targets.count)
+            content = AnyView(DropZoneOverlayContent().frame(width: size.width, height: size.height))
+        case .shelf:
+            size = DropShelfPanel.size(itemCount: sample.items.count)
+            content = AnyView(DropShelfView())
+        default:
+            let measured = NSHostingView(rootView: DropShelfEdgeTabContent()).fittingSize
+            size = DropShelfEdgeTabLayout.place(size: CGSize(width: measured.width, height: DropShelfEdgeTabLayout.height), screenFrame: screen,
+                                                visibleFrame: screen, barFrame: bar, notch: notch, notchHeight: bar.height,
+                                                barIsFloating: sample.tab == .floating).frame.size
+            content = AnyView(DropShelfEdgeTabContent().frame(width: size.width, height: size.height))
+        }
+        try await OffscreenSnapshot.write(content.padding(24).background { backdrop(wallpaper, dark: dark) },
+                                          size: NSSize(width: CGFloat(scene.width ?? size.width + 48), height: CGFloat(scene.height ?? size.height + 48)),
+                                          dark: dark, to: url)
+    }
+
     @ViewBuilder private static func backdrop(_ wallpaper: NSImage?, dark: Bool) -> some View {
         if let wallpaper {
             Color.clear.overlay(alignment: .top) { Image(nsImage: wallpaper).resizable().scaledToFill() }

@@ -1,0 +1,14 @@
+{
+  "$schema": "../scene.schema.json",
+  "appearances": ["dark"],
+  "draw": "dropZone",
+  "configuration": {
+    "dropZone": {
+      "enabled": true,
+      "targets": ["shelf", "copy", "image", "share", "airDrop",
+                  { "id": "ocr", "title": "Read Text", "symbol": "text.viewfinder", "command": "true", "types": ["public.image"] }]
+    },
+    "widgets": [{ "id": "clock", "type": "clock", "position": "right" }]
+  },
+  "dropZone": { "payload": "image", "hover": "image" }
+}

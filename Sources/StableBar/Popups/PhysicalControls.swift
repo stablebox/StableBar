@@ -300,7 +300,7 @@ final class PhysicalSegmentModel {
     }
 
     /// The segment chosen, if any.
-    func end() -> Int? {
+    func end(haptic: Bool = true) -> Int? {
         guard down else { return nil }
         down = false
         press.to(0)
@@ -309,11 +309,11 @@ final class PhysicalSegmentModel {
             let center = ((pill?.midX) ?? 0) + pointer.value * 0.1
             let best = geometry.frames.indices.min { abs(geometry.frames[$0].midX - center) < abs(geometry.frames[$1].midX - center) }
             let chosen = best ?? selected
-            select(chosen, fromDrag: true)
+            select(chosen, fromDrag: true, haptic: haptic)
             return chosen
         }
         guard let downIndex else { return nil }
-        select(downIndex)
+        select(downIndex, haptic: haptic)
         return downIndex
     }
 
@@ -324,6 +324,16 @@ final class PhysicalSegmentModel {
         dragging = false
         press.to(0)
         select(selected, fromDrag: true)
+    }
+
+    /// Places the pill directly onto `i` without gliding, used when selecting from an unselected state.
+    func place(_ i: Int, haptic: Bool = true) {
+        selected = i
+        if geometry.frames.indices.contains(i) {
+            left.jump(geometry.frames[i].minX)
+            right.jump(geometry.frames[i].maxX)
+        }
+        if haptic { Haptic.detent(clock) }
     }
 
     /// `haptic` ticks when the segment changes, for a change the user made.
@@ -384,7 +394,7 @@ private struct PhysicalPress: ViewModifier {
     }
 }
 
-private extension View {
+extension View {
     func physicalPress(began: @escaping @MainActor (CGPoint) -> Void,
                        changed: @escaping @MainActor (CGPoint) -> Void = { _ in },
                        ended: @escaping @MainActor (CGPoint, Bool, Bool) -> Void) -> some View {
@@ -832,10 +842,372 @@ private struct PressRow: ViewModifier {
     }
 }
 
+// MARK: - Hover lens
+
+/// A single hover highlight that glides between rows of a list on a spring, stretching vertically with its speed,
+/// and appears in place when the pointer first enters.
+@Observable @MainActor
+final class HoverLensModel {
+    let x: Spring
+    let y: Spring
+    let width: Spring
+    let height: Spring
+    let opacity: Spring
+    @ObservationIgnored private var activeRow: UUID?
+    @ObservationIgnored private let clock: SpringClock
+
+    init(clock: SpringClock = .shared) {
+        self.clock = clock
+        x = Spring(0, role: .snap, epsilon: 0.05, clock: clock)
+        y = Spring(0, role: .snap, epsilon: 0.05, clock: clock)
+        width = Spring(0, role: .snap, epsilon: 0.05, clock: clock)
+        height = Spring(0, role: .snap, epsilon: 0.05, clock: clock)
+        opacity = Spring(0, role: .press, epsilon: 0.005, clock: clock, fades: true)
+    }
+
+    var frame: CGRect {
+        CGRect(x: x.value, y: y.value, width: max(0, width.value), height: max(0, height.value))
+    }
+
+    /// Vertical stretch proportional to travel speed; none when motion is reduced.
+    var stretch: Double {
+        min(abs(y.velocity) * 0.0005, 0.3) * clock.feel.stretch
+    }
+
+    var scale: (x: Double, y: Double) {
+        let stretch = self.stretch
+        return (1 - stretch * 0.1, 1 + stretch)
+    }
+
+    func hover(_ frame: CGRect, row: UUID = UUID(), enabled: Bool = true) {
+        guard enabled else {
+            leave()
+            return
+        }
+        guard frame.width > 0, frame.height > 0 else { return }
+        activeRow = row
+        if opacity.value < 0.05 || clock.feel.reduced {
+            x.jump(frame.minX)
+            y.jump(frame.minY)
+            width.jump(frame.width)
+            height.jump(frame.height)
+        } else {
+            x.to(frame.minX)
+            y.to(frame.minY)
+            width.to(frame.width)
+            height.to(frame.height)
+        }
+        opacity.to(1)
+    }
+
+    func leave(row: UUID? = nil) {
+        if let row, activeRow != row { return }
+        activeRow = nil
+        opacity.to(0)
+    }
+}
+
+private struct HoverLensContext {
+    let model: HoverLensModel
+    let space: UUID
+}
+
+private struct HoverLensKey: EnvironmentKey {
+    static let defaultValue: HoverLensContext? = nil
+}
+
+private extension EnvironmentValues {
+    var hoverLensContext: HoverLensContext? {
+        get { self[HoverLensKey.self] }
+        set { self[HoverLensKey.self] = newValue }
+    }
+}
+
+private struct HoverLensContainer<Fill: ShapeStyle>: ViewModifier {
+    let fill: Fill
+    let cornerRadius: Double
+    @State private var model = HoverLensModel()
+    @State private var space = UUID()
+
+    func body(content: Content) -> some View {
+        let frame = model.frame
+        let scale = model.scale
+        let alpha = min(1, max(0, model.opacity.value))
+        content
+            .background(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(fill)
+                    .frame(width: frame.width, height: frame.height)
+                    .scaleEffect(x: scale.x, y: scale.y)
+                    .offset(x: frame.minX, y: frame.minY)
+                    .opacity(alpha)
+                    .allowsHitTesting(false)
+            }
+            .coordinateSpace(.named(space))
+            .environment(\.hoverLensContext, HoverLensContext(model: model, space: space))
+            .onHover { if !$0 { model.leave() } }
+    }
+}
+
+private struct HoverLensRow<Fill: ShapeStyle, FillShape: Shape>: ViewModifier {
+    let fallbackFill: Fill
+    let fallbackShape: FillShape
+    let enabled: Bool
+    @Environment(\.hoverLensContext) private var lens
+    @State private var rowID = UUID()
+    @State private var frame = CGRect.zero
+    @State private var hovering = false
+
+    func body(content: Content) -> some View {
+        if let lens {
+            let space = lens.space
+            content
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { rect in
+                    frame = rect
+                }
+                .onHover { inside in
+                    hovering = inside
+                    if inside { lens.model.hover(frame, row: rowID, enabled: enabled) }
+                }
+                .onChange(of: enabled) { _, enabled in
+                    if !enabled {
+                        lens.model.leave(row: rowID)
+                    } else if hovering {
+                        lens.model.hover(frame, row: rowID)
+                    }
+                }
+                .onDisappear { lens.model.leave(row: rowID) }
+        } else {
+            content.hoverFill(fallbackFill, in: fallbackShape, enabled: enabled)
+        }
+    }
+}
+
+/// A checkmark that draws itself along its stroke on a spring when selected, and fades whole under Reduce Motion.
+struct DrawnCheckmark<Style: ShapeStyle>: View {
+    let selected: Bool
+    let style: Style
+    var size: Double = 16
+    var lineWidth: Double = 2
+    @State private var drawn: Spring
+
+    init(selected: Bool, style: Style, size: Double = 16, lineWidth: Double = 2) {
+        self.selected = selected
+        self.style = style
+        self.size = size
+        self.lineWidth = lineWidth
+        _drawn = State(initialValue: Spring(selected ? 1 : 0, role: .draw, epsilon: 0.002, fades: true))
+    }
+
+    var body: some View {
+        let look = DrawnCheckmarkLook.look(value: drawn.value, feel: SpringClock.shared.feel)
+        CheckShape().trim(from: 0, to: look.trim)
+            .stroke(style, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+            .opacity(look.opacity)
+            .frame(width: size, height: size)
+            .onChange(of: selected) { _, on in drawn.to(on ? 1 : 0) }
+    }
+}
+
+enum DrawnCheckmarkLook {
+    nonisolated static func look(value: Double, feel: SpringFeel) -> (trim: Double, opacity: Double) {
+        let clamped = min(max(value, 0), 1)
+        if feel.reduced { return (1, clamped) }
+        return (clamped, smoothstep(clamped / 0.12))
+    }
+}
+
+// MARK: - Switch
+
+/// A switch whose thumb widens while held, follows a drag, stretches with speed and squashes into either end.
+@Observable @MainActor
+final class PhysicalSwitchModel {
+    let pos: Spring
+    /// Track accent opacity, kept fading under Reduce Motion while `pos` jumps cleanly.
+    let fill: Spring
+    let press: Spring
+    @ObservationIgnored private var down = false
+    @ObservationIgnored private var moved = false
+    @ObservationIgnored private var startX = 0.0
+    @ObservationIgnored private var startPos = 0.0
+    @ObservationIgnored private var pointer: PointerVelocity
+    @ObservationIgnored private let clock: SpringClock
+
+    init(isOn: Bool, clock: SpringClock = .shared) {
+        self.clock = clock
+        pos = Spring(isOn ? 1 : 0, role: .snap, epsilon: 0.001, clock: clock)
+        fill = Spring(isOn ? 1 : 0, role: .press, epsilon: 0.002, clock: clock, fades: true)
+        press = Spring(0, role: .press, epsilon: 0.002, clock: clock, fades: true)
+        pointer = PointerVelocity(clock: clock)
+    }
+
+    func begin(_ x: Double) {
+        guard !down else { return }
+        down = true
+        moved = false
+        startX = x
+        startPos = min(max(pos.value, 0), 1)
+        pointer.reset(startPos)
+        press.to(1)
+    }
+
+    func move(_ x: Double, travel: Double = 14) {
+        guard down else { return }
+        let dx = x - startX
+        if !moved, abs(dx) > 3 { moved = true }
+        guard moved else { return }
+        let p = startPos + dx / max(travel, 1)
+        pointer.push(p)
+        pos.role = .follow
+        pos.to(p)
+        fill.to(min(max(p, 0), 1))
+    }
+
+    /// Returns the new state: thrown by a drag, or flipped by a click released `inside`.
+    func end(current: Bool, inside: Bool = true) -> Bool {
+        guard down else { return current }
+        down = false
+        press.to(0)
+        var velocity: Double?
+        let on: Bool
+        if moved {
+            let v = pointer.value
+            velocity = v
+            on = min(max(pos.value + v * 0.08, 0), 1) > 0.5
+        } else if inside {
+            on = !current
+        } else {
+            on = current
+        }
+        pos.role = .snap
+        pos.to(on ? 1 : 0, velocity: moved && abs(velocity ?? 0) > 0.5 ? velocity : nil)
+        fill.to(on ? 1 : 0)
+        if on != current { Haptic.detent(clock) }
+        return on
+    }
+
+    func cancel(current: Bool) {
+        guard down else { return }
+        down = false
+        moved = false
+        press.to(0)
+        pos.role = .snap
+        pos.to(current ? 1 : 0)
+        fill.to(current ? 1 : 0)
+    }
+
+    func external(_ on: Bool) {
+        guard !down, pos.target != (on ? 1 : 0) || fill.target != (on ? 1 : 0) else { return }
+        pos.role = .snap
+        pos.to(on ? 1 : 0)
+        fill.to(on ? 1 : 0)
+    }
+
+    nonisolated static func look(pos: Double, velocity: Double, press: Double, width: Double, height: Double,
+                                 feel: SpringFeel) -> (thumbWidth: Double, thumbX: Double, fillOpacity: Double) {
+        let pad = 2.0
+        let base = height - 2 * pad
+        let clamped = min(max(pos, 0), 1)
+        let over = pos - clamped
+        var thumb = base + base * 0.25 * press * feel.travel + min(abs(velocity) * 0.25, base * 0.3) * feel.stretch
+        var x = pad + clamped * (width - 2 * pad - thumb)
+        let squash = min(abs(over) * 16, base * 0.25) * feel.stretch
+        if over > 0 {
+            thumb -= squash
+            x = width - pad - thumb
+        } else if over < 0 {
+            thumb -= squash
+            x = pad
+        }
+        return (max(base * 0.5, thumb), x, clamped)
+    }
+}
+
+/// A switch in the theme's colors whose thumb can be clicked or dragged and squashes into either end.
+struct PhysicalSwitch: View {
+    let isOn: Bool
+    let label: String
+    let appearance: WidgetAppearance
+    var width: Double = 34
+    var height: Double = 20
+    let onChange: (Bool) -> Void
+    @State private var model: PhysicalSwitchModel
+
+    init(isOn: Bool, label: String, appearance: WidgetAppearance, width: Double = 34, height: Double = 20,
+         onChange: @escaping (Bool) -> Void) {
+        self.isOn = isOn
+        self.label = label
+        self.appearance = appearance
+        self.width = width
+        self.height = height
+        self.onChange = onChange
+        _model = State(initialValue: PhysicalSwitchModel(isOn: isOn))
+    }
+
+    var body: some View {
+        let feel = SpringClock.shared.feel
+        let look = PhysicalSwitchModel.look(pos: model.pos.value, velocity: model.pos.velocity, press: model.press.value,
+                                            width: width, height: height, feel: feel)
+        let fillOpacity = feel.reduced ? min(max(model.fill.value, 0), 1) : look.fillOpacity
+        let dim = PressSink.look(amount: model.press.value, depth: 0, feel: feel).opacity
+        let travel = max(width - height, 1)
+        ZStack(alignment: .topLeading) {
+            Capsule().fill(appearance.foreground.opacity(0.2))
+            Capsule().fill(appearance.accent).opacity(fillOpacity)
+            Capsule().fill(appearance.accentText)
+                .shadow(color: .black.opacity(0.24), radius: 1.2, y: 0.8)
+                .frame(width: look.thumbWidth, height: height - 4)
+                .offset(x: look.thumbX, y: 2)
+        }
+        .frame(width: width, height: height)
+        .opacity(dim)
+        .contentShape(Capsule())
+        .physicalPress(began: { model.begin($0.x) }, changed: { model.move($0.x, travel: travel) }, ended: { _, inside, cancelled in
+            if cancelled {
+                model.cancel(current: isOn)
+            } else {
+                let next = model.end(current: isOn, inside: inside)
+                if next != isOn { onChange(next) }
+            }
+        })
+        .focusable(interactions: .activate)
+        .modifier(FocusRing { FocusRingShape(shape: Capsule()) })
+        .onKeyPress(.space) {
+            let next = !isOn
+            model.external(next)
+            Haptic.detent()
+            onChange(next)
+            return .handled
+        }
+        .onChange(of: isOn) { _, on in model.external(on) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue(isOn ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
+        .accessibilityAction {
+            let next = !isOn
+            model.external(next)
+            Haptic.detent()
+            onChange(next)
+        }
+    }
+}
+
 extension View {
     /// A background that fades in under the pointer, in the shape given.
     func hoverFill<Fill: ShapeStyle, FillShape: Shape>(_ fill: Fill, in shape: FillShape, enabled: Bool = true) -> some View {
         modifier(HoverFill(fill: fill, shape: shape, enabled: enabled))
+    }
+
+    /// Hosts a shared hover highlight that glides and stretches between rows marked with `hoverLensRow`.
+    func hoverLens<Fill: ShapeStyle>(_ fill: Fill, cornerRadius: Double) -> some View {
+        modifier(HoverLensContainer(fill: fill, cornerRadius: cornerRadius))
+    }
+
+    /// Drives the enclosing `hoverLens`, falling back to `hoverFill` when drawn outside one.
+    func hoverLensRow<Fill: ShapeStyle, FillShape: Shape>(fallbackFill: Fill, fallbackShape: FillShape,
+                                                          enabled: Bool = true) -> some View {
+        modifier(HoverLensRow(fallbackFill: fallbackFill, fallbackShape: fallbackShape, enabled: enabled))
     }
 
     /// Fades what a hover state draws in and out, quicker in than out.

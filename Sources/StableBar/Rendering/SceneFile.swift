@@ -6,10 +6,12 @@ import Foundation
 struct SceneFile: Decodable {
     enum Draw: String, Decodable, CaseIterable {
         case bar, editBar, popup, settings, uninstall, update, setup, accessibilityGuide, share, shareLink, sharePost, shareDock, barLinkReview,
-             palette
+             palette, dropZone, shelf, shelfTab
 
         /// Share My Bar, alone or with its bar link or Share card open, and the dock it shows while a post is open.
         static let shares: [Draw] = [.share, .shareLink, .sharePost, .shareDock]
+        /// The drop zone's overlay, its shelf and the shelf's tab at the bar's edge.
+        static let dropZones: [Draw] = [.dropZone, .shelf, .shelfTab]
     }
     enum Appearance: String, Decodable, CaseIterable { case dark, light }
     /// A Settings section, named as the toolbar names it, `feedback` for Send feedback in Help, or `crashes` for Crashes in Status.
@@ -79,6 +81,9 @@ struct SceneFile: Decodable {
     var quickToggles: QuickToggles?
     /// What the command palette lists and what's typed in it, for `palette`.
     var palette: Palette?
+    /// What a drag carries over the drop zone and what its shelf holds, for `dropZone`, `shelf` and `shelfTab`, or how far
+    /// a drag is from the bar, for `bar`.
+    var dropZone: DropZone?
     var draw: Draw
     /// The widget whose popup or Settings page to draw, or whose popup the bar shows open.
     var widget: String?
@@ -127,7 +132,7 @@ struct SceneFile: Decodable {
     var height: Double?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, desktopShortcuts, activeApp, menu, mixer, dock, quickToggles, palette, draw, widget, group, view, section, tab, package, uninstall,
+        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, desktopShortcuts, activeApp, menu, mixer, dock, quickToggles, palette, dropZone, draw, widget, group, view, section, tab, package, uninstall,
              themeLink, barLink, untickedWidgets, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, shareScreen, sharePreset, macOSMajorVersion, appearances,
              accessibilityDisplay, wallpaper, width, height
     }
@@ -306,6 +311,28 @@ struct SceneFile: Decodable {
         var commands: [Command] = []
     }
 
+    /// A drag over the drop zone, the slot it's over or the target running, and the items on the shelf.
+    struct DropZone: Equatable {
+        enum Payload: String, Decodable, CaseIterable { case files, image, text, link }
+        enum Item: Equatable {
+            /// A file's name; nothing reads it.
+            case file(String)
+            case link(URL)
+            case text(String)
+        }
+
+        var payload = Payload.files
+        /// The target whose slot the drag is over.
+        var hover: String?
+        /// The target running on the drop.
+        var processing: String?
+        /// The shelf's items, newest first.
+        var items: [Item] = []
+        var tab = DropShelfEdgeTabPlacement.Style.topAttached
+        /// How far a drag from another app is from the bar, in points, for a `bar` scene, which draws the bar swelling toward it.
+        var approach: Double?
+    }
+
     /// An item of a sample menu, with the values Accessibility gives a menu item. An empty title is a separator.
     struct MenuItem: Equatable {
         var title: String
@@ -355,11 +382,20 @@ struct SceneFile: Decodable {
         dock = try values.decodeIfPresent(Dock.self, forKey: .dock)
         quickToggles = try values.decodeIfPresent(QuickToggles.self, forKey: .quickToggles)
         palette = try values.decodeIfPresent(Palette.self, forKey: .palette)
+        dropZone = try values.decodeIfPresent(DropZone.self, forKey: .dropZone)
         draw = try values.decode(Draw.self, forKey: .draw)
         if palette != nil, draw != .palette {
             throw DecodingError.dataCorruptedError(forKey: .palette, in: values, debugDescription: "palette belongs to a palette scene.")
         }
+        if let dropZone, draw == .bar ? dropZone.approach == nil : !Draw.dropZones.contains(draw) || dropZone.approach != nil {
+            throw DecodingError.dataCorruptedError(forKey: .dropZone, in: values, debugDescription:
+                "dropZone belongs to a dropZone, shelf or shelfTab scene, or gives a bar scene's approach alone.")
+        }
         widget = try values.decodeIfPresent(String.self, forKey: .widget)
+        if widget != nil, dropZone?.approach != nil {
+            throw DecodingError.dataCorruptedError(forKey: .widget, in: values,
+                                                   debugDescription: "A bar scene draws a widget's popup or a drag on its way, not both.")
+        }
         group = try values.decodeIfPresent(String.self, forKey: .group)
         view = try values.decodeIfPresent(String.self, forKey: .view)
         section = try values.decodeIfPresent(Section.self, forKey: .section)
@@ -531,6 +567,57 @@ extension SceneFile.Palette: Decodable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         query = try values.decodeIfPresent(String.self, forKey: .query) ?? ""
         commands = try values.decodeIfPresent([Command].self, forKey: .commands) ?? []
+    }
+}
+
+extension SceneFile.DropZone: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case payload, hover, processing, items, tab, approach }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        payload = try values.decodeIfPresent(Payload.self, forKey: .payload) ?? .files
+        hover = try values.decodeIfPresent(String.self, forKey: .hover)
+        processing = try values.decodeIfPresent(String.self, forKey: .processing)
+        if hover != nil, processing != nil {
+            throw DecodingError.dataCorruptedError(forKey: .processing, in: values,
+                                                   debugDescription: "A drag is either over a slot or dropped on it: give hover or processing.")
+        }
+        items = try values.decodeIfPresent([Item].self, forKey: .items) ?? []
+        if let name = try values.decodeIfPresent(String.self, forKey: .tab) {
+            let styles: [String: DropShelfEdgeTabPlacement.Style] = ["underNotch": .underNotch, "topAttached": .topAttached,
+                                                                     "bottomAttached": .bottomAttached, "floating": .floating]
+            guard let style = styles[name] else {
+                throw DecodingError.dataCorruptedError(forKey: .tab, in: values, debugDescription: "\(name) isn't a style of the shelf's tab.")
+            }
+            tab = style
+        }
+        approach = try values.decodeIfPresent(Double.self, forKey: .approach)
+        if approach != nil, values.allKeys.contains(where: { $0 != .approach }) {
+            throw DecodingError.dataCorruptedError(forKey: .approach, in: values,
+                                                   debugDescription: "A bar scene's drag on its way is its approach alone.")
+        }
+        if let approach, !(approach > 0 && approach < DropZoneStateMachine.approachReach) {
+            throw DecodingError.dataCorruptedError(forKey: .approach, in: values,
+                                                   debugDescription: "A drag swells the bar from 0 to \(Int(DropZoneStateMachine.approachReach)) points away.")
+        }
+    }
+}
+
+extension SceneFile.DropZone.Item: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case file, link, text }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        guard values.allKeys.count == 1, let key = values.allKeys.first else {
+            throw DecodingError.dataCorruptedError(forKey: .file, in: values, debugDescription: "A shelf item is one file, link or text.")
+        }
+        switch key {
+        case .file: self = .file(try values.decode(String.self, forKey: .file))
+        case .link: self = .link(try values.decode(URL.self, forKey: .link))
+        case .text: self = .text(try values.decode(String.self, forKey: .text))
+        }
     }
 }
 

@@ -71,8 +71,11 @@ final class DetailsGrowth {
     var rect: CGRect { frame.rect }
     var grow: Double { DetailsReveal.grow(of: frame.rect, from: state.from, to: state.to) }
 
-    func open() {
+    /// Starts opening; if the card was still mounted during its removal animation, `slot` begins the growth at once
+    /// because SwiftUI reuses the card without firing its initial geometry callback again.
+    func open(slot: CGRect? = nil, tile: CGRect? = nil) {
         send(.open(reduced: clock.feel.reduced))
+        if let slot { send(.measured(slot: slot, tile: tile, reduced: clock.feel.reduced)) }
     }
 
     /// Starts the growth once the slot and the tile are known, both in the same space.
@@ -169,7 +172,7 @@ struct ExpandingDetails<Content: View>: View {
         .onChange(of: open) { _, open in
             // The slot slides in and out; the card's own motion stays on springs.
             withAnimation(growth.layoutAnimation) {
-                if open { growth.open() } else { growth.close(slot: slot, tile: tile) }
+                if open { growth.open(slot: slot, tile: tile) } else { growth.close(slot: slot, tile: tile) }
             }
         }
     }
@@ -182,6 +185,7 @@ struct ExpandingDetails<Content: View>: View {
         let shown = growth.isAwaitingSlot ? 0 : moving ? reveal.content : 1
         // The backing lights the card while it grows and gives way as it settles, so the settled card is the card around it.
         let lift = moving ? reveal.backing * (1 - smoothstep((grow - 0.8) / 0.2)) : 0
+        let space = self.space
         return GrowLayout(rect: rect) { content.opacity(shown) }
             .mask(alignment: .topLeading) {
                 if let rect {
@@ -207,6 +211,7 @@ struct ExpandingDetails<Content: View>: View {
                 slot = frame
                 growth.begin(slot: frame, tile: tile)
             }
+            .onDisappear { if !growth.mounted { slot = nil } }
     }
 }
 

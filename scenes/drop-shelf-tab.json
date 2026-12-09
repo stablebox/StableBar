@@ -1,0 +1,13 @@
+{
+  "$schema": "../scene.schema.json",
+  "appearances": ["dark"],
+  "draw": "shelfTab",
+  "configuration": {
+    "dropZone": { "enabled": true },
+    "widgets": [{ "id": "clock", "type": "clock", "position": "right" }]
+  },
+  "dropZone": {
+    "items": [{ "file": "Quarterly report.pdf" }, { "link": "https://github.com/stablebar/stablebar" }],
+    "tab": "topAttached"
+  }
+}
