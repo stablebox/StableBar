@@ -452,7 +452,7 @@ final class DockedApps {
         let start = UUID()
         startingResizeObservers[id] = start
         Task { [weak self] in
-            let observer = try? await BlockingWork.run { DockedWindowObserver.start(pid: pid) } ?? nil
+            let observer = try? await BlockingWork.run { DockedWindowObserver.make(pid: pid) } ?? nil
             guard let self, self.startingResizeObservers[id] == start else {
                 observer?.stop()
                 return
@@ -463,6 +463,7 @@ final class DockedApps {
                 return
             }
             self.resizeObservers[id] = observer
+            observer.attach()
         }
     }
 
@@ -851,8 +852,16 @@ final class DockedApps {
         // Dropped, so the next event sent while the app is still out watches the window it opens next. This runs in
         // the observer's own callback, so it stops once the callback returns.
         for id in closed.keys { resizeObservers[id] = nil }
-        Task { for observer in closed.values { observer.stop() } }
+        let pid = closed.keys.lazy.compactMap { self.machines[$0].flatMap { Self.running($0.settings)?.processIdentifier } }.first
+        // macOS brings back the app before it about 20 ms after the window closes, too soon to wait for the app to
+        // answer, so the count of windows left only calls it off afterwards.
         bringingBack(.outWentAway(now: .now))
+        Task { [weak self] in
+            for observer in closed.values { observer.stop() }
+            guard let pid else { return }
+            let left = (try? await BlockingWork.run { DockedWindow.windowCount(pid: pid, besides: window) }) ?? nil
+            if let left, left > 0 { self?.bringingBack(.outStayed) }
+        }
     }
 
     /// Hides `id` as soon as the docked app `pid` of the station `incoming`, coming out at `placement`, shows its
@@ -962,14 +971,15 @@ enum DockedWindow {
         return value as? String
     }
 
-    /// How many windows the app has that `place` could move, minimized ones too; nil when it doesn't answer.
-    static func windowCount(pid: pid_t) -> Int? {
+    /// How many windows the app has that `place` could move, minimized ones too, other than `closed`, which it may still
+    /// list as it goes; nil when it doesn't answer.
+    static func windowCount(pid: pid_t, besides closed: DockedWindowElement? = nil) -> Int? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.5)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
               let windows = value as? [AXUIElement] else { return nil }
-        return windows.filter(isStandard).count
+        return windows.filter { window in closed.map { !CFEqual($0.element, window) } ?? true }.filter(isStandard).count
     }
 
     /// The window `place` moves: the focused one, else one that isn't minimized.

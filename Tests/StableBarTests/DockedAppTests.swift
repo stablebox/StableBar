@@ -148,6 +148,12 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
     var shown = BroughtBackStateMachine()
     _ = shown.handle(.outWentAway(now: start))
     #expect(shown.handle(.activated(7, tucked: false, now: start)).isEmpty, "A docked app out stays.")
+    var otherWindowLeft = BroughtBackStateMachine()
+    _ = otherWindowLeft.handle(.outWentAway(now: start))
+    #expect(otherWindowLeft.handle(.outStayed).isEmpty)
+    _ = otherWindowLeft.handle(.unhid(7, now: start.addingTimeInterval(0.3)))
+    #expect(otherWindowLeft.handle(.activated(7, tucked: true, now: start.addingTimeInterval(0.3))).isEmpty,
+            "An app with another window stays in front, so the next one is the user's.")
 }
 
 @Test func anAppStillComingOutGoesBackWhenAnotherStartsOnTheSameDisplay() {

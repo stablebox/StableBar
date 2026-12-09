@@ -17,6 +17,8 @@ struct BroughtBackStateMachine: StateMachine, Equatable {
     enum Event: Equatable {
         /// The docked app out closed its window or quit.
         case outWentAway(now: Date)
+        /// The docked app whose window closed still has another, so it stays in front and macOS brings nothing back.
+        case outStayed
         case unhid(pid_t, now: Date)
         /// The app `pid` came to the front. `tucked` when it's a docked app that no station shows.
         case activated(pid_t?, tucked: Bool, now: Date)
@@ -36,6 +38,9 @@ struct BroughtBackStateMachine: StateMachine, Equatable {
         switch event {
         case let .outWentAway(now):
             mode = .wentAway(now)
+            return []
+        case .outStayed:
+            mode = .watching
             return []
         case let .unhid(pid, now):
             switch mode {
