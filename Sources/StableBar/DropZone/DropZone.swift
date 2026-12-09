@@ -48,6 +48,8 @@ final class DropZone {
     @ObservationIgnored private var bulgePanel: DropZoneBulgePanel?
     /// The bar's edge the bulge hangs from, once it shows.
     @ObservationIgnored private var bulgeEdge: CGRect?
+    /// The look the bulge is drawn in, which a script can change during a drag.
+    @ObservationIgnored private var bulgeLook: DropZoneLook?
     /// The bar a drag from another app is nearing.
     @ObservationIgnored private var approach: Approach?
 
@@ -70,6 +72,7 @@ final class DropZone {
         bulge.onHidden = { [weak self] in
             self?.bulgePanel?.orderOut(nil)
             self?.bulgeEdge = nil
+            self?.bulgeLook = nil
         }
     }
 
@@ -178,10 +181,19 @@ final class DropZone {
     private func sensed(_ reading: DragSensor.Reading?) {
         guard let reading, reading.takeable, let approach = approach(to: reading.location) else {
             approach = nil
-            return perform(machine.handle(.dragWentAway))
+            return send(.dragWentAway)
         }
         self.approach = approach
-        perform(machine.handle(.dragApproached(distance: approach.distance)))
+        send(.dragApproached(distance: approach.distance))
+    }
+
+    /// Hands `event` to the machine, writing it back only when it changed: the sensor reports a still drag on every tick,
+    /// and an in-place mutation would redraw the views that read the machine each time.
+    func send(_ event: DropZoneStateMachine.Event) {
+        var next = machine
+        let effects = next.handle(event)
+        if next != machine { machine = next }
+        perform(effects)
     }
 
     /// The bar on the screen under `point`, if `point` is along it.
@@ -201,13 +213,13 @@ final class DropZone {
 
     private func showBulge(_ proximity: Double) {
         guard let approach, let store, let look = DropZoneLook.resolve(store: store, kind: approach.kind, menuBar: approach.menuBar) else { return }
-        if !bulge.isShowing || bulgeEdge != approach.edge {
+        if !bulge.isShowing || bulgeEdge != approach.edge || bulgeLook != look {
             let panel = bulgePanel ?? DropZoneBulgePanel()
             bulgePanel = panel
-            bulgeEdge = approach.edge
+            (bulgeEdge, bulgeLook) = (approach.edge, look)
             panel.show(bulge, look: look, edge: approach.edge, upward: approach.upward, level: approach.level, behavior: approach.behavior)
         }
-        bulge.approach(proximity: proximity, x: approach.x)
+        bulge.approach(proximity: proximity, x: DropZoneBulge.centre(for: approach.x, along: approach.edge))
     }
 
     // MARK: Drags

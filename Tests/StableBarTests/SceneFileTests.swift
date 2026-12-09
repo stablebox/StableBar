@@ -375,6 +375,7 @@ func sceneRejectsEmptyOrRepeatedAppearances(appearances: String) throws {
     #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "bar", "dropZone": {"hover": "shelf"}}"#) }
     #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "shelf", "dropZone": {"approach": 40}}"#) }
     #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "bar", "dropZone": {"approach": 150}}"#) }
+    #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "bar", "widget": "time", "dropZone": {"approach": 40}}"#) }
     for other in [#""payload": "files""#, #""hover": "shelf""#, #""items": []"#, #""tab": "floating""#] {
         #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "bar", "dropZone": {"approach": 40, "# + other + "}}") }
     }

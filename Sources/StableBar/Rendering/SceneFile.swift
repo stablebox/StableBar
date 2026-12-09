@@ -391,6 +391,10 @@ struct SceneFile: Decodable {
                 "dropZone belongs to a dropZone, shelf or shelfTab scene, or gives a bar scene's approach alone.")
         }
         widget = try values.decodeIfPresent(String.self, forKey: .widget)
+        if widget != nil, dropZone?.approach != nil {
+            throw DecodingError.dataCorruptedError(forKey: .widget, in: values,
+                                                   debugDescription: "A bar scene draws a widget's popup or a drag on its way, not both.")
+        }
         group = try values.decodeIfPresent(String.self, forKey: .group)
         view = try values.decodeIfPresent(String.self, forKey: .view)
         section = try values.decodeIfPresent(Section.self, forKey: .section)

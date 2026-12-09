@@ -657,3 +657,17 @@ private let report = URL(filePath: "/tmp/report.pdf")
     #expect(steps.during == 0 && steps.after == 1)
     #expect(steps.saved["dropZone"] == .object(["image": .object(["quality": .number(0.7)])]))
 }
+
+@MainActor @Test func aStillDragLeavesTheZoneAlone() async {
+    let shelf = DropShelfStore.shared
+    DropShelfStore.shared = DropShelfStore()
+    defer { DropShelfStore.shared = shelf }
+    let zone = DropZone()
+    for event in [DropZoneStateMachine.Event.dragApproached(distance: 40), .dragWentAway] {
+        zone.send(event)
+        await confirmation("\(event) again changes nothing", expectedCount: 0) { changed in
+            withObservationTracking { _ = zone.machine } onChange: { changed() }
+            zone.send(event)
+        }
+    }
+}

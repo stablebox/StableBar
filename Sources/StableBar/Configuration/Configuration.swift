@@ -171,7 +171,7 @@ enum CellContent: String, Decodable, CaseIterable, Sendable {
     case both, label, apps, none
 }
 
-struct GlassSettings: Decodable, Sendable {
+struct GlassSettings: Decodable, Equatable, Sendable {
     var enabled = false
     var transparency = 0.3
     var widgets = true

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The surface the drop zone draws in, from the theme: the bar's own, so the zone grows out of the bar, or, when the bar
 /// is see-through, the popups', since a tongue of an invisible bar would be invisible too.
-struct DropZoneLook {
+struct DropZoneLook: Equatable {
     var barFill: BackgroundFill?
     var glass: GlassSettings
     /// The popups' style over the bar's defaults.

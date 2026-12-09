@@ -161,6 +161,23 @@ private let barSize = CGSize(width: 1000, height: 32)
     #expect(DropZoneLook.resolve(store: system, kind: .monitor, menuBar: .light)?.colorScheme == nil)
 }
 
+@Test @MainActor func theBulgesLookChangesWithTheBarsFill() throws {
+    let plain = try lookStore(##"{"bar": {"background": "#202020ff"}, "widgets": []}"##)
+    let tinted = try lookStore(##"{"bar": {"background": "#3d4556ff"}, "widgets": []}"##)
+    let look = try #require(DropZoneLook.resolve(store: plain, kind: .monitor, menuBar: nil))
+    #expect(DropZoneLook.resolve(store: plain, kind: .monitor, menuBar: nil) == look)
+    #expect(DropZoneLook.resolve(store: tinted, kind: .monitor, menuBar: nil) != look)
+}
+
+@Test @MainActor func theBulgeStaysAlongTheBar() {
+    let bar = CGRect(x: 100, y: 950, width: 800, height: 32)
+    let reach = CGFloat(DropZoneBulge.width(1) / 2 + 20)
+    #expect(DropZoneBulge.centre(for: 100, along: bar) == 100 + reach)
+    #expect(DropZoneBulge.centre(for: 900, along: bar) == 900 - reach)
+    #expect(DropZoneBulge.centre(for: 420, along: bar) == 420)
+    #expect(DropZoneBulge.centre(for: 110, along: CGRect(x: 100, y: 950, width: 100, height: 32)) == 150)
+}
+
 @Test @MainActor func theBulgeJoinsSpacesAsItsBarDoes() {
     let panel = DropZoneBulgePanel()
     let behavior = NSWindow.CollectionBehavior.bar(showOnFullScreen: false)

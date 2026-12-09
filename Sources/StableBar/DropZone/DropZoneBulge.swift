@@ -19,7 +19,16 @@ final class DropZoneBulge {
 
     static func width(_ proximity: Double) -> Double { 30 + 58 * proximity }
     static func depth(_ proximity: Double) -> Double { 4 + 28 * pow(proximity, 1.4) }
+    static func flare(_ proximity: Double) -> Double { 10 + 10 * proximity }
     static let maxDepth = depth(1)
+
+    /// Where the tongue's middle goes under a pointer at `x`: far enough from the bar's ends that its widest swell and
+    /// flares stay along the bar.
+    static func centre(for x: CGFloat, along bar: CGRect) -> CGFloat {
+        let reach = width(1) / 2 + flare(1)
+        guard bar.width > 2 * reach else { return bar.midX }
+        return min(max(x, bar.minX + reach), bar.maxX - reach)
+    }
 
     init(clock: SpringClock = .shared) {
         self.clock = clock
@@ -49,7 +58,7 @@ final class DropZoneBulge {
         centre.to(x)
         width.to(Self.width(size))
         depth.to(Self.depth(size))
-        flare.to(10 + 10 * size)
+        flare.to(Self.flare(size))
         opacity.to(reduced ? proximity : 1)
     }
 

@@ -5,6 +5,8 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["configuration", "draw"],
+  "if": { "required": ["dropZone"], "properties": { "dropZone": { "required": ["approach"] } } },
+  "then": { "properties": { "draw": { "const": "bar" } }, "not": { "required": ["widget"] } },
   "properties": {
     "$schema": { "type": "string" },
     "configuration": {
