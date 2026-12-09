@@ -663,8 +663,10 @@ private let report = URL(filePath: "/tmp/report.pdf")
     DropShelfStore.shared = DropShelfStore()
     defer { DropShelfStore.shared = shelf }
     let zone = DropZone()
-    for event in [DropZoneStateMachine.Event.dragApproached(distance: 40), .dragWentAway] {
+    zone.send(.configure(overlay: true))
+    for (event, bulging) in [(DropZoneStateMachine.Event.dragApproached(distance: 40), true), (.dragWentAway, false)] {
         zone.send(event)
+        #expect(zone.machine.bulging == bulging, "\(event)")
         await confirmation("\(event) again changes nothing", expectedCount: 0) { changed in
             withObservationTracking { _ = zone.machine } onChange: { changed() }
             zone.send(event)
