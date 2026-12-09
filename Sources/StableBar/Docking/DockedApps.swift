@@ -663,18 +663,25 @@ final class DockedApps {
 
     /// Whether the app's windows on the screen leave it within about a second, as hiding it takes effect.
     nonisolated private static func leavesScreen(pid: pid_t) async -> Bool {
-        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-            as? [[String: Any]] ?? []
-        var ids: [UnsafeRawPointer?] = windows.compactMap { window -> UnsafeRawPointer? in
-            guard window[kCGWindowOwnerPID as String] as? pid_t == pid, window[kCGWindowLayer as String] as? Int == 0,
-                  let number = window[kCGWindowNumber as String] as? CGWindowID else { return nil }
-            return UnsafeRawPointer(bitPattern: UInt(number))
-        }
-        guard !ids.isEmpty, let list = CFArrayCreate(nil, &ids, ids.count, nil) else { return true }
+        let shown = (try? await BlockingWork.run { () -> [CGWindowID] in
+            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] ?? []
+            return windows.compactMap { window in
+                guard window[kCGWindowOwnerPID as String] as? pid_t == pid, window[kCGWindowLayer as String] as? Int == 0
+                else { return nil }
+                return window[kCGWindowNumber as String] as? CGWindowID
+            }
+        }) ?? []
+        guard !shown.isEmpty else { return true }
         // Only the app's own windows are looked up again, rather than every window on the screen.
         for _ in 0..<50 where !Task.isCancelled {
-            let described = CGWindowListCreateDescriptionFromArray(list) as? [[String: Any]] ?? []
-            if !described.contains(where: { $0[kCGWindowIsOnscreen as String] as? Bool == true }) { return true }
+            let gone = (try? await BlockingWork.run {
+                var ids = shown.map { UnsafeRawPointer(bitPattern: UInt($0)) }
+                guard let list = CFArrayCreate(nil, &ids, ids.count, nil) else { return true }
+                let described = CGWindowListCreateDescriptionFromArray(list) as? [[String: Any]] ?? []
+                return !described.contains { $0[kCGWindowIsOnscreen as String] as? Bool == true }
+            }) ?? true
+            if gone { return true }
             try? await Task.sleep(for: .milliseconds(20))
         }
         return false
@@ -976,16 +983,13 @@ enum DockedWindow {
     static func windowCount(pid: pid_t, besides closed: DockedWindowElement? = nil) -> Int? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.5)
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
-              let windows = value as? [AXUIElement] else { return nil }
-        return windows.filter { window in closed.map { !CFEqual($0.element, window) } ?? true }.filter(isStandard).count
+        return windows(of: app)?.filter { window in closed.map { !CFEqual($0.element, window) } ?? true }.count
     }
 
     /// The window `place` moves: the focused one, else one that isn't minimized.
     static func front(of app: AXUIElement) -> AXUIElement? {
         if let focused = focusedWindow(of: app) { return focused }
-        let windows = windows(of: app)
+        let windows = windows(of: app) ?? []
         return windows.first { !isMinimized($0) } ?? windows.first
     }
 
@@ -1021,10 +1025,11 @@ enum DockedWindow {
         return isStandard(window) ? window : nil
     }
 
-    private static func windows(of app: AXUIElement) -> [AXUIElement] {
+    /// Nil when the app doesn't answer.
+    private static func windows(of app: AXUIElement) -> [AXUIElement]? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
-              let windows = value as? [AXUIElement] else { return [] }
+              let windows = value as? [AXUIElement] else { return nil }
         return windows.filter(isStandard)
     }
 
