@@ -846,7 +846,12 @@ final class DockedApps {
 
     /// Notes that the window of a docked app out closed, after which macOS may bring back the app used before it.
     func windowClosed(_ window: DockedWindowElement) {
-        guard resizeObservers.values.contains(where: { $0.watches(window) }) else { return }
+        let closed = resizeObservers.filter { $0.value.watches(window) }
+        guard !closed.isEmpty else { return }
+        // Dropped, so the next event sent while the app is still out watches the window it opens next. This runs in
+        // the observer's own callback, so it stops once the callback returns.
+        for id in closed.keys { resizeObservers[id] = nil }
+        Task { for observer in closed.values { observer.stop() } }
         bringingBack(.outWentAway(now: .now))
     }
 
