@@ -31,7 +31,7 @@ enum PaletteSources {
             }
         }
         if sources.contains(.audio) { entries += audio(target) }
-        if sources.contains(.toggles) { entries += toggles() }
+        if sources.contains(.toggles) { entries += toggles(skipping: sources.contains(.audio) ? [.microphone] : []) }
         if sources.contains(.popups), let store { entries += popups(store) }
         if sources.contains(.apps) {
             let dockedSettings = sources.contains(.dockedApps) ? DockedApps.shared.machines.values.map(\.settings) : []
@@ -363,24 +363,23 @@ enum PaletteSources {
         var entries: [PaletteEntry] = []
         let microphoneMuted = (try? AudioMonitor(input: true).read().fields?["muted"]) == "true"
         entries.append(PaletteEntry(command: PaletteCommand(id: "audio:mic", title: "Mute Microphone", kind: .audio, symbol: "mic.slash",
-                                                            keywords: ["input", "unmute"], isOn: microphoneMuted),
+                                                            keywords: ["input", "unmute", QuickTile.microphone.title, QuickTile.microphone.help,
+                                                                       "toggle \(QuickTile.microphone.title)"], isOn: microphoneMuted),
                                     flip: { muted in PaletteEntry.attempt { try AudioMonitor.setMuted(muted, input: true) } }) {
             try? AudioMonitor.setMuted(!microphoneMuted, input: true)
         })
         guard AudioMixer.isAvailable else { return entries }
         let mixer = AudioMixer.shared
+        mixer.refreshPermission()
         if let app = target?.bundleIdentifier, let name = target?.localizedName {
             let setting = mixer.state.setting(app)
-            let muted = mixer.state.isMuted(app)
-            entries.append(PaletteEntry(command: PaletteCommand(id: "audio:mute", title: "Mute \(name)", kind: .audio, symbol: "speaker.slash",
-                                                                keywords: ["sound", "silence", "unmute"], appIcon: app, isOn: muted),
-                                        flip: { muted in
-                                            mixer.start()
-                                            mixer.setMuted(muted, of: app)
-                                            return nil
-                                        }) {
+            let mute = appMutePresentation(permission: mixer.state.permission, savedMuted: mixer.state.isMuted(app))
+            entries.append(PaletteEntry(command: PaletteCommand(id: "audio:mute", title: "Mute \(name)", kind: .audio, subtitle: mute.subtitle,
+                                                                symbol: "speaker.slash", keywords: ["sound", "silence", "unmute"],
+                                                                appIcon: app, isOn: mute.isOn),
+                                        flip: { muted in flipAppMute(muted, of: app, mixer: mixer) }) {
                 mixer.start()
-                mixer.setMuted(!muted, of: app)
+                mixer.setMuted(!mute.isOn, of: app)
             })
             if setting.boost != 1 {
                 entries.append(PaletteEntry(command: PaletteCommand(id: "audio:boost", title: "Reset \(name)’s Boost", kind: .audio,
@@ -424,11 +423,32 @@ enum PaletteSources {
         return entries
     }
 
-    private static func toggles() -> [PaletteEntry] {
-        let toggles = QuickToggles.shared
-        toggles.readStates()
+    /// Distinguishes a saved mute preference from an applied one: without System Audio Recording, no tap runs.
+    nonisolated static func appMutePresentation(permission: MixerState.Permission, savedMuted: Bool) -> (isOn: Bool, subtitle: String?) {
+        guard permission == .allowed else { return (false, savedMuted ? "Needs System Audio Recording" : nil) }
+        return (savedMuted, nil)
+    }
+
+    static func flipAppMute(_ muted: Bool, of app: String, mixer: AudioMixer) -> Task<String?, Never>? {
+        mixer.start()
+        mixer.setMuted(muted, of: app)
+        return appMuteResult(permission: mixer.state.permission) { await mixer.awaitPermission() }
+    }
+
+    static func appMuteResult(permission: MixerState.Permission,
+                              awaitPermission: @escaping @MainActor () async -> Bool) -> Task<String?, Never>? {
+        switch permission {
+        case .allowed: return nil
+        case .denied: return Task { "Allow StableBar under System Audio Recording." }
+        case .asking, .unknown:
+            return Task { await awaitPermission() ? nil : "Allow StableBar under System Audio Recording." }
+        }
+    }
+
+    static func toggles(_ toggles: QuickToggles = .shared, readStates: Bool = true, skipping: Set<QuickTile> = []) -> [PaletteEntry] {
+        if readStates { toggles.readStates() }
         var entries: [PaletteEntry] = []
-        for tile in QuickTile.allCases {
+        for tile in QuickTile.allCases where !skipping.contains(tile) {
             if let on = toggles.states[tile] {
                 entries.append(PaletteEntry(command: PaletteCommand(id: "toggle:\(tile.rawValue)", title: tile.title, kind: .toggle, symbol: tile.symbol,
                                                                     keywords: [tile.help, "toggle \(tile.title)"], isOn: on),
@@ -454,13 +474,24 @@ enum PaletteSources {
         let awake = keepAwake.state.mode != .off
         entries.append(PaletteEntry(command: PaletteCommand(id: "toggle:keepAwake", title: "Keep Awake", kind: .toggle, symbol: "cup.and.saucer",
                                                             keywords: ["caffeinate", "sleep", "stop keeping awake"], isOn: awake),
-                                    flip: { on in
-                                        if on { keepAwake.turnOn(.turnedOff) } else { keepAwake.turnOff() }
-                                        return nil
-                                    }) {
+                                    flip: { on in flipKeepAwake(on, keepAwake: keepAwake) }) {
             if awake { keepAwake.turnOff() } else { keepAwake.turnOn(.turnedOff) }
         })
         return entries
+    }
+
+    static func flipKeepAwake(_ on: Bool, keepAwake: KeepAwake) -> Task<String?, Never>? {
+        flipKeepAwake(on, turnOn: { keepAwake.turnOn(.turnedOff) }, turnOff: { keepAwake.turnOff() }, mode: { keepAwake.state.mode })
+    }
+
+    static func flipKeepAwake(_ on: Bool, turnOn: () -> Void, turnOff: () -> Void, mode: () -> KeepAwakeState.Mode) -> Task<String?, Never>? {
+        if on {
+            turnOn()
+            guard mode() != .off else { return Task { "macOS didn’t keep the Mac awake." } }
+        } else {
+            turnOff()
+        }
+        return nil
     }
 
     /// Shows why a quick toggle failed once its work is done, as the palette may be gone by then and the Quick toggles

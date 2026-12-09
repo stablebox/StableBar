@@ -44,6 +44,7 @@ final class AudioMixer {
     @ObservationIgnored private var microphone: AudioMonitor?
     @ObservationIgnored private var sampleRewind: [String: Double] = [:]
     @ObservationIgnored private var sampleElapsed: Double?
+    @ObservationIgnored private var permissionWaiters: [CheckedContinuation<Bool, Never>] = []
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -61,6 +62,23 @@ final class AudioMixer {
         if let replay {
             _ = self.replay.handle(.replay(app: replay.app, seconds: replay.seconds, available: rewind[replay.app] ?? 0))
             sampleElapsed = replay.elapsed
+        }
+    }
+
+    /// Checks System Audio Recording now without starting CoreAudio listeners.
+    func refreshPermission() {
+        guard follows, Self.isAvailable else { return }
+        checkPermission()
+    }
+
+    /// Waits for an in-flight System Audio Recording prompt to finish and returns whether access was allowed.
+    func awaitPermission() async -> Bool {
+        switch state.permission {
+        case .allowed: return true
+        case .denied, .unknown: return false
+        case .asking:
+            guard follows else { return false }
+            return await withCheckedContinuation { permissionWaiters.append($0) }
         }
     }
 
@@ -359,6 +377,12 @@ final class AudioMixer {
             case let .setPlaying(id, playing):
                 onTaps(failing: state.taps[id].map { (id, $0) }) { try $0.byApp[id]?.setPlaying(playing) }
             }
+        }
+        if state.permission != .asking, !permissionWaiters.isEmpty {
+            let allowed = state.permission == .allowed
+            let waiters = permissionWaiters
+            permissionWaiters.removeAll()
+            for waiter in waiters { waiter.resume(returning: allowed) }
         }
     }
 

@@ -347,8 +347,11 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
             return run(selected)
         case .submitPasting:
             guard mode == .open else { return [] }
-            if axis == .north, let answer, answer.choices.indices.contains(chip), let index = arms.north.first {
-                return run(results[index].command, pasting: true)
+            if axis == .north {
+                if let answer, answer.choices.indices.contains(chip), let index = arms.north.first {
+                    return run(results[index].command, pasting: true)
+                }
+                return copy(chip)
             }
             guard let selected else { return [] }
             return run(selected, pasting: true)
@@ -588,6 +591,36 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         // A copy is pasted from its own arm, and an answer copied, rather than remembered among the commands.
         guard command.kind != .clipboard, command.kind != .answer else { return }
         recents = Array(([command.id] + recents.filter { $0 != command.id }).prefix(Self.recentLimit))
+    }
+
+    /// A copy with clipboard entries, thumbnails and copy counts removed, so a departing snapshot hides them if
+    /// screen sharing begins while the panel is closing.
+    func hidingClipboard() -> CommandPaletteStateMachine {
+        var copy = self
+        var map: [Int: Int] = [:]
+        var kept: [RankedPaletteCommand] = []
+        for (index, result) in results.enumerated() {
+            var command = result.command
+            if command.kind == .clipboard || command.id == "stablebar:clearClipboard" { continue }
+            if command.id == "stablebar:clipboard" { command.subtitle = nil }
+            map[index] = kept.count
+            kept.append(RankedPaletteCommand(command: command, score: result.score, titleMatches: result.titleMatches))
+        }
+        copy.commands = commands.compactMap { command in
+            if command.kind == .clipboard || command.id == "stablebar:clearClipboard" { return nil }
+            guard command.id == "stablebar:clipboard" else { return command }
+            var sanitized = command
+            sanitized.subtitle = nil
+            return sanitized
+        }
+        copy.results = kept
+        copy.arms = Arms(north: arms.north.compactMap { map[$0] },
+                         south: arms.south.compactMap { map[$0] },
+                         west: arms.west.compactMap { map[$0] },
+                         east: arms.east.compactMap { map[$0] })
+        copy.selection = selection.flatMap { map[$0] }
+        if copy.scope == .everything, copy.axis == .west, copy.arms.west.isEmpty { copy.axis = .center }
+        return copy
     }
 
     private mutating func close() -> [Effect] {

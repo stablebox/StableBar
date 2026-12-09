@@ -61,8 +61,15 @@ struct CommandPaletteView: View {
         let motion = palette.motion
         let departing = motion.departing
         // Copies stay off the screen once it's shared, even on a panel already on its way out.
-        let hidesCopies = departing?.scope == .clipboard && Autopilot.shared.screenSharing
-        let machine = hidesCopies ? palette.machine : departing?.machine ?? palette.machine
+        let machine: CommandPaletteStateMachine = if let departing, let snapshot = departing.machine {
+            if Autopilot.shared.screenSharing {
+                departing.scope == .clipboard ? palette.machine : snapshot.hidingClipboard()
+            } else {
+                snapshot
+            }
+        } else {
+            palette.machine
+        }
         let leaving = departing != nil
         let pose = motion.cardPose
         GeometryReader { proxy in

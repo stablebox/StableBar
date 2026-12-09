@@ -617,3 +617,99 @@ private func manyCommands() -> [PaletteCommand] {
     #expect(PaletteRanking.asciiContains("café", "cafe") == nil)
     #expect(PaletteRanking.asciiContains("before\0after", "after") == nil)
 }
+
+@Test func commandReturnOnWorldClockCopiesInsteadOfRunningSelectedCommand() {
+    var palette = opened(clocks: 4)
+    #expect(palette.selected?.id == "menu:export")
+    _ = palette.handle(.arrow(.up, caret: .init()))
+    _ = palette.handle(.arrow(.right, caret: .init()))
+    #expect(palette.axis == .north && palette.chip == 1 && palette.answer == nil)
+    #expect(palette.handle(.submitPasting) == [.hide, .copyClock(1)])
+    #expect(palette.mode == .closed)
+}
+
+@Test func hidingClipboardStripsCopiesThumbnailsAndCopyCountsWhileKeepingOtherArms() {
+    var imageCopy = command("clipboard:2", "Image, 100 × 100", kind: .clipboard)
+    imageCopy.clipboardImage = 2
+    let list = [
+        command("menu:export", "Export…", kind: .menu),
+        command("app:safari", "Safari", kind: .app),
+        PaletteCommand(id: "stablebar:clipboard", title: "Clipboard History", kind: .stableBar, subtitle: "2 copies"),
+        command("stablebar:clearClipboard", "Clear Clipboard History", kind: .stableBar),
+        command("stablebar:shelf", "Open Shelf", kind: .stableBar),
+        command("clipboard:1", "secret token", kind: .clipboard),
+        imageCopy,
+    ]
+    let palette = opened(list)
+    let hidden = palette.hidingClipboard()
+    #expect(!hidden.results.contains { $0.command.kind == .clipboard || $0.command.id == "stablebar:clearClipboard" })
+    #expect(!hidden.commands.contains { $0.commandKindIsClipboardOrClear })
+    #expect(hidden.results.first { $0.command.id == "stablebar:clipboard" }?.command.subtitle == nil)
+    #expect(ids(hidden, .west) == ["stablebar:clipboard", "stablebar:shelf"])
+    #expect(ids(hidden, .south) == ["app:safari"])
+    #expect(ids(hidden, .east).contains("menu:export"))
+    #expect(hidden.selected?.id == "menu:export")
+
+    // When copies were the only items on the west arm, hiding them drops west focus too.
+    var copiesOnly = opened([command("menu:export", "Export…", kind: .menu), command("clipboard:1", "secret", kind: .clipboard)])
+    _ = copiesOnly.handle(.arrow(.left, caret: .init()))
+    #expect(copiesOnly.axis == .west)
+    let redacted = copiesOnly.hidingClipboard()
+    #expect(redacted.arms.west.isEmpty && redacted.axis == .center)
+}
+
+private extension PaletteCommand {
+    var commandKindIsClipboardOrClear: Bool { kind == .clipboard || id == "stablebar:clearClipboard" }
+}
+
+@Test @MainActor func togglesSkipMicrophoneWhenAudioAlreadyPublishesIt() {
+    let sample = QuickToggles(sample: [.microphone: true, .darkMode: false], displays: DisplayControls(sample: [], mirrored: false, expanded: nil),
+                              nightShiftStrength: nil, keepAwake: KeepAwakeState(), pickedColor: nil, ejectable: [],
+                              networks: nil, scanning: false, localAddress: nil, publicAddress: nil, speedTest: nil, expanded: nil)
+    let withMic = PaletteSources.toggles(sample, readStates: false)
+    let withoutMic = PaletteSources.toggles(sample, readStates: false, skipping: [.microphone])
+    #expect(withMic.contains { $0.command.id == "toggle:microphone" })
+    #expect(!withoutMic.contains { $0.command.id == "toggle:microphone" })
+    #expect(withoutMic.contains { $0.command.id == "toggle:darkMode" })
+}
+
+@Test @MainActor func appMuteReportsDeniedSystemAudioRecordingInsteadOfApplied() async {
+    #expect(PaletteSources.appMutePresentation(permission: .allowed, savedMuted: true) == (true, nil))
+    #expect(PaletteSources.appMutePresentation(permission: .allowed, savedMuted: false) == (false, nil))
+    #expect(PaletteSources.appMutePresentation(permission: .denied, savedMuted: true) == (false, "Needs System Audio Recording"))
+    #expect(PaletteSources.appMutePresentation(permission: .denied, savedMuted: false) == (false, nil))
+    #expect(PaletteSources.appMutePresentation(permission: .asking, savedMuted: true) == (false, "Needs System Audio Recording"))
+
+    #expect(PaletteSources.appMuteResult(permission: .allowed, awaitPermission: { false }) == nil)
+    let denied = await PaletteSources.appMuteResult(permission: .denied, awaitPermission: { true })?.value
+    #expect(denied != nil)
+    let granted = await PaletteSources.appMuteResult(permission: .asking, awaitPermission: { true })?.value
+    #expect(granted == nil)
+    let refused = await PaletteSources.appMuteResult(permission: .asking, awaitPermission: { false })?.value
+    #expect(refused != nil)
+}
+
+@Test @MainActor func keepAwakeFlipReportsRejectedAssertionAndPreservesWaitingForPower() async {
+    let now = Date(timeIntervalSince1970: 1_000_000)
+    // Rejected assertion: turnOn transitions to .off via .holdFailed, so flip reports a failure.
+    var rejected = KeepAwakeState()
+    let rejectedTask = PaletteSources.flipKeepAwake(true, turnOn: {
+        _ = rejected.handle(.turnOn(.turnedOff, now: now))
+        _ = rejected.handle(.holdFailed)
+    }, turnOff: { _ = rejected.handle(.turnOff) }, mode: { rejected.stateMode })
+    #expect(await rejectedTask?.value != nil)
+
+    // Waiting for AC power: onPowerOnly on battery holds no assertion, yet mode stays .on so flip succeeds.
+    var waiting = KeepAwakeState(options: .init(displaySleeps: false, onPowerOnly: true))
+    _ = waiting.handle(.powerChanged(onPower: false))
+    let waitingTask = PaletteSources.flipKeepAwake(true, turnOn: {
+        _ = waiting.handle(.turnOn(.turnedOff, now: now))
+    }, turnOff: { _ = waiting.handle(.turnOff) }, mode: { waiting.stateMode })
+    #expect(waitingTask == nil && waiting.mode != .off && waiting.holding == nil)
+    #expect(PaletteSources.flipKeepAwake(false, turnOn: {}, turnOff: { _ = waiting.handle(.turnOff) }, mode: { waiting.stateMode }) == nil)
+    #expect(waiting.mode == .off)
+}
+
+private extension KeepAwakeState {
+    var stateMode: Mode { mode }
+}
