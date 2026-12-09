@@ -139,7 +139,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case let .page(rows):
             guard mode == .open, !results.isEmpty else { return [] }
             guard let selection else {
-                self.selection = rows > 0 ? 0 : results.count - 1
+                self.selection = rows == .min ? 0 : rows == .max ? results.count - 1 : (rows > 0 ? 0 : results.count - 1)
                 return []
             }
             let (sum, overflow) = selection.addingReportingOverflow(rows)

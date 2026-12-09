@@ -330,9 +330,11 @@ enum PaletteSources {
             let sole = window(app)
             let title = sole.map(\.window.title).flatMap { $0.isEmpty || $0 == name ? nil : $0 }
             let subtitle = sole.map { "\(title ?? "Switch to app") · \($0.workspace.label)" } ?? "Switch to app"
-            return PaletteEntry(command: PaletteCommand(id: "app:\(app.bundleIdentifier ?? String(app.processIdentifier))", title: name,
+            let id = InstalledApp.commandID(bundleID: app.bundleIdentifier, url: app.bundleURL, pid: app.processIdentifier)
+            let icon = app.bundleIdentifier ?? app.bundleURL?.standardizedFileURL.path
+            return PaletteEntry(command: PaletteCommand(id: id, title: name,
                                                         kind: .app, subtitle: subtitle, keywords: ["switch"] + [title].compactMap(\.self),
-                                                        appIcon: app.bundleIdentifier)) {
+                                                        appIcon: icon)) {
                 // Spaces can't focus a window, and a window manager's list can still hold a window just closed.
                 app.unhide()
                 if let sole, let workspaces, workspaces.source != .spaces,

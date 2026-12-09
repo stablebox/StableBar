@@ -58,7 +58,10 @@ private struct AppFolder {
     #expect(app.name == "Visual Studio Code")
     #expect(app.otherNames == ["Code"])
     #expect(app.commandID == "app:com.microsoft.VSCode")
-    #expect(try #require(InstalledApp.read(plain)).commandID == "app:\(plain.standardizedFileURL.path)")
+    let plainApp = try #require(InstalledApp.read(plain))
+    #expect(plainApp.commandID == "app:\(plain.standardizedFileURL.path)")
+    #expect(InstalledApp.commandID(bundleID: nil, url: plain, pid: 42) == plainApp.commandID)
+    #expect(InstalledApp.commandID(bundleID: nil, url: nil, pid: 42) == "app:42")
     #expect(InstalledApp.read(folder.root.appending(path: "Missing.app")) == nil)
 }
 
@@ -177,14 +180,36 @@ private func installed(_ name: String, _ bundleID: String?, path: String? = nil)
 }
 
 @Test func pagingWithNothingSelectedStartsAtTheEndItMovesFrom() {
-    var machine = CommandPaletteStateMachine()
-    _ = machine.handle(.open(.everything))
-    #expect(machine.handle(.page(5)).isEmpty && machine.selection == nil)
-    _ = machine.handle(.commandsLoaded([PaletteCommand(id: "a", title: "A", kind: .menu)], finished: false))
-    _ = machine.handle(.commandsLoaded([PaletteCommand(id: "b", title: "B", kind: .menu)], finished: true))
-    #expect(machine.selection == nil)
-    _ = machine.handle(.page(-5))
-    #expect(machine.selection == 0)
+    let items = [PaletteCommand(id: "b", title: "B", kind: .menu),
+                 PaletteCommand(id: "c", title: "C", kind: .menu),
+                 PaletteCommand(id: "d", title: "D", kind: .menu)]
+    func unselected() -> CommandPaletteStateMachine {
+        var machine = CommandPaletteStateMachine()
+        _ = machine.handle(.open(.everything))
+        _ = machine.handle(.commandsLoaded([PaletteCommand(id: "a", title: "A", kind: .menu)], finished: false))
+        _ = machine.handle(.commandsLoaded(items, finished: true))
+        return machine
+    }
+    var empty = CommandPaletteStateMachine()
+    _ = empty.handle(.open(.everything))
+    #expect(empty.handle(.page(5)).isEmpty && empty.selection == nil)
+
+    var down = unselected()
+    #expect(down.selection == nil)
+    _ = down.handle(.page(5))
+    #expect(down.selection == 0)
+
+    var up = unselected()
+    _ = up.handle(.page(-5))
+    #expect(up.selection == 2)
+
+    var home = unselected()
+    _ = home.handle(.page(.min))
+    #expect(home.selection == 0)
+
+    var end = unselected()
+    _ = end.handle(.page(.max))
+    #expect(end.selection == 2)
 }
 
 @MainActor @Test func aPageKeepsARowOfTheLastInView() {

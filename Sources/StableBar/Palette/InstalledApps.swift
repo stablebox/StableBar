@@ -9,8 +9,13 @@ struct InstalledApp: Equatable, Sendable {
     /// Its other names, such as its English name or its bundle's, so either finds it.
     let otherNames: [String]
 
+    /// The palette's id for an app: its bundle identifier, its standardized path, or its process id when neither exists.
+    static func commandID(bundleID: String?, url: URL?, pid: pid_t? = nil) -> String {
+        "app:\(bundleID ?? url?.standardizedFileURL.path ?? pid.map(String.init) ?? "")"
+    }
+
     /// The palette's id for the app, shared with its row while it runs, so recents follow it.
-    var commandID: String { "app:\(bundleID ?? url.path)" }
+    var commandID: String { Self.commandID(bundleID: bundleID, url: url) }
 
     /// The app at `url`, or nil for one that isn't an app someone opens, such as a background helper.
     static func read(_ url: URL, fileManager: FileManager = .default) -> InstalledApp? {
