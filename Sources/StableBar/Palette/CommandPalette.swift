@@ -326,17 +326,25 @@ final class CommandPalette {
                 actions = [:]
                 flips = [:]
                 action()
-            case let .flip(id, on):
+            case let .flip(id, on, generation):
                 defaults.set(machine.recents, forKey: Self.recentsKey)
                 let title = machine.commands.first { $0.id == id }?.title ?? "Switch"
                 motion.click()
-                guard let work = flips[id]?(on) else { continue }
+                guard let work = flips[id]?(on) else {
+                    send(.flipSucceeded(id, generation: generation))
+                    continue
+                }
                 Task { [weak self] in
-                    guard let failure = await work.value, let self else { return }
-                    // Once the palette is gone, its row can't say why, so a toast does. A flip since then replaced this one.
-                    if isOpen, machine.flipped[id] == on {
-                        send(.flipFailed(id, failure))
-                    } else if !isOpen || machine.flipped[id] == nil {
+                    let failure = await work.value
+                    guard let self else { return }
+                    guard let failure else {
+                        send(.flipSucceeded(id, generation: generation))
+                        return
+                    }
+                    // Once the palette is gone, its row can't say why, so a toast does. A newer flip supersedes this one.
+                    if isOpen, machine.flipGeneration[id] == generation {
+                        send(.flipFailed(id, failure, generation: generation))
+                    } else if !isOpen {
                         FeedbackToast.shared.show(title, detail: failure, symbol: "exclamationmark.triangle.fill", tone: .warning)
                     }
                 }

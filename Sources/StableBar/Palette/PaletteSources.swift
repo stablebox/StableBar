@@ -432,7 +432,12 @@ enum PaletteSources {
             if let on = toggles.states[tile] {
                 entries.append(PaletteEntry(command: PaletteCommand(id: "toggle:\(tile.rawValue)", title: tile.title, kind: .toggle, symbol: tile.symbol,
                                                                     keywords: [tile.help, "toggle \(tile.title)"], isOn: on),
-                                            flip: { on in toggles.toggle(tile, from: !on) }) {
+                                            flip: { on in
+                                                guard !toggles.running.contains(tile) else {
+                                                    return Task { "\(tile.title) is already changing." }
+                                                }
+                                                return toggles.toggle(tile, from: !on)
+                                            }) {
                     warnIfFails(tile, toggles.toggle(tile, from: on))
                 })
             }

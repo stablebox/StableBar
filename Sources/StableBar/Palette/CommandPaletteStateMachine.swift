@@ -106,8 +106,10 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case flip(String)
         /// Copies the answer's choice at this index, as a click on its chip does, or the world clock's time there.
         case copyAnswer(Int)
-        /// A switch's work failed with this message, so it goes back to how it was.
-        case flipFailed(String, String)
+        /// A switch's work succeeded for this flip generation, allowing another flip.
+        case flipSucceeded(String, generation: Int)
+        /// A switch's work failed with this message for this flip generation, so it goes back to how it was.
+        case flipFailed(String, String, generation: Int)
         /// How many places the world clock shows.
         case clocksChanged(Int)
         case configure(limit: Int, enabled: Bool)
@@ -128,8 +130,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case paste(PaletteAnswer)
         /// Puts the time of the world clock's place at this index on the clipboard.
         case copyClock(Int)
-        /// Sets the switch of the command with this id, now showing `on`.
-        case flip(String, on: Bool)
+        /// Sets the switch of the command with this id, now showing `on`, tagged with its flip `generation`.
+        case flip(String, on: Bool, generation: Int)
         /// The focus pushed against the end of an arm, or Return against a dimmed command.
         case edge
     }
@@ -161,6 +163,11 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     private(set) var isLoading = false
     /// The switches flipped since the palette opened, by id, which a source answering later still reads as they were.
     private(set) var flipped: [String: Bool] = [:]
+    /// The latest flip generation for each switch, incremented monotonically so stale failures never revert newer flips.
+    private(set) var flipGeneration: [String: Int] = [:]
+    /// Switches whose flip work is still running, by id -> generation; a second flip while running pushes back.
+    private(set) var inFlightFlips: [String: Int] = [:]
+    private var nextFlip = 0
     /// Command ids, the latest first.
     private(set) var recents: [String]
     private(set) var limit: Int
@@ -243,6 +250,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
             axis = home
             chip = 0
             flipped = [:]
+            flipGeneration = [:]
+            inFlightFlips = [:]
             errors = [:]
             isLoading = true
             return opening ? [.show, .loadCommands] : [.loadCommands]
@@ -352,8 +361,14 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case let .copyAnswer(index):
             guard mode == .open else { return [] }
             return copy(index)
-        case let .flipFailed(id, message):
-            guard mode == .open, let on = flipped.removeValue(forKey: id) else { return [] }
+        case let .flipSucceeded(id, generation):
+            guard inFlightFlips[id] == generation else { return [] }
+            inFlightFlips.removeValue(forKey: id)
+            return []
+        case let .flipFailed(id, message, generation):
+            guard mode == .open, flipGeneration[id] == generation, let on = flipped.removeValue(forKey: id) else { return [] }
+            flipGeneration.removeValue(forKey: id)
+            if inFlightFlips[id] == generation { inFlightFlips.removeValue(forKey: id) }
             set(id, on: !on)
             errors[id] = message
             return []
@@ -543,14 +558,19 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     }
 
     /// Flips a switch at once, showing its new state before its work is done, so several can be flipped in one visit.
+    /// Pushing a switch whose previous flip is still running pushes back instead of letting overlapping work race.
     private mutating func flip(_ command: PaletteCommand) -> [Effect] {
         guard let on = command.isOn else { return [] }
-        guard command.isEnabled else { return [.edge] }
+        guard command.isEnabled, inFlightFlips[command.id] == nil else { return [.edge] }
+        nextFlip += 1
+        let generation = nextFlip
         flipped[command.id] = !on
+        flipGeneration[command.id] = generation
+        inFlightFlips[command.id] = generation
         errors[command.id] = nil
         set(command.id, on: !on)
         if scope == .everything, let flipped = commands.first(where: { $0.id == command.id }) { remember(flipped) }
-        return [.flip(command.id, on: !on)]
+        return [.flip(command.id, on: !on, generation: generation)]
     }
 
     /// Shows the switch of the command with `id` as `on`, in the commands and the results.
@@ -581,6 +601,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         axis = .center
         chip = 0
         flipped = [:]
+        flipGeneration = [:]
+        inFlightFlips = [:]
         errors = [:]
         isLoading = false
         return [.hide]

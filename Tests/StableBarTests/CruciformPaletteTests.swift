@@ -223,12 +223,16 @@ private let edges = CommandPaletteStateMachine.Caret(atStart: true, atEnd: true)
     _ = palette.handle(.arrow(.right, caret: edges))
     _ = palette.handle(.arrow(.down, caret: edges))
     #expect(palette.selected?.id == "toggle:darkMode" && palette.selected?.isOn == false)
-    #expect(palette.handle(.submit) == [.flip("toggle:darkMode", on: true)])
+    #expect(palette.handle(.submit) == [.flip("toggle:darkMode", on: true, generation: 1)])
     #expect(palette.mode == .open && palette.axis == .east && palette.selected?.isOn == true)
     #expect(palette.recents == ["toggle:darkMode"])
-    // A click on the row or the switch flips it back, and another switch flips on its own.
-    #expect(palette.handle(.choose("toggle:darkMode")) == [.flip("toggle:darkMode", on: false)])
-    #expect(palette.handle(.flip("audio:mic")) == [.flip("audio:mic", on: false)])
+    // Flipping again while the previous flip is still running pushes back without changing state.
+    #expect(palette.handle(.choose("toggle:darkMode")) == [.edge])
+    #expect(palette.selected?.isOn == true)
+    // Once the flip finishes, clicking the row or switch flips it back, and another switch flips on its own.
+    #expect(palette.handle(.flipSucceeded("toggle:darkMode", generation: 1)).isEmpty)
+    #expect(palette.handle(.choose("toggle:darkMode")) == [.flip("toggle:darkMode", on: false, generation: 2)])
+    #expect(palette.handle(.flip("audio:mic")) == [.flip("audio:mic", on: false, generation: 3)])
     #expect(palette.commands.first { $0.id == "audio:mic" }?.isOn == false)
     #expect(palette.handle(.flip("menu:export")).isEmpty)
     // A late source keeps the focus and the selection on the switch, and the switches as they were flipped, though it
@@ -395,7 +399,7 @@ private let edges = CommandPaletteStateMachine.Caret(atStart: true, atEnd: true)
     _ = palette.handle(.escape)
     // Return runs the armed result: a switch flips in place.
     let armed = try #require(palette.selected)
-    #expect(palette.handle(.submit) == [.flip(armed.id, on: !(armed.isOn ?? false))])
+    #expect(palette.handle(.submit) == [.flip(armed.id, on: !(armed.isOn ?? false), generation: 1)])
     #expect(palette.mode == .open && palette.axis == .center)
 }
 
@@ -440,27 +444,38 @@ private let edges = CommandPaletteStateMachine.Caret(atStart: true, atEnd: true)
 
 @Test func aSwitchThatFailsGoesBackAndSaysWhyOnItsRow() {
     var palette = opened()
-    _ = palette.handle(.flip("toggle:darkMode"))
+    #expect(palette.handle(.flip("toggle:darkMode")) == [.flip("toggle:darkMode", on: true, generation: 1)])
     #expect(palette.flipped["toggle:darkMode"] == true)
-    _ = palette.handle(.flipFailed("toggle:darkMode", "Needs Automation access"))
+    // A stale generation never reverts a newer flip.
+    _ = palette.handle(.flipFailed("toggle:darkMode", "Stale", generation: 99))
+    #expect(palette.commands.first { $0.id == "toggle:darkMode" }?.isOn == true && palette.errors.isEmpty)
+    _ = palette.handle(.flipFailed("toggle:darkMode", "Needs Automation access", generation: 1))
     #expect(palette.commands.first { $0.id == "toggle:darkMode" }?.isOn == false)
     #expect(palette.results.first { $0.command.id == "toggle:darkMode" }?.command.isOn == false)
-    #expect(palette.flipped["toggle:darkMode"] == nil && palette.errors == ["toggle:darkMode": "Needs Automation access"])
+    #expect(palette.flipped["toggle:darkMode"] == nil && palette.inFlightFlips["toggle:darkMode"] == nil)
+    #expect(palette.errors == ["toggle:darkMode": "Needs Automation access"])
     // A late source keeps the error and reads the switch as its source does.
     _ = palette.handle(.commandsLoaded(cross, finished: true))
     #expect(palette.errors["toggle:darkMode"] != nil && palette.commands.first { $0.id == "toggle:darkMode" }?.isOn == false)
     // Flipping it again clears the error, and so does typing.
-    _ = palette.handle(.flip("toggle:darkMode"))
+    #expect(palette.handle(.flip("toggle:darkMode")) == [.flip("toggle:darkMode", on: true, generation: 2)])
     #expect(palette.errors.isEmpty)
-    _ = palette.handle(.flipFailed("toggle:darkMode", "Still no access"))
+    _ = palette.handle(.flipFailed("toggle:darkMode", "Still no access", generation: 2))
     _ = palette.handle(.queryChanged("d"))
     #expect(palette.errors.isEmpty)
+    // A failure from an earlier flip generation after a newer flip succeeded is ignored.
+    #expect(palette.handle(.flip("toggle:darkMode")) == [.flip("toggle:darkMode", on: true, generation: 3)])
+    _ = palette.handle(.flipSucceeded("toggle:darkMode", generation: 3))
+    #expect(palette.handle(.flip("toggle:darkMode")) == [.flip("toggle:darkMode", on: false, generation: 4)])
+    _ = palette.handle(.flipFailed("toggle:darkMode", "Old failure", generation: 3))
+    #expect(palette.commands.first { $0.id == "toggle:darkMode" }?.isOn == false && palette.errors.isEmpty)
+    _ = palette.handle(.flipSucceeded("toggle:darkMode", generation: 4))
     // A failure for a switch not flipped since the palette opened changes nothing, and closing clears what's left.
-    #expect(palette.handle(.flipFailed("audio:mic", "Muted elsewhere")).isEmpty && palette.errors.isEmpty)
-    _ = palette.handle(.flip("audio:mic"))
-    _ = palette.handle(.flipFailed("audio:mic", "No input device"))
+    #expect(palette.handle(.flipFailed("audio:mic", "Muted elsewhere", generation: 5)).isEmpty && palette.errors.isEmpty)
+    #expect(palette.handle(.flip("audio:mic")) == [.flip("audio:mic", on: false, generation: 5)])
+    _ = palette.handle(.flipFailed("audio:mic", "No input device", generation: 5))
     _ = palette.handle(.close)
-    #expect(palette.errors.isEmpty)
+    #expect(palette.errors.isEmpty && palette.inFlightFlips.isEmpty)
 }
 
 @Test func voiceOverHearsWhereTheFocusMovesAndWhatChanged() {
@@ -475,7 +490,7 @@ private let edges = CommandPaletteStateMachine.Caret(atStart: true, atEnd: true)
     _ = palette.handle(.submit)
     #expect(PaletteAnnouncement.change(from: before, to: palette) == "Commands, Dark Mode, switch, on, 2 of 4")
     before = palette
-    _ = palette.handle(.flipFailed("toggle:darkMode", "Needs Automation access"))
+    _ = palette.handle(.flipFailed("toggle:darkMode", "Needs Automation access", generation: 1))
     #expect(PaletteAnnouncement.change(from: before, to: palette) == "Dark Mode, Needs Automation access")
     #expect(PaletteAnnouncement.change(from: palette, to: palette) == nil)
     // The north arm says its kind, the value chosen and where it is among them.
