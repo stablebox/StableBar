@@ -452,7 +452,7 @@ struct CommandPaletteView: View {
     private func footer(results: [RankedPaletteCommand], selection: Int?,
                         scope: CommandPaletteStateMachine.Scope, motion: PaletteMotion) -> some View {
         let selectedCommand = selection.flatMap { results.indices.contains($0) ? results[$0].command : nil }
-        let actionLabel = selectedCommand?.kind.action ?? (scope == .clipboard ? "Paste" : "Run")
+        let actionLabel = selectedCommand?.action ?? (scope == .clipboard ? "Paste" : "Run")
         let travel = motion.feel.travel
         let gripActive = footerHovered || motion.isDragging
         let gripWidth: CGFloat = motion.snappedToCenter ? 48 : (gripActive ? 42 : 32)

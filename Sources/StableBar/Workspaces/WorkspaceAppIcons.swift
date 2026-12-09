@@ -13,8 +13,13 @@ final class WorkspaceAppIcons {
     private var artworks: [String: NSImage] = [:]
     private let load: (String) -> NSImage?
 
-    init(load: @escaping (String) -> NSImage? = { bundleID in
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return nil }
+    /// `load` finds an app by its bundle identifier, or by its path when it starts with a slash, such as for an app
+    /// LaunchServices doesn't know by its identifier.
+    init(load: @escaping (String) -> NSImage? = { app in
+        if app.hasPrefix("/") {
+            return FileManager.default.fileExists(atPath: app) ? NSWorkspace.shared.icon(forFile: app) : nil
+        }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app) else { return nil }
         return NSWorkspace.shared.icon(forFile: url.path)
     }) {
         self.load = load

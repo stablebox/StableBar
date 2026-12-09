@@ -79,6 +79,8 @@ final class CommandPalette {
         ClipboardHistory.shared.configure(configuration.enabled ? configuration.clipboard : ClipboardHistoryConfiguration())
         registerShortcuts()
         followFrontApp(configuration.enabled)
+        // Reads the installed apps ahead, so the first opening lists them at once.
+        if configuration.enabled && configuration.sources.contains(.apps) { Task { await InstalledApps.shared.refresh() } }
     }
 
     /// The bar's mode on the palette's screen, whose `mode` states restyle it; the panel follows it while open.
@@ -235,6 +237,23 @@ final class CommandPalette {
         motion.selection.move(to: machine.selection, rowCount: count, userDriven: true, wrapped: wrapped)
     }
 
+    /// The rows Page Up and Page Down move: those that fit in the list, less one kept in view.
+    static let pageRows = max(1, Int((PaletteCardLayout.maxHeight - PaletteCardLayout.headerHeight - PaletteCardLayout.footerHeight
+                                      - 2 * PaletteCardLayout.listVerticalPadding)
+                                     / (PaletteCardLayout.rowHeight + PaletteCardLayout.rowSpacing)) - 1)
+
+    /// Moves the selection by `rows` without wrapping, as Page Up, Page Down, Home and End do; at an end it pushes back.
+    func page(_ rows: Int) {
+        guard isOpen, !machine.results.isEmpty else { return }
+        let previous = machine.selection
+        perform(machine.handle(.page(rows)))
+        guard machine.selection != previous else {
+            motion.selection.bumpBoundary(down: rows > 0)
+            return
+        }
+        motion.selection.move(to: machine.selection, rowCount: machine.results.count, userDriven: true)
+    }
+
     /// Moves the selection sled directly to `index` as the pointer presses or scrubs across rows.
     func selectFromPointer(_ index: Int) {
         guard isOpen, machine.results.indices.contains(index) else { return }
@@ -382,12 +401,25 @@ final class CommandPalette {
         perform(machine.handle(.hidden))
     }
 
-    /// Arrows, Return and Escape go to the list, except while an input method holds uncommitted marked text.
+    /// Arrows, Page Up and Down, Home and End, Return and Escape go to the list, except while an input method holds
+    /// uncommitted marked text. ⌘↑ and ⌘↓ go to the first and last result.
     private func handleKey(_ event: NSEvent) -> Bool {
         guard isOpen, event.window === panel else { return false }
         if (panel?.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
         let control = event.modifierFlags.contains(.control), command = event.modifierFlags.contains(.command)
         switch event.keyCode {
+        case 125 where command, 119:
+            motion.keyPulse(.nav)
+            page(.max)
+        case 126 where command, 115:
+            motion.keyPulse(.nav)
+            page(.min)
+        case 121:
+            motion.keyPulse(.nav)
+            page(Self.pageRows)
+        case 116:
+            motion.keyPulse(.nav)
+            page(-Self.pageRows)
         case 125:
             motion.keyPulse(.nav)
             move(1)
@@ -421,11 +453,17 @@ final class CommandPalette {
             publish(PaletteSources.clipboard(), finished: true)
             return
         }
-        var entries = PaletteSources.immediate(Set(configuration.sources), store: store, target: target)
-        if configuration.sources.contains(.reflexes) { entries += sources.values.flatMap { $0() } }
-        publish(entries, finished: false)
         let wanted = Set(configuration.sources), target = target, store = store
+        var entries = immediateEntries(wanted)
+        publish(entries, finished: false)
         loading = Task { [weak self] in
+            if wanted.contains(.apps), await InstalledApps.shared.refresh() {
+                guard !Task.isCancelled, let self else { return }
+                entries = immediateEntries(wanted)
+                let done = !wanted.contains(.menus) && !wanted.contains(.menuBarItems)
+                publish(entries, finished: done)
+                if done { return }
+            }
             var more: [PaletteEntry] = []
             if wanted.contains(.menus), let target {
                 more += await PaletteSources.menus(of: target)
@@ -437,6 +475,12 @@ final class CommandPalette {
             guard !Task.isCancelled, let self else { return }
             publish(entries + more, finished: true)
         }
+    }
+
+    private func immediateEntries(_ wanted: Set<CommandPaletteConfiguration.Source>) -> [PaletteEntry] {
+        var entries = PaletteSources.immediate(wanted, store: store, target: target)
+        if wanted.contains(.reflexes) { entries += sources.values.flatMap { $0() } }
+        return entries
     }
 
     private func publish(_ entries: [PaletteEntry], finished: Bool) {

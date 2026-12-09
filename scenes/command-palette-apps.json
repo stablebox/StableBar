@@ -1,0 +1,14 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": "../Resources/config.json",
+  "appearances": ["dark"],
+  "draw": "palette",
+  "palette": {
+    "query": "regl",
+    "commands": [
+      {"title": "Réglages", "kind": "app", "subtitle": "Switch to app", "symbol": "gearshape"},
+      {"title": "Règles du projet", "kind": "window", "subtitle": "Mail · 2", "symbol": "macwindow"},
+      {"title": "Calculator", "kind": "app", "subtitle": "Open app", "symbol": "plus.forwardslash.minus"}
+    ]
+  }
+}

@@ -35,6 +35,9 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case queryChanged(String)
         /// Moves the selection by this many rows, wrapping around.
         case move(Int)
+        /// Moves the selection by this many rows, stopping at the first and the last, as Page Up and Page Down do;
+        /// `Int.min` and `Int.max` go to either end.
+        case page(Int)
         case select(Int)
         /// Runs the selected command, as Return does.
         case submit
@@ -132,6 +135,15 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
                 return []
             }
             self.selection = ((selection + rows) % results.count + results.count) % results.count
+            return []
+        case let .page(rows):
+            guard mode == .open, !results.isEmpty else { return [] }
+            guard let selection else {
+                self.selection = rows > 0 ? 0 : results.count - 1
+                return []
+            }
+            let (sum, overflow) = selection.addingReportingOverflow(rows)
+            self.selection = overflow ? (rows > 0 ? results.count - 1 : 0) : min(max(sum, 0), results.count - 1)
             return []
         case let .select(index):
             guard mode == .open, results.indices.contains(index) else { return [] }

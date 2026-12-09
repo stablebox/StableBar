@@ -369,6 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard screens.indices.contains(displayID - 1) else { return }
                 self?.showThemeTrial(on: screens[displayID - 1])
             case .endThemeTrial: self?.themeTrial.cancel()
+            case let .setBarHidden(hidden): self?.hidesBar = hidden
             }
         }
         store.barPanel = { [weak self] displayID in

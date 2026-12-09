@@ -1,7 +1,7 @@
 import Foundation
 
 /// Scores how well a typed query matches a title, as the command palette ranks its commands. The query's characters
-/// must appear in order, ignoring case and spaces; matches at the start, at the start of words and in runs score
+/// must appear in order, ignoring case, accents and spaces; matches at the start, at the start of words and in runs score
 /// higher, and a shorter title wins a tie.
 enum FuzzyMatcher {
     struct Match: Equatable, Sendable {
@@ -12,10 +12,10 @@ enum FuzzyMatcher {
 
     static func match(_ query: String, in candidate: String) -> Match? {
         let typed = query.filter { !$0.isWhitespace }
-        let wanted = typed.map { $0.lowercased() }
+        let wanted = typed.map(fold)
         guard !wanted.isEmpty else { return Match(score: 0, indices: []) }
         let characters = Array(candidate)
-        let lower = characters.map { $0.lowercased() }
+        let lower = characters.map(fold)
         guard wanted.count <= lower.count else { return nil }
         let starts = wordStarts(characters)
         // Each way of placing the characters can win: at word starts, as early as they come, or in runs from any place
@@ -24,6 +24,11 @@ enum FuzzyMatcher {
             + runs(of: wanted, in: lower)
         return placements.map { Match(score: score($0, typed: Array(typed), characters: characters, starts: starts), indices: $0) }
             .max { $0.score < $1.score }
+    }
+
+    /// `character` without case or accents, so `e` finds `É`. Most characters are ASCII, which need no folding.
+    private static func fold(_ character: Character) -> String {
+        character.isASCII ? character.lowercased() : String(character).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     }
 
     /// Whether each character begins a word: the first, one after a space or punctuation, or a capital after a lowercase

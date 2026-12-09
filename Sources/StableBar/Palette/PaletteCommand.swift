@@ -1,7 +1,7 @@
 import Foundation
 
 /// Something the command palette can do: a menu item of the app in front, a menu bar item, a window or app to switch to,
-/// a docked app, a quick toggle, a sound action or a widget's popup. Its owner keeps what running
+/// an app to open, a docked app, a quick toggle, a sound action or a widget's popup. Its owner keeps what running
 /// it does, by `id`.
 struct PaletteCommand: Identifiable, Equatable, Sendable {
     enum Kind: String, CaseIterable, Sendable {
@@ -32,6 +32,8 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
             switch self {
             case .clipboard: "Paste"
             case .answer: "Copy"
+            case .app, .window: "Switch"
+            case .popup, .dockedApp: "Open"
             default: "Run"
             }
         }
@@ -50,12 +52,21 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
     /// More words it's found by, such as "mute" for a microphone toggle.
     var keywords: [String] = []
     var isEnabled = true
-    /// The bundle identifier of an app whose icon it shows, such as for a window or a menu bar item.
+    /// The bundle identifier, or the path, of an app whose icon it shows, such as for a window or a menu bar item.
     var appIcon: String?
     /// The clipboard history's entry whose image it shows instead of an icon.
     var clipboardImage: Int?
     /// The answer a `.answer` row shows, copies and pastes.
     var answer: PaletteAnswer?
+    /// What Return does to it when that isn't its kind's, such as Open for an app that isn't running.
+    var verb: String?
+    /// Whether it's listed before anything is typed.
+    enum Listing: Sendable { case always, whenRecent, never }
+    /// An app that isn't running is listed before typing only when run lately, so the many installed apps don't crowd
+    /// out the rest; Quit StableBar never is, so Return on an empty search can't quit.
+    var listedBeforeTyping = Listing.always
+
+    var action: String { verb ?? kind.action }
 
     /// The menu path and title, as the palette shows a menu item: File › Export….
     var pathTitle: String { (path + [title]).joined(separator: " › ") }
@@ -89,8 +100,9 @@ enum PaletteRanking {
             }
         }
         guard !trimmed.isEmpty else {
-            let recent = commands.filter { recency[$0.id] != nil }.sorted { recency[$0.id]! < recency[$1.id]! }
-            let rest = commands.filter { recency[$0.id] == nil }
+            let recent = commands.filter { recency[$0.id] != nil && $0.listedBeforeTyping != .never }
+                .sorted { recency[$0.id]! < recency[$1.id]! }
+            let rest = commands.filter { recency[$0.id] == nil && $0.listedBeforeTyping == .always }
             let listed = recent + rest
             return (listed.filter(\.isEnabled) + listed.filter { !$0.isEnabled }).prefix(limit)
                 .map { RankedPaletteCommand(command: $0, score: 0, titleMatches: []) }

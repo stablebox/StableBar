@@ -4,9 +4,10 @@ import UniformTypeIdentifiers
 /// The command palette's sources: what each offers now, for the app that was in front when it opened.
 @MainActor
 enum PaletteSources {
-    /// The commands at hand right away: StableBar's own, apps, windows, docked apps, toggles, sound and popups.
+    /// The commands at hand right away: StableBar's own, apps, windows, docked apps, toggles, sound and popups, then
+    /// the installed apps that aren't running, from `installed`.
     static func immediate(_ sources: Set<CommandPaletteConfiguration.Source>, store: BarStore?,
-                          target: NSRunningApplication?) -> [PaletteEntry] {
+                          target: NSRunningApplication?, installed: [InstalledApp] = InstalledApps.shared.apps) -> [PaletteEntry] {
         var entries: [PaletteEntry] = []
         if sources.contains(.stableBar), let store { entries += stableBar(store) }
         // One row per app: a docked app is listed as docked only, and an app with one window by its app row.
@@ -32,7 +33,50 @@ enum PaletteSources {
         if sources.contains(.audio) { entries += audio(target) }
         if sources.contains(.toggles) { entries += toggles() }
         if sources.contains(.popups), let store { entries += popups(store) }
+        if sources.contains(.apps) {
+            let dockedSettings = sources.contains(.dockedApps) ? DockedApps.shared.machines.values.map(\.settings) : []
+            entries += installedApps(notRunning(installed,
+                                                running: running.map { (bundleID: $0.bundleIdentifier, url: $0.bundleURL) },
+                                                docked: docked.union(dockedSettings.filter { !$0.isPath }.map(\.app)),
+                                                dockedURLs: Set(dockedSettings.filter(\.isPath).compactMap(DockedApps.applicationURL))))
+        }
         return entries
+    }
+
+    /// The installed apps that aren't running or docked, known by bundle ID or by where they are, so each app is
+    /// listed once.
+    nonisolated static func notRunning(_ installed: [InstalledApp], running: [(bundleID: String?, url: URL?)],
+                                       docked: Set<String>, dockedURLs: Set<URL>) -> [InstalledApp] {
+        let bundleIDs = docked.union(running.compactMap(\.bundleID))
+        let urls = Set((running.compactMap(\.url) + dockedURLs).map(\.standardizedFileURL.path))
+        return installed.filter { app in
+            !(app.bundleID.map(bundleIDs.contains) ?? false) && !urls.contains(app.url.standardizedFileURL.path)
+        }
+    }
+
+    /// The commands that open apps that aren't running; they're listed once something is typed, or when run lately.
+    static func installedApps(_ apps: [InstalledApp], open: @escaping @MainActor (InstalledApp) -> Void = { openApp($0) }) -> [PaletteEntry] {
+        apps.map { app in
+            var command = PaletteCommand(id: app.commandID, title: app.name, kind: .app, subtitle: "Open app",
+                                         keywords: app.otherNames, appIcon: app.url.path)
+            command.verb = "Open"
+            command.listedBeforeTyping = .whenRecent
+            return PaletteEntry(command: command) { open(app) }
+        }
+    }
+
+    /// Opens `app`, and says on screen why when it can't, as the palette is gone by then.
+    static func openApp(_ app: InstalledApp, report: @escaping @MainActor (String, String) -> Void = { title, detail in
+        FeedbackToast.shared.show(title, detail: detail, symbol: "exclamationmark.triangle.fill", tone: .warning)
+    }) {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        let name = app.name
+        NSWorkspace.shared.openApplication(at: app.url, configuration: configuration) { _, error in
+            guard let error else { return }
+            let detail = error.localizedDescription
+            Task { @MainActor in report("Couldn’t open \(name)", detail) }
+        }
     }
 
     /// The menu items of `app`, read through Accessibility. An item chosen while the app is behind, such as from
@@ -100,7 +144,25 @@ enum PaletteSources {
                                                  symbol: "rectangle.and.pencil.and.ellipsis", keywords: ["edit bar", "arrange widgets"])) { [weak store] in
                 store?.barEditing.toggle()
             },
-        ] + shelf() + clipboardCommands()
+        ] + bar(store) + shelf() + clipboardCommands() + [quit()]
+    }
+
+    private static func quit() -> PaletteEntry {
+        var command = PaletteCommand(id: "stablebar:quit", title: "Quit StableBar", kind: .stableBar, symbol: "power", keywords: ["exit"])
+        command.listedBeforeTyping = .never
+        return PaletteEntry(command: command) { QuitLog.quit(.menu) }
+    }
+
+    /// Hides the bar, as the menu-bar icon's menu does, or shows it again; a bar hidden in the configuration stays so.
+    private static func bar(_ store: BarStore) -> [PaletteEntry] {
+        let shown = NSScreen.screens.contains { store.barPanel(BarDisplay(screen: $0).id) != nil }
+        guard shown || store.configuration?.bar.hidden != true else { return [] }
+        return [
+            PaletteEntry(command: PaletteCommand(id: "stablebar:toggleBar", title: shown ? "Hide Bar" : "Show Bar", kind: .stableBar,
+                                                 symbol: shown ? "eye.slash" : "eye")) { [weak store] in
+                store?.onWindowRequest?(.setBarHidden(shown))
+            },
+        ]
     }
 
     /// The ids of the commands `clipboardCommands` lists.
@@ -223,13 +285,15 @@ enum PaletteSources {
                 nil
             }
             let (choice, running) = dockedAppState(app.id, settings: settings)
-            let (subtitle, keyword) = switch choice {
-            case .tuck: ("Tuck docked app", "tuck")
-            case .bringForward: ("Switch to docked app", "switch")
-            case .reveal: running == nil ? ("Open docked app", "open") : ("Reveal docked app", "reveal")
+            let (subtitle, keyword, verb) = switch choice {
+            case .tuck: ("Tuck docked app", "tuck", "Tuck")
+            case .bringForward: ("Switch to docked app", "switch", "Switch")
+            case .reveal: running == nil ? ("Open docked app", "open", "Open") : ("Reveal docked app", "reveal", "Reveal")
             }
-            return PaletteEntry(command: PaletteCommand(id: "dock:\(app.id)", title: app.name, kind: .dockedApp, subtitle: subtitle,
-                                                        keywords: ["dock", keyword], appIcon: bundleID)) {
+            var command = PaletteCommand(id: "dock:\(app.id)", title: app.name, kind: .dockedApp, subtitle: subtitle,
+                                         keywords: ["dock", keyword], appIcon: bundleID)
+            command.verb = verb
+            return PaletteEntry(command: command) {
                 // The palette closes before this runs, and the app may have moved, quit or been tucked meanwhile.
                 let (choice, running) = dockedAppState(app.id, settings: settings)
                 switch choice {

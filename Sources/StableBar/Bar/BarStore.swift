@@ -8,6 +8,8 @@ enum WindowRequest {
     case customizeItem(CustomizationTarget)
     case tryThemes(Int)
     case endThemeTrial
+    /// Hides the bar on every screen, or shows it again.
+    case setBarHidden(Bool)
 }
 
 @MainActor @Observable
