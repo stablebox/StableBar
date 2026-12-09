@@ -85,6 +85,7 @@ struct SystemVolumes: VolumeReading {
     private struct CachedMetadata: Sendable {
         var startup: DiskVolume
         var others: [DiskVolume]
+        var retryURLs: [URL]
         var mounts: [MountSignature]
     }
 
@@ -103,8 +104,34 @@ struct SystemVolumes: VolumeReading {
         let signatures = Self.readMountSignatures()
         if let signatures, let cached = Self.cache.withLock({ $0 }), cached.mounts == signatures,
            let startup = Self.updatingCapacity(cached.startup) {
-            let others = cached.others.compactMap(Self.updatingCapacity)
+            var others = cached.others.compactMap(Self.updatingCapacity)
             if others.count == cached.others.count {
+                if !cached.retryURLs.isEmpty {
+                    let session = DASessionCreate(kCFAllocatorDefault)
+                    var remaining: [URL] = []
+                    var recovered = false
+                    for url in cached.retryURLs {
+                        do {
+                            if let entry = try volume(at: url, session: session) {
+                                others.append(entry)
+                                recovered = true
+                            } else {
+                                recovered = true
+                            }
+                        } catch {
+                            remaining.append(url)
+                        }
+                    }
+                    if recovered {
+                        let updatedOthers = others
+                        let updatedRetry = remaining
+                        Self.cache.withLock { current in
+                            guard current?.mounts == signatures else { return }
+                            current?.others = updatedOthers
+                            current?.retryURLs = updatedRetry
+                        }
+                    }
+                }
                 return DiskVolumes(startup: startup, others: others)
             }
         }
@@ -116,19 +143,22 @@ struct SystemVolumes: VolumeReading {
                                                          options: [.skipHiddenVolumes]) ?? []
         // On APFS the startup disk also mounts its data, preboot and other volumes under /System/Volumes.
         var others: [DiskVolume] = []
-        var incomplete = false
+        var retryURLs: [URL] = []
         for url in urls {
             guard (try? url.resourceValues(forKeys: [.volumeIsRootFileSystemKey]))?.volumeIsRootFileSystem != true,
                   !Self.path(of: url).hasPrefix("/System/Volumes/") else { continue }
-            if let entry = try? volume(at: url, session: session) {
-                others.append(entry)
-            } else {
-                incomplete = true
+            do {
+                if let entry = try volume(at: url, session: session) {
+                    others.append(entry)
+                }
+            } catch {
+                retryURLs.append(url)
             }
         }
-        if let signatures, !incomplete {
+        if let signatures {
             let snapshot = others
-            Self.cache.withLock { $0 = CachedMetadata(startup: startup, others: snapshot, mounts: signatures) }
+            let retries = retryURLs
+            Self.cache.withLock { $0 = CachedMetadata(startup: startup, others: snapshot, retryURLs: retries, mounts: signatures) }
         }
         return DiskVolumes(startup: startup, others: others)
     }

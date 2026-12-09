@@ -242,7 +242,7 @@ final class ProgressRuleFillNSView: NSView {
         CATransaction.setDisableActions(true)
         fillLayer.bounds.size.height = height
         if !hasPresented || previousWidth <= 0 {
-            applyState(width: width, height: height)
+            applyState(width: width, height: height, force: previousWidth <= 0 && hasPresented)
         } else if previousWidth != width {
             rescale(fromWidth: previousWidth, toWidth: width)
         }
@@ -250,14 +250,14 @@ final class ProgressRuleFillNSView: NSView {
         CATransaction.commit()
     }
 
-    private func applyState(width: CGFloat, height: CGFloat) {
+    private func applyState(width: CGFloat, height: CGFloat, force: Bool = false) {
         ensureLayerAttached()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         fillLayer.bounds.size.height = height
         if let target = latestTarget {
             valueRun = nil
-            if let run = targetRun, run.animation == latestAnimation,
+            if !force, let run = targetRun, run.animation == latestAnimation,
                !ProgressRule.isVisiblyDifferent(from: run.value, to: latestValue, width: width),
                !ProgressRule.isVisiblyDifferent(from: run.target, to: target, width: width) {
                 applyCornerRadius(width: width, height: height, fillWidth: fillLayer.bounds.size.width)
@@ -278,7 +278,7 @@ final class ProgressRuleFillNSView: NSView {
             targetRun = TargetRun(value: latestValue, target: target, animation: latestAnimation, startTime: CACurrentMediaTime())
         } else if hasPresented {
             targetRun = nil
-            guard ProgressRule.isVisiblyDifferent(from: displayedFraction, to: latestValue, width: width) else {
+            guard force || ProgressRule.isVisiblyDifferent(from: displayedFraction, to: latestValue, width: width) else {
                 applyCornerRadius(width: width, height: height, fillWidth: fillLayer.bounds.size.width)
                 CATransaction.commit()
                 return
