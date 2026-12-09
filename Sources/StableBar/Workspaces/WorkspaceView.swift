@@ -336,10 +336,15 @@ private struct OptionalContinuousHover: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if enabled {
-            content.onContinuousHover(coordinateSpace: .global, perform: action)
-        } else {
-            content
+        Group {
+            if enabled {
+                content.onContinuousHover(coordinateSpace: .global, perform: action)
+            } else {
+                content
+            }
+        }
+        .onChange(of: enabled) { _, isEnabled in
+            if !isEnabled { action(.ended) }
         }
     }
 }

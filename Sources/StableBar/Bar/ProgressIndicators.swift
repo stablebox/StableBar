@@ -12,6 +12,7 @@ struct ProgressRule: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.measuringBarWidths) private var measuring
     @Environment(\.fixedDate) private var fixedDate
+    @Environment(\.offscreenSnapshot) private var offscreen
 
     /// Whether moving from `current` to `next` across a `width`-point rule changes at least half a
     /// Retina pixel (or snaps to an exact 0/1 endpoint), so sub-pixel noise doesn't animate.
@@ -26,7 +27,7 @@ struct ProgressRule: View {
         let clamped = progressFraction(value)
         let clampedTarget = target.map(progressFraction)
         Group {
-            if reduceMotion || measuring || fixedDate != nil {
+            if reduceMotion || measuring || fixedDate != nil || offscreen {
                 GeometryReader { geometry in
                     ZStack(alignment: .leading) {
                         RoundedRectangle(cornerRadius: cornerRadius).fill(track)
@@ -58,6 +59,7 @@ struct ProgressRing: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.measuringBarWidths) private var measuring
     @Environment(\.fixedDate) private var fixedDate
+    @Environment(\.offscreenSnapshot) private var offscreen
 
     var body: some View {
         // A step of 0.1% stays under a point along rings up to about a hundred points across.
@@ -65,7 +67,7 @@ struct ProgressRing: View {
         let arc = 1 - gap / 360
         let startDegrees = gap > 0 ? 90 + gap / 2 : -90
         Group {
-            if reduceMotion || measuring || fixedDate != nil {
+            if reduceMotion || measuring || fixedDate != nil || offscreen {
                 ZStack {
                     Circle().inset(by: lineWidth / 2).trim(from: 0, to: arc)
                         .stroke(track, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
@@ -127,6 +129,7 @@ private final class ProgressRuleFillNSView: NSView {
     private var latestColor: Color.Resolved?
     private var latestCornerRadius = 0.0
     private var targetRun: TargetRun?
+    private var valueRun: (startTime: CFTimeInterval, animation: WidgetAnimation)?
     private var lastBounds: CGRect = .zero
 
     override var isFlipped: Bool { true }
@@ -143,7 +146,7 @@ private final class ProgressRuleFillNSView: NSView {
         fillLayer.cornerCurve = .circular
         fillLayer.actions = Self.noActions
         clipLayer.addSublayer(fillLayer)
-        layer?.addSublayer(clipLayer)
+        ensureLayerAttached()
     }
 
     @available(*, unavailable)
@@ -154,9 +157,17 @@ private final class ProgressRuleFillNSView: NSView {
         "backgroundColor": NSNull(), "opacity": NSNull(), "contentsScale": NSNull()
     ]
 
+    private func ensureLayerAttached() {
+        if clipLayer.superlayer == nil {
+            layer?.addSublayer(clipLayer)
+        }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        ensureLayerAttached()
         updateScale()
+        syncLayout()
     }
 
     override func viewDidChangeBackingProperties() {
@@ -170,6 +181,11 @@ private final class ProgressRuleFillNSView: NSView {
         fillLayer.contentsScale = scale
     }
 
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        syncLayout()
+    }
+
     func update(value: Double, target: Double?, animation: WidgetAnimation, color: Color.Resolved, cornerRadius: Double) {
         latestValue = value
         latestTarget = target
@@ -181,7 +197,11 @@ private final class ProgressRuleFillNSView: NSView {
         if latestCornerRadius != cornerRadius {
             latestCornerRadius = cornerRadius
         }
-        guard bounds.width > 0 else { return }
+        ensureLayerAttached()
+        guard bounds.width > 0 else {
+            needsLayout = true
+            return
+        }
         applyState(width: bounds.width, height: bounds.height)
     }
 
@@ -197,6 +217,11 @@ private final class ProgressRuleFillNSView: NSView {
 
     override func layout() {
         super.layout()
+        syncLayout()
+    }
+
+    private func syncLayout() {
+        ensureLayerAttached()
         guard bounds != lastBounds else { return }
         let previousWidth = lastBounds.width
         lastBounds = bounds
@@ -216,10 +241,12 @@ private final class ProgressRuleFillNSView: NSView {
     }
 
     private func applyState(width: CGFloat, height: CGFloat) {
+        ensureLayerAttached()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         fillLayer.bounds.size.height = height
         if let target = latestTarget {
+            valueRun = nil
             if let run = targetRun, run.animation == latestAnimation,
                !ProgressRule.isVisiblyDifferent(from: run.value, to: latestValue, width: width),
                !ProgressRule.isVisiblyDifferent(from: run.target, to: target, width: width) {
@@ -256,6 +283,9 @@ private final class ProgressRuleFillNSView: NSView {
                 anim.fromValue = fromWidth
                 anim.toValue = width * latestValue
                 fillLayer.add(anim, forKey: "progressWidth")
+                valueRun = (startTime: CACurrentMediaTime(), animation: latestAnimation)
+            } else {
+                valueRun = nil
             }
         } else {
             // A live rule fills from empty as it appears.
@@ -270,17 +300,20 @@ private final class ProgressRuleFillNSView: NSView {
                 anim.fromValue = CGFloat(0)
                 anim.toValue = width * latestValue
                 fillLayer.add(anim, forKey: "progressWidth")
+                valueRun = (startTime: CACurrentMediaTime(), animation: latestAnimation)
+            } else {
+                valueRun = nil
             }
         }
         CATransaction.commit()
     }
 
     private func rescale(fromWidth previousWidth: CGFloat, toWidth width: CGFloat) {
+        let ratio = previousWidth > 0 ? width / previousWidth : 1
         if let run = targetRun, fillLayer.animation(forKey: "progressWidth") != nil, run.animation.duration > 0 {
             let elapsed = max(0, CACurrentMediaTime() - run.startTime)
             let remaining = run.animation.duration - elapsed
-            let currentWidth = (fillLayer.presentation()?.bounds.width ?? fillLayer.bounds.width)
-                * (previousWidth > 0 ? width / previousWidth : 1)
+            let currentWidth = (fillLayer.presentation()?.bounds.width ?? fillLayer.bounds.width) * ratio
             fillLayer.removeAnimation(forKey: "progressWidth")
             fillLayer.bounds.size.width = width * run.target
             if remaining > 0.01 {
@@ -297,6 +330,25 @@ private final class ProgressRuleFillNSView: NSView {
         if latestTarget == nil, ProgressRule.isVisiblyDifferent(from: displayedFraction, to: latestValue, width: width) {
             displayedFraction = latestValue
         }
+        if let run = valueRun, fillLayer.animation(forKey: "progressWidth") != nil, run.animation.duration > 0 {
+            let elapsed = max(0, CACurrentMediaTime() - run.startTime)
+            let remaining = run.animation.duration - elapsed
+            let currentWidth = (fillLayer.presentation()?.bounds.width ?? fillLayer.bounds.width) * ratio
+            fillLayer.removeAnimation(forKey: "progressWidth")
+            fillLayer.bounds.size.width = width * displayedFraction
+            if remaining > 0.01 {
+                var resumed = run.animation
+                resumed.duration = remaining
+                let anim = resumed.layerAnimation(keyPath: "bounds.size.width")
+                anim.fromValue = currentWidth
+                anim.toValue = width * displayedFraction
+                fillLayer.add(anim, forKey: "progressWidth")
+            } else {
+                valueRun = nil
+            }
+            return
+        }
+        valueRun = nil
         fillLayer.removeAnimation(forKey: "progressWidth")
         fillLayer.bounds.size.width = width * displayedFraction
     }
@@ -344,7 +396,7 @@ private final class ProgressRingArcNSView: NSView {
         arcLayer.strokeStart = 0
         arcLayer.strokeEnd = 0
         arcLayer.actions = Self.noActions
-        layer?.addSublayer(arcLayer)
+        ensureLayerAttached()
     }
 
     @available(*, unavailable)
@@ -356,9 +408,17 @@ private final class ProgressRingArcNSView: NSView {
         "opacity": NSNull(), "contentsScale": NSNull()
     ]
 
+    private func ensureLayerAttached() {
+        if arcLayer.superlayer == nil {
+            layer?.addSublayer(arcLayer)
+        }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        ensureLayerAttached()
         updateScale()
+        syncLayout()
     }
 
     override func viewDidChangeBackingProperties() {
@@ -372,8 +432,14 @@ private final class ProgressRingArcNSView: NSView {
         arcLayer.contentsScale = scale
     }
 
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        syncLayout()
+    }
+
     func update(fraction: Double, arc: Double, startDegrees: Double, lineWidth: Double,
                 animation: WidgetAnimation, color: Color.Resolved) {
+        ensureLayerAttached()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if lastColor != color {
@@ -425,6 +491,11 @@ private final class ProgressRingArcNSView: NSView {
 
     override func layout() {
         super.layout()
+        syncLayout()
+    }
+
+    private func syncLayout() {
+        ensureLayerAttached()
         guard bounds != lastBounds else { return }
         lastBounds = bounds
         CATransaction.begin()

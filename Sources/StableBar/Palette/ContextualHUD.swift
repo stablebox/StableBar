@@ -30,6 +30,7 @@ final class ContextualHUD {
     @ObservationIgnored private var microphone: AudioMonitor?
     @ObservationIgnored private var camera: CameraMonitor?
     @ObservationIgnored private var privacyReadTask: Task<Void, Never>?
+    @ObservationIgnored private var privacyReadPending = false
     @ObservationIgnored private var privacyGeneration = 0
 
     var strip: ContextualHUDStrip? { machine.strip }
@@ -100,6 +101,7 @@ final class ContextualHUD {
     private func watchPrivacy(_ watches: Bool) {
         guard watches else {
             privacyGeneration += 1
+            privacyReadPending = false
             privacyReadTask?.cancel()
             privacyReadTask = nil
             microphone?.stop()
@@ -129,30 +131,41 @@ final class ContextualHUD {
 
     /// A read that fails keeps what the last one found, rather than showing a device off that may be on.
     private func readPrivacy() {
-        let mic = microphone
-        let cam = camera
-        guard mic != nil || cam != nil else { return }
-        privacyGeneration += 1
-        let generation = privacyGeneration
-        privacyReadTask?.cancel()
+        guard microphone != nil || camera != nil else { return }
+        if privacyReadTask != nil {
+            privacyReadPending = true
+            return
+        }
+        let taskGeneration = privacyGeneration
         privacyReadTask = Task { [weak self] in
-            let result = try? await BlockingWork.run { () -> (mic: (inUse: Bool, muted: Bool?)?, camera: Bool?) in
-                let micStatus = try? mic?.readInputStatus()
-                let camInUse = try? cam?.inUse()
-                return (micStatus, camInUse)
-            }
-            guard !Task.isCancelled, let self, self.privacyGeneration == generation, let result else { return }
-            self.privacyReadTask = nil
-            if let status = result.mic {
-                if status.inUse != self.microphoneInUse { self.microphoneInUse = status.inUse }
-                let muted = status.muted == true
-                if muted != self.inputMuted { self.inputMuted = muted }
-                if status.inUse != self.recordingSeen {
-                    self.recordingSeen = status.inUse
-                    self.followStrip()
+            while let self, !Task.isCancelled, self.privacyGeneration == taskGeneration {
+                self.privacyReadPending = false
+                let mic = self.microphone
+                let cam = self.camera
+                guard mic != nil || cam != nil else { break }
+                let result = try? await BlockingWork.run { () -> (mic: (inUse: Bool, muted: Bool?)?, camera: Bool?) in
+                    let micStatus = try? mic?.readInputStatus()
+                    let camInUse = try? cam?.inUse()
+                    return (micStatus, camInUse)
                 }
+                guard !Task.isCancelled, self.privacyGeneration == taskGeneration else { break }
+                if let result {
+                    if let status = result.mic {
+                        if status.inUse != self.microphoneInUse { self.microphoneInUse = status.inUse }
+                        let muted = status.muted == true
+                        if muted != self.inputMuted { self.inputMuted = muted }
+                        if status.inUse != self.recordingSeen {
+                            self.recordingSeen = status.inUse
+                            self.followStrip()
+                        }
+                    }
+                    if let camera = result.camera, camera != self.cameraInUse { self.cameraInUse = camera }
+                }
+                if !self.privacyReadPending { break }
             }
-            if let camera = result.camera, camera != self.cameraInUse { self.cameraInUse = camera }
+            if let self, self.privacyGeneration == taskGeneration {
+                self.privacyReadTask = nil
+            }
         }
     }
 

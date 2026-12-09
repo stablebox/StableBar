@@ -173,7 +173,7 @@ final class HUDProject {
                 }
                 let status = await Self.status(in: folder ?? nil, cachedMeta: cachedMeta)
                 guard !Task.isCancelled else { return }
-                if let resolvedFolder = folder ?? nil, let root = status?.root {
+                if cachedMeta == nil, let resolvedFolder = folder ?? nil, let root = status?.root {
                     // Expire earlier when no origin remote was found so newly added remotes or transient failures recover.
                     let ttl: Duration = status?.repository != nil ? .seconds(60) : .seconds(15)
                     self.repoMeta = (resolvedFolder, root, status?.repository, now.advanced(by: ttl))

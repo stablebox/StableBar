@@ -204,7 +204,7 @@ extension DataSourceType {
     /// With `processes`, its output also lists the apps and processes using the most memory and CPU.
     static let system = DataSourceType(name: "system", isNative: true, symbol: "cpu", settings: [], optionalSettings: [.processes, .sortBy, .cpuWarning, .memoryWarning],
                                        continuous: false) { provider, _ in
-        RunningAppsCache.shared.start()
+        if provider.processes > 0 { RunningAppsCache.shared.start() }
         let metrics = NativeMetrics()
         let processes = ProcessMetrics()
         let wantsProcesses = OSAllocatedUnfairLock(initialState: true)
@@ -270,7 +270,7 @@ extension DataSourceType {
                                              NSWorkspace.didRenameVolumeNotification],
                        changeCenter: .workspace, defaultInterval: 60) { provider, _ in
             PollingSource { event in
-                if event.sender == "disk" { SystemVolumes.invalidateCache() }
+                if event.sender != "routine" { SystemVolumes.invalidateCache() }
                 do {
                     let volumes = try await BlockingWork.run { try reader.read() }
                     return .output(.success(diskOutput(volumes, warning: provider.diskWarning, critical: provider.diskCritical)))

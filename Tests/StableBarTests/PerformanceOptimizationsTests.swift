@@ -576,10 +576,14 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
         }
         return nil
     }
-    try await awaitCondition { findShapeLayerInViews(host) != nil }
+    try await awaitCondition {
+        host.layoutSubtreeIfNeeded()
+        return findShapeLayerInViews(host)?.path != nil
+    }
     let shape = try #require(findShapeLayerInViews(host))
     #expect(shape.lineWidth == 2)
     #expect(shape.contentsScale == window.backingScaleFactor)
+    #expect(shape.path != nil)
 }
 
 /// An inherited theme corner radius larger than half a rule's height must clamp on `CALayer`, matching `RoundedRectangle`.

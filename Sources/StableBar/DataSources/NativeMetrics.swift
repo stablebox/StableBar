@@ -119,7 +119,7 @@ private func lastPathComponentFast(_ path: String) -> String {
 private func topElements<T>(_ elements: some Sequence<T>, count: Int, by comesBefore: (T, T) -> Bool) -> [T] {
     guard count > 0 else { return [] }
     var best: [T] = []
-    best.reserveCapacity(count + 1)
+    best.reserveCapacity(min(count, 64) + 1)
     for item in elements {
         if best.count == count, !comesBefore(item, best[count - 1]) { continue }
         var insertAt = best.count

@@ -225,7 +225,7 @@ final class WidgetScripts {
         }
     }
 
-    /// Whether any visible bar layout, open popup, pinned popup or inspector currently reads `lists` from `name`.
+    /// Whether any enabled bar widget (in the base configuration or a screen look), open popup, pinned popup or inspector reads `lists` from `name`.
     func wantsDetailedReads(for name: String, in configuration: Configuration) -> Bool {
         var openWidgets = store?.popup.pins.ids ?? []
         if let popupWidgetID { openWidgets.insert(popupWidgetID) }

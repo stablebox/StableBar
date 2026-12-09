@@ -604,12 +604,13 @@ struct Shimmer: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.measuringBarWidths) private var measuring
     @Environment(\.fixedDate) private var fixedDate
+    @Environment(\.offscreenSnapshot) private var offscreen
 
     func body(content: Content) -> some View {
         if active && !reduceMotion && !measuring {
             content.overlay {
-                if let fixedDate {
-                    let phase = fixedDate.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.8) / 1.8
+                if fixedDate != nil || offscreen {
+                    let phase = (fixedDate ?? Date()).timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.8) / 1.8
                     GeometryReader { proxy in
                         LinearGradient(colors: [.clear, .white.opacity(0.85), .clear], startPoint: .leading, endPoint: .trailing)
                             .frame(width: proxy.size.width * 0.4)
@@ -672,6 +673,7 @@ private final class ShimmerNSView: NSHostingView<AnyView> {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        if layer?.mask !== maskContainer { layer?.mask = maskContainer }
         updateScale()
     }
 
@@ -688,6 +690,7 @@ private final class ShimmerNSView: NSHostingView<AnyView> {
 
     override func layout() {
         super.layout()
+        if layer?.mask !== maskContainer { layer?.mask = maskContainer }
         guard bounds != lastBounds else { return }
         lastBounds = bounds
         let width = bounds.width
