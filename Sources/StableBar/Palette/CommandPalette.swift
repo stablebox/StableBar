@@ -344,7 +344,7 @@ final class CommandPalette {
                     // Once the palette is gone, its row can't say why, so a toast does. A newer flip supersedes this one.
                     if isOpen, machine.flipGeneration[id] == generation {
                         send(.flipFailed(id, failure, generation: generation))
-                    } else if !isOpen {
+                    } else if !isOpen || machine.flipGeneration[id] == nil {
                         FeedbackToast.shared.show(title, detail: failure, symbol: "exclamationmark.triangle.fill", tone: .warning)
                     }
                 }
