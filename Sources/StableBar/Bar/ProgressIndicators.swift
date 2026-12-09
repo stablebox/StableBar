@@ -36,12 +36,11 @@ struct ProgressRule: View {
                     }
                 }
             } else {
-                RoundedRectangle(cornerRadius: cornerRadius)
-                    .fill(track)
-                    .overlay {
-                        ProgressRuleFillLayer(value: clamped, target: clampedTarget, animation: animation,
-                                              color: color, cornerRadius: cornerRadius)
-                    }
+                ZStack {
+                    RoundedRectangle(cornerRadius: cornerRadius).fill(track)
+                    ProgressRuleFillLayer(value: clamped, target: clampedTarget, animation: animation,
+                                          color: color, cornerRadius: cornerRadius)
+                }
             }
         }
         .accessibilityLabel("Progress")
@@ -111,7 +110,7 @@ private struct ProgressRuleFillLayer: NSViewRepresentable {
     }
 }
 
-private final class ProgressRuleFillNSView: NSView {
+final class ProgressRuleFillNSView: NSView {
     private struct TargetRun: Equatable {
         var value: Double
         var target: Double
@@ -120,7 +119,7 @@ private final class ProgressRuleFillNSView: NSView {
     }
 
     private let clipLayer = CALayer()
-    private let fillLayer = CALayer()
+    let fillLayer = CALayer()
     private var hasPresented = false
     private var displayedFraction = 0.0
     private var latestValue = 0.0
@@ -374,8 +373,8 @@ private struct ProgressRingArcLayer: NSViewRepresentable {
     }
 }
 
-private final class ProgressRingArcNSView: NSView {
-    private let arcLayer = CAShapeLayer()
+final class ProgressRingArcNSView: NSView {
+    let arcLayer = CAShapeLayer()
     private var hasPresented = false
     private var hasGeometry = false
     private var displayedFraction = 0.0

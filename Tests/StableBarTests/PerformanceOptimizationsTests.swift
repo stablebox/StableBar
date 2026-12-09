@@ -526,15 +526,16 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     }
     try #require(quietPolls >= 5)
 
-    func hasAnimation(named key: String, in layer: CALayer?) -> Bool {
-        guard let layer else { return false }
-        if layer.animation(forKey: key) != nil { return true }
-        return (layer.sublayers ?? []).contains { hasAnimation(named: key, in: $0) }
+    func findRuleViews(in view: NSView) -> [ProgressRuleFillNSView] {
+        var found: [ProgressRuleFillNSView] = []
+        if let ruleView = view as? ProgressRuleFillNSView { found.append(ruleView) }
+        for sub in view.subviews { found.append(contentsOf: findRuleViews(in: sub)) }
+        return found
     }
-    func hasAnimationInViews(named key: String, in view: NSView) -> Bool {
-        hasAnimation(named: key, in: view.layer) || view.subviews.contains { hasAnimationInViews(named: key, in: $0) }
-    }
-    #expect(hasAnimationInViews(named: "progressWidth", in: host))
+    let ruleViews = findRuleViews(in: host)
+    let hasProgressWidth = ruleViews.contains { $0.fillLayer.animation(forKey: "progressWidth") != nil }
+    let diag = ruleViews.map { "bounds=\($0.bounds) fill=\($0.fillLayer.bounds) keys=\($0.fillLayer.animationKeys() ?? []) super=\($0.fillLayer.superlayer != nil)" }
+    #expect(hasProgressWidth, "ruleViews=\(ruleViews.count) \(diag) reduceMotion=\(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)")
 
     let afterTrigger = host.layoutCalls
     for _ in 0..<10 {
@@ -602,28 +603,19 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     defer { window.orderOut(nil) }
     host.layoutSubtreeIfNeeded()
 
-    func findFillLayer(in layer: CALayer?) -> CALayer? {
-        guard let layer else { return nil }
-        if layer.masksToBounds, let fill = layer.sublayers?.first, fill.anchorPoint == .zero {
-            return fill
-        }
-        for sub in layer.sublayers ?? [] {
-            if let found = findFillLayer(in: sub) { return found }
-        }
-        return nil
-    }
-    func findFillLayerInViews(_ view: NSView) -> CALayer? {
-        if let found = findFillLayer(in: view.layer) { return found }
+    func findRuleView(in view: NSView) -> ProgressRuleFillNSView? {
+        if let ruleView = view as? ProgressRuleFillNSView { return ruleView }
         for sub in view.subviews {
-            if let found = findFillLayerInViews(sub) { return found }
+            if let found = findRuleView(in: sub) { return found }
         }
         return nil
     }
     try await awaitCondition {
         host.layoutSubtreeIfNeeded()
-        return findFillLayerInViews(host)?.bounds.width ?? 0 > 0
+        return findRuleView(in: host)?.fillLayer.bounds.width ?? 0 > 0
     }
-    let fill = try #require(findFillLayerInViews(host))
+    let ruleView = try #require(findRuleView(in: host))
+    let fill = ruleView.fillLayer
     #expect(abs(fill.bounds.width - 17) < 0.01)
     #expect(fill.cornerCurve == .circular)
     #expect(fill.cornerRadius == 2.5)
