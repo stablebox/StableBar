@@ -629,8 +629,7 @@ struct Shimmer: ViewModifier {
     }
 }
 
-/// Drives the shimmer sweep in Core Animation using `layer.mask` over a static SwiftUI silhouette of the text,
-/// so shimmering text stays masked to its glyphs and never wakes SwiftUI at 120 Hz.
+/// Keeps the shimmer sweep out of SwiftUI's per-frame updates.
 private struct ShimmerLayer: NSViewRepresentable {
     let maskContent: AnyView
 

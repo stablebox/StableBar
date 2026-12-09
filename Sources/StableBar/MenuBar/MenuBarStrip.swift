@@ -127,8 +127,10 @@ final class MenuBarStrip: NSResponder {
     private var lastRead: TimeInterval = 0
     private var refreshTask: Task<Void, Never>?
     private var refreshPending = false
+    private var displayGeneration = 0
 
     func update(panels: [CGDirectDisplayID: BarPanel]) {
+        displayGeneration += 1
         for (id, panel) in panels where self.panels[id] !== panel {
             panel.contentView?.addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                                                               owner: self))
@@ -165,6 +167,7 @@ final class MenuBarStrip: NSResponder {
         }
         let displays = panels.keys.reduce(into: [CGDirectDisplayID: CGRect]()) { $0[$1] = CGDisplayBounds($1) }
         let pointer = CGEvent(source: nil)?.location
+        let generation = displayGeneration
         refreshTask = Task { [weak self] in
             let state = (try? await BlockingWork.run {
                 let raw = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID)
@@ -172,15 +175,17 @@ final class MenuBarStrip: NSResponder {
             }) ?? MenuBarStripState()
             guard !Task.isCancelled, let self else { return }
             self.refreshTask = nil
-            self.lastRead = ProcessInfo.processInfo.systemUptime
-            for effect in self.levels.handle(.read(state, displays: Set(self.panels.keys), at: self.lastRead)) {
-                switch effect {
-                case .place(let id, let aboveStrip):
-                    let level: NSWindow.Level = aboveStrip ? .aboveMenuBarStrip : .floating
-                    if let panel = self.panels[id], panel.level != level { panel.level = level }
+            if self.displayGeneration == generation {
+                self.lastRead = ProcessInfo.processInfo.systemUptime
+                for effect in self.levels.handle(.read(state, displays: Set(self.panels.keys), at: self.lastRead)) {
+                    switch effect {
+                    case .place(let id, let aboveStrip):
+                        let level: NSWindow.Level = aboveStrip ? .aboveMenuBarStrip : .floating
+                        if let panel = self.panels[id], panel.level != level { panel.level = level }
+                    }
                 }
+                self.schedule()
             }
-            self.schedule()
             if self.refreshPending {
                 self.refreshPending = false
                 self.refresh()

@@ -106,7 +106,8 @@ private struct ProgressRuleFillLayer: NSViewRepresentable {
 
     func updateNSView(_ view: ProgressRuleFillNSView, context: Context) {
         view.update(value: value, target: target, animation: animation,
-                    color: color.resolve(in: context.environment), cornerRadius: cornerRadius)
+                    color: color.resolve(in: context.environment), cornerRadius: cornerRadius,
+                    layoutDirection: context.environment.layoutDirection)
     }
 }
 
@@ -127,6 +128,7 @@ final class ProgressRuleFillNSView: NSView {
     private var latestAnimation = WidgetAnimation()
     private var latestColor: Color.Resolved?
     private var latestCornerRadius = 0.0
+    private var layoutDirection: LayoutDirection = .leftToRight
     private var targetRun: TargetRun?
     private var valueRun: (startTime: CFTimeInterval, animation: WidgetAnimation)?
     private var lastBounds: CGRect = .zero
@@ -185,10 +187,12 @@ final class ProgressRuleFillNSView: NSView {
         syncLayout()
     }
 
-    func update(value: Double, target: Double?, animation: WidgetAnimation, color: Color.Resolved, cornerRadius: Double) {
+    func update(value: Double, target: Double?, animation: WidgetAnimation, color: Color.Resolved,
+                cornerRadius: Double, layoutDirection: LayoutDirection) {
         latestValue = value
         latestTarget = target
         latestAnimation = animation
+        self.layoutDirection = layoutDirection
         if latestColor != color {
             latestColor = color
             fillLayer.backgroundColor = color.cgColor
@@ -210,6 +214,13 @@ final class ProgressRuleFillNSView: NSView {
         let clamped = max(latestCornerRadius, 0)
         clipLayer.frame = CGRect(x: 0, y: 0, width: width, height: height)
         clipLayer.cornerRadius = min(clamped, min(width, height) / 2)
+        if layoutDirection == .rightToLeft {
+            fillLayer.anchorPoint = CGPoint(x: 1, y: 0)
+            fillLayer.position = CGPoint(x: width, y: 0)
+        } else {
+            fillLayer.anchorPoint = .zero
+            fillLayer.position = .zero
+        }
         let fillLimit = fillWidth > 0 ? min(fillWidth, height) / 2 : height / 2
         fillLayer.cornerRadius = min(clamped, fillLimit)
     }
@@ -230,7 +241,7 @@ final class ProgressRuleFillNSView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         fillLayer.bounds.size.height = height
-        if !hasPresented {
+        if !hasPresented || previousWidth <= 0 {
             applyState(width: width, height: height)
         } else if previousWidth != width {
             rescale(fromWidth: previousWidth, toWidth: width)
@@ -309,45 +320,33 @@ final class ProgressRuleFillNSView: NSView {
 
     private func rescale(fromWidth previousWidth: CGFloat, toWidth width: CGFloat) {
         let ratio = previousWidth > 0 ? width / previousWidth : 1
-        if let run = targetRun, fillLayer.animation(forKey: "progressWidth") != nil, run.animation.duration > 0 {
-            let elapsed = max(0, CACurrentMediaTime() - run.startTime)
-            let remaining = run.animation.duration - elapsed
-            let currentWidth = (fillLayer.presentation()?.bounds.width ?? fillLayer.bounds.width) * ratio
+        func rescaleInstalled(startTime: CFTimeInterval, to targetWidth: CGFloat) -> Bool {
+            guard let installed = fillLayer.animation(forKey: "progressWidth")?.copy() as? CABasicAnimation,
+                  installed.duration > 0 else { return false }
+            let elapsed = max(0, CACurrentMediaTime() - startTime)
             fillLayer.removeAnimation(forKey: "progressWidth")
-            fillLayer.bounds.size.width = width * run.target
-            if remaining > 0.01 {
-                var resumed = run.animation
-                resumed.duration = remaining
-                let anim = resumed.layerAnimation(keyPath: "bounds.size.width")
-                anim.fromValue = currentWidth
-                anim.toValue = width * run.target
-                fillLayer.add(anim, forKey: "progressWidth")
-            }
+            fillLayer.bounds.size.width = targetWidth
+            guard installed.duration - elapsed > 0.01 else { return false }
+            let oldFrom = (installed.fromValue as? NSNumber).map { CGFloat($0.doubleValue) } ?? fillLayer.bounds.width
+            installed.fromValue = oldFrom * ratio
+            installed.toValue = targetWidth
+            installed.beginTime = fillLayer.convertTime(startTime, from: nil)
+            fillLayer.add(installed, forKey: "progressWidth")
+            return true
+        }
+        if let run = targetRun, rescaleInstalled(startTime: run.startTime, to: width * run.target) {
             return
         }
         // A change too small to see on the narrower rule can show on the wider one.
         if latestTarget == nil, ProgressRule.isVisiblyDifferent(from: displayedFraction, to: latestValue, width: width) {
             displayedFraction = latestValue
         }
-        if let run = valueRun, fillLayer.animation(forKey: "progressWidth") != nil, run.animation.duration > 0 {
-            let elapsed = max(0, CACurrentMediaTime() - run.startTime)
-            let remaining = run.animation.duration - elapsed
-            let currentWidth = (fillLayer.presentation()?.bounds.width ?? fillLayer.bounds.width) * ratio
-            fillLayer.removeAnimation(forKey: "progressWidth")
-            fillLayer.bounds.size.width = width * displayedFraction
-            if remaining > 0.01 {
-                var resumed = run.animation
-                resumed.duration = remaining
-                let anim = resumed.layerAnimation(keyPath: "bounds.size.width")
-                anim.fromValue = currentWidth
-                anim.toValue = width * displayedFraction
-                fillLayer.add(anim, forKey: "progressWidth")
-            } else {
+        if let run = valueRun {
+            if !rescaleInstalled(startTime: run.startTime, to: width * displayedFraction) {
                 valueRun = nil
             }
             return
         }
-        valueRun = nil
         fillLayer.removeAnimation(forKey: "progressWidth")
         fillLayer.bounds.size.width = width * displayedFraction
     }

@@ -154,10 +154,11 @@ final class ContextualHUD {
                         if status.inUse != self.microphoneInUse { self.microphoneInUse = status.inUse }
                         let muted = status.muted == true
                         if muted != self.inputMuted { self.inputMuted = muted }
-                        if status.inUse != self.recordingSeen {
-                            self.recordingSeen = status.inUse
-                            self.followStrip()
-                        }
+                    }
+                    let micInUse = result.mic?.inUse == true
+                    if micInUse != self.recordingSeen {
+                        self.recordingSeen = micInUse
+                        self.followStrip()
                     }
                     if let camera = result.camera, camera != self.cameraInUse { self.cameraInUse = camera }
                 }

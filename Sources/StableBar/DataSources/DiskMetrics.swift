@@ -115,13 +115,20 @@ struct SystemVolumes: VolumeReading {
         let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: Self.keys,
                                                          options: [.skipHiddenVolumes]) ?? []
         // On APFS the startup disk also mounts its data, preboot and other volumes under /System/Volumes.
-        let others = urls.compactMap { url -> DiskVolume? in
+        var others: [DiskVolume] = []
+        var incomplete = false
+        for url in urls {
             guard (try? url.resourceValues(forKeys: [.volumeIsRootFileSystemKey]))?.volumeIsRootFileSystem != true,
-                  !Self.path(of: url).hasPrefix("/System/Volumes/") else { return nil }
-            return try? volume(at: url, session: session)
+                  !Self.path(of: url).hasPrefix("/System/Volumes/") else { continue }
+            if let entry = try? volume(at: url, session: session) {
+                others.append(entry)
+            } else {
+                incomplete = true
+            }
         }
-        if let signatures {
-            Self.cache.withLock { $0 = CachedMetadata(startup: startup, others: others, mounts: signatures) }
+        if let signatures, !incomplete {
+            let snapshot = others
+            Self.cache.withLock { $0 = CachedMetadata(startup: startup, others: snapshot, mounts: signatures) }
         }
         return DiskVolumes(startup: startup, others: others)
     }
