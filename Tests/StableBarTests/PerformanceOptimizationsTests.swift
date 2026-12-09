@@ -438,7 +438,8 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     try a.accept(ScriptOutput.read(Data(#"{"text":"A","fields":{"load":"0"}}"#.utf8)))
     try b.accept(ScriptOutput.read(Data(#"{"text":"B"}"#.utf8)))
 
-    let host = BarLayoutCounter(rootView: BarView(store: store, display: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil)))
+    let host = BarLayoutCounter(rootView: BarView(store: store, display: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil))
+        .transformEnvironment(\.self) { $0._accessibilityReduceMotion = false })
     host.frame = NSRect(x: 0, y: 0, width: 800, height: 32)
     let window = NSWindow(contentRect: NSRect(x: -9000, y: -6000, width: 800, height: 32),
                           styleMask: [.borderless], backing: .buffered, defer: false)
@@ -496,7 +497,8 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     try meeting.accept(ScriptOutput(text: "Standup", values: ["remaining": 0.9], targets: ["remaining": 0.1]))
     try ring.accept(ScriptOutput(text: "20%", values: ["cpu": 0.2]))
 
-    let host = BarLayoutCounter(rootView: BarView(store: store, display: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil)))
+    let host = BarLayoutCounter(rootView: BarView(store: store, display: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil))
+        .transformEnvironment(\.self) { $0._accessibilityReduceMotion = false })
     host.frame = NSRect(x: 0, y: 0, width: 800, height: 32)
     let window = NSWindow(contentRect: NSRect(x: -9000, y: -6000, width: 800, height: 32),
                           styleMask: [.borderless], backing: .buffered, defer: false)
@@ -552,6 +554,7 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     let ring = ProgressRing(value: 0.5, animation: WidgetAnimation(), color: .accentColor,
                             track: AnyShapeStyle(Color.gray), lineWidth: 2, gap: 0)
         .frame(width: 18, height: 18)
+        .transformEnvironment(\.self) { $0._accessibilityReduceMotion = false }
     let host = NSHostingView(rootView: ring)
     host.frame = NSRect(x: 0, y: 0, width: 18, height: 18)
     let window = NSWindow(contentRect: NSRect(x: -9000, y: -6000, width: 18, height: 18),
@@ -562,26 +565,18 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     defer { window.orderOut(nil) }
     host.layoutSubtreeIfNeeded()
 
-    func findShapeLayer(in layer: CALayer?) -> CAShapeLayer? {
-        guard let layer else { return nil }
-        if let shape = layer as? CAShapeLayer { return shape }
-        for sub in layer.sublayers ?? [] {
-            if let found = findShapeLayer(in: sub) { return found }
-        }
-        return nil
-    }
-    func findShapeLayerInViews(_ view: NSView) -> CAShapeLayer? {
-        if let found = findShapeLayer(in: view.layer) { return found }
+    func findRingView(in view: NSView) -> ProgressRingArcNSView? {
+        if let ringView = view as? ProgressRingArcNSView { return ringView }
         for sub in view.subviews {
-            if let found = findShapeLayerInViews(sub) { return found }
+            if let found = findRingView(in: sub) { return found }
         }
         return nil
     }
     try await awaitCondition {
         host.layoutSubtreeIfNeeded()
-        return findShapeLayerInViews(host)?.path != nil
+        return findRingView(in: host)?.arcLayer.path != nil
     }
-    let shape = try #require(findShapeLayerInViews(host))
+    let shape = try #require(findRingView(in: host)?.arcLayer)
     #expect(shape.lineWidth == 2)
     #expect(shape.contentsScale == window.backingScaleFactor)
     #expect(shape.path != nil)
@@ -593,6 +588,7 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     let rule = ProgressRule(value: 0.85, target: nil, animation: WidgetAnimation(), color: .accentColor,
                             track: AnyShapeStyle(Color.gray), cornerRadius: 14)
         .frame(width: 20, height: 5)
+        .transformEnvironment(\.self) { $0._accessibilityReduceMotion = false }
     let host = NSHostingView(rootView: rule)
     host.frame = NSRect(x: 0, y: 0, width: 20, height: 5)
     let window = NSWindow(contentRect: NSRect(x: -9000, y: -6000, width: 20, height: 5),
