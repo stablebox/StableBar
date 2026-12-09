@@ -110,6 +110,8 @@
       "type": "object",
       "additionalProperties": false,
       "not": { "required": ["hover", "processing"] },
+      "if": { "required": ["approach"] },
+      "then": { "maxProperties": 1 },
       "properties": {
         "payload": { "description": "What the drag carries, which dims the targets that can't take it; `files` by default.", "enum": ["files", "image", "text", "link"] },
         "hover": { "description": "The id of the target whose slot the drag is over.", "type": "string" },

@@ -375,6 +375,9 @@ func sceneRejectsEmptyOrRepeatedAppearances(appearances: String) throws {
     #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "bar", "dropZone": {"hover": "shelf"}}"#) }
     #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "shelf", "dropZone": {"approach": 40}}"#) }
     #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "bar", "dropZone": {"approach": 150}}"#) }
+    for other in [#""payload": "files""#, #""hover": "shelf""#, #""items": []"#, #""tab": "floating""#] {
+        #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "bar", "dropZone": {"approach": 40, "# + other + "}}") }
+    }
     let attached = try SceneFile.read(repository.appending(path: "scenes/drop-zone-bulge.json"))
     #expect(attached.draw == .bar && attached.dropZone?.approach != nil)
     let detached = try SceneFile.read(repository.appending(path: "scenes/drop-zone-bulge-detached.json"))

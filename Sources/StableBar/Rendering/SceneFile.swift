@@ -588,6 +588,10 @@ extension SceneFile.DropZone: Decodable {
             tab = style
         }
         approach = try values.decodeIfPresent(Double.self, forKey: .approach)
+        if approach != nil, values.allKeys.contains(where: { $0 != .approach }) {
+            throw DecodingError.dataCorruptedError(forKey: .approach, in: values,
+                                                   debugDescription: "A bar scene's drag on its way is its approach alone.")
+        }
         if let approach, !(approach > 0 && approach < DropZoneStateMachine.approachReach) {
             throw DecodingError.dataCorruptedError(forKey: .approach, in: values,
                                                    debugDescription: "A drag swells the bar from 0 to \(Int(DropZoneStateMachine.approachReach)) points away.")

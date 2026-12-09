@@ -26,7 +26,10 @@ struct DropZoneLook {
         return (dark ? color.dark : color.light) & 0xff > 0
     }
 
-    func attached(dark: Bool) -> Bool { Self.attached(barFill: barFill, dark: dark) }
+    /// Whether the bar is filled where the zone meets it, `position` along the bar as for `edgeFill`.
+    func attached(dark: Bool, upward: Bool, at position: Double, barSize: CGSize) -> Bool {
+        Self.attached(barFill: edgeFill(upward: upward, at: position, barSize: barSize), dark: dark)
+    }
 
     /// The bar's fill where the zone meets it, `position` along the bar from its left end (0) to its right (1): a
     /// gradient's color at that point of the bar's edge, so the seam doesn't show.

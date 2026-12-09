@@ -33,13 +33,13 @@ private var liquidGlass: GlassSettings {
 
 @Test func anOpaqueOrTintedGlassBarAttachesTheBulge() {
     #expect(DropZoneLook.attached(barFill: .color(HexColor(0x202020ff)), dark: true))
-    #expect(DropZoneLook(barFill: .color(HexColor(0x3d455650)), glass: liquidGlass, popup: WidgetStyle()).attached(dark: true))
+    #expect(DropZoneLook(barFill: .color(HexColor(0x3d455650)), glass: liquidGlass, popup: WidgetStyle()).attached(dark: true, upward: false, at: 0.5, barSize: barSize))
 }
 
 @Test func aClearGlassBarGetsADetachedDroplet() {
     // Liquid Glass over a clear fill draws nothing, as the bar's own glass does.
-    #expect(!DropZoneLook(barFill: .color(HexColor(0x00000000)), glass: liquidGlass, popup: WidgetStyle()).attached(dark: true))
-    #expect(!DropZoneLook(barFill: nil, glass: liquidGlass, popup: WidgetStyle()).attached(dark: true))
+    #expect(!DropZoneLook(barFill: .color(HexColor(0x00000000)), glass: liquidGlass, popup: WidgetStyle()).attached(dark: true, upward: false, at: 0.5, barSize: barSize))
+    #expect(!DropZoneLook(barFill: nil, glass: liquidGlass, popup: WidgetStyle()).attached(dark: true, upward: false, at: 0.5, barSize: barSize))
 }
 
 @Test func aSeeThroughBarGetsADetachedDroplet() {
@@ -125,6 +125,14 @@ private let barSize = CGSize(width: 1000, height: 32)
     #expect(look.edgeFill(upward: true, at: 0.3, barSize: barSize) == .color(top))
     let plain = DropZoneLook(barFill: .color(top), glass: GlassSettings(), popup: WidgetStyle())
     #expect(plain.edgeFill(upward: false, at: 0.3, barSize: barSize) == .color(top))
+}
+
+@Test func aGradientThatFadesInAttachesTheBulgeWhereTheBarIsFilled() throws {
+    let gradient = try JSONDecoder().decode(BackgroundFill.self,
+                                            from: Data(##"{"gradient": {"colors": ["#00000000", "#3d4556ff"]}}"##.utf8))
+    let look = DropZoneLook(barFill: gradient, glass: GlassSettings(), popup: WidgetStyle())
+    #expect(look.attached(dark: true, upward: false, at: 0.75, barSize: barSize))
+    #expect(!look.attached(dark: true, upward: false, at: 0, barSize: barSize))
 }
 
 @Test func theBulgeTakesAHorizontalGradientsColorWhereItMeetsTheBar() throws {

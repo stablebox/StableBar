@@ -94,7 +94,7 @@ struct DropZoneBulgeView: View {
     var body: some View {
         let scheme = look.colorScheme ?? colorScheme
         GeometryReader { proxy in
-            let attached = look.attached(dark: scheme == .dark)
+            let attached = look.attached(dark: scheme == .dark, upward: upward, at: position, barSize: bar.size)
             let width = max(bulge.width.value, 0), depth = max(bulge.depth.value, 0)
             let flare = attached ? max(bulge.flare.value, 0) : 0
             let gap = attached ? 0 : Self.gap
@@ -107,10 +107,13 @@ struct DropZoneBulgeView: View {
         .allowsHitTesting(false)
     }
 
+    /// Where the bulge's centre is along the bar, from its left end (0) to its right (1).
+    private var position: Double { (bulge.centre.value - bar.minX) / max(bar.width, 1) }
+
     @ViewBuilder
     private func surface(attached: Bool, width: CGFloat, depth: CGFloat, flare: CGFloat) -> some View {
         let tongue = TongueShape(width: width, depth: depth, flare: flare, radius: 14, upward: upward)
-        let fill = look.edgeFill(upward: upward, at: (bulge.centre.value - bar.minX) / max(bar.width, 1), barSize: bar.size)
+        let fill = look.edgeFill(upward: upward, at: position, barSize: bar.size)
         if attached, offscreen {
             // Offscreen, Liquid Glass draws a shape other than a rounded rectangle as noise: paint the fill it tints.
             tongue.fill(look.glass.painted(fill, on: \.bar, reduceTransparency: reduceTransparency)?.shapeStyle ?? AnyShapeStyle(Color.clear))
