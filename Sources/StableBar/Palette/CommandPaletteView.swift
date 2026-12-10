@@ -714,7 +714,6 @@ private struct PaletteResultsListView: View {
     let icons: WorkspaceAppIcons
 
     @State private var scrub = PaletteScrub()
-    @State private var pressedRow: Int?
     @GestureState private var scrubbing = false
     @State private var scrollMetrics = PaletteScrollMetrics()
     @Environment(\.colorSchemeContrast) private var contrast
@@ -770,6 +769,7 @@ private struct PaletteResultsListView: View {
         let listCount = max(machine.results.count - start, 0)
         let elements = listElements()
         let motion = palette.motion
+        let pressedID = motion.selection.pressedRowID
 
         ScrollViewReader { scroll in
             ScrollView {
@@ -789,9 +789,8 @@ private struct PaletteResultsListView: View {
                                 sectionHeader(section, count: count)
                             case let .row(index):
                                 let result = machine.results[index]
-                                let listOffset = index - start
                                 let selected = index == machine.selection
-                                let isPressed = pressedRow == listOffset && result.command.isEnabled
+                                let isPressed = pressedID == result.command.id && result.command.isEnabled
                                 let isChosen = chosenID == result.command.id
                                 let dimmedForCommit = chosenID != nil && !isChosen
                                 PaletteRowView(
@@ -856,7 +855,6 @@ private struct PaletteResultsListView: View {
             }
             .onChange(of: openGeneration) { _, _ in
                 _ = scrub.handle(.reset)
-                if pressedRow != nil { pressedRow = nil }
             }
             .onChange(of: machine.query) { _, _ in
                 scroll.scrollTo("paletteTop", anchor: .top)
@@ -908,10 +906,15 @@ private struct PaletteResultsListView: View {
 
     private func performScrub(_ event: PaletteScrub.Event, listStart: Int) {
         let effects = scrub.handle(event)
-        if scrub.pressedRow != pressedRow { pressedRow = scrub.pressedRow }
         for effect in effects {
             switch effect {
-            case let .press(pressed): palette.motion.selection.setPressed(pressed)
+            case let .press(pressed):
+                let rowID: String? = if pressed, let offset = scrub.pressedRow, machine.results.indices.contains(listStart + offset) {
+                    machine.results[listStart + offset].command.id
+                } else {
+                    nil
+                }
+                palette.motion.selection.setPressed(pressed, rowID: rowID)
             case let .select(offset): palette.selectFromPointer(listStart + offset)
             case let .choose(offset):
                 let index = listStart + offset

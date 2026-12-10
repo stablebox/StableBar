@@ -352,3 +352,24 @@ private func sampleCommand(_ id: String, _ title: String, enabled: Bool = true) 
     #expect(scrub.handle(.cancelled) == [.press(false)])
     #expect(scrub.mode == .idle)
 }
+
+@Test @MainActor func rowPressStaysBoundUntilReleaseSpringSettles() {
+    let clock = SpringClock(manual: true)
+    let selection = PaletteSelectionMotion(clock: clock)
+
+    selection.setPressed(true, rowID: "menu:export")
+    clock.advance(0.25)
+    #expect(selection.pressedRowID == "menu:export")
+    #expect(selection.rowPress.value > 0.9)
+
+    // Releasing starts the return spring; the row stays bound while it glides back.
+    selection.setPressed(false)
+    clock.advance(0.03)
+    #expect(selection.pressedRowID == "menu:export")
+    #expect(selection.rowPress.value > 0.05 && selection.rowPress.value < 0.95)
+
+    // Once the spring settles at zero, the row unbinds.
+    clock.advance(0.8)
+    #expect(selection.rowPress.value == 0)
+    #expect(selection.pressedRowID == nil)
+}

@@ -298,6 +298,8 @@ final class PaletteSelectionMotion {
     let commit: Spring
     let rowPress: Spring
     private(set) var visibleIndex: Int?
+    /// Row currently bound to `rowPress`, kept until the spring settles at zero so release glides back.
+    private(set) var pressedRowID: String?
     /// Fired when user-driven movement imparts vertical momentum (`down` / `wrapped`) so the card recoils subtly.
     @ObservationIgnored var onImpulse: ((_ down: Bool, _ wrapped: Bool) -> Void)?
     @ObservationIgnored private let clock: SpringClock
@@ -310,6 +312,10 @@ final class PaletteSelectionMotion {
         bump = Spring(0, role: .press, epsilon: 0.02, clock: clock)
         commit = Spring(0, role: .press, epsilon: 0.002, clock: clock, fades: true)
         rowPress = Spring(0, role: .press, epsilon: 0.002, clock: clock, fades: true)
+        rowPress.onSettle = { [weak self] in
+            guard let self, self.rowPress.target == 0 else { return }
+            if self.pressedRowID != nil { self.pressedRowID = nil }
+        }
     }
 
     var pillHeight: CGFloat { max(14, CGFloat(bottom.value - top.value)) }
@@ -424,12 +430,22 @@ final class PaletteSelectionMotion {
         commit.to(0)
     }
 
-    func setPressed(_ pressed: Bool) {
-        rowPress.to(pressed ? 1 : 0)
+    func setPressed(_ pressed: Bool, rowID: String? = nil) {
+        if pressed {
+            if pressedRowID != rowID { pressedRowID = rowID }
+            rowPress.to(1)
+        } else {
+            if rowPress.value == 0 && rowPress.velocity == 0 && !rowPress.isMoving {
+                if pressedRowID != nil { pressedRowID = nil }
+                return
+            }
+            rowPress.to(0)
+        }
     }
 
     func reset() {
         visibleIndex = nil
+        if pressedRowID != nil { pressedRowID = nil }
         top.jump(top.target)
         bottom.jump(bottom.target)
         opacity.jump(0)

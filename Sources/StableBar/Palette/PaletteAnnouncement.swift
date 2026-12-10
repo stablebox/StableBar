@@ -50,10 +50,14 @@ enum PaletteAnnouncement {
         if let on = selected.isOn { parts += ["switch", on ? "on" : "off"] }
         if !selected.isEnabled { parts.append("dimmed") }
         if let error = machine.errors[selected.id] { parts.append(error) }
-        let listStart = machine.listStartIndex
-        let listCount = max(machine.results.count - listStart, 0)
-        if selection >= listStart, listCount > 0 {
-            parts.append("\(selection - listStart + 1) of \(listCount)")
+        if let group = machine.sections.first(where: { $0.range.contains(selection) }) {
+            parts.append("\(selection - group.range.lowerBound + 1) of \(group.count)")
+        } else {
+            let listStart = machine.listStartIndex
+            let listCount = max(machine.results.count - listStart, 0)
+            if selection >= listStart, listCount > 0 {
+                parts.append("\(selection - listStart + 1) of \(listCount)")
+            }
         }
         return parts.joined(separator: ", ")
     }

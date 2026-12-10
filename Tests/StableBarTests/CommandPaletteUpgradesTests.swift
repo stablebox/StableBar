@@ -246,6 +246,26 @@ private func opened(_ commands: [PaletteCommand] = sampleCommands, recents: [Str
     #expect(chipMessage?.contains("rgb(255, 128, 0)") == true && chipMessage?.contains("2 of 4") == true)
 }
 
+@Test func voiceOverReportsPositionWithinContainingSection() {
+    var palette = opened()
+    #expect(palette.sections.count == 2)
+    let secondGroup = palette.sections[1]
+    // First row under the second section announces 1 of N within its section, not across all sections.
+    let before = palette
+    _ = palette.handle(.select(secondGroup.range.lowerBound))
+    let announced = PaletteAnnouncement.change(from: before, to: palette)
+    #expect(announced?.contains("Apps & Windows") == true)
+    #expect(announced?.contains("1 of \(secondGroup.count)") == true)
+    #expect(announced?.contains("\(secondGroup.range.lowerBound + 1) of \(palette.results.count)") == false)
+
+    // Ungrouped clipboard scope still reports position across the whole list.
+    let clipboard = opened([
+        command("clip:1", "First clip", kind: .clipboard),
+        command("clip:2", "Second clip", kind: .clipboard),
+    ], scope: .clipboard)
+    #expect(PaletteAnnouncement.focus(clipboard)?.contains("1 of 2") == true)
+}
+
 @Test func theQuickChecksNeverDropAMatch() {
     let titles = ["Export…", "Save As PDF…", "nightShift", "Café au lait", "\u{212A}elvin", "Zoom In", "e\u{301}cole", "日本語",
                   "Line\r\nBreak", "Mute Microphone", "Toggle Dark Mode", "K", "über", "x-ray_vision"]
