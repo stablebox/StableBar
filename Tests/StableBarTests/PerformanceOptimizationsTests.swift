@@ -814,6 +814,12 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     let deferredOff = PaletteSources.immediate([.audio], store: nil, target: nil, installed: [],
                                                refreshLiveState: false, microphoneMuted: false)
     #expect(deferredOff.first { $0.command.id == "audio:mic" }?.command.isOn == false)
+
+    // Constructing QuickToggles defers synchronous toggle/microphone reads until explicitly refreshed.
+    let fresh = QuickToggles()
+    #expect(fresh.states.isEmpty)
+    let deferredToggles = PaletteSources.toggles(fresh, readStates: false)
+    #expect(deferredToggles.allSatisfy { $0.command.id == "toggle:keepAwake" || $0.command.id.hasPrefix("tool:") })
 }
 
 @Test func commandPaletteEmptyQueryRankingRespectsRecentsEnabledOrderAndLimit() {
@@ -879,6 +885,50 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     let eszett = try #require(PaletteShortcutQuery("⌘ß"))
     #expect(eszett.matches("⌘ß"))
     #expect(eszett.matches("⌘SS"))
+}
+
+@Test func paletteConversionSplitHandlesMultilineWhitespace() {
+    #expect(PaletteConversion.split("0xff\nin\nhex") == ("0xff", "hex"))
+    #expect(PaletteConversion.split("255\r\nto\r\nhex") == ("255", "hex"))
+    #expect(PaletteConversion.split("10\u{0B}in\u{0C}bin") == ("10", "bin"))
+    #expect(PaletteAnswers.evaluate("0xff\nin\nhex")?.value == "0xFF")
+}
+
+@Test @MainActor func clipboardHistoryPrunesFailedThumbnailsWhenEntriesEvict() throws {
+    var configuration = ClipboardHistoryConfiguration(enabled: true)
+    configuration.limit = 2
+    configuration.hours = 1
+    var machine = ClipboardHistoryStateMachine()
+    let t0 = Date(timeIntervalSince1970: 1_000_000)
+    _ = machine.handle(.configure(configuration))
+    let broken1 = ClipboardImage(data: Data([0x00, 0x01, 0x02]), type: "public.png", width: 10, height: 10)
+    let broken2 = ClipboardImage(data: Data([0x03, 0x04, 0x05]), type: "public.png", width: 10, height: 10)
+    for (image, date) in [(broken1, t0), (broken2, t0.addingTimeInterval(600))] {
+        _ = machine.handle(.changed(.init(types: ["public.png"])))
+        _ = machine.handle(.read(nil, at: date))
+        _ = machine.handle(.readImage(image, at: date))
+    }
+    try #require(machine.entries.count == 2)
+    let newerID = machine.entries[0].id
+    let olderID = machine.entries[1].id
+    let history = ClipboardHistory(machine: machine)
+
+    #expect(history.thumbnail(999_999) == nil)
+    #expect(history.failedThumbnails.isEmpty)
+
+    #expect(history.thumbnail(olderID) == nil)
+    #expect(history.thumbnail(newerID) == nil)
+    #expect(history.failedThumbnails == [olderID, newerID])
+
+    // Shrinking limit evicts the older failed image and prunes its ID immediately.
+    var smaller = configuration
+    smaller.limit = 1
+    history.configure(smaller)
+    #expect(history.failedThumbnails == [newerID])
+
+    // Expiring the remaining failed image clears failedThumbnails completely.
+    #expect(history.expire(at: t0.addingTimeInterval(7200)))
+    #expect(history.failedThumbnails.isEmpty)
 }
 
 @Test @MainActor func commandPaletteSearchFieldRefocusesAndAcceptsTextAcrossReopens() async throws {

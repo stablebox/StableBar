@@ -83,7 +83,9 @@ enum PaletteBases {
 enum PaletteConversion {
     static func split(_ query: String) -> (source: String, target: String?) {
         // A conversion separator always has whitespace, `->`, `=>` or non-ASCII `→`.
-        let maySplit = query.utf8.contains { $0 == 0x20 || $0 == 0x09 || $0 == 0x2D || $0 == 0x3D || $0 >= 0x80 }
+        let maySplit = query.utf8.contains {
+            $0 == 0x20 || ($0 >= 0x09 && $0 <= 0x0D) || $0 == 0x2D || $0 == 0x3D || $0 >= 0x80
+        }
         guard maySplit else { return (query, nil) }
         let pattern = #/^(?<source>.+)\s*(?:\s(?:in|to|as|into)\s|->|→|=>)\s*(?<target>[^\s].*?)\s*$/#.ignoresCase()
         guard let match = query.firstMatch(of: pattern) else { return (query, nil) }

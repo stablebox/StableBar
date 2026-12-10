@@ -60,7 +60,6 @@ final class QuickToggles {
     init() {
         keepAwake = KeepAwake()
         displays = DisplayControls()
-        readToggleStates()
     }
 
     /// Quick toggles showing these, which never read or change the Mac, for drawing scenes.
@@ -85,10 +84,10 @@ final class QuickToggles {
         popupDetailsLoaded = true
     }
 
-    /// Populates popup-only network and Night Shift details before the Quick Toggles panel's first frame.
+    /// Populates toggle states and popup-only network/Night Shift details before the Quick Toggles panel's first frame.
     func prepareForPopup() {
         guard acts, !popupDetailsLoaded else { return }
-        readPopupDetails()
+        read()
     }
 
     /// Reads every toggle now and each second after, until the panel closes and cancels it: macOS posts nothing when
