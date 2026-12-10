@@ -326,14 +326,12 @@ private func openPalette(_ scope: CommandPaletteStateMachine.Scope = .everything
     #expect(PaletteShortcutQuery("f5")?.matches("F5") == true && PaletteShortcutQuery("f5")?.matches("⌘F5") == false)
 }
 
-@Test func anAnswerKeepsEachArmWithinTheLimit() {
+@Test func anAnswerKeepsTheListWithinTheLimit() {
     var palette = CommandPaletteStateMachine(limit: 2)
     _ = palette.handle(.open(.everything))
     _ = palette.handle(.commandsLoaded((1...3).map { command("n\($0)", "Note 2+2 #\($0)") }, finished: true))
     _ = palette.handle(.queryChanged("2+2"))
-    // The answer sits alone on the north arm, and the commands on theirs, each at most the limit.
-    #expect(palette.results.first?.command.answer?.value == "4" && palette.arms.north == [0])
-    #expect(palette.arms.east.count == 2 && palette.results.count == 3)
+    #expect(palette.results.count == 2 && palette.results.first?.command.answer?.value == "4")
 }
 
 @Test func aTypedShortcutFindsItsCommand() {

@@ -2,18 +2,24 @@ import AppKit
 import Observation
 import SwiftUI
 
-/// The command palette's card, the whole cross of the search field and its arms, and the window padding around it. The
-/// transparent panel leaves room around the card so drag banking, wall-impact squash, refusal shake, lifting shadow and
-/// opening scale animate without clipping against the window edge. A small screen shrinks the card.
+/// Fixed dimensions and window padding of the command palette card. The transparent panel leaves generous room around
+/// the card so drag banking, wall-impact squash, refusal shake, lifting shadow and opening scale animate without
+/// clipping against the window edge.
 enum PaletteCardLayout {
-    static let width: CGFloat = CruciformLayout.panel.width
-    static let maxHeight: CGFloat = CruciformLayout.panel.height
-    static let size = CGSize(width: width, height: maxHeight)
-    /// The rows the selection motion measures its travel in.
+    static let width: CGFloat = 640
+    static let maxHeight: CGFloat = 408
+    static let headerHeight: CGFloat = 52
+    static let clockHeight: CGFloat = 38
+    static let answerSingleHeight: CGFloat = 70
+    static let answerMultiHeight: CGFloat = 104
+    static let sectionHeaderHeight: CGFloat = 24
+    static let sectionGap: CGFloat = 6
+    static let footerHeight: CGFloat = 30
     static let rowHeight: CGFloat = 44
     static let rowSpacing: CGFloat = 2
     static let listVerticalPadding: CGFloat = 6
     static let listHorizontalPadding: CGFloat = 8
+    static let emptyListHeight: CGFloat = 112
 
     static let horizontalInset: CGFloat = 64
     static let topInset: CGFloat = 52
@@ -21,10 +27,116 @@ enum PaletteCardLayout {
 
     static let panelSize = CGSize(width: width + horizontalInset * 2, height: maxHeight + topInset + bottomInset)
 
-    /// Top and bottom Y coordinates of row `index` in a list of rows.
+    /// Vertical span of one row inside the scrollable list's content coordinate space.
+    struct RowSpan: Equatable, Sendable {
+        let top: CGFloat
+        let bottom: CGFloat
+    }
+
+    /// Exact row spans and total content height for the scrollable list rows of `machine`.
+    struct ListLayout: Equatable, Sendable {
+        /// One span per scrollable list row (`machine.listStartIndex..<machine.results.count`), in order.
+        let frames: [RowSpan]
+        let contentHeight: CGFloat
+    }
+
+    /// Computes exact row spans and content height for the scrollable rows (excluding a pinned answer at index 0).
+    static func listLayout(for machine: CommandPaletteStateMachine) -> ListLayout {
+        let start = machine.listStartIndex
+        let count = max(machine.results.count - start, 0)
+        guard count > 0 else { return ListLayout(frames: [], contentHeight: 0) }
+        var frames: [RowSpan] = []
+        frames.reserveCapacity(count)
+        var y = listVerticalPadding
+        if machine.sections.isEmpty {
+            for offset in 0..<count {
+                if offset > 0 { y += rowSpacing }
+                frames.append(RowSpan(top: y, bottom: y + rowHeight))
+                y += rowHeight
+            }
+        } else {
+            for (sectionOffset, group) in machine.sections.enumerated() {
+                if sectionOffset > 0 { y += sectionGap }
+                y += sectionHeaderHeight
+                for rowOffset in 0..<group.count {
+                    if rowOffset > 0 { y += rowSpacing }
+                    frames.append(RowSpan(top: y, bottom: y + rowHeight))
+                    y += rowHeight
+                }
+            }
+        }
+        return ListLayout(frames: frames, contentHeight: y + listVerticalPadding)
+    }
+
+    /// Height of the pinned hero answer block when `answer` is present, else 0.
+    static func answerHeight(for answer: PaletteAnswer?) -> CGFloat {
+        guard let answer else { return 0 }
+        return answer.choices.count > 1 ? answerMultiHeight : answerSingleHeight
+    }
+
+    /// Visible height of the card for `machine`, shrinking cleanly for sparse results and clamping at `maxHeight`.
+    static func cardHeight(for machine: CommandPaletteStateMachine, isLoading: Bool = false) -> CGFloat {
+        let layout = listLayout(for: machine)
+        let answerBlock = answerHeight(for: machine.answer)
+        let clockBlock: CGFloat = machine.showsClocks ? (clockHeight + 1) : 0
+        let chrome = headerHeight + 1 + clockBlock + (answerBlock > 0 ? answerBlock + 1 : 0) + footerHeight
+        let listRoom = max(maxHeight - chrome, 0)
+        let listHeight: CGFloat
+        if layout.frames.isEmpty {
+            if answerBlock > 0 {
+                listHeight = 0
+            } else {
+                listHeight = isLoading ? 72 : emptyListHeight
+            }
+        } else {
+            listHeight = min(layout.contentHeight, listRoom)
+        }
+        let listDivider: CGFloat = listHeight > 0 ? 1 : 0
+        return min(maxHeight, chrome + listHeight + listDivider)
+    }
+
+    /// Top and bottom Y coordinates of row `index` inside an ungrouped results list.
     static func rowFrame(at index: Int) -> (top: CGFloat, bottom: CGFloat) {
         let top = listVerticalPadding + CGFloat(index) * (rowHeight + rowSpacing)
         return (top, top + rowHeight)
+    }
+
+    /// Row index under a point in the results list's coordinate space for arbitrary `frames`.
+    static func rowIndex(at point: CGPoint, frames: [RowSpan], listWidth: CGFloat = width, acceptsGaps: Bool = false) -> Int? {
+        guard !frames.isEmpty, point.x >= 0, point.x <= listWidth else { return nil }
+        for (index, span) in frames.enumerated() {
+            if point.y >= span.top && point.y < span.bottom { return index }
+            if acceptsGaps && index + 1 < frames.count && point.y >= span.bottom && point.y < frames[index + 1].top {
+                // Only bridge the tight 2pt row gap, not a section header between groups.
+                if frames[index + 1].top - span.bottom <= rowSpacing + 1 { return index }
+            }
+        }
+        return nil
+    }
+
+    /// Row index under a point in an ungrouped results list's `LazyVStack` coordinate space, or nil outside its rows.
+    /// The gap below a row counts as that row only with `acceptsGaps`, so a scrub stays pressed while crossing it
+    /// but a release in it runs nothing.
+    static func rowIndex(at point: CGPoint, rowCount: Int, listWidth: CGFloat = width, acceptsGaps: Bool = false) -> Int? {
+        guard rowCount > 0, point.x >= 0, point.x <= listWidth else { return nil }
+        let stride = rowHeight + rowSpacing
+        let relativeY = point.y - listVerticalPadding
+        guard relativeY >= 0 else { return nil }
+        let index = Int(floor(relativeY / stride))
+        guard index >= 0, index < rowCount else { return nil }
+        guard acceptsGaps || relativeY - CGFloat(index) * stride < rowHeight else { return nil }
+        return index
+    }
+
+    /// The visible card rectangle in AppKit window coordinates (origin bottom-left) for a top-anchored card of `height`.
+    static func cardRectInWindow(height: CGFloat) -> CGRect {
+        let clamped = min(max(height, headerHeight + footerHeight), maxHeight)
+        return CGRect(x: horizontalInset, y: bottomInset + (maxHeight - clamped), width: width, height: clamped)
+    }
+
+    /// Concentric radius for a nested highlight sitting `inset` points inside a card's corner radius.
+    static func innerRadius(cardRadius: CGFloat, inset: CGFloat) -> CGFloat {
+        max(cardRadius - inset, 5)
     }
 
     /// The padded `NSPanel` frame that places the card at `cardFrame` in screen coordinates.
@@ -39,17 +151,12 @@ enum PaletteCardLayout {
     static func cardFrame(for windowFrame: CGRect) -> CGRect {
         CGRect(x: windowFrame.minX + horizontalInset,
                y: windowFrame.minY + bottomInset,
-               width: windowFrame.width - horizontalInset * 2,
-               height: windowFrame.height - topInset - bottomInset)
+               width: width,
+               height: maxHeight)
     }
 
-    /// The full-size card's rectangle in AppKit window coordinates (origin bottom-left).
-    static let cardRectInWindow = cardRect(inWindowOf: panelSize)
-
-    /// The card's rectangle in AppKit window coordinates (origin bottom-left) in a padded window of `size`.
-    static func cardRect(inWindowOf size: CGSize) -> CGRect {
-        CGRect(x: horizontalInset, y: bottomInset, width: size.width - horizontalInset * 2, height: size.height - topInset - bottomInset)
-    }
+    /// The visible card rectangle in AppKit window coordinates (origin bottom-left).
+    static let cardRectInWindow = CGRect(x: horizontalInset, y: bottomInset, width: width, height: maxHeight)
 }
 
 /// Which edge of the palette card just struck a screen boundary during a throw.
@@ -96,17 +203,17 @@ struct PaletteDragBounds: Equatable {
     let centerX: Double
     let openEdges: PaletteOpenEdges
 
-    /// Legal origins for a card of `card` size so it stays inside `visible`.
-    init(visible: CGRect, openEdges: PaletteOpenEdges = [], card: CGSize = PaletteCardLayout.size) {
+    /// Legal origins for the card so it stays inside `visible`.
+    init(visible: CGRect, openEdges: PaletteOpenEdges = []) {
         let left = Double(visible.minX)
-        let right = Double(max(visible.minX, visible.maxX - card.width))
-        let topLimit = Double(visible.maxY - card.height)
+        let right = Double(max(visible.minX, visible.maxX - PaletteCardLayout.width))
+        let topLimit = Double(visible.maxY - PaletteCardLayout.maxHeight)
         let bottomLimit = Double(visible.minY)
         minX = left
         maxX = right
         minY = min(bottomLimit, topLimit)
         maxY = topLimit
-        centerX = min(max(Double(visible.midX - card.width / 2), left), right)
+        centerX = min(max(Double(visible.midX - PaletteCardLayout.width / 2), left), right)
         self.openEdges = openEdges
     }
 
@@ -165,14 +272,13 @@ struct PaletteDragBounds: Equatable {
 }
 
 /// Snapshot kept visible while the palette animates out, so the chosen command confirms and departs cleanly instead of
-/// flashing empty arms once the state machine clears its state.
+/// flashing an empty list once the state machine clears its state.
 struct PaletteDepartingSnapshot: Equatable {
     let scope: CommandPaletteStateMachine.Scope
     let query: String
     let results: [RankedPaletteCommand]
     let selection: Int?
     let chosenID: String?
-    /// The whole search as it was, arms and focus included, which the cross draws while it leaves.
     var machine: CommandPaletteStateMachine?
 }
 
@@ -219,8 +325,9 @@ final class PaletteSelectionMotion {
         return 1 - (0.024 * rowPress.value + 0.028 * commit.value) * travel
     }
 
-    /// Moves the sled to `index`. User-driven moves stretch with `.lead`/`.trail` and tick a detent; a multi-row wrap
-    /// lands softly from the opposite edge with a boundary thunk instead of streaking across the whole list.
+    /// Moves the sled to `index` in an ungrouped list. User-driven moves stretch with `.lead`/`.trail` and tick a
+    /// detent; a multi-row wrap lands softly from the opposite edge with a boundary thunk instead of streaking across
+    /// the whole list.
     func move(to index: Int?, rowCount: Int, userDriven: Bool, wrapped: Bool = false) {
         guard let index, index >= 0, index < rowCount else {
             visibleIndex = nil
@@ -228,7 +335,22 @@ final class PaletteSelectionMotion {
             return
         }
         let target = PaletteCardLayout.rowFrame(at: index)
-        let targetTop = Double(target.top), targetBottom = Double(target.bottom)
+        move(to: index, span: PaletteCardLayout.RowSpan(top: target.top, bottom: target.bottom),
+             userDriven: userDriven, wrapped: wrapped)
+    }
+
+    /// Moves the sled to the scrollable row at `index` using `frames` (accounting for section headers).
+    func move(to index: Int?, frames: [PaletteCardLayout.RowSpan], userDriven: Bool, wrapped: Bool = false) {
+        guard let index, frames.indices.contains(index) else {
+            visibleIndex = nil
+            opacity.to(0)
+            return
+        }
+        move(to: index, span: frames[index], userDriven: userDriven, wrapped: wrapped)
+    }
+
+    private func move(to index: Int, span: PaletteCardLayout.RowSpan, userDriven: Bool, wrapped: Bool) {
+        let targetTop = Double(span.top), targetBottom = Double(span.bottom)
         let previous = visibleIndex
         visibleIndex = index
 
@@ -240,6 +362,12 @@ final class PaletteSelectionMotion {
         }
 
         guard previous != index else {
+            if abs(top.target - targetTop) > 0.5 || abs(bottom.target - targetBottom) > 0.5 {
+                top.role = .snap
+                bottom.role = .snap
+                top.to(targetTop)
+                bottom.to(targetBottom)
+            }
             opacity.to(1)
             return
         }
@@ -318,7 +446,6 @@ final class PaletteMotion {
     let shake: Spring
     let x: Spring
     let y: Spring
-    let recoilX: Spring
     let recoilY: Spring
     let bankZ: Spring
     let flipSqueeze: Spring
@@ -350,8 +477,6 @@ final class PaletteMotion {
     /// Horizontal lever arm from the card's center to where the user grabbed it (-1 left edge ... +1 right edge).
     @ObservationIgnored private var grabArmX = 0.0
     @ObservationIgnored private var dragBounds: PaletteDragBounds?
-    /// The card's size on the screen it opened on, which a small screen shrinks.
-    @ObservationIgnored private(set) var cardSize = PaletteCardLayout.size
     @ObservationIgnored private var saveOnSettle = false
     @ObservationIgnored private var edgeImpactPending = false
     @ObservationIgnored private var tiltDecayTimer: Int?
@@ -370,7 +495,6 @@ final class PaletteMotion {
         shake = Spring(0, role: .shake, epsilon: 0.05, clock: clock)
         x = Spring(0, role: .snap, epsilon: 0.2, clock: clock)
         y = Spring(0, role: .snap, epsilon: 0.2, clock: clock)
-        recoilX = Spring(0, role: .press, epsilon: 0.02, clock: clock)
         recoilY = Spring(0, role: .press, epsilon: 0.02, clock: clock)
         bankZ = Spring(0, role: .press, epsilon: 0.01, clock: clock)
         flipSqueeze = Spring(0, role: .snap, epsilon: 0.02, clock: clock)
@@ -453,7 +577,7 @@ final class PaletteMotion {
 
         let dir = opensFromBottom ? 1.0 : -1.0
         let dropDistance = isHiding ? (closingForCommand ? 10.0 : 12.0) * dir : 18.0 * dir
-        let offsetX = (shake.value + rubberBand(recoilX.value, limit: 4.5)) * travel
+        let offsetX = shake.value * travel
         let clampedRecoil = rubberBand(recoilY.value, limit: 4.5)
         let offsetY = ((1 - reveal.value) * dropDistance - 4.0 * lift.value + clampedRecoil) * travel
 
@@ -487,11 +611,9 @@ final class PaletteMotion {
         clock.cancel(tiltDecayTimer)
         tiltDecayTimer = nil
         selection.reset()
-        cardSize = cardFrame.size
-        dragBounds = PaletteDragBounds(visible: visible, card: cardSize)
+        dragBounds = PaletteDragBounds(visible: visible)
         lift.jump(0)
         shake.jump(0)
-        recoilX.jump(0)
         recoilY.jump(0)
         bankZ.jump(0)
         flipSqueeze.jump(0)
@@ -525,6 +647,11 @@ final class PaletteMotion {
         reveal.to(0, velocity: forCommand ? -4.2 : 0)
     }
 
+    /// Tactile click when a switch flips in place or a notation chip changes.
+    func click() {
+        Haptic.detent(clock)
+    }
+
     /// Horizontal shake, warm border flash and low thunk for disabled commands or empty submit.
     func refuse() {
         Haptic.thunk(clock)
@@ -532,21 +659,6 @@ final class PaletteMotion {
         refusalGlow.to(0)
         guard !clock.feel.reduced else { return }
         shake.kick(190)
-    }
-
-    /// A detent as the focus or the selection moves a step.
-    func detent() { Haptic.detent(clock) }
-
-    /// A click as a switch flips in place.
-    func click() { Haptic.pop(clock) }
-
-    /// The focus pushed against the end of an arm: a low thunk, and the cross gives a little the way it was pushed, in
-    /// points, before springing back.
-    func pushBack(x: Double, y: Double) {
-        Haptic.thunk(clock)
-        guard !clock.feel.reduced else { return }
-        recoilX.kick(x * 9)
-        recoilY.kick(y * 9)
     }
 
     /// Elastic squeeze pulse when switching between Everything and Clipboard while open.
@@ -583,7 +695,7 @@ final class PaletteMotion {
 
     func beginDrag(mouse: CGPoint, cardOrigin: CGPoint, visible: CGRect,
                    openEdges: PaletteOpenEdges = [], grabOffsetX: Double = 0) {
-        let bounds = PaletteDragBounds(visible: visible, openEdges: openEdges, card: cardSize)
+        let bounds = PaletteDragBounds(visible: visible, openEdges: openEdges)
         dragBounds = bounds
         saveOnSettle = false
         edgeImpactPending = false
@@ -593,7 +705,7 @@ final class PaletteMotion {
         y.jump(Double(cardOrigin.y))
         dragStartMouse = mouse
         dragStartOrigin = cardOrigin
-        grabArmX = clampValue(grabOffsetX / Double(cardSize.width / 2), -1, 1)
+        grabArmX = clampValue(grabOffsetX / Double(PaletteCardLayout.width / 2), -1, 1)
         isDragging = true
         snappedToCenter = abs(Double(cardOrigin.x) - bounds.centerX) <= PaletteDragBounds.snapEnterRadius
         velocityX.reset(Double(mouse.x))
@@ -603,7 +715,7 @@ final class PaletteMotion {
 
     func drag(mouse: CGPoint, visible: CGRect, openEdges: PaletteOpenEdges = []) {
         guard isDragging else { return }
-        let bounds = PaletteDragBounds(visible: visible, openEdges: openEdges, card: cardSize)
+        let bounds = PaletteDragBounds(visible: visible, openEdges: openEdges)
         dragBounds = bounds
         velocityX.push(Double(mouse.x))
         velocityY.push(Double(mouse.y))
@@ -638,7 +750,7 @@ final class PaletteMotion {
     @discardableResult
     func endDrag(visible: CGRect) -> Bool {
         guard isDragging else { return false }
-        let bounds = PaletteDragBounds(visible: visible, card: cardSize)
+        let bounds = PaletteDragBounds(visible: visible)
         dragBounds = bounds
         isDragging = false
         clock.cancel(tiltDecayTimer)
@@ -725,7 +837,7 @@ final class PaletteMotion {
         edgeImpactPending = false
         clock.cancel(tiltDecayTimer)
         tiltDecayTimer = nil
-        dragBounds = PaletteDragBounds(visible: visible, card: cardSize)
+        dragBounds = PaletteDragBounds(visible: visible)
         lift.to(0)
         Haptic.detent(clock)
         x.role = .snap

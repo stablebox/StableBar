@@ -305,9 +305,11 @@ struct SceneFile: Decodable {
             var shortcut: String?
             var symbol: String?
             var enabled = true
+            var on: Bool?
         }
 
         var query = ""
+        var clocks = false
         var commands: [Command] = []
     }
 
@@ -560,12 +562,13 @@ extension SceneFile.Setup: Decodable {
 }
 
 extension SceneFile.Palette: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case query, commands }
+    enum CodingKeys: String, CodingKey, CaseIterable { case query, clocks, commands }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
         let values = try decoder.container(keyedBy: CodingKeys.self)
         query = try values.decodeIfPresent(String.self, forKey: .query) ?? ""
+        clocks = try values.decodeIfPresent(Bool.self, forKey: .clocks) ?? false
         commands = try values.decodeIfPresent([Command].self, forKey: .commands) ?? []
     }
 }
@@ -622,7 +625,7 @@ extension SceneFile.DropZone.Item: Decodable {
 }
 
 extension SceneFile.Palette.Command: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case title, kind, path, subtitle, shortcut, symbol, enabled }
+    enum CodingKeys: String, CodingKey, CaseIterable { case title, kind, path, subtitle, shortcut, symbol, enabled, on }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
@@ -640,6 +643,7 @@ extension SceneFile.Palette.Command: Decodable {
         shortcut = try values.decodeIfPresent(String.self, forKey: .shortcut)
         symbol = try values.decodeIfPresent(String.self, forKey: .symbol)
         enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        on = try values.decodeIfPresent(Bool.self, forKey: .on)
     }
 }
 

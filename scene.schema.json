@@ -144,6 +144,7 @@
       "additionalProperties": false,
       "properties": {
         "query": { "description": "What's typed in the search field.", "type": "string" },
+        "clocks": { "description": "Whether the idle world clock strip shows below the search field; false by default.", "type": "boolean" },
         "commands": {
           "description": "The commands the palette searches, in their sources' order.",
           "type": "array",
@@ -158,7 +159,8 @@
               "subtitle": { "description": "Where it comes from or its state, such as the app.", "type": "string" },
               "shortcut": { "description": "Its key equivalent as a menu shows it, such as ⇧⌘E.", "type": "string" },
               "symbol": { "description": "An SF Symbol drawn in place of the kind's.", "type": "string" },
-              "enabled": { "description": "Whether it can run; true by default.", "type": "boolean" }
+              "enabled": { "description": "Whether it can run; true by default.", "type": "boolean" },
+              "on": { "description": "Live switch state for an in-place toggle row.", "type": "boolean" }
             }
           }
         }

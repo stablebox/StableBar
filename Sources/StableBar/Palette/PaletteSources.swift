@@ -200,11 +200,6 @@ enum PaletteSources {
         }
     }
 
-    /// The copies alone, for the west arm of everything; nothing while the history is off or the screen is shared.
-    static func memory(_ history: ClipboardHistory = .shared, sharing: Bool = Autopilot.shared.screenSharing) -> [PaletteEntry] {
-        clipboard(history, sharing: sharing).filter { $0.command.kind == .clipboard }
-    }
-
     /// The clipboard history, newest first, for the palette's clipboard scope; nothing while the screen is shared.
     static func clipboard(_ history: ClipboardHistory = .shared, sharing: Bool = Autopilot.shared.screenSharing) -> [PaletteEntry] {
         history.expire()

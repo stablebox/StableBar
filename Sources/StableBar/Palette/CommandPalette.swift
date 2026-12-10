@@ -1,30 +1,23 @@
-import Accessibility
 import AppKit
 import Carbon
 import SwiftUI
 
-/// What a palette source offers: a command and what running it does, or, for a switch, what setting it does.
+/// What a palette source offers: a command, what flipping its switch does when it has one, and what running it does.
 struct PaletteEntry {
     let command: PaletteCommand
+    /// Sets the command's switch to `Bool` while the palette stays open, returning why it failed, if it did.
+    var flip: (@MainActor (Bool) -> Task<String?, Never>?)? = nil
     let run: @MainActor () -> Void
-    /// Sets a switch, whose command has `isOn`, to the state given, while the palette stays open; its work, if any,
-    /// ends with why it failed, or nil.
-    var flip: (@MainActor (Bool) -> Task<String?, Never>?)?
 
-    init(command: PaletteCommand, flip: (@MainActor (Bool) -> Task<String?, Never>?)? = nil, run: @escaping @MainActor () -> Void) {
-        self.command = command
-        self.flip = flip
-        self.run = run
-    }
-
-    /// Runs `work` at once, as a switch's flip that ends with why it failed, or nil once it worked.
-    @MainActor static func attempt(_ work: () throws -> Void) -> Task<String?, Never>? {
-        do {
-            try work()
-            return nil
-        } catch {
-            let message = (error as? CommandFailure)?.message ?? error.localizedDescription
-            return Task { message }
+    /// Runs a throwing change on a background thread and returns why it failed, if it did.
+    @MainActor static func attempt(_ work: @escaping @Sendable () throws -> Void) -> Task<String?, Never> {
+        Task {
+            do {
+                try await BlockingWork.run(work)
+                return nil
+            } catch {
+                return errorMessage(error)
+            }
         }
     }
 }
@@ -45,7 +38,6 @@ final class CommandPalette {
     /// The bar theme's popup style on the screen the palette last opened on.
     private(set) var look = PaletteLook()
     @ObservationIgnored private var lookScreen = ScreenKind.laptop
-    @ObservationIgnored private var lookDisplay: BarDisplay?
     @ObservationIgnored weak var store: BarStore?
     @ObservationIgnored private(set) var configuration = CommandPaletteConfiguration()
     @ObservationIgnored private var actions: [String: @MainActor () -> Void] = [:]
@@ -53,14 +45,11 @@ final class CommandPalette {
     @ObservationIgnored private var sources: [String: @MainActor () -> [PaletteEntry]] = [:]
     @ObservationIgnored private var panel: CommandPalettePanel?
     @ObservationIgnored private var pendingSnapshot: PaletteDepartingSnapshot?
-    /// The way the last arrow pushed, so an arm's end pushes the cross back that way.
-    @ObservationIgnored private var push: (x: Double, y: Double)?
-    /// The summary VoiceOver says once typing or a late source settles.
-    @ObservationIgnored private var announcement: Task<Void, Never>?
     @ObservationIgnored private var loading: Task<Void, Never>?
     /// The entries last listed, so the clipboard history's commands can change without reading the rest again.
     @ObservationIgnored private var published: [PaletteEntry] = []
     @ObservationIgnored private var launchDelay: Task<Void, Never>?
+    @ObservationIgnored private var announcement: Task<Void, Never>?
     @ObservationIgnored private var keys: Any?
     @ObservationIgnored private let hotKey = PaletteHotKeyRegistration(id: 1)
     @ObservationIgnored private let clipboardHotKey = PaletteHotKeyRegistration(id: 2)
@@ -78,14 +67,25 @@ final class CommandPalette {
     init(defaults: UserDefaults = .standard, clock: SpringClock = .shared) {
         self.defaults = defaults
         motion = PaletteMotion(clock: clock)
-        machine = CommandPaletteStateMachine(recents: defaults.stringArray(forKey: Self.recentsKey) ?? [], enabled: false)
+        machine = CommandPaletteStateMachine(recents: defaults.stringArray(forKey: Self.recentsKey) ?? [], enabled: false,
+                                             clocks: Self.clockPlaces().count)
+    }
+
+    /// The world clock's places now, as the idle header shows them.
+    static func clockPlaces(at date: Date = .now) -> [PaletteWorldClock.Place] {
+        PaletteWorldClock.places(here: .autoupdatingCurrent, at: date)
+    }
+
+    /// Current auto-fitted card height for offscreen scenes and panel hit-testing.
+    var cardHeight: CGFloat {
+        PaletteCardLayout.cardHeight(for: machine, isLoading: machine.isLoading)
     }
 
     var isOpen: Bool { machine.mode == .open }
     /// Whether the configuration turned the palette on. Off, nothing opens it, its clipboard history keeps nothing and
     /// it doesn't follow the app in front.
     var isEnabled: Bool { machine.mode != .off }
-
+    /// What the panel says when it lists nothing.
     /// What the panel says when `scope` lists nothing for `query`; a closing panel passes its snapshot's.
     func emptyMessage(scope: CommandPaletteStateMachine.Scope, query: String) -> String {
         guard scope == .clipboard else { return query.isEmpty ? "Nothing to show" : "No commands match “\(query)”" }
@@ -111,19 +111,12 @@ final class CommandPalette {
     /// The bar's mode on the palette's screen, whose `mode` states restyle it; the panel follows it while open.
     var mode: ModePresentation { store?.barPresentation.modePresentation(on: lookScreen) ?? ModePresentation() }
 
-    /// Wears the bar theme's popup style on `screen`, or on the screen it last opened on, and its light or dark: the
-    /// theme's, or with `followsWallpaper` that of the bar on that screen.
+    /// Wears the bar theme's popup style on `screen`, or on the screen it last opened on.
     func followTheme(on screen: NSScreen? = nil) {
-        if let screen {
-            let display = BarDisplay(screen: screen)
-            lookDisplay = display
-            lookScreen = ScreenKind(display)
-        }
-        guard let store else { return }
-        look = PaletteLook(store.configuration, on: lookScreen, mode: mode)
-        let follows = store.configuration?.bar(on: lookScreen).followsWallpaper == true
+        if let screen { lookScreen = ScreenKind(BarDisplay(screen: screen)) }
+        guard store != nil else { return }
+        look = PaletteLook(store?.configuration, on: lookScreen, mode: mode)
         panel?.appearance = look.windowAppearance
-            ?? (follows ? lookDisplay.flatMap { store.barPanel($0.id)?.appearance } : nil)
     }
 
     private func followFrontApp(_ follows: Bool) {
@@ -212,52 +205,119 @@ final class CommandPalette {
     }
 
     /// Lists `commands` searched for `query` without opening the panel or running anything, for a scene drawn offscreen.
-    func showSample(_ commands: [PaletteCommand], query: String, look: PaletteLook = PaletteLook()) {
+    func showSample(_ commands: [PaletteCommand], query: String, look: PaletteLook = PaletteLook(), clocks: Int = 0) {
         self.look = look
-        machine = CommandPaletteStateMachine()
+        machine = CommandPaletteStateMachine(clocks: clocks)
         _ = machine.handle(.open(.everything))
         _ = machine.handle(.commandsLoaded(commands, finished: true))
         _ = machine.handle(.queryChanged(query))
         motion.settleOpen()
+        syncSelection(userDriven: false)
     }
 
-    func open(_ scope: CommandPaletteStateMachine.Scope = .everything) { send(.open(scope)) }
-    func close() { send(.close) }
-    func toggle(_ scope: CommandPaletteStateMachine.Scope = .everything) { send(.toggle(scope)) }
+    func open(_ scope: CommandPaletteStateMachine.Scope = .everything) {
+        send(.open(scope))
+    }
+
+    func close() {
+        send(.close)
+    }
+
+    func toggle(_ scope: CommandPaletteStateMachine.Scope = .everything) {
+        send(.toggle(scope))
+    }
 
     func setQuery(_ query: String) {
         guard isOpen, query != machine.query else { return }
         send(.queryChanged(query))
+        syncSelection(userDriven: false)
     }
 
-    func move(_ rows: Int) { send(.move(rows)) }
+    func move(_ rows: Int) {
+        guard isOpen else { return }
+        let count = machine.results.count
+        guard count > 0 else { return }
+        if count == 1 && machine.selection == 0 {
+            motion.selection.bumpBoundary(down: rows > 0)
+            return
+        }
+        let previous = machine.selection
+        send(.move(rows))
+        let wrapped = (rows > 0 && previous == count - 1 && machine.selection == 0)
+            || (rows < 0 && previous == 0 && machine.selection == count - 1)
+        syncSelection(userDriven: true, wrapped: wrapped)
+    }
 
-    /// The rows Page Up and Page Down move in an arm: about those a side arm shows, less one kept in view.
-    static let pageRows = 5
+    /// The rows Page Up and Page Down move: those that fit in the list, less one kept in view.
+    static let pageRows = max(1, Int((PaletteCardLayout.maxHeight - PaletteCardLayout.headerHeight - PaletteCardLayout.footerHeight
+                                      - 2 * PaletteCardLayout.listVerticalPadding)
+                                     / (PaletteCardLayout.rowHeight + PaletteCardLayout.rowSpacing)) - 1)
 
     /// Moves the selection by `rows` without wrapping, as Page Up, Page Down, Home and End do; at an end it pushes back.
     func page(_ rows: Int) {
         guard isOpen, !machine.results.isEmpty else { return }
         let previous = machine.selection
         send(.page(rows))
-        if machine.selection == previous { motion.pushBack(x: 0, y: rows > 0 ? 1 : -1) }
+        guard machine.selection != previous else {
+            motion.selection.bumpBoundary(down: rows > 0)
+            return
+        }
+        syncSelection(userDriven: true)
     }
 
-    func submit() { send(.submit) }
-    func submitPasting() { send(.submitPasting) }
-    func choose(_ id: String) { send(.choose(id)) }
-    func flip(_ id: String) { send(.flip(id)) }
-    func focus(_ axis: CommandPaletteStateMachine.Axis) { send(.focus(axis)) }
-    /// Copies the answer's choice at `index`, or the world clock's time there.
-    func copyAnswer(_ index: Int) { send(.copyAnswer(index)) }
-
-    /// The world clock's places now, as the north arm shows them.
-    static func clockPlaces(at date: Date = .now) -> [PaletteWorldClock.Place] {
-        PaletteWorldClock.places(here: .autoupdatingCurrent, at: date)
+    /// Moves the selection sled directly to `index` as the pointer presses or scrubs across rows.
+    func selectFromPointer(_ index: Int) {
+        guard isOpen, machine.results.indices.contains(index) else { return }
+        let previous = machine.selection
+        send(.select(index))
+        guard machine.selection != previous else { return }
+        syncSelection(userDriven: true)
     }
 
-    /// Hands `event` to the state machine, keeps what the panel showed for its way out when it closes, gives the motion
-    /// its cue, tells VoiceOver what changed and performs the effects.
+    func cycleChip(_ steps: Int) {
+        guard isOpen, machine.canCycleChips else { return }
+        send(.cycleChip(steps))
+        motion.click()
+    }
+
+    func submit() { submit(pasting: false) }
+    func submitPasting() { submit(pasting: true) }
+
+    private func submit(pasting: Bool) {
+        guard isOpen else { return }
+        guard let selected = machine.selected, selected.isEnabled else {
+            motion.refuse()
+            return
+        }
+        send(pasting ? .submitPasting : .submit)
+    }
+
+    func choose(_ id: String) {
+        guard isOpen else { return }
+        if let command = machine.results.first(where: { $0.command.id == id })?.command, !command.isEnabled {
+            motion.refuse()
+            return
+        }
+        send(.choose(id))
+    }
+
+    func flip(_ id: String) {
+        guard isOpen else { return }
+        send(.flip(id))
+    }
+
+    /// Copies the answer's notation at `index`.
+    func copyAnswer(_ index: Int) {
+        guard isOpen else { return }
+        send(.copyAnswer(index))
+    }
+
+    /// Copies the idle world clock's time at `index`.
+    func copyClock(_ index: Int) {
+        guard isOpen else { return }
+        send(.copyClock(index))
+    }
+
     private func send(_ event: CommandPaletteStateMachine.Event) {
         let before = machine
         let effects = machine.handle(event)
@@ -268,17 +328,18 @@ final class CommandPalette {
             pendingSnapshot = Self.snapshot(of: before, chosenID: chosen)
             if chosen != nil { motion.selection.triggerCommit() }
         }
-        if before.mode == .open, isOpen {
-            if before.scope != machine.scope { motion.flipScope(toClipboard: machine.scope == .clipboard) }
-            switch event {
-            case .move, .page, .arrow, .cycle, .focus:
-                if before.axis != machine.axis || before.selection != machine.selection || before.chip != machine.chip { motion.detent() }
-            default:
-                break
-            }
+        if before.mode == .open, isOpen, before.scope != machine.scope {
+            motion.flipScope(toClipboard: machine.scope == .clipboard)
         }
+        panel?.cardHeight = cardHeight
         announce(event, before: before)
         perform(effects)
+    }
+
+    private func syncSelection(userDriven: Bool, wrapped: Bool = false) {
+        let layout = PaletteCardLayout.listLayout(for: machine)
+        let listIndex = machine.selection.flatMap { $0 >= machine.listStartIndex ? $0 - machine.listStartIndex : nil }
+        motion.selection.move(to: listIndex, frames: layout.frames, userDriven: userDriven, wrapped: wrapped)
     }
 
     private static func snapshot(of machine: CommandPaletteStateMachine, chosenID: String?) -> PaletteDepartingSnapshot {
@@ -286,8 +347,6 @@ final class CommandPalette {
                                  selection: machine.selection, chosenID: chosenID, machine: machine)
     }
 
-    /// Says what changed with VoiceOver, since the arrows move the focus while the search field keeps the keyboard. A
-    /// summary of the results waits for typing or the sources to pause.
     private func announce(_ event: CommandPaletteStateMachine.Event, before: CommandPaletteStateMachine) {
         guard NSWorkspace.shared.isVoiceOverEnabled, machine != before else { return }
         switch event {
@@ -299,9 +358,7 @@ final class CommandPalette {
                 AccessibilityNotification.Announcement(PaletteAnnouncement.summary(machine)).post()
             }
         default:
-            let now = Date.now
-            let clocks = Self.clockPlaces(at: now).map { "\($0.name), \(PaletteWorldClock.time($0, at: now))" }
-            if let message = PaletteAnnouncement.change(from: before, to: machine, clocks: clocks) {
+            if let message = PaletteAnnouncement.change(from: before, to: machine) {
                 AccessibilityNotification.Announcement(message).post()
             }
         }
@@ -349,8 +406,7 @@ final class CommandPalette {
                     }
                 }
             case .edge:
-                // An arm's end pushes the cross back the way the arrow went; a dimmed command shakes it off.
-                if let push { motion.pushBack(x: push.x, y: push.y) } else { motion.refuse() }
+                motion.refuse()
             case .startLaunchDelay:
                 // Some apps, such as VS Code, ignore a menu item pressed before their window has the keyboard back.
                 launchDelay = Task { [weak self] in
@@ -360,12 +416,6 @@ final class CommandPalette {
                 }
             }
         }
-        panel?.hubOffset = CruciformLayout.yieldOffset(toward: motion.feel.reduced ? nil : Self.arm(machine.axis, scope: machine.scope))
-    }
-
-    /// The arm the field gives way from, none while the focus is at rest or in the clipboard history's own scope.
-    static func arm(_ axis: CommandPaletteStateMachine.Axis, scope: CommandPaletteStateMachine.Scope) -> CruciformLayout.Arm? {
-        scope == .everything ? axis.arm : nil
     }
 
     private func show() {
@@ -378,19 +428,22 @@ final class CommandPalette {
             : front
         let panel = panel ?? CommandPalettePanel(rootView: CommandPaletteView(palette: self))
         self.panel = panel
-        send(.clocksChanged(Self.clockPlaces().count))
         panel.motion = motion
+        panel.cardHeight = cardHeight
         panel.onResignKey = { [weak self] in self?.close() }
         panel.onClickOutside = { [weak self] in self?.close() }
         panel.onResetPosition = { [weak self] in self?.resetPosition() }
+        _ = machine.handle(.clocksChanged(Self.clockPlaces().count))
 
-        motion.onPositionUpdate = { [weak self, weak panel] cardOrigin in
-            guard let self, let panel else { return }
-            panel.setFrameOrigin(PaletteCardLayout.windowFrame(for: CGRect(origin: cardOrigin, size: motion.cardSize)).origin)
+        motion.onPositionUpdate = { [weak panel] cardOrigin in
+            guard let panel else { return }
+            let cardFrame = CGRect(origin: cardOrigin, size: CommandPalettePanel.size)
+            panel.setFrameOrigin(PaletteCardLayout.windowFrame(for: cardFrame).origin)
         }
         motion.onPositionSettle = { [weak self, weak panel] cardOrigin in
             guard let self, let panel, let visible = panel.screen?.visibleFrame else { return }
-            let saved = PalettePlacement.saved(CGRect(origin: cardOrigin, size: motion.cardSize), visible: visible)
+            let cardFrame = CGRect(origin: cardOrigin, size: CommandPalettePanel.size)
+            let saved = PalettePlacement.saved(cardFrame, visible: visible)
             self.defaults.set([Double(saved.x), Double(saved.y)], forKey: PalettePlacement.key)
         }
         motion.onHidden = { [weak self, weak panel] in
@@ -403,8 +456,7 @@ final class CommandPalette {
         followTheme(on: screen)
         if let screen {
             let visible = screen.visibleFrame
-            let size = PalettePlacement.size(CruciformLayout.panel, visible: visible)
-            let targetFrame = PalettePlacement.frame(size: size, visible: visible, saved: savedPosition)
+            let targetFrame = PalettePlacement.frame(size: CommandPalettePanel.size, visible: visible, saved: savedPosition)
             let barFrame = store?.barPanel(BarDisplay(screen: screen).id)?.frame
             let fromBottom = barFrame.map { $0.midY < screen.frame.midY } ?? false
             panel.setFrame(PaletteCardLayout.windowFrame(for: targetFrame), display: true)
@@ -423,11 +475,11 @@ final class CommandPalette {
         return CGPoint(x: saved[0], y: saved[1])
     }
 
-    /// Forgets the saved drag location and boomerangs the panel back to the middle of the screen on springs.
+    /// Forgets the saved drag location and boomerangs the panel back to its home placement on springs.
     private func resetPosition() {
         defaults.removeObject(forKey: PalettePlacement.key)
         guard let panel, let visible = panel.screen?.visibleFrame else { return }
-        let home = PalettePlacement.frame(size: motion.cardSize, visible: visible, saved: nil)
+        let home = PalettePlacement.frame(size: CommandPalettePanel.size, visible: visible, saved: nil)
         motion.springHome(to: home.origin, visible: visible)
     }
 
@@ -454,57 +506,56 @@ final class CommandPalette {
         send(.hidden)
     }
 
-    /// Arrows, Tab, Page Up and Down, Home and End, Return, Escape and Space on a switch go to the arms, except while an
-    /// input method holds uncommitted marked text; ← and → move the field's caret until it's at the end they point to.
-    /// ⌘↑ and ⌘↓ go to the first and last result, ⌘Return pastes an answer.
+    /// Arrows, Page Up and Down, Home and End, Return and Escape go to the list, except while an input method holds
+    /// uncommitted marked text. ⌘↑ and ⌘↓ go to the first and last result; Tab / ⇧Tab and ⌥← / ⌥→ cycle notation
+    /// chips while a multi-notation answer is selected.
     private func handleKey(_ event: NSEvent) -> Bool {
         guard isOpen, event.window === panel else { return false }
-        let field = panel?.firstResponder as? NSTextView
-        if field?.hasMarkedText() == true { return false }
+        if (panel?.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
         let control = event.modifierFlags.contains(.control), command = event.modifierFlags.contains(.command)
+        let option = event.modifierFlags.contains(.option), shift = event.modifierFlags.contains(.shift)
+        if control, !command, !option, let letter = event.charactersIgnoringModifiers?.lowercased() {
+            if letter == "n" { motion.keyPulse(.nav); move(1); return true }
+            if letter == "p" { motion.keyPulse(.nav); move(-1); return true }
+        }
         switch event.keyCode {
-        case 125 where command, 119: page(.max)
-        case 126 where command, 115: page(.min)
-        case 121: page(Self.pageRows)
-        case 116: page(-Self.pageRows)
-        case 36 where command, 76 where command: submitPasting()
-        case 36, 76: submit()
-        case 53: send(.escape)
-        case 48: send(.cycle(event.modifierFlags.contains(.shift) ? -1 : 1))
-        // In an arm, Space presses the result in focus rather than typing into the field, which would bring the focus
-        // back to it.
-        case 49 where machine.axis != machine.home && !control:
-            if let selected = machine.selected, selected.isOn != nil, machine.axis != .north { flip(selected.id) } else { submit() }
-        case 123, 124, 125, 126:
-            let direction: CommandPaletteStateMachine.Direction = switch event.keyCode {
-            case 123: .left
-            case 124: .right
-            case 125: .down
-            default: .up
-            }
-            let range = field?.selectedRange() ?? NSRange(location: 0, length: 0)
-            let length = (field?.string as NSString?)?.length ?? 0
-            let start = range.location == 0 && range.length == 0, end = range.location + range.length == length && range.length == 0
-            // In right-to-left text, ← moves toward the text's end.
-            let writing = field?.baseWritingDirection ?? .natural
-            let rightToLeft = writing == .rightToLeft || (writing == .natural && NSApp.userInterfaceLayoutDirection == .rightToLeft)
-            let caret = CommandPaletteStateMachine.Caret(atStart: rightToLeft ? end : start, atEnd: rightToLeft ? start : end)
-            guard machine.takes(direction, caret: caret) else { return false }
-            push = switch direction {
-            case .left: (-1, 0)
-            case .right: (1, 0)
-            case .up: (0, -1)
-            case .down: (0, 1)
-            }
-            send(.arrow(direction, caret: caret))
-            push = nil
-        default:
-            // ⌃N and ⌃P, by the letter typed, so they follow the keyboard's layout.
-            switch control ? event.charactersIgnoringModifiers?.lowercased() : nil {
-            case "n": move(1)
-            case "p": move(-1)
-            default: return false
-            }
+        case 48 where !command && !control && !option && machine.canCycleChips:
+            motion.keyPulse(.nav)
+            cycleChip(shift ? -1 : 1)
+        case 123 where option && !command && !control && machine.canCycleChips:
+            motion.keyPulse(.nav)
+            cycleChip(-1)
+        case 124 where option && !command && !control && machine.canCycleChips:
+            motion.keyPulse(.nav)
+            cycleChip(1)
+        case 125 where command, 119:
+            motion.keyPulse(.nav)
+            page(.max)
+        case 126 where command, 115:
+            motion.keyPulse(.nav)
+            page(.min)
+        case 121:
+            motion.keyPulse(.nav)
+            page(Self.pageRows)
+        case 116:
+            motion.keyPulse(.nav)
+            page(-Self.pageRows)
+        case 125:
+            motion.keyPulse(.nav)
+            move(1)
+        case 126:
+            motion.keyPulse(.nav)
+            move(-1)
+        case 36 where command, 76 where command:
+            motion.keyPulse(.submit)
+            submitPasting()
+        case 36, 76:
+            motion.keyPulse(.submit)
+            submit()
+        case 53:
+            motion.keyPulse(.escape)
+            close()
+        default: return false
         }
         return true
     }
@@ -550,38 +601,27 @@ final class CommandPalette {
         // The history's commands as they are now, since a load still reading menus took them when it started; StableBar's
         // own commands, which they belong to, list them, and none are left once those aren't listed.
         let lists = configuration.sources.contains(.stableBar) && store != nil
-        var entries = machine.scope == .everything
+        let entries = machine.scope == .everything
             ? PaletteSources.replacingClipboardCommands(in: entries, with: lists ? PaletteSources.clipboardCommands() : []) : entries
-        // Only everything is kept, without its copies: they carry whole texts and images, which go when cleared, so the
-        // west arm reads the history again each time.
-        if machine.scope == .everything {
-            entries = entries.filter { $0.command.kind != .clipboard }
-            published = entries
-            entries += PaletteSources.memory()
-        } else {
-            published = []
-        }
+        // Only everything is kept, which holds no copy: the clipboard scope's rows carry whole copies, which go when cleared.
+        published = machine.scope == .everything ? entries : []
         var seen = Set<String>()
         let unique = entries.filter { seen.insert($0.command.id).inserted }
         actions = Dictionary(unique.map { ($0.command.id, $0.run) }) { first, _ in first }
         flips = Dictionary(unique.compactMap { entry in entry.flip.map { (entry.command.id, $0) } }) { first, _ in first }
         send(.commandsLoaded(unique.map(\.command), finished: finished))
+        syncSelection(userDriven: false)
     }
 }
 
 /// Where the palette opens: where it was last left, kept as the place of its top center on the screen, so it opens at the
-/// same place on a screen of another size; otherwise in the middle of the screen.
+/// same place on a screen of another size; otherwise centered, near the top.
 enum PalettePlacement {
     static let key = "commandPalettePosition"
 
-    /// `size`, made no bigger than the screen's visible area.
-    static func size(_ size: CGSize, visible: CGRect) -> CGSize {
-        CGSize(width: min(size.width, visible.width.rounded(.down)), height: min(size.height, visible.height.rounded(.down)))
-    }
-
     static func frame(size: CGSize, visible: CGRect, saved: CGPoint?) -> CGRect {
         let midX = saved.map { visible.minX + $0.x * visible.width } ?? visible.midX
-        let top = saved.map { visible.maxY - $0.y * visible.height } ?? visible.midY + size.height / 2
+        let top = saved.map { visible.maxY - $0.y * visible.height } ?? visible.maxY - visible.height * 0.18
         let x = min(max(midX - size.width / 2, visible.minX), visible.maxX - size.width)
         let y = min(max(top - size.height, visible.minY), visible.maxY - size.height)
         return CGRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height)
@@ -593,23 +633,20 @@ enum PalettePlacement {
     }
 }
 
-/// The palette's window: a clear, frameless panel the size of the whole cross, padded for its motion, where only the
-/// search field and the arms draw; a click on the clear space between them closes the palette. It takes the keyboard
-/// without bringing StableBar to the front, so the app in front keeps its menus and gets the keyboard back when it
-/// closes. The search field's frame outside the text picks it up to carry or throw with momentum; a double click there
-/// boomerangs it back to the middle of the screen.
+/// The palette's window: it takes the keyboard without bringing StableBar to the front, so the app in front keeps its
+/// menus and gets the keyboard back when it closes. Its footer, and its search row outside the field, pick it up to
+/// carry or throw with momentum; a double click there boomerangs it back home.
 final class CommandPalettePanel: NSPanel {
-    static let size = CruciformLayout.panel
+    static let size = CGSize(width: PaletteCardLayout.width, height: PaletteCardLayout.maxHeight)
+    /// The heights of the search row and of the footer, which move the panel.
+    static let header: CGFloat = PaletteCardLayout.headerHeight, footer: CGFloat = PaletteCardLayout.footerHeight
     weak var motion: PaletteMotion?
+    var cardHeight: CGFloat = PaletteCardLayout.maxHeight
     var onResignKey: (() -> Void)?
     var onClickOutside: (() -> Void)?
     var onResetPosition: (() -> Void)?
-    /// How far the search field has given way from the arm in focus, with y growing downward as in SwiftUI.
-    var hubOffset = CGSize.zero
     private var draggingPanel = false
     private var pushedCursor = false
-    /// Whether the pointer shows the open hand over the field's edge.
-    private var grabbable = false
 
     /// Lets the transparent overshoot padding extend past screen edges while `PaletteDragBounds` constrains the visible
     /// card itself with rubber-band resistance.
@@ -619,7 +656,8 @@ final class CommandPalettePanel: NSPanel {
         switch event.type {
         case .leftMouseDown:
             let card = visibleCardRect
-            guard card.contains(event.locationInWindow) else {
+            let grabHalo = card.insetBy(dx: -8, dy: -8)
+            guard grabHalo.contains(event.locationInWindow) else {
                 onClickOutside?()
                 return
             }
@@ -640,7 +678,7 @@ final class CommandPalettePanel: NSPanel {
                 super.sendEvent(event)
             }
         case .rightMouseDown:
-            guard visibleCardRect.contains(event.locationInWindow) else {
+            guard visibleCardRect.insetBy(dx: -8, dy: -8).contains(event.locationInWindow) else {
                 onClickOutside?()
                 return
             }
@@ -655,16 +693,12 @@ final class CommandPalettePanel: NSPanel {
             if let visible = settleVisibleFrame {
                 motion?.endDrag(visible: visible)
             }
-            updateCursor(at: event.locationInWindow)
-        case .mouseMoved:
-            super.sendEvent(event)
-            updateCursor(at: event.locationInWindow)
         default:
             super.sendEvent(event)
         }
     }
 
-    private var visibleCardRect: CGRect { PaletteCardLayout.cardRect(inWindowOf: frame.size) }
+    private var visibleCardRect: CGRect { PaletteCardLayout.cardRectInWindow(height: cardHeight) }
 
     private var dragScreenContext: (visible: CGRect, openEdges: PaletteOpenEdges)? {
         let screens = NSScreen.screens
@@ -683,22 +717,13 @@ final class CommandPalettePanel: NSPanel {
             ?? dragScreenContext?.visible
     }
 
-    private func updateCursor(at point: NSPoint) {
-        guard !draggingPanel else { return }
-        let over = movesPanel(at: point, in: visibleCardRect)
-        if over {
-            NSCursor.openHand.set()
-        } else if grabbable {
-            NSCursor.arrow.set()
-        }
-        grabbable = over
-    }
-
-    /// The search field's frame, where it has given way to, except its text and the buttons at its end.
+    /// The footer, the forgiving halo just outside the card rim, and the search row except its field and trailing buttons.
     private func movesPanel(at point: NSPoint, in card: CGRect) -> Bool {
-        let hub = CruciformLayout.hubFrame(in: card.size)
-            .offsetBy(dx: card.minX + hubOffset.width, dy: card.minY - hubOffset.height)
-        guard hub.insetBy(dx: -4, dy: -4).contains(point), point.x < hub.maxX - CruciformLayout.hubTrailing else { return false }
+        if !card.contains(point) { return true }
+        let localX = point.x - card.minX
+        let localY = point.y - card.minY
+        if localY <= Self.footer { return true }
+        guard localY >= card.height - Self.header, localX < card.width - 64 else { return false }
         let hit = contentView?.hitTest(contentView?.convert(point, from: nil) ?? point)
         return !(hit is NSText || hit is NSTextField || hit?.superview is NSTextField)
     }
@@ -723,20 +748,13 @@ final class CommandPalettePanel: NSPanel {
         level = .popUpMenu
         backgroundColor = .clear
         isOpaque = false
-        // Each arm draws its own shadow; the window's would outline the whole clear cross.
+        // Drawn inside SwiftUI so the shadow lifts and softens smoothly with drag and height morphs.
         hasShadow = false
-        // The clear space between the arms takes clicks, which close the palette as a click outside a menu does,
-        // rather than passing them to the app behind wherever nothing is drawn.
-        ignoresMouseEvents = false
-        acceptsMouseMovedEvents = true
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         animationBehavior = .none
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        let hosting = NSHostingView(rootView: rootView)
-        // The panel sets its size for the screen, which the cross fills, rather than taking the view's.
-        hosting.sizingOptions = []
-        contentView = hosting
+        contentView = NSHostingView(rootView: rootView)
     }
 
     override var canBecomeKey: Bool { true }

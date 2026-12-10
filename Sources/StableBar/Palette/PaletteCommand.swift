@@ -69,7 +69,7 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
     /// out the rest; Quit StableBar never is, so Return on an empty search can't quit.
     var listedBeforeTyping = Listing.always
 
-    var action: String { verb ?? kind.action }
+    var action: String { verb ?? (isOn != nil ? "Toggle" : kind.action) }
 
     /// The menu path and title, as the palette shows a menu item: File › Export….
     var pathTitle: String { (path + [title]).joined(separator: " › ") }
