@@ -71,6 +71,18 @@ final class AudioMixer {
         checkPermission()
     }
 
+    /// Checks System Audio Recording off the main thread without starting CoreAudio listeners. Returns whether permission changed.
+    @discardableResult
+    func refreshPermissionAsync() async -> Bool {
+        guard follows, Self.isAvailable, let preflight = PrivateAPI.accessPreflight else { return false }
+        let previous = state.permission
+        guard let answer = try? await BlockingWork.run({ preflight(Self.service as CFString, nil) }) else { return false }
+        // Drop a preflight read that raced with a newer prompt response or check.
+        guard state.permission == previous else { return false }
+        perform(state.handle(.permissionChecked(answer == 0 ? .allowed : answer == 1 ? .denied : .unknown)))
+        return state.permission != previous
+    }
+
     /// Waits for an in-flight System Audio Recording prompt to finish and returns whether access was allowed.
     func awaitPermission() async -> Bool {
         switch state.permission {

@@ -8,6 +8,16 @@ struct InstalledApp: Equatable, Sendable {
     let name: String
     /// Its other names, such as its English name or its bundle's, so either finds it.
     let otherNames: [String]
+    /// Cached standardized path so opening the palette doesn't call `standardizedFileURL` on every app on the main actor.
+    let standardizedPath: String
+
+    init(url: URL, bundleID: String?, name: String, otherNames: [String]) {
+        self.url = url
+        self.bundleID = bundleID
+        self.name = name
+        self.otherNames = otherNames
+        standardizedPath = url.standardizedFileURL.path
+    }
 
     /// The palette's id for an app: its bundle identifier, its standardized path, or its process id when neither exists.
     static func commandID(bundleID: String?, url: URL?, pid: pid_t? = nil) -> String {
@@ -15,7 +25,7 @@ struct InstalledApp: Equatable, Sendable {
     }
 
     /// The palette's id for the app, shared with its row while it runs, so recents follow it.
-    var commandID: String { Self.commandID(bundleID: bundleID, url: url) }
+    var commandID: String { "app:\(bundleID ?? standardizedPath)" }
 
     /// The app at `url`, or nil for one that isn't an app someone opens, such as a background helper.
     static func read(_ url: URL, fileManager: FileManager = .default) -> InstalledApp? {

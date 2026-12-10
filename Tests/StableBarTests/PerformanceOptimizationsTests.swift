@@ -707,3 +707,245 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     #expect(second.startup.total == first.startup.total)
     #expect(second.others.map(\.path) == first.others.map(\.path))
 }
+
+// MARK: Command palette performance
+
+@Test @MainActor func commandPaletteViewBodyStaysQuietDuringSpringTicksAndHoverLight() async {
+    let clock = SpringClock(manual: true)
+    let defaults = UserDefaults(suiteName: "palette-perf-\(UUID().uuidString)")!
+    let palette = CommandPalette(defaults: defaults, clock: clock)
+    let commands = (0..<50).map { i in
+        PaletteCommand(id: "cmd:\(i)", title: "Command \(i) Export PDF", kind: i < 10 ? .app : .menu,
+                       path: i >= 10 ? ["File", "Export"] : [], subtitle: "App \(i % 5)",
+                       shortcut: i % 3 == 0 ? "⇧⌘K" : nil)
+    }
+    palette.showSample(commands, query: "exp")
+    let view = CommandPaletteView(palette: palette, focusOnAppear: false, insetsForMotion: true)
+
+    await confirmation("CommandPaletteView.body ignores spring and hover-light ticks", expectedCount: 0) { invalidated in
+        withObservationTracking { _ = view.body } onChange: { invalidated() }
+        palette.motion.hoverLight(normalizedX: 0.85)
+        clock.advance(1.0 / 60)
+        palette.motion.selection.move(to: 6, rowCount: 50, userDriven: true)
+        clock.advance(1.0 / 60)
+        palette.motion.keyPulse(.nav)
+        palette.motion.keyPulse(.submit)
+        palette.motion.keyPulse(.escape)
+        palette.motion.lift.to(1)
+        palette.motion.refuse()
+        clock.advance(1.0 / 60)
+    }
+
+    clock.advance(2.0)
+
+    await confirmation("Card transform stays quiet while hover light moves across the rim", expectedCount: 0) { invalidated in
+        withObservationTracking { _ = palette.motion.cardTransform } onChange: { invalidated() }
+        palette.motion.hoverLight(normalizedX: 0.2)
+        clock.advance(1.0 / 60)
+    }
+
+    await confirmation("Specular rim observes hover light movement", expectedCount: 1) { invalidated in
+        withObservationTracking { _ = palette.motion.specularX } onChange: { invalidated() }
+        palette.motion.hoverLight(normalizedX: 0.75)
+        clock.advance(1.0 / 60)
+    }
+}
+
+@Test @MainActor func commandPaletteMotionStopsEverySpringOnceHidden() {
+    let clock = SpringClock(manual: true)
+    let motion = PaletteMotion(clock: clock)
+    let screen = CGRect(x: 0, y: 0, width: 1512, height: 944)
+    let frame = CGRect(x: 400, y: 400, width: PaletteCardLayout.width, height: PaletteCardLayout.maxHeight)
+
+    motion.show(cardFrame: frame, visible: screen)
+    clock.advance(1.0)
+    motion.selection.move(to: 0, rowCount: 10, userDriven: false)
+    motion.selection.move(to: 6, rowCount: 10, userDriven: true)
+    motion.hoverLight(normalizedX: 0.9)
+    motion.keyPulse(.escape)
+    motion.refuse()
+    motion.springHome(to: CGPoint(x: 436, y: 400), visible: screen)
+
+    var hidden = false
+    motion.onHidden = { hidden = true }
+    motion.hide(forCommand: false, snapshot: nil)
+    var steps = 0
+    while !hidden && steps < 200 {
+        clock.advance(1.0 / 60)
+        steps += 1
+    }
+    #expect(hidden)
+    #expect(!clock.isRunning, "palette left springs or timers active on SpringClock after hiding")
+}
+
+@Test @MainActor func commandPaletteHighlightedCoalescesContiguousRuns() {
+    let font = Font.system(size: 13.5)
+    let foreground = Color.white
+    let title = "Export Document PDF"
+    let matched = CommandPaletteView.highlighted(title, [0, 1, 2, 7, 8, 9], font: font, foreground: foreground,
+                                                 increasedContrast: false)
+    #expect(String(matched.characters) == title)
+    // Contiguous match runs [0..2] and [7..9] yield 4 runs (matched, gap, matched, tail), not 19 per-character runs.
+    #expect(matched.runs.count == 4)
+
+    let unsorted = CommandPaletteView.highlighted("Réglages d’écran", [5, 0, 1, 2, 1], font: font, foreground: foreground,
+                                                  increasedContrast: false)
+    #expect(String(unsorted.characters) == "Réglages d’écran")
+    #expect(unsorted.runs.count == 4)
+
+    let plain = CommandPaletteView.highlighted(title, [0, 1, 2], font: font, foreground: foreground,
+                                               increasedContrast: true)
+    #expect(plain.runs.count == 1)
+}
+
+@Test @MainActor func commandPaletteImmediateSourcesSkipLiveSyncReadsWhenDeferred() {
+    let sample = QuickToggles(sample: [.darkMode: true, .nightShift: false],
+                              displays: DisplayControls(sample: [], mirrored: false, expanded: nil),
+                              nightShiftStrength: nil, keepAwake: KeepAwakeState(), pickedColor: nil, ejectable: [],
+                              networks: nil, scanning: false, localAddress: nil, publicAddress: nil, speedTest: nil, expanded: nil)
+    let entries = PaletteSources.toggles(sample, readStates: false, skipping: [.microphone])
+    #expect(entries.first { $0.command.id == "toggle:darkMode" }?.command.isOn == true)
+    #expect(entries.first { $0.command.id == "toggle:nightShift" }?.command.isOn == false)
+
+    let deferred = PaletteSources.immediate([.audio], store: nil, target: nil, installed: [],
+                                            refreshLiveState: false, microphoneMuted: true)
+    #expect(deferred.first { $0.command.id == "audio:mic" }?.command.isOn == true)
+
+    let deferredOff = PaletteSources.immediate([.audio], store: nil, target: nil, installed: [],
+                                               refreshLiveState: false, microphoneMuted: false)
+    #expect(deferredOff.first { $0.command.id == "audio:mic" }?.command.isOn == false)
+}
+
+@Test func commandPaletteEmptyQueryRankingRespectsRecentsEnabledOrderAndLimit() {
+    let commands: [PaletteCommand] = [
+        PaletteCommand(id: "disabled-first", title: "Disabled First", kind: .menu, isEnabled: false),
+        PaletteCommand(id: "enabled-1", title: "Enabled One", kind: .menu),
+        {
+            var quit = PaletteCommand(id: "quit", title: "Quit", kind: .stableBar)
+            quit.listedBeforeTyping = .never
+            return quit
+        }(),
+        {
+            var app = PaletteCommand(id: "installed-recent", title: "Installed Recent", kind: .app)
+            app.listedBeforeTyping = .whenRecent
+            return app
+        }(),
+        {
+            var app = PaletteCommand(id: "installed-other", title: "Installed Other", kind: .app)
+            app.listedBeforeTyping = .whenRecent
+            return app
+        }(),
+        PaletteCommand(id: "disabled-recent", title: "Disabled Recent", kind: .menu, isEnabled: false),
+        PaletteCommand(id: "enabled-2", title: "Enabled Two", kind: .menu),
+    ]
+    let ranked = PaletteRanking.rank(commands, query: "", recents: ["quit", "disabled-recent", "installed-recent"], limit: 10)
+    #expect(ranked.map(\.command.id) == ["installed-recent", "enabled-1", "enabled-2", "disabled-recent", "disabled-first"])
+
+    let capped = PaletteRanking.rank(commands, query: "", recents: ["disabled-recent", "installed-recent"], limit: 2)
+    #expect(capped.map(\.command.id) == ["installed-recent", "enabled-1"])
+}
+
+@Test func commandPaletteMatcherPinsExactScoresAndIndicesAcrossFastAndFallbackPaths() {
+    let cases: [(query: String, title: String, expected: FuzzyMatcher.Match?)] = [
+        ("E", "Export", FuzzyMatcher.Match(score: 32, indices: [0])),
+        ("e", "Export", FuzzyMatcher.Match(score: 31, indices: [0])),
+        ("s", "nightShift", FuzzyMatcher.Match(score: 17, indices: [5])),
+        ("p", "Save As PDF", FuzzyMatcher.Match(score: 15, indices: [8])),
+        ("x", "abcdefghijklmnopqx", FuzzyMatcher.Match(score: 5, indices: [17])),
+        ("sap", "Save As PDF", FuzzyMatcher.Match(score: 39, indices: [0, 5, 8])),
+        ("abc", "xab yabc", FuzzyMatcher.Match(score: 26, indices: [5, 6, 7])),
+        ("ns", "nightShift", FuzzyMatcher.Match(score: 31, indices: [0, 5])),
+        ("lb", "Line\r\nBreak", FuzzyMatcher.Match(score: 30, indices: [0, 5])),
+        ("cafe", "Café au lait", FuzzyMatcher.Match(score: 53, indices: [0, 1, 2, 3])),
+        ("ecole", "e\u{301}cole", FuzzyMatcher.Match(score: 63, indices: [0, 1, 2, 3, 4])),
+        ("k", "\u{212A}elvin", FuzzyMatcher.Match(score: 31, indices: [0])),
+        ("日本", "日本語", FuzzyMatcher.Match(score: 40, indices: [0, 1])),
+        ("  ", "Export", FuzzyMatcher.Match(score: 0, indices: [])),
+        ("zz", "Export", nil),
+    ]
+    for item in cases {
+        let parsed = FuzzyMatcher.Query(item.query)
+        #expect(FuzzyMatcher.match(parsed, in: item.title) == item.expected, "\(item.query) in \(item.title)")
+        #expect(FuzzyMatcher.mayMatch(parsed, in: item.title) == FuzzyMatcher.mayMatch(parsed, in: [item.title]))
+    }
+}
+
+@Test func commandPaletteShortcutMatchesNonASCIILowercaseKeys() throws {
+    let umlaut = try #require(PaletteShortcutQuery("cmd ö"))
+    #expect(umlaut.matches("⌘ö"))
+    #expect(umlaut.matches("⌘Ö"))
+    #expect(!umlaut.matches("⇧⌘ö"))
+
+    let eszett = try #require(PaletteShortcutQuery("⌘ß"))
+    #expect(eszett.matches("⌘ß"))
+    #expect(eszett.matches("⌘SS"))
+}
+
+@Test @MainActor func commandPaletteSearchFieldRefocusesAndAcceptsTextAcrossReopens() async throws {
+    _ = NSApplication.shared
+    let clock = SpringClock(manual: true)
+    let defaults = UserDefaults(suiteName: "palette-focus-\(UUID().uuidString)")!
+    let palette = CommandPalette(defaults: defaults, clock: clock)
+    var config = CommandPaletteConfiguration(enabled: true)
+    config.sources = []
+    palette.configure(config)
+
+    let beforeWindows = Set(NSApp.windows.map(ObjectIdentifier.init))
+    palette.open()
+    let panel = try #require(NSApp.windows.compactMap { $0 as? CommandPalettePanel }
+        .first { !beforeWindows.contains(ObjectIdentifier($0)) })
+    defer {
+        palette.close()
+        clock.advance(1.0)
+        panel.orderOut(nil)
+    }
+
+    func findTextField(in view: NSView) -> NSTextField? {
+        if let field = view as? NSTextField { return field }
+        for sub in view.subviews {
+            if let found = findTextField(in: sub) { return found }
+        }
+        return nil
+    }
+
+    try await awaitCondition {
+        panel.contentView?.layoutSubtreeIfNeeded()
+        return panel.firstResponder is NSTextView
+    }
+    clock.advance(1.0)
+    try await awaitCondition {
+        panel.contentView?.layoutSubtreeIfNeeded()
+        guard let field = panel.contentView.flatMap(findTextField(in:)),
+              let content = panel.contentView, let superview = content.superview else { return false }
+        let point = superview.convert(NSPoint(x: field.bounds.midX, y: field.bounds.midY), from: field)
+        let hit = content.hitTest(point)
+        return hit is NSText || hit is NSTextField || hit?.superview is NSTextField
+    }
+
+    // Close fully so the card unmounts, then reopen and verify focus + typing still work.
+    palette.close()
+    clock.advance(1.0)
+    try await awaitCondition {
+        panel.contentView?.layoutSubtreeIfNeeded()
+        return !panel.isVisible
+    }
+
+    palette.open()
+    try await awaitCondition {
+        panel.contentView?.layoutSubtreeIfNeeded()
+        return panel.firstResponder is NSTextView
+    }
+    clock.advance(1.0)
+    let editor = try #require(panel.firstResponder as? NSTextView)
+    editor.insertText("safari", replacementRange: NSRange(location: NSNotFound, length: 0))
+    try await awaitCondition { palette.machine.query == "safari" }
+
+    // Reopen mid-departure while the card is still mounted.
+    palette.close()
+    clock.advance(0.02)
+    palette.open()
+    try await awaitCondition {
+        panel.contentView?.layoutSubtreeIfNeeded()
+        return panel.firstResponder is NSTextView
+    }
+}

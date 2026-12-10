@@ -80,9 +80,10 @@ enum PaletteAnswers {
     static func evaluate(_ query: String, ans: Double? = nil) -> PaletteAnswer? {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= maximumLength else { return nil }
-        return PaletteColors.answer(trimmed)
-            ?? PaletteBases.answer(trimmed)
-            ?? PaletteUnits.answer(trimmed)
+        let conversion = PaletteConversion.split(trimmed)
+        return PaletteColors.answer(trimmed, conversion: conversion)
+            ?? PaletteBases.answer(trimmed, conversion: conversion)
+            ?? PaletteUnits.answer(trimmed, conversion: conversion)
             ?? PaletteMath.answer(trimmed, ans: ans)
     }
 }

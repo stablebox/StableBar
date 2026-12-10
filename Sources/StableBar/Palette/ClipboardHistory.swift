@@ -19,6 +19,7 @@ final class ClipboardHistory {
     @ObservationIgnored private var ownChange: Int?
     /// Small copies of the images kept, by entry, for the palette's rows.
     @ObservationIgnored private var thumbnails: [Int: NSImage] = [:]
+    @ObservationIgnored private var failedThumbnails: Set<Int> = []
 
     var entries: [ClipboardHistoryStateMachine.Entry] { machine.entries }
 
@@ -29,6 +30,7 @@ final class ClipboardHistory {
     func configure(_ configuration: ClipboardHistoryConfiguration) { perform(machine.handle(.configure(configuration))) }
     func clear() {
         thumbnails = [:]
+        failedThumbnails = []
         // A copy made before, such as just before the screen locked, isn't kept once the poll sees it.
         lastChange = NSPasteboard.general.changeCount
         perform(machine.handle(.clear))
@@ -38,7 +40,7 @@ final class ClipboardHistory {
     func expire(at now: Date = .now) -> Bool {
         guard machine.expires(at: now) else { return false }
         perform(machine.handle(.expire(now)))
-        thumbnails = thumbnails.filter { id in entries.contains { $0.id == id.key } }
+        pruneThumbnails()
         return true
     }
     func paste(_ id: Int) { perform(machine.handle(.choose(id, at: .now))) }
@@ -46,16 +48,27 @@ final class ClipboardHistory {
     /// The image of entry `id`, drawn at most `size` points wide or high.
     func thumbnail(_ id: Int, size: CGFloat = 48) -> NSImage? {
         if let thumbnail = thumbnails[id] { return thumbnail }
+        if failedThumbnails.contains(id) { return nil }
         guard let image = entries.first(where: { $0.id == id })?.image,
               let source = CGImageSourceCreateWithData(image.data as CFData, nil),
               let small = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                                                          kCGImageSourceCreateThumbnailWithTransform: true,
                                                                          kCGImageSourceThumbnailMaxPixelSize: size] as CFDictionary)
-        else { return nil }
+        else {
+            failedThumbnails.insert(id)
+            return nil
+        }
         let thumbnail = NSImage(cgImage: small, size: .zero)
-        thumbnails = thumbnails.filter { id in entries.contains { $0.id == id.key } }
+        if thumbnails.count >= entries.count { pruneThumbnails() }
         thumbnails[id] = thumbnail
         return thumbnail
+    }
+
+    private func pruneThumbnails() {
+        guard !thumbnails.isEmpty || !failedThumbnails.isEmpty else { return }
+        let live = Set(entries.map(\.id))
+        thumbnails = thumbnails.filter { live.contains($0.key) }
+        failedThumbnails.formIntersection(live)
     }
 
     /// What macOS lets StableBar do with other apps' copies.
@@ -115,6 +128,7 @@ final class ClipboardHistory {
         for (center, observer) in observers { center.removeObserver(observer) }
         observers = []
         thumbnails = [:]
+        failedThumbnails = []
     }
 
     /// The clipboard's image of `type`, with its size in pixels, read without drawing it.

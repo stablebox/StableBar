@@ -322,20 +322,29 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         let answer = PaletteAnswers.evaluate(query, ans: lastAnswer)
         let commandLimit = answer == nil ? limit : max(limit - 1, 0)
         let ranked = PaletteRanking.rank(commands, query: query, recents: recents, limit: commandLimit)
-        var order: [Section] = []
-        var grouped: [Section: [RankedPaletteCommand]] = [:]
+        var apps: [RankedPaletteCommand] = []
+        var commandItems: [RankedPaletteCommand] = []
+        var firstSection: Section?
         for item in ranked {
             let section = Self.section(of: item.command)
-            if grouped[section] == nil { order.append(section) }
-            grouped[section, default: []].append(item)
+            if firstSection == nil { firstSection = section }
+            if section == .apps {
+                apps.append(item)
+            } else {
+                commandItems.append(item)
+            }
         }
         var listed: [RankedPaletteCommand] = []
+        listed.reserveCapacity(ranked.count + (answer == nil ? 0 : 1))
         if let answer {
             listed.append(RankedPaletteCommand(command: answer.command, score: .max, titleMatches: []))
         }
         var groups: [Group] = []
-        for section in order {
-            guard let items = grouped[section], !items.isEmpty else { continue }
+        groups.reserveCapacity(2)
+        let ordered: [(Section, [RankedPaletteCommand])] = firstSection == .apps
+            ? [(.apps, apps), (.commands, commandItems)]
+            : [(.commands, commandItems), (.apps, apps)]
+        for (section, items) in ordered where !items.isEmpty {
             let start = listed.count
             listed.append(contentsOf: items)
             groups.append(Group(section: section, range: start..<listed.count))

@@ -5,36 +5,54 @@ import UniformTypeIdentifiers
 @MainActor
 enum PaletteSources {
     /// The commands at hand right away: StableBar's own, apps, windows, docked apps, toggles, sound and popups, then
-    /// the installed apps that aren't running, from `installed`.
+    /// the installed apps that aren't running, from `installed`. Pass `refreshLiveState: false` on frame 0 when the
+    /// caller refreshes toggles, microphone mute and mixer permission off the main thread immediately after.
     static func immediate(_ sources: Set<CommandPaletteConfiguration.Source>, store: BarStore?,
-                          target: NSRunningApplication?, installed: [InstalledApp] = InstalledApps.shared.apps) -> [PaletteEntry] {
+                          target: NSRunningApplication?, installed: [InstalledApp] = InstalledApps.shared.apps,
+                          refreshLiveState: Bool = true, microphoneMuted: Bool? = nil) -> [PaletteEntry] {
         var entries: [PaletteEntry] = []
         if sources.contains(.stableBar), let store { entries += stableBar(store) }
         // One row per app: a docked app is listed as docked only, and an app with one window by its app row.
-        let docked: Set<String> = sources.contains(.dockedApps) ? Set(DockedApps.shared.bundleIDs) : []
-        let dockedPIDs: Set<pid_t> = sources.contains(.dockedApps)
-            ? Set(DockedApps.shared.machines.values.compactMap { DockedApps.running($0.settings)?.processIdentifier }) : []
+        let wantsDocked = sources.contains(.dockedApps)
+        let docked: Set<String> = wantsDocked ? Set(DockedApps.shared.bundleIDs) : []
+        let dockedRunning: [String: NSRunningApplication] = wantsDocked
+            ? Dictionary(uniqueKeysWithValues: DockedApps.shared.machines.compactMap { id, machine in
+                DockedApps.running(machine.settings).map { (id, $0) }
+            }) : [:]
+        let dockedPIDs = Set(dockedRunning.values.map(\.processIdentifier))
         let windows = sources.contains(.windows) ? store?.workspaceStore.workspaces.flatMap { workspace in
             workspace.windows.map { (window: $0, workspace: workspace) }
         } ?? [] : []
         let running = sources.contains(.apps) ? runningApps().filter { !dockedPIDs.contains($0.processIdentifier) } : []
         let sole = soleWindows(windows.map { (id: $0.window.id, app: $0.window.app.bundleID) },
                                running: Set(running.compactMap(\.bundleIdentifier)))
-        if sources.contains(.dockedApps) { entries += dockedApps() }
+        var soleByBundle: [String: (window: WorkspaceWindow, workspace: Workspace)] = [:]
+        if !sole.isEmpty {
+            soleByBundle.reserveCapacity(sole.count)
+            for item in windows {
+                let bundleID = item.window.app.bundleID
+                if sole[bundleID] == item.window.id, soleByBundle[bundleID] == nil {
+                    soleByBundle[bundleID] = item
+                }
+            }
+        }
+        if wantsDocked { entries += dockedApps(runningByID: dockedRunning) }
         if let store {
             entries += self.windows(windows.filter { !docked.contains($0.window.app.bundleID) && sole[$0.window.app.bundleID] == nil },
                                     store: store)
         }
         entries += apps(running, workspaces: store?.workspaceStore) { app in
-            app.bundleIdentifier.flatMap { bundleID in
-                sole[bundleID].flatMap { id in windows.first { $0.window.id == id && $0.window.app.bundleID == bundleID } }
-            }
+            app.bundleIdentifier.flatMap { soleByBundle[$0] }
         }
-        if sources.contains(.audio) { entries += audio(target) }
-        if sources.contains(.toggles) { entries += toggles(skipping: sources.contains(.audio) ? [.microphone] : []) }
+        if sources.contains(.audio) {
+            entries += audio(target, microphoneMuted: microphoneMuted, refreshPermission: refreshLiveState)
+        }
+        if sources.contains(.toggles) {
+            entries += toggles(readStates: refreshLiveState, skipping: sources.contains(.audio) ? [.microphone] : [])
+        }
         if sources.contains(.popups), let store { entries += popups(store) }
         if sources.contains(.apps) {
-            let dockedSettings = sources.contains(.dockedApps) ? DockedApps.shared.machines.values.map(\.settings) : []
+            let dockedSettings = wantsDocked ? DockedApps.shared.machines.values.map(\.settings) : []
             entries += installedApps(notRunning(installed,
                                                 running: running.map { (bundleID: $0.bundleIdentifier, url: $0.bundleURL) },
                                                 docked: docked.union(dockedSettings.filter { !$0.isPath }.map(\.app)),
@@ -50,7 +68,7 @@ enum PaletteSources {
         let bundleIDs = docked.union(running.compactMap(\.bundleID))
         let urls = Set((running.compactMap(\.url) + dockedURLs).map(\.standardizedFileURL.path))
         return installed.filter { app in
-            !(app.bundleID.map(bundleIDs.contains) ?? false) && !urls.contains(app.url.standardizedFileURL.path)
+            !(app.bundleID.map(bundleIDs.contains) ?? false) && !urls.contains(app.standardizedPath)
         }
     }
 
@@ -264,14 +282,15 @@ enum PaletteSources {
     }
 
     /// The choice for the docked app `id` now, and its app if it's running.
-    private static func dockedAppState(_ id: String, settings: DockedAppSettings?) -> (choice: DockedAppChoice, running: NSRunningApplication?) {
+    private static func dockedAppState(_ id: String, settings: DockedAppSettings?,
+                                       preloadedRunning: NSRunningApplication?? = nil) -> (choice: DockedAppChoice, running: NSRunningApplication?) {
         let docked = DockedApps.shared
-        let running = settings.flatMap(DockedApps.running)
+        let running = preloadedRunning ?? settings.flatMap(DockedApps.running)
         let isOut = running != nil && docked.isRevealed(id) && !docked.isRevealing(id)
         return (dockedAppChoice(isOut: isOut, isActive: running?.isActive == true), running)
     }
 
-    private static func dockedApps() -> [PaletteEntry] {
+    private static func dockedApps(runningByID: [String: NSRunningApplication]) -> [PaletteEntry] {
         let docked = DockedApps.shared
         return docked.listDockedApps().sorted { $0.name < $1.name }.map { app in
             let settings = docked.machines[app.id]?.settings
@@ -284,7 +303,7 @@ enum PaletteSources {
             } else {
                 nil
             }
-            let (choice, running) = dockedAppState(app.id, settings: settings)
+            let (choice, running) = dockedAppState(app.id, settings: settings, preloadedRunning: .some(runningByID[app.id]))
             let (subtitle, keyword, verb) = switch choice {
             case .tuck: ("Tuck docked app", "tuck", "Tuck")
             case .bringForward: ("Switch to docked app", "switch", "Switch")
@@ -354,9 +373,10 @@ enum PaletteSources {
         NSWorkspace.shared.openApplication(at: url, configuration: configuration)
     }
 
-    private static func audio(_ target: NSRunningApplication?) -> [PaletteEntry] {
+    private static func audio(_ target: NSRunningApplication?, microphoneMuted preloadedMicMuted: Bool? = nil,
+                              refreshPermission: Bool = true) -> [PaletteEntry] {
         var entries: [PaletteEntry] = []
-        let microphoneMuted = (try? AudioMonitor(input: true).read().fields?["muted"]) == "true"
+        let microphoneMuted = preloadedMicMuted ?? (AudioMonitor.isMuted(input: true) == true)
         entries.append(PaletteEntry(command: PaletteCommand(id: "audio:mic", title: "Mute Microphone", kind: .audio, symbol: "mic.slash",
                                                             keywords: ["input", "unmute", QuickTile.microphone.title, QuickTile.microphone.help,
                                                                        "toggle \(QuickTile.microphone.title)"], isOn: microphoneMuted),
@@ -365,7 +385,7 @@ enum PaletteSources {
         })
         guard AudioMixer.isAvailable else { return entries }
         let mixer = AudioMixer.shared
-        mixer.refreshPermission()
+        if refreshPermission { mixer.refreshPermission() }
         if let app = target?.bundleIdentifier, let name = target?.localizedName {
             let setting = mixer.state.setting(app)
             let mute = appMutePresentation(permission: mixer.state.permission, savedMuted: mixer.state.isMuted(app))
@@ -441,7 +461,7 @@ enum PaletteSources {
     }
 
     static func toggles(_ toggles: QuickToggles = .shared, readStates: Bool = true, skipping: Set<QuickTile> = []) -> [PaletteEntry] {
-        if readStates { toggles.readStates() }
+        if readStates { toggles.readStates(includeMicrophone: !skipping.contains(.microphone)) }
         var entries: [PaletteEntry] = []
         for tile in QuickTile.allCases where !skipping.contains(tile) {
             if let on = toggles.states[tile] {

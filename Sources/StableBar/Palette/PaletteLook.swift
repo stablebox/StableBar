@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// The bar theme's popup style, which the command palette wears as the bar's popups do.
-struct PaletteLook {
+struct PaletteLook: Equatable {
     /// `popupDefaults` over the bar's `defaults`, as a popup resolves them.
     var style = WidgetStyle()
     var glass = GlassSettings()

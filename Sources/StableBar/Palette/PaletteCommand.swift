@@ -88,8 +88,38 @@ enum PaletteRanking {
     /// ones come first and the rest keep their order, with the disabled ones after them all.
     /// A query that is a keyboard shortcut, such as ⌘⇧K or cmd shift k, lists the commands it runs first.
     static func rank(_ commands: [PaletteCommand], query: String, recents: [String], limit: Int) -> [RankedPaletteCommand] {
+        guard limit > 0 else { return [] }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let recency = Dictionary(recents.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+        guard !trimmed.isEmpty else {
+            var recent: [(command: PaletteCommand, rank: Int)] = []
+            if !recency.isEmpty {
+                recent.reserveCapacity(min(recency.count, commands.count))
+                for command in commands where command.listedBeforeTyping != .never {
+                    if let rank = recency[command.id] { recent.append((command, rank)) }
+                }
+                recent.sort { $0.rank < $1.rank }
+            }
+            var result: [RankedPaletteCommand] = []
+            result.reserveCapacity(min(limit, commands.count))
+            for item in recent where item.command.isEnabled {
+                result.append(RankedPaletteCommand(command: item.command, score: 0, titleMatches: []))
+                if result.count == limit { return result }
+            }
+            for command in commands where command.isEnabled && command.listedBeforeTyping == .always && recency[command.id] == nil {
+                result.append(RankedPaletteCommand(command: command, score: 0, titleMatches: []))
+                if result.count == limit { return result }
+            }
+            for item in recent where !item.command.isEnabled {
+                result.append(RankedPaletteCommand(command: item.command, score: 0, titleMatches: []))
+                if result.count == limit { return result }
+            }
+            for command in commands where !command.isEnabled && command.listedBeforeTyping == .always && recency[command.id] == nil {
+                result.append(RankedPaletteCommand(command: command, score: 0, titleMatches: []))
+                if result.count == limit { return result }
+            }
+            return result
+        }
         if let shortcut = PaletteShortcutQuery(trimmed) {
             let matching = commands.enumerated().filter { shortcut.matches($0.element.shortcut) }.sorted { lhs, rhs in
                 if lhs.element.isEnabled != rhs.element.isEnabled { return lhs.element.isEnabled }
@@ -97,43 +127,47 @@ enum PaletteRanking {
                 return left != right ? left < right : lhs.offset < rhs.offset
             }.map(\.element)
             if !matching.isEmpty {
+                let found = matching.prefix(limit).map { RankedPaletteCommand(command: $0, score: .max, titleMatches: []) }
+                if found.count >= limit { return Array(found) }
                 let ids = Set(matching.map(\.id))
-                let found = matching.map { RankedPaletteCommand(command: $0, score: .max, titleMatches: []) }
                 return Array((found + fuzzyRank(commands.filter { !ids.contains($0.id) }, trimmed, recency)).prefix(limit))
             }
-        }
-        guard !trimmed.isEmpty else {
-            let recent = commands.filter { recency[$0.id] != nil && $0.listedBeforeTyping != .never }
-                .sorted { recency[$0.id]! < recency[$1.id]! }
-            let rest = commands.filter { recency[$0.id] == nil && $0.listedBeforeTyping == .always }
-            let listed = recent + rest
-            return (listed.filter(\.isEnabled) + listed.filter { !$0.isEnabled }).prefix(limit)
-                .map { RankedPaletteCommand(command: $0, score: 0, titleMatches: []) }
         }
         return Array(fuzzyRank(commands, trimmed, recency).prefix(limit))
     }
 
     private static func fuzzyRank(_ commands: [PaletteCommand], _ trimmed: String, _ recency: [String: Int]) -> [RankedPaletteCommand] {
         let query = FuzzyMatcher.Query(trimmed)
-        let best = FuzzyMatcher.bestScore(for: query)
+        let best = query.bestScore
+        // Many commands share the same subtitle (every menu item of the front app, "Open app", "Switch to app"),
+        // so memoize subtitle scores for this pass.
+        var subtitleScores: [String: Int?] = [:]
         // With the title's length, counted once rather than in every comparison of the sort.
         var ranked: [(RankedPaletteCommand, order: Int, length: Int)] = []
+        ranked.reserveCapacity(min(commands.count, 64))
         for (order, command) in commands.enumerated() {
-            let title = FuzzyMatcher.mayMatch(query, in: [command.title]) ? FuzzyMatcher.match(trimmed, in: command.title) : nil
+            let title = FuzzyMatcher.mayMatch(query, in: command.title) ? FuzzyMatcher.match(query, in: command.title) : nil
             var score = title?.score
             // Each other field counts for less than the title, so it's matched only when it could still raise the score.
             func raises(_ penalty: Int) -> Bool { score.map { best - penalty > $0 } ?? true }
             // The path is checked in parts, so its joined title is made only for the few that can match.
-            if !command.path.isEmpty, raises(4), FuzzyMatcher.mayMatch(query, in: command.path + [command.title]),
-               let path = FuzzyMatcher.match(trimmed, in: command.pathTitle) {
+            if !command.path.isEmpty, raises(4), FuzzyMatcher.mayMatch(query, in: command.path, then: command.title),
+               let path = FuzzyMatcher.match(query, in: command.pathTitle) {
                 score = max(score ?? .min, path.score - 4)
             }
-            for keyword in command.keywords where raises(8) && FuzzyMatcher.mayMatch(query, in: [keyword]) {
-                if let match = FuzzyMatcher.match(trimmed, in: keyword) { score = max(score ?? .min, match.score - 8) }
+            for keyword in command.keywords where raises(8) && FuzzyMatcher.mayMatch(query, in: keyword) {
+                if let match = FuzzyMatcher.match(query, in: keyword) { score = max(score ?? .min, match.score - 8) }
             }
-            if let subtitle = command.subtitle, raises(14), FuzzyMatcher.mayMatch(query, in: [subtitle]),
-               let match = FuzzyMatcher.match(trimmed, in: subtitle) {
-                score = max(score ?? .min, match.score - 14)
+            if let subtitle = command.subtitle, raises(14) {
+                let subtitleScore: Int?
+                if let cached = subtitleScores[subtitle] {
+                    subtitleScore = cached
+                } else {
+                    let computed = FuzzyMatcher.mayMatch(query, in: subtitle) ? FuzzyMatcher.match(query, in: subtitle)?.score : nil
+                    subtitleScores[subtitle] = computed
+                    subtitleScore = computed
+                }
+                if let subtitleScore { score = max(score ?? .min, subtitleScore - 14) }
             }
             guard var total = score else { continue }
             if let recent = recency[command.id] { total += max(0, 24 - 3 * recent) }

@@ -48,6 +48,8 @@ final class CommandPalette {
     @ObservationIgnored private var loading: Task<Void, Never>?
     /// The entries last listed, so the clipboard history's commands can change without reading the rest again.
     @ObservationIgnored private var published: [PaletteEntry] = []
+    /// Last microphone mute state observed, so frame 0 skips synchronous CoreAudio IPC without flashing stale state.
+    @ObservationIgnored private var lastMicrophoneMuted: Bool?
     @ObservationIgnored private var launchDelay: Task<Void, Never>?
     @ObservationIgnored private var announcement: Task<Void, Never>?
     @ObservationIgnored private var keys: Any?
@@ -319,21 +321,33 @@ final class CommandPalette {
     }
 
     private func send(_ event: CommandPaletteStateMachine.Event) {
-        let before = machine
+        let wasOpen = isOpen
+        let previousScope = machine.scope
+        let needsBefore = NSWorkspace.shared.isVoiceOverEnabled || Self.mayHide(event)
+        let before = needsBefore ? machine : nil
         let effects = machine.handle(event)
         var chosen: String?
         if case let .closing(command) = machine.mode { chosen = command.id }
         if effects.contains(where: { if case .copy = $0 { true } else { false } }) { chosen = PaletteAnswer.commandID }
-        if effects.contains(.hide) {
+        if effects.contains(.hide), let before {
             pendingSnapshot = Self.snapshot(of: before, chosenID: chosen)
             if chosen != nil { motion.selection.triggerCommit() }
         }
-        if before.mode == .open, isOpen, before.scope != machine.scope {
+        if wasOpen, isOpen, previousScope != machine.scope {
             motion.flipScope(toClipboard: machine.scope == .clipboard)
         }
-        panel?.cardHeight = cardHeight
-        announce(event, before: before)
+        if let panel {
+            panel.cardHeight = cardHeight
+        }
+        if let before { announce(event, before: before) }
         perform(effects)
+    }
+
+    private static func mayHide(_ event: CommandPaletteStateMachine.Event) -> Bool {
+        switch event {
+        case .close, .toggle, .submit, .submitPasting, .choose, .copyAnswer, .copyClock, .configure: true
+        default: false
+        }
     }
 
     private func syncSelection(userDriven: Bool, wrapped: Bool = false) {
@@ -388,6 +402,7 @@ final class CommandPalette {
                 let title = machine.commands.first { $0.id == id }?.title ?? "Switch"
                 motion.click()
                 guard let work = flips[id]?(on) else {
+                    if id == "audio:mic" { lastMicrophoneMuted = on }
                     send(.flipSucceeded(id, generation: generation))
                     continue
                 }
@@ -395,6 +410,7 @@ final class CommandPalette {
                     let failure = await work.value
                     guard let self else { return }
                     guard let failure else {
+                        if id == "audio:mic" { lastMicrophoneMuted = on }
                         send(.flipSucceeded(id, generation: generation))
                         return
                     }
@@ -492,6 +508,14 @@ final class CommandPalette {
         keys = nil
         panel?.onResignKey = nil
         panel?.onClickOutside = nil
+        published = []
+        flips = [:]
+        target = nil
+        if case let .closing(command) = machine.mode, let action = actions[command.id] {
+            actions = [command.id: action]
+        } else {
+            actions = [:]
+        }
         let snapshot = pendingSnapshot
         pendingSnapshot = nil
         guard let panel, panel.isVisible else {
@@ -503,6 +527,11 @@ final class CommandPalette {
     }
 
     private func panelHidden() {
+        if case .closing = machine.mode {
+            // Keep the closing command's action until launchDelayEnded fires.
+        } else {
+            actions = [:]
+        }
         send(.hidden)
     }
 
@@ -568,31 +597,54 @@ final class CommandPalette {
             return
         }
         let wanted = Set(configuration.sources), target = target, store = store
-        var entries = immediateEntries(wanted)
+        var entries = immediateEntries(wanted, refreshLiveState: false)
+        let wantsSlowSources = (wanted.contains(.menus) && target != nil) || (wanted.contains(.menuBarItems) && store != nil)
+        let wantsAsyncRefresh = wanted.contains(.apps) || wanted.contains(.toggles) || wanted.contains(.audio)
+        guard wantsSlowSources || wantsAsyncRefresh else {
+            publish(entries, finished: true)
+            return
+        }
         publish(entries, finished: false)
         loading = Task { [weak self] in
-            if wanted.contains(.apps), await InstalledApps.shared.refresh() {
-                guard !Task.isCancelled, let self else { return }
-                entries = immediateEntries(wanted)
-                let done = !wanted.contains(.menus) && !wanted.contains(.menuBarItems)
-                publish(entries, finished: done)
-                if done { return }
+            async let appsChanged: Bool = wanted.contains(.apps) ? InstalledApps.shared.refresh() : false
+            async let togglesChanged: Bool = wanted.contains(.toggles)
+                ? QuickToggles.shared.refreshStatesAsync(includeMicrophone: !wanted.contains(.audio)) : false
+            async let permissionChanged: Bool = wanted.contains(.audio) ? AudioMixer.shared.refreshPermissionAsync() : false
+            async let micMuted: Bool? = wanted.contains(.audio)
+                ? (try? await BlockingWork.run { AudioMonitor.isMuted(input: true) == true }) : nil
+
+            let (didChangeApps, didChangeToggles, didChangePermission, liveMicMuted) =
+                await (appsChanged, togglesChanged, permissionChanged, micMuted)
+            guard !Task.isCancelled, let self else { return }
+            let previousMicMuted = lastMicrophoneMuted ?? QuickToggles.existing?.states[.microphone] ?? false
+            let didChangeMic = liveMicMuted.map { $0 != previousMicMuted } ?? false
+            if let liveMicMuted { lastMicrophoneMuted = liveMicMuted }
+            if didChangeApps || didChangeToggles || didChangePermission || didChangeMic {
+                entries = immediateEntries(wanted, refreshLiveState: false)
+                publish(entries, finished: !wantsSlowSources)
+            } else if !wantsSlowSources {
+                publish(entries, finished: true)
             }
+            guard wantsSlowSources else { return }
             var more: [PaletteEntry] = []
             if wanted.contains(.menus), let target {
                 more += await PaletteSources.menus(of: target)
                 // The app's menus show as soon as they're read, without waiting for every app's menu bar items.
                 guard !Task.isCancelled else { return }
-                self?.publish(entries + more, finished: !wanted.contains(.menuBarItems))
+                publish(entries + more, finished: !(wanted.contains(.menuBarItems) && store != nil))
             }
             if wanted.contains(.menuBarItems), let store { more += await PaletteSources.menuBarItems(store: store) }
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled else { return }
             publish(entries + more, finished: true)
         }
     }
 
-    private func immediateEntries(_ wanted: Set<CommandPaletteConfiguration.Source>) -> [PaletteEntry] {
-        var entries = PaletteSources.immediate(wanted, store: store, target: target)
+    private func immediateEntries(_ wanted: Set<CommandPaletteConfiguration.Source>,
+                                  refreshLiveState: Bool = true) -> [PaletteEntry] {
+        let initialMicMuted = lastMicrophoneMuted ?? QuickToggles.existing?.states[.microphone] ?? false
+        var entries = PaletteSources.immediate(wanted, store: store, target: target,
+                                               refreshLiveState: refreshLiveState,
+                                               microphoneMuted: refreshLiveState ? nil : initialMicMuted)
         if wanted.contains(.reflexes) { entries += sources.values.flatMap { $0() } }
         return entries
     }
@@ -606,10 +658,22 @@ final class CommandPalette {
         // Only everything is kept, which holds no copy: the clipboard scope's rows carry whole copies, which go when cleared.
         published = machine.scope == .everything ? entries : []
         var seen = Set<String>()
-        let unique = entries.filter { seen.insert($0.command.id).inserted }
-        actions = Dictionary(unique.map { ($0.command.id, $0.run) }) { first, _ in first }
-        flips = Dictionary(unique.compactMap { entry in entry.flip.map { (entry.command.id, $0) } }) { first, _ in first }
-        send(.commandsLoaded(unique.map(\.command), finished: finished))
+        seen.reserveCapacity(entries.count)
+        var commands: [PaletteCommand] = []
+        commands.reserveCapacity(entries.count)
+        var nextActions: [String: @MainActor () -> Void] = [:]
+        nextActions.reserveCapacity(entries.count)
+        var nextFlips: [String: @MainActor (Bool) -> Task<String?, Never>?] = [:]
+        for entry in entries {
+            let id = entry.command.id
+            guard seen.insert(id).inserted else { continue }
+            commands.append(entry.command)
+            nextActions[id] = entry.run
+            if let flip = entry.flip { nextFlips[id] = flip }
+        }
+        actions = nextActions
+        flips = nextFlips
+        send(.commandsLoaded(commands, finished: finished))
         syncSelection(userDriven: false)
     }
 }

@@ -15,12 +15,62 @@ enum FuzzyMatcher {
         let text: String
         /// Its characters without spaces, lowercased, when they're all ASCII; nil otherwise, which `mayMatch` can't check.
         let ascii: [UInt8]?
+        /// Original-case ASCII bytes without spaces when `ascii != nil`.
+        let typedASCII: [UInt8]?
+        /// Non-ASCII fallback characters without spaces, as typed and folded.
+        let typedCharacters: [Character]
+        let foldedCharacters: [String]
+        let bestScore: Int
 
         init(_ text: String) {
             self.text = text
-            let typed = text.unicodeScalars.filter { !$0.properties.isWhitespace }
-            ascii = typed.allSatisfy(\.isASCII) ? typed.map { FuzzyMatcher.lower(UInt8($0.value)) } : nil
+            var raw: [UInt8] = []
+            var lowered: [UInt8] = []
+            raw.reserveCapacity(text.utf8.count)
+            lowered.reserveCapacity(text.utf8.count)
+            var allASCII = true
+            for byte in text.utf8 {
+                if byte >= 0x80 {
+                    allASCII = false
+                    break
+                }
+                if !FuzzyMatcher.isASCIIWhitespace(byte) {
+                    raw.append(byte)
+                    lowered.append(FuzzyMatcher.lower(byte))
+                }
+            }
+            if allASCII {
+                ascii = lowered
+                typedASCII = raw
+                typedCharacters = []
+                foldedCharacters = []
+                bestScore = lowered.count * 16 - 6 + 22
+            } else {
+                ascii = nil
+                typedASCII = nil
+                let typed = Array(text.filter { !$0.isWhitespace })
+                typedCharacters = typed
+                foldedCharacters = typed.map(FuzzyMatcher.fold)
+                bestScore = typed.count * 16 - 6 + 22
+            }
         }
+    }
+
+    /// Whether `part` could hold the query's characters in order without allocating a wrapper array.
+    static func mayMatch(_ query: Query, in part: String) -> Bool {
+        guard let wanted = query.ascii, !wanted.isEmpty else { return true }
+        var next = 0
+        return advanceMayMatch(wanted, in: part, next: &next)
+    }
+
+    /// Whether `parts` followed by `last` could hold the query's characters in order without concatenating arrays.
+    static func mayMatch(_ query: Query, in parts: [String], then last: String) -> Bool {
+        guard let wanted = query.ascii, !wanted.isEmpty else { return true }
+        var next = 0
+        for part in parts {
+            if advanceMayMatch(wanted, in: part, next: &next) { return true }
+        }
+        return advanceMayMatch(wanted, in: last, next: &next)
     }
 
     /// Whether `parts`, read one after another, could hold the query's characters in order: false only when they surely
@@ -30,20 +80,40 @@ enum FuzzyMatcher {
         guard let wanted = query.ascii, !wanted.isEmpty else { return true }
         var next = 0
         for part in parts {
-            for scalar in part.unicodeScalars {
-                if scalar.isASCII {
-                    if lower(UInt8(scalar.value)) == wanted[next] {
-                        next += 1
-                        if next == wanted.count { return true }
-                    }
-                    continue
-                }
-                // É folds to e, as `match` folds it, and a few signs to ASCII, such as the kelvin sign to k.
-                for folded in String(scalar).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).unicodeScalars
-                where folded.isASCII && lower(UInt8(folded.value)) == wanted[next] {
+            if advanceMayMatch(wanted, in: part, next: &next) { return true }
+        }
+        return false
+    }
+
+    private static func advanceMayMatch(_ wanted: [UInt8], in part: String, next: inout Int) -> Bool {
+        let startNext = next
+        var sawNonASCII = false
+        for byte in part.utf8 {
+            if byte >= 0x80 {
+                sawNonASCII = true
+                break
+            }
+            if lower(byte) == wanted[next] {
+                next += 1
+                if next == wanted.count { return true }
+            }
+        }
+        guard sawNonASCII else { return false }
+        // Non-ASCII strings fall back to scalar folding from the start of `part` so diacritics and compatibility forms match.
+        next = startNext
+        for scalar in part.unicodeScalars {
+            if scalar.isASCII {
+                if lower(UInt8(scalar.value)) == wanted[next] {
                     next += 1
                     if next == wanted.count { return true }
                 }
+                continue
+            }
+            // É folds to e, as `match` folds it, and a few signs to ASCII, such as the kelvin sign to k.
+            for folded in String(scalar).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).unicodeScalars
+            where folded.isASCII && lower(UInt8(folded.value)) == wanted[next] {
+                next += 1
+                if next == wanted.count { return true }
             }
         }
         return false
@@ -52,8 +122,7 @@ enum FuzzyMatcher {
     /// No title scores more than this for `query`: every character at a word start, right after the last and as typed,
     /// in one run from the first character.
     static func bestScore(for query: Query) -> Int {
-        let count = query.text.reduce(0) { $1.isWhitespace ? $0 : $0 + 1 }
-        return count * 16 - 6 + 22
+        query.bestScore
     }
 
     fileprivate static func lower(_ byte: UInt8) -> UInt8 {
@@ -61,16 +130,201 @@ enum FuzzyMatcher {
     }
 
     static func match(_ query: String, in candidate: String) -> Match? {
+        match(Query(query), in: candidate)
+    }
+
+    /// Matches a pre-parsed `Query` against `candidate`, avoiding repeated query scanning across thousands of commands.
+    static func match(_ query: Query, in candidate: String) -> Match? {
         // Titles and queries are mostly ASCII, whose bytes are its characters, apart from a CR LF pair, which is one.
-        if let typed = ascii(query, whitespace: true), let characters = ascii(candidate, whitespace: false) {
-            let filtered = typed.filter { !isASCIIWhitespace($0) }
-            return best(wanted: filtered.map(lower), lower: characters.map(lower), typed: filtered, characters: characters,
-                        starts: wordStarts(ascii: characters))
+        if let wanted = query.ascii, let typed = query.typedASCII {
+            guard !wanted.isEmpty else { return Match(score: 0, indices: []) }
+            let utf8Count = candidate.utf8.count
+            guard wanted.count <= utf8Count else { return nil }
+            var characters: [UInt8] = []
+            var lowered: [UInt8] = []
+            var starts: [Bool] = []
+            characters.reserveCapacity(utf8Count)
+            lowered.reserveCapacity(utf8Count)
+            starts.reserveCapacity(utf8Count)
+            var previous: UInt8 = 0
+            var allASCII = true
+            var index = 0
+            for byte in candidate.utf8 {
+                if byte >= 0x80 || (previous == 13 && byte == 10) {
+                    allASCII = false
+                    break
+                }
+                characters.append(byte)
+                lowered.append(lower(byte))
+                if index == 0 {
+                    starts.append(true)
+                } else if !isASCIIAlphanumeric(previous) {
+                    starts.append(isASCIIAlphanumeric(byte))
+                } else {
+                    starts.append((0x61...0x7A).contains(previous) && (0x41...0x5A).contains(byte))
+                }
+                previous = byte
+                index += 1
+            }
+            if allASCII {
+                return bestASCII(wanted: wanted, lower: lowered, typed: typed, characters: characters, starts: starts)
+            }
+            let typedChars = Array(query.text.filter { !$0.isWhitespace })
+            let candidateChars = Array(candidate)
+            return best(wanted: typedChars.map(fold), lower: candidateChars.map(fold), typed: typedChars,
+                        characters: candidateChars, starts: wordStarts(candidateChars))
         }
-        let typed = Array(query.filter { !$0.isWhitespace })
         let characters = Array(candidate)
-        return best(wanted: typed.map(fold), lower: characters.map(fold), typed: typed, characters: characters,
-                    starts: wordStarts(characters))
+        return best(wanted: query.foldedCharacters, lower: characters.map(fold), typed: query.typedCharacters,
+                    characters: characters, starts: wordStarts(characters))
+    }
+
+    /// Concrete ASCII fast path avoiding generic witness dispatch and handling 1-character queries without array allocations.
+    private static func bestASCII(wanted: [UInt8], lower: [UInt8], typed: [UInt8],
+                                  characters: [UInt8], starts: [Bool]) -> Match? {
+        let wantedCount = wanted.count
+        let lowerCount = lower.count
+        guard wantedCount <= lowerCount else { return nil }
+        if wantedCount == 1 {
+            let target = wanted[0]
+            let exact = typed[0]
+            let lengthPenalty = lowerCount / 12
+            var bestScore = Int.min
+            var bestIndex = -1
+            for i in 0..<lowerCount where lower[i] == target {
+                var s = 11 - min(i, 12) / 2 - lengthPenalty
+                if starts[i] { s += 8 }
+                if characters[i] == exact { s += 1 }
+                if i == 0 { s += 12 }
+                if s > bestScore {
+                    bestScore = s
+                    bestIndex = i
+                }
+            }
+            guard bestIndex >= 0 else { return nil }
+            return Match(score: bestScore, indices: [bestIndex])
+        }
+
+        guard let wordPlacement = indicesASCII(of: wanted, in: lower, starts: starts, jumpToWordStarts: true) else { return nil }
+        var bestScore = scoreASCII(wordPlacement, typed: typed, characters: characters, starts: starts)
+        var bestIndices = wordPlacement
+
+        if let earliestPlacement = indicesASCII(of: wanted, in: lower, starts: starts, jumpToWordStarts: false) {
+            let earliestScore = scoreASCII(earliestPlacement, typed: typed, characters: characters, starts: starts)
+            if earliestScore > bestScore {
+                bestScore = earliestScore
+                bestIndices = earliestPlacement
+            }
+        }
+
+        let firstWanted = wanted[0]
+        var runIndices: [Int] = []
+        runIndices.reserveCapacity(wantedCount)
+        for first in 0..<lowerCount where lower[first] == firstWanted {
+            runIndices.removeAll(keepingCapacity: true)
+            runIndices.append(first)
+            var matchedRun = true
+            var cursor = first + 1
+            for w in 1..<wantedCount {
+                let target = wanted[w]
+                var foundAt = -1
+                while cursor < lowerCount {
+                    if lower[cursor] == target {
+                        foundAt = cursor
+                        break
+                    }
+                    cursor += 1
+                }
+                guard foundAt >= 0 else {
+                    matchedRun = false
+                    break
+                }
+                runIndices.append(foundAt)
+                cursor = foundAt + 1
+            }
+            if matchedRun {
+                let runScore = scoreASCII(runIndices, typed: typed, characters: characters, starts: starts)
+                if runScore > bestScore {
+                    bestScore = runScore
+                    bestIndices = runIndices
+                }
+            }
+        }
+        return Match(score: bestScore, indices: bestIndices)
+    }
+
+    private static func indicesASCII(of wanted: [UInt8], in lower: [UInt8], starts: [Bool], jumpToWordStarts: Bool) -> [Int]? {
+        let wantedCount = wanted.count
+        let lowerCount = lower.count
+        var found: [Int] = []
+        found.reserveCapacity(wantedCount)
+        var from = 0
+        for position in 0..<wantedCount {
+            let target = wanted[position]
+            var index = -1
+            var cursor = from
+            while cursor < lowerCount {
+                if lower[cursor] == target {
+                    index = cursor
+                    break
+                }
+                cursor += 1
+            }
+            guard index >= 0 else { return nil }
+            if jumpToWordStarts, !starts[index] {
+                var candidate = index + 1
+                while candidate < lowerCount {
+                    if starts[candidate] && lower[candidate] == target {
+                        if followsASCII(wanted, fromWanted: position + 1, in: lower, fromLower: candidate + 1) {
+                            index = candidate
+                        }
+                        break
+                    }
+                    candidate += 1
+                }
+            }
+            found.append(index)
+            from = index + 1
+        }
+        return found
+    }
+
+    private static func followsASCII(_ wanted: [UInt8], fromWanted: Int, in lower: [UInt8], fromLower: Int) -> Bool {
+        let wantedCount = wanted.count
+        let lowerCount = lower.count
+        var cursor = fromLower
+        for w in fromWanted..<wantedCount {
+            let target = wanted[w]
+            var matched = false
+            while cursor < lowerCount {
+                if lower[cursor] == target {
+                    cursor += 1
+                    matched = true
+                    break
+                }
+                cursor += 1
+            }
+            if !matched { return false }
+        }
+        return true
+    }
+
+    private static func scoreASCII(_ indices: [Int], typed: [UInt8], characters: [UInt8], starts: [Bool]) -> Int {
+        let count = indices.count
+        let typedCount = typed.count
+        var score = count
+        for position in 0..<count {
+            let index = indices[position]
+            if starts[index] { score += 8 }
+            if position > 0 && indices[position - 1] + 1 == index { score += 6 }
+            if position < typedCount && characters[index] == typed[position] { score += 1 }
+        }
+        let first = indices[0]
+        if first == 0 { score += 12 }
+        if indices[count - 1] - first + 1 == count { score += 10 }
+        score -= min(first, 12) / 2
+        score -= characters.count / 12
+        return score
     }
 
     /// `character` without case or accents, so `e` finds `É`. Most characters are ASCII, which need no folding.
@@ -84,27 +338,54 @@ enum FuzzyMatcher {
                                                                   characters: [Exact], starts: [Bool]) -> Match? {
         guard !wanted.isEmpty else { return Match(score: 0, indices: []) }
         guard wanted.count <= lower.count else { return nil }
-        var found: Match?
-        for placement in Placement.allCases.compactMap({ indices(of: wanted, in: lower, starts: starts, placement: $0) })
-            + runs(of: wanted, in: lower) {
-            let candidate = Match(score: score(placement, typed: typed, characters: characters, starts: starts), indices: placement)
-            if found.map({ candidate.score > $0.score }) ?? true { found = candidate }
-        }
-        return found
-    }
+        guard let wordPlacement = indices(of: wanted, in: lower, starts: starts, placement: .wordStarts) else { return nil }
+        var bestScore = score(wordPlacement, typed: typed, characters: characters, starts: starts)
+        var bestIndices = wordPlacement
 
-    /// `text`'s bytes when it's all ASCII without a CR LF pair, which is one character; a query's may hold one, since
-    /// its spaces are dropped.
-    private static func ascii(_ text: String, whitespace: Bool) -> [UInt8]? {
-        var bytes: [UInt8] = []
-        bytes.reserveCapacity(text.utf8.count)
-        var previous: UInt8 = 0
-        for byte in text.utf8 {
-            guard byte < 0x80, whitespace || !(previous == 13 && byte == 10) else { return nil }
-            bytes.append(byte)
-            previous = byte
+        if let earliestPlacement = indices(of: wanted, in: lower, starts: starts, placement: .earliest) {
+            let earliestScore = score(earliestPlacement, typed: typed, characters: characters, starts: starts)
+            if earliestScore > bestScore {
+                bestScore = earliestScore
+                bestIndices = earliestPlacement
+            }
         }
-        return bytes
+
+        let firstWanted = wanted[0]
+        let lowerCount = lower.count
+        let wantedCount = wanted.count
+        var runIndices: [Int] = []
+        runIndices.reserveCapacity(wantedCount)
+        for first in 0..<lowerCount where lower[first] == firstWanted {
+            runIndices.removeAll(keepingCapacity: true)
+            runIndices.append(first)
+            var matchedRun = true
+            var cursor = first + 1
+            for w in 1..<wantedCount {
+                let target = wanted[w]
+                var foundAt = -1
+                while cursor < lowerCount {
+                    if lower[cursor] == target {
+                        foundAt = cursor
+                        break
+                    }
+                    cursor += 1
+                }
+                guard foundAt >= 0 else {
+                    matchedRun = false
+                    break
+                }
+                runIndices.append(foundAt)
+                cursor = foundAt + 1
+            }
+            if matchedRun {
+                let runScore = score(runIndices, typed: typed, characters: characters, starts: starts)
+                if runScore > bestScore {
+                    bestScore = runScore
+                    bestIndices = runIndices
+                }
+            }
+        }
+        return Match(score: bestScore, indices: bestIndices)
     }
 
     private static func isASCIIWhitespace(_ byte: UInt8) -> Bool { byte == 32 || (9...13).contains(byte) }
@@ -157,22 +438,9 @@ enum FuzzyMatcher {
         case wordStarts, earliest
     }
 
-    /// For each place the first character appears, the placement from there that takes the next character right after
-    /// the last whenever it can, so a run later in the title isn't missed for an earlier, broken one.
-    private static func runs<Folded: Equatable>(of wanted: [Folded], in lower: [Folded]) -> [[Int]] {
-        lower.indices.filter { lower[$0] == wanted[0] }.compactMap { first in
-            var found = [first]
-            for character in wanted.dropFirst() {
-                let next = found[found.count - 1] + 1
-                guard next < lower.count, let index = lower[next...].firstIndex(of: character) else { return nil }
-                found.append(index)
-            }
-            return found
-        }
-    }
-
     private static func indices<Folded: Equatable>(of wanted: [Folded], in lower: [Folded], starts: [Bool], placement: Placement) -> [Int]? {
         var found: [Int] = []
+        found.reserveCapacity(wanted.count)
         var from = 0
         for (position, character) in wanted.enumerated() {
             guard var index = lower[from...].firstIndex(of: character) else { return nil }

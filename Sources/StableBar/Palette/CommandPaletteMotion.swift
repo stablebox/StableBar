@@ -76,7 +76,11 @@ enum PaletteCardLayout {
 
     /// Visible height of the card for `machine`, shrinking cleanly for sparse results and clamping at `maxHeight`.
     static func cardHeight(for machine: CommandPaletteStateMachine, isLoading: Bool = false) -> CGFloat {
-        let layout = listLayout(for: machine)
+        cardHeight(for: machine, layout: listLayout(for: machine), isLoading: isLoading)
+    }
+
+    /// Visible height of the card for `machine` reusing an already-computed `layout`.
+    static func cardHeight(for machine: CommandPaletteStateMachine, layout: ListLayout, isLoading: Bool = false) -> CGFloat {
         let answerBlock = answerHeight(for: machine.answer)
         let clockBlock: CGFloat = machine.showsClocks ? (clockHeight + 1) : 0
         let chrome = headerHeight + 1 + clockBlock + (answerBlock > 0 ? answerBlock + 1 : 0) + footerHeight
@@ -426,6 +430,8 @@ final class PaletteSelectionMotion {
 
     func reset() {
         visibleIndex = nil
+        top.jump(top.target)
+        bottom.jump(bottom.target)
         opacity.jump(0)
         bump.jump(0)
         commit.jump(0)
@@ -525,6 +531,21 @@ final class PaletteMotion {
         return dragBounds.rubberBanded(raw)
     }
 
+    /// Physical 2D affine transform and shadow state of the palette card on the current frame, without observing
+    /// pointer-tracked specular light (`lightX`).
+    struct CardTransform {
+        let opacity: Double
+        let scaleX: Double
+        let scaleY: Double
+        let scaleAnchor: UnitPoint
+        let offsetX: Double
+        let offsetY: Double
+        let bankZ: Double
+        let shadowOpacity: Double
+        let shadowRadius: Double
+        let shadowY: Double
+    }
+
     /// Physical 2D affine transform and optical state of the palette card on the current frame.
     struct CardPose {
         let opacity: Double
@@ -540,7 +561,7 @@ final class PaletteMotion {
         let specularX: Double
     }
 
-    var cardPose: CardPose {
+    var cardTransform: CardTransform {
         let r = min(max(reveal.value, 0), 1)
         let travel = clock.feel.travel
         let opacity = isHiding ? r : smoothstep(r / 0.52)
@@ -585,11 +606,24 @@ final class PaletteMotion {
         let shadowOpacity = 0.26 + 0.10 * lift.value
         let shadowRadius = 24.0 + 16.0 * lift.value * travel
         let shadowY = 12.0 + 10.0 * lift.value * travel
-        let specularX = clampValue(lightX.value + (flipSqueeze.value * 0.02 + bank * 0.025) * travel, 0.08, 0.92)
 
-        return CardPose(opacity: opacity, scaleX: scaleX, scaleY: scaleY, scaleAnchor: scaleAnchor,
-                        offsetX: offsetX, offsetY: offsetY, bankZ: bank, shadowOpacity: shadowOpacity,
-                        shadowRadius: shadowRadius, shadowY: shadowY, specularX: specularX)
+        return CardTransform(opacity: opacity, scaleX: scaleX, scaleY: scaleY, scaleAnchor: scaleAnchor,
+                             offsetX: offsetX, offsetY: offsetY, bankZ: bank, shadowOpacity: shadowOpacity,
+                             shadowRadius: shadowRadius, shadowY: shadowY)
+    }
+
+    /// Horizontal specular rim highlight position (0...1), observed independently of `cardTransform`.
+    var specularX: Double {
+        let travel = clock.feel.travel
+        let bank = rubberBand(bankZ.value, limit: 5.5) * travel
+        return clampValue(lightX.value + (flipSqueeze.value * 0.02 + bank * 0.025) * travel, 0.08, 0.92)
+    }
+
+    var cardPose: CardPose {
+        let t = cardTransform
+        return CardPose(opacity: t.opacity, scaleX: t.scaleX, scaleY: t.scaleY, scaleAnchor: t.scaleAnchor,
+                        offsetX: t.offsetX, offsetY: t.offsetY, bankZ: t.bankZ, shadowOpacity: t.shadowOpacity,
+                        shadowRadius: t.shadowRadius, shadowY: t.shadowY, specularX: specularX)
     }
 
     /// Puts the card at rest, fully shown in place, for a palette drawn offscreen without a panel.
@@ -641,10 +675,43 @@ final class PaletteMotion {
             guard let self, self.isHiding, self.visibilityGeneration == token else { return }
             self.isHiding = false
             self.departing = nil
-            self.selection.reset()
+            self.settleAtRest()
             self.onHidden?()
         }
         reveal.to(0, velocity: forCommand ? -4.2 : 0)
+    }
+
+    /// Stops every palette spring and pending timer once the panel is hidden so the shared display link sleeps at rest.
+    private func settleAtRest() {
+        clock.cancel(tiltDecayTimer)
+        tiltDecayTimer = nil
+        isDragging = false
+        snappedToCenter = false
+        impactEdge = nil
+        edgeImpactPending = false
+        if x.isMoving || y.isMoving {
+            let finalOrigin = CGPoint(x: x.target, y: y.target)
+            x.jump(Double(finalOrigin.x))
+            y.jump(Double(finalOrigin.y))
+            if saveOnSettle {
+                saveOnSettle = false
+                onPositionSettle?(finalOrigin)
+            }
+        }
+        lift.jump(0)
+        shake.jump(0)
+        recoilY.jump(0)
+        bankZ.jump(0)
+        flipSqueeze.jump(0)
+        squashX.jump(0)
+        squashY.jump(0)
+        impactGlow.jump(0)
+        refusalGlow.jump(0)
+        lightX.jump(0.5)
+        keyNav.jump(0)
+        keyReturn.jump(0)
+        keyEscape.jump(0)
+        selection.reset()
     }
 
     /// Tactile click when a switch flips in place or a notation chip changes.
@@ -670,7 +737,9 @@ final class PaletteMotion {
 
     /// Updates the pointer-tracked glass specular highlight along the card's top rim (normalized 0...1).
     func hoverLight(normalizedX: Double?) {
-        lightX.to(normalizedX.map { clampValue($0, 0.05, 0.95) } ?? 0.5)
+        let target = normalizedX.map { clampValue($0, 0.05, 0.95) } ?? 0.5
+        guard abs(target - lightX.target) > 0.002 else { return }
+        lightX.to(target)
     }
 
     /// Brief tactile depression on the matching footer keycap when the user presses a navigation, submit or close key.
