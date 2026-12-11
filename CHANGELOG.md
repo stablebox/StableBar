@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.22.0](https://github.com/stablebox/StableBar/compare/v0.21.0...v0.22.0) (2026-12-11)
+
+### Features
+
+* add Autopilot reflexes for calls, screen shares, desk and battery ([#1021](https://github.com/stablebox/StableBar/issues/1021)) by @M4n0x ([4c6d5f2](https://github.com/stablebox/StableBar/commit/4c6d5f2becb85d5b134bc2e30d7440a2b45779ed))
+* add git/CI, clean link/PiP and meeting countdown to the Contextual HUD ([#1018](https://github.com/stablebox/StableBar/issues/1018)) by @M4n0x ([edbc182](https://github.com/stablebox/StableBar/commit/edbc18281c253d210458ddd39cde16a7807d687f))
+* add in-memory text and image clipboard history to the Command Palette ([#1022](https://github.com/stablebox/StableBar/issues/1022)) by @M4n0x ([f940bcc](https://github.com/stablebox/StableBar/commit/f940bcc851ce7bcb1d5cd3edc4efd50c53ef8926))
+* add keyboard Command Palette and Contextual HUD widget ([#1017](https://github.com/stablebox/StableBar/issues/1017)) by @M4n0x ([4fb8224](https://github.com/stablebox/StableBar/commit/4fb82246d63c8e4b10924290940166d0b22a70e0))
+* add per-app audio boost, leveling, ducking, call rewind and Settings → Labs ([#1014](https://github.com/stablebox/StableBar/issues/1014)) by @M4n0x ([53bcb4c](https://github.com/stablebox/StableBar/commit/53bcb4cc7407da8c58c4196fe056d9440c9020a4))
+* add physical hover lens, switches, checkmarks and fix Keep Awake expand ([#1046](https://github.com/stablebox/StableBar/issues/1046)) by @M4n0x ([5c0bd9d](https://github.com/stablebox/StableBar/commit/5c0bd9dd4ec0214b4be1a067a2e82a1ed231c42d))
+* add top-edge Drop Zone overlay and Shelf widget ([#1020](https://github.com/stablebox/StableBar/issues/1020)) by @M4n0x ([8f1586f](https://github.com/stablebox/StableBar/commit/8f1586f4c8388d943ccff221c8d87a748f58ec83))
+* dock real apps in a bar station with drag-to-dock, pull-to-undock and Dock badges ([#1015](https://github.com/stablebox/StableBar/issues/1015)) by @M4n0x ([90df479](https://github.com/stablebox/StableBar/commit/90df4799df7d2f3251a20c105232e9e5d9802b97))
+* evaluate math, units, bases, colors and shortcuts in the Command Palette ([#1044](https://github.com/stablebox/StableBar/issues/1044)) by @M4n0x ([fb7adab](https://github.com/stablebox/StableBar/commit/fb7adabd23691c4da850a103617f3963b4f988c1)), closes [#1040](https://github.com/stablebox/StableBar/issues/1040)
+* let popup controls click and thunk with an optional sound ([#1029](https://github.com/stablebox/StableBar/issues/1029)) by @M4n0x ([db7026b](https://github.com/stablebox/StableBar/commit/db7026bc457c0c92106709ef6d24053fa9d22ab3))
+* lift workspace icons as they're dragged and settle them where they land ([#1004](https://github.com/stablebox/StableBar/issues/1004)) by @M4n0x ([1451eea](https://github.com/stablebox/StableBar/commit/1451eea59be3d7682f78de64df8c560e1b7e43b1)), closes [#1003](https://github.com/stablebox/StableBar/issues/1003)
+* list each app once in the command palette and bring it back to the front ([#1043](https://github.com/stablebox/StableBar/issues/1043)) by @M4n0x ([655e702](https://github.com/stablebox/StableBar/commit/655e70233d9bdf4e7d729cd1d93cc0739896b41d)), closes [#1041](https://github.com/stablebox/StableBar/issues/1041)
+* make the command palette feel physical on springs ([#1048](https://github.com/stablebox/StableBar/issues/1048)) by @M4n0x ([f6a537d](https://github.com/stablebox/StableBar/commit/f6a537d67e51aea4cd56a719079c43ce2d69ff6d))
+* open apps that aren't running from the command palette ([#1057](https://github.com/stablebox/StableBar/issues/1057)) by @M4n0x ([433f1d4](https://github.com/stablebox/StableBar/commit/433f1d4783da783a4470a2891a9396c1a1e3b120)), closes [#1056](https://github.com/stablebox/StableBar/issues/1056)
+* open shelf on drop and tuck to bar-edge tab without widget ([#1034](https://github.com/stablebox/StableBar/issues/1034)) by @M4n0x ([983b3e5](https://github.com/stablebox/StableBar/commit/983b3e5dc7e89f98db543ec095bd638aa28bab10)), closes [#1030](https://github.com/stablebox/StableBar/issues/1030) [#1030](https://github.com/stablebox/StableBar/issues/1030)
+* revamp the physical interface of popups and their controls ([#1027](https://github.com/stablebox/StableBar/issues/1027)) by @M4n0x ([fe050e3](https://github.com/stablebox/StableBar/commit/fe050e3d9aa611e29df99347ceda9229d8ab9e40))
+* run setup again from General and show Status inside Help ([#1001](https://github.com/stablebox/StableBar/issues/1001)) by @M4n0x ([ce79e59](https://github.com/stablebox/StableBar/commit/ce79e59d7baaf993f29fac16b0af7546c55984c8)), closes [#1000](https://github.com/stablebox/StableBar/issues/1000)
+* show live microphone level bars in the Contextual HUD during calls ([#1019](https://github.com/stablebox/StableBar/issues/1019)) by @M4n0x ([b75ea92](https://github.com/stablebox/StableBar/commit/b75ea921f028c5f62eae99f2982f7f498d68f8fd))
+* show the Input menu's icon in the input source widget ([#982](https://github.com/stablebox/StableBar/issues/982)) by @Seeow ([ea3fe58](https://github.com/stablebox/StableBar/commit/ea3fe585514e5a6b8f05675484184b24d2556cf2))
+* swell the bar toward a drag that's on its way ([#1055](https://github.com/stablebox/StableBar/issues/1055)) by @M4n0x ([a499dc7](https://github.com/stablebox/StableBar/commit/a499dc7f8a6c33f99b9be53336c8f36c849a965d))
+
+### Bug Fixes
+
+* keep dragged workspace icons visible on every display ([#1059](https://github.com/stablebox/StableBar/issues/1059)) by @M4n0x ([5fa9154](https://github.com/stablebox/StableBar/commit/5fa91546ac183ddef3d19399e932a7ac5302c360)), closes [#1058](https://github.com/stablebox/StableBar/issues/1058)
+* keep the command palette off until it's turned on ([#1032](https://github.com/stablebox/StableBar/issues/1032)) by @M4n0x ([0bd9edd](https://github.com/stablebox/StableBar/commit/0bd9edd75ce9c8bfa6282e28d71d1be5a8f5e6e9))
+* show docked apps starting and keep the ones tucked away hidden ([#1051](https://github.com/stablebox/StableBar/issues/1051)) by @M4n0x ([297a9ec](https://github.com/stablebox/StableBar/commit/297a9ec70a1bde090c92765c567295053494a978)), closes [#1049](https://github.com/stablebox/StableBar/issues/1049) [#1050](https://github.com/stablebox/StableBar/issues/1050)
+
+### Performance Improvements
+
+* animate rolling digits in Core Animation instead of SwiftUI ([#1038](https://github.com/stablebox/StableBar/issues/1038)) by @M4n0x ([48a9560](https://github.com/stablebox/StableBar/commit/48a95609ea6924a68ed313d95a648b7da47f8d6f)), closes [#require](https://github.com/stablebox/StableBar/issues/require)
+* move progress and shimmer to Core Animation and trim idle polling ([#1061](https://github.com/stablebox/StableBar/issues/1061)) by @M4n0x ([1f4d202](https://github.com/stablebox/StableBar/commit/1f4d2020bcb645684ac7d5cb9a69831e11ea1f77)), closes [#1060](https://github.com/stablebox/StableBar/issues/1060)
+* reduce CPU use and main-thread IPCs in bar updates and polling ([#996](https://github.com/stablebox/StableBar/issues/996)) by @M4n0x ([300fd88](https://github.com/stablebox/StableBar/commit/300fd88715a71436d5840f2cdb8bceb43871baaa)), closes [#995](https://github.com/stablebox/StableBar/issues/995)
+* stop the bar re-rendering and animating on updates that change nothing visible ([#1036](https://github.com/stablebox/StableBar/issues/1036)) by @M4n0x ([773d459](https://github.com/stablebox/StableBar/commit/773d45926264b23a76164d54e09885b26a566e18))
+* switch apps without reading the configuration again when no profile changes ([#1024](https://github.com/stablebox/StableBar/issues/1024)) by @M4n0x ([ce07b56](https://github.com/stablebox/StableBar/commit/ce07b565a5168506ac5924be07a195a811482fb4))
+
 ## [0.21.0](https://github.com/stablebox/StableBar/compare/v0.20.0...v0.21.0) (2026-12-04)
 
 ### Features
