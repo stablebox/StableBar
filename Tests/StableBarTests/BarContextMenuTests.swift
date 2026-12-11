@@ -176,9 +176,9 @@ extension KeyWindowTests {
     let capture = try #require(found)
     let center = bar.host.convert(CGPoint(x: capture.bounds.midX, y: capture.bounds.midY), from: capture)
     if button == .left {
-        // The view takes a mouse-down only as the app's current event, which an event sent to the window isn't.
-        let press = try #require(descendants(of: bar.host).lazy.compactMap { $0 as? MouseDownView }.first)
-        press.mouseDown(with: try #require(bar.mouseEvent(.leftMouseDown, at: center)))
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            bar.window.sendEvent(try #require(bar.mouseEvent(type, at: center)))
+        }
     } else {
         capture.rightMouseDown(with: try #require(bar.rightMouseDown(at: center)))
     }

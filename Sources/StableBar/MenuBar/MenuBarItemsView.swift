@@ -190,9 +190,11 @@ final class MouseDownView: NSView {
 
     // Only a left mouse-down stops here; every other event goes on to the SwiftUI view beneath.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        NSApp?.currentEvent?.type == .leftMouseDown ? super.hitTest(point) : nil
+        if let event = NSApp?.currentEvent, event.type != .leftMouseDown { return nil }
+        return super.hitTest(point)
     }
 
+    // Neither the bar nor a popup has to be key for the click to count.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) { action() }
