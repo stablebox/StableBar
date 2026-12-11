@@ -11,17 +11,22 @@ final class WorkspaceAppIcons {
     }
     private var images: [Key: NSImage] = [:]
     private var artworks: [String: NSImage] = [:]
+    private let retainArtwork: Bool
+    private let maxCachedImages: Int?
     private let load: (String) -> NSImage?
 
     /// `load` finds an app by its bundle identifier, or by its path when it starts with a slash, such as for an app
-    /// LaunchServices doesn't know by its identifier.
-    init(load: @escaping (String) -> NSImage? = { app in
+    /// LaunchServices doesn't know by its identifier. Callers that only ever draw one size can set `retainArtwork`
+    /// to false so 256pt intermediate bitmaps aren't kept alongside the scaled thumbnails.
+    init(retainArtwork: Bool = true, maxCachedImages: Int? = nil, load: @escaping (String) -> NSImage? = { app in
         if app.hasPrefix("/") {
             return FileManager.default.fileExists(atPath: app) ? NSWorkspace.shared.icon(forFile: app) : nil
         }
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app) else { return nil }
         return NSWorkspace.shared.icon(forFile: url.path)
     }) {
+        self.retainArtwork = retainArtwork
+        self.maxCachedImages = maxCachedImages
         self.load = load
     }
 
@@ -41,6 +46,9 @@ final class WorkspaceAppIcons {
         } else {
             image = artwork
         }
+        if let maxCachedImages, images.count >= maxCachedImages {
+            images.removeAll(keepingCapacity: true)
+        }
         images[key] = image
         return image
     }
@@ -58,7 +66,7 @@ final class WorkspaceAppIcons {
         } else {
             artwork
         }
-        artworks[bundleID] = image
+        if retainArtwork { artworks[bundleID] = image }
         return image
     }
 }

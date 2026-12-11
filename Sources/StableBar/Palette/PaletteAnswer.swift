@@ -38,6 +38,37 @@ struct PaletteAnswer: Equatable, Sendable {
     }
 
     static let commandID = "answer:live"
+
+    /// What the north arm offers to copy: the value, then for a number in other bases or a color, each other notation
+    /// the detail lists.
+    var choices: [String] {
+        guard kind == .base || kind == .color else { return [value] }
+        return [value] + detail.components(separatedBy: " · ").filter { !$0.isEmpty }
+    }
+
+    /// The short name of a choice's notation, as its chip shows it, such as HEX or RGB.
+    static func label(of choice: String, kind: Kind) -> String {
+        let lower = choice.lowercased().drop { $0 == "-" }
+        switch kind {
+        case .base:
+            if lower.hasPrefix("0x") { return "HEX" }
+            if lower.hasPrefix("0b") { return "BIN" }
+            if lower.hasPrefix("0o") { return "OCT" }
+            return "DEC"
+        case .color:
+            if lower.hasPrefix("#") { return "HEX" }
+            return lower.prefix { $0 != "(" }.uppercased()
+        case .math, .unit:
+            return choice
+        }
+    }
+
+    /// The answer with the choice at `index` as its value, which Return copies; itself for an index it doesn't offer.
+    func choosing(_ index: Int) -> PaletteAnswer {
+        let choices = self.choices
+        guard index != 0, choices.indices.contains(index) else { return self }
+        return PaletteAnswer(kind: kind, value: choices[index], detail: detail, number: number, swatch: swatch)
+    }
 }
 
 enum PaletteAnswers {
@@ -49,9 +80,10 @@ enum PaletteAnswers {
     static func evaluate(_ query: String, ans: Double? = nil) -> PaletteAnswer? {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= maximumLength else { return nil }
-        return PaletteColors.answer(trimmed)
-            ?? PaletteBases.answer(trimmed)
-            ?? PaletteUnits.answer(trimmed)
+        let conversion = PaletteConversion.split(trimmed)
+        return PaletteColors.answer(trimmed, conversion: conversion)
+            ?? PaletteBases.answer(trimmed, conversion: conversion)
+            ?? PaletteUnits.answer(trimmed, conversion: conversion)
             ?? PaletteMath.answer(trimmed, ans: ans)
     }
 }

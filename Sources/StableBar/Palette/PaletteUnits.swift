@@ -14,7 +14,11 @@ enum PaletteUnits {
     }
 
     static func answer(_ query: String) -> PaletteAnswer? {
-        let (source, target) = PaletteConversion.split(query)
+        answer(query, conversion: PaletteConversion.split(query))
+    }
+
+    static func answer(_ query: String, conversion: (source: String, target: String?)) -> PaletteAnswer? {
+        let (source, target) = conversion
         guard let target, let (amount, unitText) = quantity(source) else { return nil }
         let from = candidates(unitText), to = candidates(target)
         // A symbol can name units of several kinds, such as m for meters and minutes; the other unit picks one.
@@ -31,7 +35,9 @@ enum PaletteUnits {
 
     /// The amount and the unit's text of `text`, such as 72 and f in 72f.
     static func quantity(_ text: String) -> (Double, String)? {
-        guard let match = text.firstMatch(of: #/^\s*(?<amount>[+\-−]?(?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:[eE][+\-]?\d+)?)\s*(?<unit>\S.*?)\s*$/#)
+        guard let first = text.utf8.first(where: { $0 != 0x20 && $0 != 0x09 }),
+              (first >= 0x30 && first <= 0x39) || first == 0x2E || first == 0x2B || first == 0x2D || first >= 0x80,
+              let match = text.firstMatch(of: #/^\s*(?<amount>[+\-−]?(?:\d[\d_]*(?:\.\d*)?|\.\d+)(?:[eE][+\-]?\d+)?)\s*(?<unit>\S.*?)\s*$/#)
         else { return nil }
         let amount = String(match.amount).replacingOccurrences(of: "_", with: "").replacingOccurrences(of: "−", with: "-")
         guard let value = Double(amount), value.isFinite else { return nil }

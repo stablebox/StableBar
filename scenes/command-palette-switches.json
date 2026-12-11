@@ -1,0 +1,18 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": "../Resources/config.json",
+  "appearances": ["dark"],
+  "draw": "palette",
+  "palette": {
+    "query": "",
+    "clocks": true,
+    "commands": [
+      {"title": "Dark Mode", "kind": "toggle", "symbol": "circle.lefthalf.filled", "on": true},
+      {"title": "Mute Microphone", "kind": "audio", "symbol": "mic.slash", "on": false},
+      {"title": "Keep Awake", "kind": "toggle", "symbol": "cup.and.saucer", "on": true},
+      {"title": "Show Command Palette", "path": ["View"], "subtitle": "Code", "shortcut": "⇧⌘P"},
+      {"title": "Safari", "kind": "app", "subtitle": "Switch to app", "symbol": "safari"},
+      {"title": "Terminal", "kind": "app", "subtitle": "zsh — StableBar · 2", "symbol": "terminal"}
+    ]
+  }
+}

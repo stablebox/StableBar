@@ -5,36 +5,54 @@ import UniformTypeIdentifiers
 @MainActor
 enum PaletteSources {
     /// The commands at hand right away: StableBar's own, apps, windows, docked apps, toggles, sound and popups, then
-    /// the installed apps that aren't running, from `installed`.
+    /// the installed apps that aren't running, from `installed`. Pass `refreshLiveState: false` on frame 0 when the
+    /// caller refreshes toggles, microphone mute and mixer permission off the main thread immediately after.
     static func immediate(_ sources: Set<CommandPaletteConfiguration.Source>, store: BarStore?,
-                          target: NSRunningApplication?, installed: [InstalledApp] = InstalledApps.shared.apps) -> [PaletteEntry] {
+                          target: NSRunningApplication?, installed: [InstalledApp] = InstalledApps.shared.apps,
+                          refreshLiveState: Bool = true, microphoneMuted: Bool? = nil) -> [PaletteEntry] {
         var entries: [PaletteEntry] = []
         if sources.contains(.stableBar), let store { entries += stableBar(store) }
         // One row per app: a docked app is listed as docked only, and an app with one window by its app row.
-        let docked: Set<String> = sources.contains(.dockedApps) ? Set(DockedApps.shared.bundleIDs) : []
-        let dockedPIDs: Set<pid_t> = sources.contains(.dockedApps)
-            ? Set(DockedApps.shared.machines.values.compactMap { DockedApps.running($0.settings)?.processIdentifier }) : []
+        let wantsDocked = sources.contains(.dockedApps)
+        let docked: Set<String> = wantsDocked ? Set(DockedApps.shared.bundleIDs) : []
+        let dockedRunning: [String: NSRunningApplication] = wantsDocked
+            ? Dictionary(uniqueKeysWithValues: DockedApps.shared.machines.compactMap { id, machine in
+                DockedApps.running(machine.settings).map { (id, $0) }
+            }) : [:]
+        let dockedPIDs = Set(dockedRunning.values.map(\.processIdentifier))
         let windows = sources.contains(.windows) ? store?.workspaceStore.workspaces.flatMap { workspace in
             workspace.windows.map { (window: $0, workspace: workspace) }
         } ?? [] : []
         let running = sources.contains(.apps) ? runningApps().filter { !dockedPIDs.contains($0.processIdentifier) } : []
         let sole = soleWindows(windows.map { (id: $0.window.id, app: $0.window.app.bundleID) },
                                running: Set(running.compactMap(\.bundleIdentifier)))
-        if sources.contains(.dockedApps) { entries += dockedApps() }
+        var soleByBundle: [String: (window: WorkspaceWindow, workspace: Workspace)] = [:]
+        if !sole.isEmpty {
+            soleByBundle.reserveCapacity(sole.count)
+            for item in windows {
+                let bundleID = item.window.app.bundleID
+                if sole[bundleID] == item.window.id, soleByBundle[bundleID] == nil {
+                    soleByBundle[bundleID] = item
+                }
+            }
+        }
+        if wantsDocked { entries += dockedApps(runningByID: dockedRunning) }
         if let store {
             entries += self.windows(windows.filter { !docked.contains($0.window.app.bundleID) && sole[$0.window.app.bundleID] == nil },
                                     store: store)
         }
         entries += apps(running, workspaces: store?.workspaceStore) { app in
-            app.bundleIdentifier.flatMap { bundleID in
-                sole[bundleID].flatMap { id in windows.first { $0.window.id == id && $0.window.app.bundleID == bundleID } }
-            }
+            app.bundleIdentifier.flatMap { soleByBundle[$0] }
         }
-        if sources.contains(.audio) { entries += audio(target) }
-        if sources.contains(.toggles) { entries += toggles() }
+        if sources.contains(.audio) {
+            entries += audio(target, microphoneMuted: microphoneMuted, refreshPermission: refreshLiveState)
+        }
+        if sources.contains(.toggles) {
+            entries += toggles(readStates: refreshLiveState, skipping: sources.contains(.audio) ? [.microphone] : [])
+        }
         if sources.contains(.popups), let store { entries += popups(store) }
         if sources.contains(.apps) {
-            let dockedSettings = sources.contains(.dockedApps) ? DockedApps.shared.machines.values.map(\.settings) : []
+            let dockedSettings = wantsDocked ? DockedApps.shared.machines.values.map(\.settings) : []
             entries += installedApps(notRunning(installed,
                                                 running: running.map { (bundleID: $0.bundleIdentifier, url: $0.bundleURL) },
                                                 docked: docked.union(dockedSettings.filter { !$0.isPath }.map(\.app)),
@@ -50,7 +68,7 @@ enum PaletteSources {
         let bundleIDs = docked.union(running.compactMap(\.bundleID))
         let urls = Set((running.compactMap(\.url) + dockedURLs).map(\.standardizedFileURL.path))
         return installed.filter { app in
-            !(app.bundleID.map(bundleIDs.contains) ?? false) && !urls.contains(app.url.standardizedFileURL.path)
+            !(app.bundleID.map(bundleIDs.contains) ?? false) && !urls.contains(app.standardizedPath)
         }
     }
 
@@ -264,14 +282,15 @@ enum PaletteSources {
     }
 
     /// The choice for the docked app `id` now, and its app if it's running.
-    private static func dockedAppState(_ id: String, settings: DockedAppSettings?) -> (choice: DockedAppChoice, running: NSRunningApplication?) {
+    private static func dockedAppState(_ id: String, settings: DockedAppSettings?,
+                                       preloadedRunning: NSRunningApplication?? = nil) -> (choice: DockedAppChoice, running: NSRunningApplication?) {
         let docked = DockedApps.shared
-        let running = settings.flatMap(DockedApps.running)
+        let running = preloadedRunning ?? settings.flatMap(DockedApps.running)
         let isOut = running != nil && docked.isRevealed(id) && !docked.isRevealing(id)
         return (dockedAppChoice(isOut: isOut, isActive: running?.isActive == true), running)
     }
 
-    private static func dockedApps() -> [PaletteEntry] {
+    private static func dockedApps(runningByID: [String: NSRunningApplication]) -> [PaletteEntry] {
         let docked = DockedApps.shared
         return docked.listDockedApps().sorted { $0.name < $1.name }.map { app in
             let settings = docked.machines[app.id]?.settings
@@ -284,7 +303,7 @@ enum PaletteSources {
             } else {
                 nil
             }
-            let (choice, running) = dockedAppState(app.id, settings: settings)
+            let (choice, running) = dockedAppState(app.id, settings: settings, preloadedRunning: .some(runningByID[app.id]))
             let (subtitle, keyword, verb) = switch choice {
             case .tuck: ("Tuck docked app", "tuck", "Tuck")
             case .bringForward: ("Switch to docked app", "switch", "Switch")
@@ -354,22 +373,28 @@ enum PaletteSources {
         NSWorkspace.shared.openApplication(at: url, configuration: configuration)
     }
 
-    private static func audio(_ target: NSRunningApplication?) -> [PaletteEntry] {
+    private static func audio(_ target: NSRunningApplication?, microphoneMuted preloadedMicMuted: Bool? = nil,
+                              refreshPermission: Bool = true) -> [PaletteEntry] {
         var entries: [PaletteEntry] = []
-        let microphoneMuted = (try? AudioMonitor(input: true).read().fields?["muted"]) == "true"
-        entries.append(PaletteEntry(command: PaletteCommand(id: "audio:mic", title: microphoneMuted ? "Unmute Microphone" : "Mute Microphone",
-                                                            kind: .audio, symbol: microphoneMuted ? "mic" : "mic.slash", keywords: ["input"])) {
+        let microphoneMuted = preloadedMicMuted ?? (AudioMonitor.isMuted(input: true) == true)
+        entries.append(PaletteEntry(command: PaletteCommand(id: "audio:mic", title: "Mute Microphone", kind: .audio, symbol: "mic.slash",
+                                                            keywords: ["input", "unmute", QuickTile.microphone.title, QuickTile.microphone.help,
+                                                                       "toggle \(QuickTile.microphone.title)"], isOn: microphoneMuted),
+                                    flip: { muted in PaletteEntry.attempt { try AudioMonitor.setMuted(muted, input: true) } }) {
             try? AudioMonitor.setMuted(!microphoneMuted, input: true)
         })
         guard AudioMixer.isAvailable else { return entries }
         let mixer = AudioMixer.shared
+        if refreshPermission { mixer.refreshPermission() }
         if let app = target?.bundleIdentifier, let name = target?.localizedName {
             let setting = mixer.state.setting(app)
-            let muted = mixer.state.isMuted(app)
-            entries.append(PaletteEntry(command: PaletteCommand(id: "audio:mute", title: "\(muted ? "Unmute" : "Mute") \(name)", kind: .audio,
-                                                                symbol: muted ? "speaker.wave.2" : "speaker.slash", keywords: ["sound", "silence"])) {
+            let mute = appMutePresentation(permission: mixer.state.permission, savedMuted: mixer.state.isMuted(app))
+            entries.append(PaletteEntry(command: PaletteCommand(id: "audio:mute", title: "Mute \(name)", kind: .audio, subtitle: mute.subtitle,
+                                                                symbol: "speaker.slash", keywords: ["sound", "silence", "unmute"],
+                                                                appIcon: app, isOn: mute.isOn),
+                                        flip: { muted in flipAppMute(muted, of: app, mixer: mixer) }) {
                 mixer.start()
-                mixer.setMuted(!muted, of: app)
+                mixer.setMuted(!mute.isOn, of: app)
             })
             if setting.boost != 1 {
                 entries.append(PaletteEntry(command: PaletteCommand(id: "audio:boost", title: "Reset \(name)’s Boost", kind: .audio,
@@ -379,8 +404,13 @@ enum PaletteSources {
             }
         }
         let ducking = mixer.ducking.override == .duck
-        entries.append(PaletteEntry(command: PaletteCommand(id: "audio:duck", title: ducking ? "Stop Ducking" : "Duck Other Sounds", kind: .audio,
-                                                            symbol: "waveform.badge.minus", keywords: ["music", "quiet", "lower"])) {
+        entries.append(PaletteEntry(command: PaletteCommand(id: "audio:duck", title: "Duck Other Sounds", kind: .audio,
+                                                            symbol: "waveform.badge.minus", keywords: ["music", "quiet", "lower", "stop ducking"],
+                                                            isOn: ducking),
+                                    flip: { duck in
+                                        mixer.setDuckingOverride(duck ? .duck : nil)
+                                        return nil
+                                    }) {
             mixer.setDuckingOverride(ducking ? nil : .duck)
             FeedbackToast.shared.show(ducking ? "Ducking stopped" : "Ducking other sounds", symbol: "waveform.badge.minus", tone: .neutral)
         })
@@ -408,14 +438,41 @@ enum PaletteSources {
         return entries
     }
 
-    private static func toggles() -> [PaletteEntry] {
-        let toggles = QuickToggles.shared
-        toggles.readStates()
+    /// Distinguishes a saved mute preference from an applied one: without System Audio Recording, no tap runs.
+    nonisolated static func appMutePresentation(permission: MixerState.Permission, savedMuted: Bool) -> (isOn: Bool, subtitle: String?) {
+        guard permission == .allowed else { return (false, savedMuted ? "Needs System Audio Recording" : nil) }
+        return (savedMuted, nil)
+    }
+
+    static func flipAppMute(_ muted: Bool, of app: String, mixer: AudioMixer) -> Task<String?, Never>? {
+        mixer.start()
+        mixer.setMuted(muted, of: app)
+        return appMuteResult(permission: mixer.state.permission) { await mixer.awaitPermission() }
+    }
+
+    static func appMuteResult(permission: MixerState.Permission,
+                              awaitPermission: @escaping @MainActor () async -> Bool) -> Task<String?, Never>? {
+        switch permission {
+        case .allowed: return nil
+        case .denied: return Task { "Allow StableBar under System Audio Recording." }
+        case .asking, .unknown:
+            return Task { await awaitPermission() ? nil : "Allow StableBar under System Audio Recording." }
+        }
+    }
+
+    static func toggles(_ toggles: QuickToggles = .shared, readStates: Bool = true, skipping: Set<QuickTile> = []) -> [PaletteEntry] {
+        if readStates { toggles.readStates(includeMicrophone: !skipping.contains(.microphone)) }
         var entries: [PaletteEntry] = []
-        for tile in QuickTile.allCases {
+        for tile in QuickTile.allCases where !skipping.contains(tile) {
             if let on = toggles.states[tile] {
-                entries.append(PaletteEntry(command: PaletteCommand(id: "toggle:\(tile.rawValue)", title: "Toggle \(tile.title)", kind: .toggle,
-                                                                    subtitle: on ? "On" : "Off", keywords: [tile.help])) {
+                entries.append(PaletteEntry(command: PaletteCommand(id: "toggle:\(tile.rawValue)", title: tile.title, kind: .toggle, symbol: tile.symbol,
+                                                                    keywords: [tile.help, "toggle \(tile.title)"], isOn: on),
+                                            flip: { on in
+                                                guard !toggles.running.contains(tile) else {
+                                                    return Task { "\(tile.title) is already changing." }
+                                                }
+                                                return toggles.toggle(tile, from: !on)
+                                            }) {
                     warnIfFails(tile, toggles.toggle(tile, from: on))
                 })
             }
@@ -430,15 +487,30 @@ enum PaletteSources {
         }
         let keepAwake = toggles.keepAwake
         let awake = keepAwake.state.mode != .off
-        entries.append(PaletteEntry(command: PaletteCommand(id: "toggle:keepAwake", title: awake ? "Stop Keeping Awake" : "Keep Awake",
-                                                            kind: .toggle, symbol: "cup.and.saucer", keywords: ["caffeinate", "sleep"])) {
+        entries.append(PaletteEntry(command: PaletteCommand(id: "toggle:keepAwake", title: "Keep Awake", kind: .toggle, symbol: "cup.and.saucer",
+                                                            keywords: ["caffeinate", "sleep", "stop keeping awake"], isOn: awake),
+                                    flip: { on in flipKeepAwake(on, keepAwake: keepAwake) }) {
             if awake { keepAwake.turnOff() } else { keepAwake.turnOn(.turnedOff) }
         })
         return entries
     }
 
-    /// Shows why a quick toggle failed once its work is done, as the palette is gone by then and the Quick toggles panel
-    /// shows its errors only while it's open.
+    static func flipKeepAwake(_ on: Bool, keepAwake: KeepAwake) -> Task<String?, Never>? {
+        flipKeepAwake(on, turnOn: { keepAwake.turnOn(.turnedOff) }, turnOff: { keepAwake.turnOff() }, mode: { keepAwake.state.mode })
+    }
+
+    static func flipKeepAwake(_ on: Bool, turnOn: () -> Void, turnOff: () -> Void, mode: () -> KeepAwakeState.Mode) -> Task<String?, Never>? {
+        if on {
+            turnOn()
+            guard mode() != .off else { return Task { "macOS didn’t keep the Mac awake." } }
+        } else {
+            turnOff()
+        }
+        return nil
+    }
+
+    /// Shows why a quick toggle failed once its work is done, as the palette may be gone by then and the Quick toggles
+    /// panel shows its errors only while it's open.
     private static func warnIfFails(_ tile: QuickTile, _ work: Task<String?, Never>?) {
         guard let work else { return }
         Task {

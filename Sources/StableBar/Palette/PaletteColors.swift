@@ -8,7 +8,11 @@ enum PaletteColors {
     }
 
     static func answer(_ query: String) -> PaletteAnswer? {
-        let (source, target) = PaletteConversion.split(query)
+        answer(query, conversion: PaletteConversion.split(query))
+    }
+
+    static func answer(_ query: String, conversion: (source: String, target: String?)) -> PaletteAnswer? {
+        let (source, target) = conversion
         let notation: Notation?
         if let target {
             guard let asked = Notation(rawValue: target.lowercased()) else { return nil }
@@ -24,6 +28,8 @@ enum PaletteColors {
 
     /// The color `text` names, or nil.
     static func parse(_ text: String) -> PaletteAnswer.Swatch? {
+        guard let first = text.utf8.first(where: { $0 != 0x20 && $0 != 0x09 && $0 != 0x0A && $0 != 0x0D }),
+              first == 0x23 || first == 0x72 || first == 0x52 || first == 0x68 || first == 0x48 else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespaces).lowercased()
         if trimmed.hasPrefix("#") { return hex(String(trimmed.dropFirst())) }
         guard let open = trimmed.firstIndex(of: "("), trimmed.hasSuffix(")") else { return nil }

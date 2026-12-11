@@ -29,6 +29,7 @@ struct QuickTogglesDetails: View {
         self.style = style
         self.context = context
         self.appearance = appearance
+        QuickToggles.shared.prepareForPopup()
         // A join left asking for a password opens with the networks shown.
         _expanded = State(initialValue: QuickToggles.shared.opensExpanded ?? (QuickToggles.shared.join.mode == .idle ? nil : .wifi))
         _expandedDisplay = State(initialValue: QuickToggles.shared.displays.opensExpanded)

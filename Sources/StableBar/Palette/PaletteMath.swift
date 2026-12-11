@@ -13,6 +13,8 @@ enum PaletteMath {
     }
 
     static func answer(_ query: String, ans: Double?) -> PaletteAnswer? {
+        // A lone word of ASCII letters parses as one identifier and can never operate on a value.
+        if query.utf8.allSatisfy({ ($0 >= 0x41 && $0 <= 0x5A) || ($0 >= 0x61 && $0 <= 0x7A) }) { return nil }
         guard let tokens = tokenize(query) else { return nil }
         var parser = Parser(tokens: tokens, ans: ans)
         guard let value = parser.parse(), value.isFinite else { return nil }

@@ -239,7 +239,7 @@ private let sample = [
     var palette = CommandPaletteStateMachine(recents: ["export"])
     _ = palette.handle(.open(.everything))
     _ = palette.handle(.commandsLoaded(sample, finished: true))
-    #expect(palette.handle(.choose("print")).isEmpty)
+    #expect(palette.handle(.choose("print")) == [.edge])
     #expect(palette.mode == .open)
     #expect(palette.handle(.choose("missing")).isEmpty)
     #expect(palette.handle(.choose("dark")) == [.hide])

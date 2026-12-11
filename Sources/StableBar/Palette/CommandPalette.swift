@@ -2,10 +2,24 @@ import AppKit
 import Carbon
 import SwiftUI
 
-/// What a palette source offers: a command and what running it does.
+/// What a palette source offers: a command, what flipping its switch does when it has one, and what running it does.
 struct PaletteEntry {
     let command: PaletteCommand
+    /// Sets the command's switch to `Bool` while the palette stays open, returning why it failed, if it did.
+    var flip: (@MainActor (Bool) -> Task<String?, Never>?)? = nil
     let run: @MainActor () -> Void
+
+    /// Runs a throwing change on a background thread and returns why it failed, if it did.
+    @MainActor static func attempt(_ work: @escaping @Sendable () throws -> Void) -> Task<String?, Never> {
+        Task {
+            do {
+                try await BlockingWork.run(work)
+                return nil
+            } catch {
+                return errorMessage(error)
+            }
+        }
+    }
 }
 
 /// Runs the command palette for all of StableBar: it opens the panel from its shortcut, the command line, the StableBar
@@ -27,13 +41,17 @@ final class CommandPalette {
     @ObservationIgnored weak var store: BarStore?
     @ObservationIgnored private(set) var configuration = CommandPaletteConfiguration()
     @ObservationIgnored private var actions: [String: @MainActor () -> Void] = [:]
+    @ObservationIgnored private var flips: [String: @MainActor (Bool) -> Task<String?, Never>?] = [:]
     @ObservationIgnored private var sources: [String: @MainActor () -> [PaletteEntry]] = [:]
     @ObservationIgnored private var panel: CommandPalettePanel?
     @ObservationIgnored private var pendingSnapshot: PaletteDepartingSnapshot?
     @ObservationIgnored private var loading: Task<Void, Never>?
     /// The entries last listed, so the clipboard history's commands can change without reading the rest again.
     @ObservationIgnored private var published: [PaletteEntry] = []
+    /// Last microphone mute state observed, so frame 0 skips synchronous CoreAudio IPC without flashing stale state.
+    @ObservationIgnored private var lastMicrophoneMuted: Bool?
     @ObservationIgnored private var launchDelay: Task<Void, Never>?
+    @ObservationIgnored private var announcement: Task<Void, Never>?
     @ObservationIgnored private var keys: Any?
     @ObservationIgnored private let hotKey = PaletteHotKeyRegistration(id: 1)
     @ObservationIgnored private let clipboardHotKey = PaletteHotKeyRegistration(id: 2)
@@ -51,7 +69,18 @@ final class CommandPalette {
     init(defaults: UserDefaults = .standard, clock: SpringClock = .shared) {
         self.defaults = defaults
         motion = PaletteMotion(clock: clock)
-        machine = CommandPaletteStateMachine(recents: defaults.stringArray(forKey: Self.recentsKey) ?? [], enabled: false)
+        machine = CommandPaletteStateMachine(recents: defaults.stringArray(forKey: Self.recentsKey) ?? [], enabled: false,
+                                             clocks: Self.clockPlaces().count)
+    }
+
+    /// The world clock's places now, as the idle header shows them.
+    static func clockPlaces(at date: Date = .now) -> [PaletteWorldClock.Place] {
+        PaletteWorldClock.places(here: .autoupdatingCurrent, at: date)
+    }
+
+    /// Current auto-fitted card height for offscreen scenes and panel hit-testing.
+    var cardHeight: CGFloat {
+        PaletteCardLayout.cardHeight(for: machine, isLoading: machine.isLoading)
     }
 
     var isOpen: Bool { machine.mode == .open }
@@ -72,9 +101,7 @@ final class CommandPalette {
 
     func configure(_ configuration: CommandPaletteConfiguration) {
         self.configuration = configuration
-        // Turning the palette off clears its list before the hide runs, so keep what it showed for the fade-out.
-        if isOpen && !configuration.enabled { pendingSnapshot = snapshot(chosenID: nil) }
-        perform(machine.handle(.configure(limit: configuration.limit, enabled: configuration.enabled)))
+        send(.configure(limit: configuration.limit, enabled: configuration.enabled))
         followTheme()
         ClipboardHistory.shared.configure(configuration.enabled ? configuration.clipboard : ClipboardHistoryConfiguration())
         registerShortcuts()
@@ -180,46 +207,32 @@ final class CommandPalette {
     }
 
     /// Lists `commands` searched for `query` without opening the panel or running anything, for a scene drawn offscreen.
-    func showSample(_ commands: [PaletteCommand], query: String, look: PaletteLook = PaletteLook()) {
+    func showSample(_ commands: [PaletteCommand], query: String, look: PaletteLook = PaletteLook(), clocks: Int = 0) {
         self.look = look
-        machine = CommandPaletteStateMachine()
+        machine = CommandPaletteStateMachine(clocks: clocks)
         _ = machine.handle(.open(.everything))
         _ = machine.handle(.commandsLoaded(commands, finished: true))
         _ = machine.handle(.queryChanged(query))
         motion.settleOpen()
-        motion.selection.move(to: machine.selection, rowCount: machine.results.count, userDriven: false)
+        syncSelection(userDriven: false)
     }
 
     func open(_ scope: CommandPaletteStateMachine.Scope = .everything) {
-        let wasOpen = isOpen
-        let previousScope = machine.scope
-        perform(machine.handle(.open(scope)))
-        if wasOpen && isOpen && machine.scope != previousScope {
-            motion.flipScope(toClipboard: machine.scope == .clipboard)
-        }
+        send(.open(scope))
     }
 
     func close() {
-        if isOpen { pendingSnapshot = snapshot(chosenID: nil) }
-        perform(machine.handle(.close))
+        send(.close)
     }
 
     func toggle(_ scope: CommandPaletteStateMachine.Scope = .everything) {
-        let wasOpen = isOpen
-        let previousScope = machine.scope
-        if wasOpen && scope == previousScope {
-            pendingSnapshot = snapshot(chosenID: nil)
-        }
-        perform(machine.handle(.toggle(scope)))
-        if wasOpen && isOpen && machine.scope != previousScope {
-            motion.flipScope(toClipboard: machine.scope == .clipboard)
-        }
+        send(.toggle(scope))
     }
 
     func setQuery(_ query: String) {
         guard isOpen, query != machine.query else { return }
-        perform(machine.handle(.queryChanged(query)))
-        motion.selection.move(to: machine.selection, rowCount: machine.results.count, userDriven: false)
+        send(.queryChanged(query))
+        syncSelection(userDriven: false)
     }
 
     func move(_ rows: Int) {
@@ -231,10 +244,10 @@ final class CommandPalette {
             return
         }
         let previous = machine.selection
-        perform(machine.handle(.move(rows)))
+        send(.move(rows))
         let wrapped = (rows > 0 && previous == count - 1 && machine.selection == 0)
             || (rows < 0 && previous == 0 && machine.selection == count - 1)
-        motion.selection.move(to: machine.selection, rowCount: count, userDriven: true, wrapped: wrapped)
+        syncSelection(userDriven: true, wrapped: wrapped)
     }
 
     /// The rows Page Up and Page Down move: those that fit in the list, less one kept in view.
@@ -246,21 +259,27 @@ final class CommandPalette {
     func page(_ rows: Int) {
         guard isOpen, !machine.results.isEmpty else { return }
         let previous = machine.selection
-        perform(machine.handle(.page(rows)))
+        send(.page(rows))
         guard machine.selection != previous else {
             motion.selection.bumpBoundary(down: rows > 0)
             return
         }
-        motion.selection.move(to: machine.selection, rowCount: machine.results.count, userDriven: true)
+        syncSelection(userDriven: true)
     }
 
     /// Moves the selection sled directly to `index` as the pointer presses or scrubs across rows.
     func selectFromPointer(_ index: Int) {
         guard isOpen, machine.results.indices.contains(index) else { return }
         let previous = machine.selection
-        perform(machine.handle(.select(index)))
+        send(.select(index))
         guard machine.selection != previous else { return }
-        motion.selection.move(to: machine.selection, rowCount: machine.results.count, userDriven: true)
+        syncSelection(userDriven: true)
+    }
+
+    func cycleChip(_ steps: Int) {
+        guard isOpen, machine.canCycleChips else { return }
+        send(.cycleChip(steps))
+        motion.click()
     }
 
     func submit() { submit(pasting: false) }
@@ -272,9 +291,7 @@ final class CommandPalette {
             motion.refuse()
             return
         }
-        pendingSnapshot = snapshot(chosenID: selected.id)
-        motion.selection.triggerCommit()
-        perform(machine.handle(pasting ? .submitPasting : .submit))
+        send(pasting ? .submitPasting : .submit)
     }
 
     func choose(_ id: String) {
@@ -283,14 +300,82 @@ final class CommandPalette {
             motion.refuse()
             return
         }
-        pendingSnapshot = snapshot(chosenID: id)
-        motion.selection.triggerCommit()
-        perform(machine.handle(.choose(id)))
+        send(.choose(id))
     }
 
-    private func snapshot(chosenID: String?) -> PaletteDepartingSnapshot {
+    func flip(_ id: String) {
+        guard isOpen else { return }
+        send(.flip(id))
+    }
+
+    /// Copies the answer's notation at `index`.
+    func copyAnswer(_ index: Int) {
+        guard isOpen else { return }
+        send(.copyAnswer(index))
+    }
+
+    /// Copies the idle world clock's time at `index`.
+    func copyClock(_ index: Int) {
+        guard isOpen else { return }
+        send(.copyClock(index))
+    }
+
+    private func send(_ event: CommandPaletteStateMachine.Event) {
+        let wasOpen = isOpen
+        let previousScope = machine.scope
+        let needsBefore = NSWorkspace.shared.isVoiceOverEnabled || Self.mayHide(event)
+        let before = needsBefore ? machine : nil
+        let effects = machine.handle(event)
+        var chosen: String?
+        if case let .closing(command) = machine.mode { chosen = command.id }
+        if effects.contains(where: { if case .copy = $0 { true } else { false } }) { chosen = PaletteAnswer.commandID }
+        if effects.contains(.hide), let before {
+            pendingSnapshot = Self.snapshot(of: before, chosenID: chosen)
+            if chosen != nil { motion.selection.triggerCommit() }
+        }
+        if wasOpen, isOpen, previousScope != machine.scope {
+            motion.flipScope(toClipboard: machine.scope == .clipboard)
+        }
+        if let panel {
+            panel.cardHeight = cardHeight
+        }
+        if let before { announce(event, before: before) }
+        perform(effects)
+    }
+
+    private static func mayHide(_ event: CommandPaletteStateMachine.Event) -> Bool {
+        switch event {
+        case .close, .toggle, .submit, .submitPasting, .choose, .copyAnswer, .copyClock, .configure: true
+        default: false
+        }
+    }
+
+    private func syncSelection(userDriven: Bool, wrapped: Bool = false) {
+        let layout = PaletteCardLayout.listLayout(for: machine)
+        let listIndex = machine.selection.flatMap { $0 >= machine.listStartIndex ? $0 - machine.listStartIndex : nil }
+        motion.selection.move(to: listIndex, frames: layout.frames, userDriven: userDriven, wrapped: wrapped)
+    }
+
+    private static func snapshot(of machine: CommandPaletteStateMachine, chosenID: String?) -> PaletteDepartingSnapshot {
         PaletteDepartingSnapshot(scope: machine.scope, query: machine.query, results: machine.results,
-                                 selection: machine.selection, chosenID: chosenID)
+                                 selection: machine.selection, chosenID: chosenID, machine: machine)
+    }
+
+    private func announce(_ event: CommandPaletteStateMachine.Event, before: CommandPaletteStateMachine) {
+        guard NSWorkspace.shared.isVoiceOverEnabled, machine != before else { return }
+        switch event {
+        case .open, .queryChanged, .commandsLoaded:
+            announcement?.cancel()
+            announcement = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled, let self, isOpen else { return }
+                AccessibilityNotification.Announcement(PaletteAnnouncement.summary(machine)).post()
+            }
+        default:
+            if let message = PaletteAnnouncement.change(from: before, to: machine) {
+                AccessibilityNotification.Announcement(message).post()
+            }
+        }
     }
 
     private func perform(_ effects: [CommandPaletteStateMachine.Effect]) {
@@ -301,17 +386,49 @@ final class CommandPalette {
             case .loadCommands: load()
             case let .copy(answer): ClipboardHistory.shared.put(answer.value, pasting: false)
             case let .paste(answer): ClipboardHistory.shared.put(answer.value, pasting: true)
+            case let .copyClock(index):
+                let now = Date.now
+                let places = Self.clockPlaces(at: now)
+                guard places.indices.contains(index) else { continue }
+                ClipboardHistory.shared.put(PaletteWorldClock.time(places[index], at: now), pasting: false)
             case let .run(command):
                 defaults.set(machine.recents, forKey: Self.recentsKey)
                 guard let action = actions[command.id] else { continue }
                 actions = [:]
+                flips = [:]
                 action()
+            case let .flip(id, on, generation):
+                defaults.set(machine.recents, forKey: Self.recentsKey)
+                let title = machine.commands.first { $0.id == id }?.title ?? "Switch"
+                motion.click()
+                guard let work = flips[id]?(on) else {
+                    if id == "audio:mic" { lastMicrophoneMuted = on }
+                    send(.flipSucceeded(id, generation: generation))
+                    continue
+                }
+                Task { [weak self] in
+                    let failure = await work.value
+                    guard let self else { return }
+                    guard let failure else {
+                        if id == "audio:mic" { lastMicrophoneMuted = on }
+                        send(.flipSucceeded(id, generation: generation))
+                        return
+                    }
+                    // Once the palette is gone, its row can't say why, so a toast does. A newer flip supersedes this one.
+                    if isOpen, machine.flipGeneration[id] == generation {
+                        send(.flipFailed(id, failure, generation: generation))
+                    } else if !isOpen || machine.flipGeneration[id] == nil {
+                        FeedbackToast.shared.show(title, detail: failure, symbol: "exclamationmark.triangle.fill", tone: .warning)
+                    }
+                }
+            case .edge:
+                motion.refuse()
             case .startLaunchDelay:
                 // Some apps, such as VS Code, ignore a menu item pressed before their window has the keyboard back.
                 launchDelay = Task { [weak self] in
                     try? await Task.sleep(for: .milliseconds(60))
                     guard !Task.isCancelled, let self else { return }
-                    perform(machine.handle(.launchDelayEnded))
+                    send(.launchDelayEnded)
                 }
             }
         }
@@ -328,9 +445,11 @@ final class CommandPalette {
         let panel = panel ?? CommandPalettePanel(rootView: CommandPaletteView(palette: self))
         self.panel = panel
         panel.motion = motion
+        panel.cardHeight = cardHeight
         panel.onResignKey = { [weak self] in self?.close() }
         panel.onClickOutside = { [weak self] in self?.close() }
         panel.onResetPosition = { [weak self] in self?.resetPosition() }
+        _ = machine.handle(.clocksChanged(Self.clockPlaces().count))
 
         motion.onPositionUpdate = { [weak panel] cardOrigin in
             guard let panel else { return }
@@ -383,10 +502,20 @@ final class CommandPalette {
     private func hide() {
         loading?.cancel()
         loading = nil
+        announcement?.cancel()
+        announcement = nil
         if let keys { NSEvent.removeMonitor(keys) }
         keys = nil
         panel?.onResignKey = nil
         panel?.onClickOutside = nil
+        published = []
+        flips = [:]
+        target = nil
+        if case let .closing(command) = machine.mode, let action = actions[command.id] {
+            actions = [command.id: action]
+        } else {
+            actions = [:]
+        }
         let snapshot = pendingSnapshot
         pendingSnapshot = nil
         guard let panel, panel.isVisible else {
@@ -398,16 +527,36 @@ final class CommandPalette {
     }
 
     private func panelHidden() {
-        perform(machine.handle(.hidden))
+        if case .closing = machine.mode {
+            // Keep the closing command's action until launchDelayEnded fires.
+        } else {
+            actions = [:]
+        }
+        send(.hidden)
     }
 
     /// Arrows, Page Up and Down, Home and End, Return and Escape go to the list, except while an input method holds
-    /// uncommitted marked text. ⌘↑ and ⌘↓ go to the first and last result.
+    /// uncommitted marked text. ⌘↑ and ⌘↓ go to the first and last result; Tab / ⇧Tab and ⌥← / ⌥→ cycle notation
+    /// chips while a multi-notation answer is selected.
     private func handleKey(_ event: NSEvent) -> Bool {
         guard isOpen, event.window === panel else { return false }
         if (panel?.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
         let control = event.modifierFlags.contains(.control), command = event.modifierFlags.contains(.command)
+        let option = event.modifierFlags.contains(.option), shift = event.modifierFlags.contains(.shift)
+        if control, !command, !option, let letter = event.charactersIgnoringModifiers?.lowercased() {
+            if letter == "n" { motion.keyPulse(.nav); move(1); return true }
+            if letter == "p" { motion.keyPulse(.nav); move(-1); return true }
+        }
         switch event.keyCode {
+        case 48 where !command && !control && !option && machine.canCycleChips:
+            motion.keyPulse(.nav)
+            cycleChip(shift ? -1 : 1)
+        case 123 where option && !command && !control && machine.canCycleChips:
+            motion.keyPulse(.nav)
+            cycleChip(-1)
+        case 124 where option && !command && !control && machine.canCycleChips:
+            motion.keyPulse(.nav)
+            cycleChip(1)
         case 125 where command, 119:
             motion.keyPulse(.nav)
             page(.max)
@@ -435,12 +584,6 @@ final class CommandPalette {
         case 53:
             motion.keyPulse(.escape)
             close()
-        case 45 where control:
-            motion.keyPulse(.nav)
-            move(1)
-        case 35 where control:
-            motion.keyPulse(.nav)
-            move(-1)
         default: return false
         }
         return true
@@ -454,31 +597,54 @@ final class CommandPalette {
             return
         }
         let wanted = Set(configuration.sources), target = target, store = store
-        var entries = immediateEntries(wanted)
+        var entries = immediateEntries(wanted, refreshLiveState: false)
+        let wantsSlowSources = (wanted.contains(.menus) && target != nil) || (wanted.contains(.menuBarItems) && store != nil)
+        let wantsAsyncRefresh = wanted.contains(.apps) || wanted.contains(.toggles) || wanted.contains(.audio)
+        guard wantsSlowSources || wantsAsyncRefresh else {
+            publish(entries, finished: true)
+            return
+        }
         publish(entries, finished: false)
         loading = Task { [weak self] in
-            if wanted.contains(.apps), await InstalledApps.shared.refresh() {
-                guard !Task.isCancelled, let self else { return }
-                entries = immediateEntries(wanted)
-                let done = !wanted.contains(.menus) && !wanted.contains(.menuBarItems)
-                publish(entries, finished: done)
-                if done { return }
+            async let appsChanged: Bool = wanted.contains(.apps) ? InstalledApps.shared.refresh() : false
+            async let togglesChanged: Bool = wanted.contains(.toggles)
+                ? QuickToggles.shared.refreshStatesAsync(includeMicrophone: !wanted.contains(.audio)) : false
+            async let permissionChanged: Bool = wanted.contains(.audio) ? AudioMixer.shared.refreshPermissionAsync() : false
+            async let micMuted: Bool? = wanted.contains(.audio)
+                ? (try? await BlockingWork.run { AudioMonitor.isMuted(input: true) == true }) : nil
+
+            let (didChangeApps, didChangeToggles, didChangePermission, liveMicMuted) =
+                await (appsChanged, togglesChanged, permissionChanged, micMuted)
+            guard !Task.isCancelled, let self else { return }
+            let previousMicMuted = lastMicrophoneMuted ?? QuickToggles.existing?.states[.microphone] ?? false
+            let didChangeMic = liveMicMuted.map { $0 != previousMicMuted } ?? false
+            if let liveMicMuted { lastMicrophoneMuted = liveMicMuted }
+            if didChangeApps || didChangeToggles || didChangePermission || didChangeMic {
+                entries = immediateEntries(wanted, refreshLiveState: false)
+                publish(entries, finished: !wantsSlowSources)
+            } else if !wantsSlowSources {
+                publish(entries, finished: true)
             }
+            guard wantsSlowSources else { return }
             var more: [PaletteEntry] = []
             if wanted.contains(.menus), let target {
                 more += await PaletteSources.menus(of: target)
                 // The app's menus show as soon as they're read, without waiting for every app's menu bar items.
                 guard !Task.isCancelled else { return }
-                self?.publish(entries + more, finished: !wanted.contains(.menuBarItems))
+                publish(entries + more, finished: !(wanted.contains(.menuBarItems) && store != nil))
             }
             if wanted.contains(.menuBarItems), let store { more += await PaletteSources.menuBarItems(store: store) }
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled else { return }
             publish(entries + more, finished: true)
         }
     }
 
-    private func immediateEntries(_ wanted: Set<CommandPaletteConfiguration.Source>) -> [PaletteEntry] {
-        var entries = PaletteSources.immediate(wanted, store: store, target: target)
+    private func immediateEntries(_ wanted: Set<CommandPaletteConfiguration.Source>,
+                                  refreshLiveState: Bool = true) -> [PaletteEntry] {
+        let initialMicMuted = lastMicrophoneMuted ?? QuickToggles.existing?.states[.microphone] ?? false
+        var entries = PaletteSources.immediate(wanted, store: store, target: target,
+                                               refreshLiveState: refreshLiveState,
+                                               microphoneMuted: refreshLiveState ? nil : initialMicMuted)
         if wanted.contains(.reflexes) { entries += sources.values.flatMap { $0() } }
         return entries
     }
@@ -492,10 +658,23 @@ final class CommandPalette {
         // Only everything is kept, which holds no copy: the clipboard scope's rows carry whole copies, which go when cleared.
         published = machine.scope == .everything ? entries : []
         var seen = Set<String>()
-        let unique = entries.filter { seen.insert($0.command.id).inserted }
-        actions = Dictionary(unique.map { ($0.command.id, $0.run) }) { first, _ in first }
-        perform(machine.handle(.commandsLoaded(unique.map(\.command), finished: finished)))
-        motion.selection.move(to: machine.selection, rowCount: machine.results.count, userDriven: false)
+        seen.reserveCapacity(entries.count)
+        var commands: [PaletteCommand] = []
+        commands.reserveCapacity(entries.count)
+        var nextActions: [String: @MainActor () -> Void] = [:]
+        nextActions.reserveCapacity(entries.count)
+        var nextFlips: [String: @MainActor (Bool) -> Task<String?, Never>?] = [:]
+        for entry in entries {
+            let id = entry.command.id
+            guard seen.insert(id).inserted else { continue }
+            commands.append(entry.command)
+            nextActions[id] = entry.run
+            if let flip = entry.flip { nextFlips[id] = flip }
+        }
+        actions = nextActions
+        flips = nextFlips
+        send(.commandsLoaded(commands, finished: finished))
+        syncSelection(userDriven: false)
     }
 }
 
@@ -526,6 +705,7 @@ final class CommandPalettePanel: NSPanel {
     /// The heights of the search row and of the footer, which move the panel.
     static let header: CGFloat = PaletteCardLayout.headerHeight, footer: CGFloat = PaletteCardLayout.footerHeight
     weak var motion: PaletteMotion?
+    var cardHeight: CGFloat = PaletteCardLayout.maxHeight
     var onResignKey: (() -> Void)?
     var onClickOutside: (() -> Void)?
     var onResetPosition: (() -> Void)?
@@ -582,7 +762,7 @@ final class CommandPalettePanel: NSPanel {
         }
     }
 
-    private var visibleCardRect: CGRect { PaletteCardLayout.cardRectInWindow }
+    private var visibleCardRect: CGRect { PaletteCardLayout.cardRectInWindow(height: cardHeight) }
 
     private var dragScreenContext: (visible: CGRect, openEdges: PaletteOpenEdges)? {
         let screens = NSScreen.screens

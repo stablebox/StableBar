@@ -53,13 +53,13 @@ final class QuickToggles {
     private(set) var running: Set<QuickTile> = []
     /// Whether it reads and changes the Mac, which a scene's sample doesn't.
     @ObservationIgnored private var acts = true
+    @ObservationIgnored private var popupDetailsLoaded = false
     /// The tile whose details a scene draws open.
     @ObservationIgnored private(set) var opensExpanded: QuickTile?
 
     init() {
         keepAwake = KeepAwake()
         displays = DisplayControls()
-        read()
     }
 
     /// Quick toggles showing these, which never read or change the Mac, for drawing scenes.
@@ -81,6 +81,13 @@ final class QuickToggles {
         self.scanning = scanning
         opensExpanded = expanded
         acts = false
+        popupDetailsLoaded = true
+    }
+
+    /// Populates toggle states and popup-only network/Night Shift details before the Quick Toggles panel's first frame.
+    func prepareForPopup() {
+        guard acts, !popupDetailsLoaded else { return }
+        read()
     }
 
     /// Reads every toggle now and each second after, until the panel closes and cancels it: macOS posts nothing when
@@ -103,25 +110,69 @@ final class QuickToggles {
         }
     }
 
-    /// Reads each toggle's state now, for the command palette, which lists them while the panel is closed.
-    func readStates() { read() }
+    /// Reads each toggle's state now, for the command palette and Autopilot, skipping popup-only network and Night Shift
+    /// strength reads.
+    func readStates(includeMicrophone: Bool = true) {
+        readToggleStates(includeMicrophone: includeMicrophone)
+    }
+
+    /// Reads toggle states with preferences, Bluetooth and CoreAudio off the main thread, then merges CoreBrightness
+    /// on the main actor. Returns whether `states` changed.
+    @discardableResult
+    func refreshStatesAsync(includeMicrophone: Bool = true) async -> Bool {
+        guard acts else { return false }
+        let background = try? await BlockingWork.run {
+            Self.readBackgroundToggleStates(includeMicrophone: includeMicrophone)
+        }
+        guard let background else { return false }
+        return applyToggleStates(background.states, bluetoothAccess: background.bluetoothAccess,
+                                 includeMicrophone: includeMicrophone)
+    }
 
     private func read() {
-        var states: [QuickTile: Bool] = [
-            .darkMode: Self.preference("AppleInterfaceStyle", in: kCFPreferencesAnyApplication as String) == "Dark",
-            .dockAutohide: Self.flag("autohide", in: "com.apple.dock") ?? false,
-            .desktopIcons: !(Self.flag("CreateDesktop", in: "com.apple.finder") ?? true),
-            .hiddenFiles: Self.flag("AppleShowAllFiles", in: "com.apple.finder", synchronize: false) ?? false
-        ]
+        readToggleStates(includeMicrophone: true)
+        readPopupDetails()
+    }
+
+    private func readToggleStates(includeMicrophone: Bool = true) {
+        let background = Self.readBackgroundToggleStates(includeMicrophone: includeMicrophone)
+        _ = applyToggleStates(background.states, bluetoothAccess: background.bluetoothAccess,
+                              includeMicrophone: includeMicrophone)
+    }
+
+    private func applyToggleStates(_ backgroundStates: [QuickTile: Bool], bluetoothAccess access: CBManagerAuthorization,
+                                   includeMicrophone: Bool) -> Bool {
+        var states = backgroundStates
+        if !includeMicrophone, let existing = self.states[.microphone] {
+            states[.microphone] = existing
+        }
         states[.nightShift] = PrivateAPI.nightShiftEnabled()
         states[.trueTone] = PrivateAPI.trueTone("available") == true ? PrivateAPI.trueTone("enabled") : nil
-        states[.microphone] = AudioMonitor.isMuted(input: true)
-        let access = CBManager.authorization
         if access != bluetoothAccess { bluetoothAccess = access }
-        // Reading the power through IOBluetooth asks for access, so until it's allowed the bluetooth provider's shows.
-        if bluetoothAccess == .allowedAlways, let power = PrivateAPI.bluetoothPowerState { states[.bluetooth] = power() == 1 }
         for tile in running { states[tile] = self.states[tile] }
-        if states != self.states { self.states = states }
+        guard states != self.states else { return false }
+        self.states = states
+        return true
+    }
+
+    private nonisolated static func readBackgroundToggleStates(includeMicrophone: Bool) -> (states: [QuickTile: Bool], bluetoothAccess: CBManagerAuthorization) {
+        var states: [QuickTile: Bool] = [
+            .darkMode: preference("AppleInterfaceStyle", in: kCFPreferencesAnyApplication as String) == "Dark",
+            .dockAutohide: flag("autohide", in: "com.apple.dock") ?? false,
+            .desktopIcons: !(flag("CreateDesktop", in: "com.apple.finder") ?? true),
+            .hiddenFiles: flag("AppleShowAllFiles", in: "com.apple.finder", synchronize: false) ?? false
+        ]
+        if includeMicrophone {
+            states[.microphone] = AudioMonitor.isMuted(input: true)
+        }
+        let access = CBManager.authorization
+        // Reading the power through IOBluetooth asks for access, so until it's allowed the bluetooth provider's shows.
+        if access == .allowedAlways, let power = PrivateAPI.bluetoothPowerState { states[.bluetooth] = power() == 1 }
+        return (states, access)
+    }
+
+    private func readPopupDetails() {
+        popupDetailsLoaded = true
         let warmth = PrivateAPI.nightShiftStrength()
         if warmth != nightShiftStrength { nightShiftStrength = warmth }
         let ipv4 = NetworkDetails.globalIPv4()
@@ -398,13 +449,13 @@ final class QuickToggles {
     }
 
     /// Another app's preference, read again rather than from the cache: Finder, the Dock and System Settings write them.
-    private static func preference(_ key: String, in domain: String) -> String? {
+    private nonisolated static func preference(_ key: String, in domain: String) -> String? {
         CFPreferencesAppSynchronize(domain as CFString)
         return CFPreferencesCopyAppValue(key as CFString, domain as CFString) as? String
     }
 
     /// Another app's preference as a flag, however it was written, such as `YES` by `defaults write`; nil when unset.
-    private static func flag(_ key: String, in domain: String, synchronize: Bool = true) -> Bool? {
+    private nonisolated static func flag(_ key: String, in domain: String, synchronize: Bool = true) -> Bool? {
         if synchronize { CFPreferencesAppSynchronize(domain as CFString) }
         var valid: DarwinBoolean = false
         let value = CFPreferencesGetAppBooleanValue(key as CFString, domain as CFString, &valid)

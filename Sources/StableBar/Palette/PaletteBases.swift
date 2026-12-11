@@ -32,7 +32,11 @@ enum PaletteBases {
     }
 
     static func answer(_ query: String) -> PaletteAnswer? {
-        let (source, target) = PaletteConversion.split(query)
+        answer(query, conversion: PaletteConversion.split(query))
+    }
+
+    static func answer(_ query: String, conversion: (source: String, target: String?)) -> PaletteAnswer? {
+        let (source, target) = conversion
         if let target {
             guard let base = Base.names[target.lowercased()],
                   let integer = literal(source) ?? decimal(source) else { return nil }
@@ -46,6 +50,8 @@ enum PaletteBases {
 
     /// A 0x, 0b or 0o literal, with an optional sign and underscores between digits, or nil past 64 bits.
     static func literal(_ text: String) -> Integer? {
+        guard let first = text.utf8.first(where: { $0 != 0x20 && $0 != 0x09 }),
+              first == 0x30 || first == 0x2D || first == 0x2B else { return nil }
         var body = Substring(text.trimmingCharacters(in: .whitespaces))
         let negative = body.first == "-"
         if body.first == "-" || body.first == "+" { body = body.dropFirst() }
@@ -76,6 +82,11 @@ enum PaletteBases {
 /// Splits a conversion such as 5 km in mi at its last `in`, `to`, `as`, `->` or `→`.
 enum PaletteConversion {
     static func split(_ query: String) -> (source: String, target: String?) {
+        // A conversion separator always has whitespace, `->`, `=>` or non-ASCII `→`.
+        let maySplit = query.utf8.contains {
+            $0 == 0x20 || ($0 >= 0x09 && $0 <= 0x0D) || $0 == 0x2D || $0 == 0x3D || $0 >= 0x80
+        }
+        guard maySplit else { return (query, nil) }
         let pattern = #/^(?<source>.+)\s*(?:\s(?:in|to|as|into)\s|->|→|=>)\s*(?<target>[^\s].*?)\s*$/#.ignoresCase()
         guard let match = query.firstMatch(of: pattern) else { return (query, nil) }
         return (String(match.source).trimmingCharacters(in: .whitespaces), String(match.target))

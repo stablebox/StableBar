@@ -496,18 +496,21 @@ enum SceneRenderer {
         case .palette:
             let palette = CommandPalette()
             let sample = scene.palette ?? SceneFile.Palette()
+            let clockCount = sample.clocks ? CommandPalette.clockPlaces(at: DocsImages.date).count : 0
             palette.showSample(sample.commands.enumerated().map { index, command in
                 PaletteCommand(id: "scene:\(index)", title: command.title, kind: command.kind, path: command.path, subtitle: command.subtitle,
-                               shortcut: command.shortcut, symbol: command.symbol, isEnabled: command.enabled)
+                               shortcut: command.shortcut, symbol: command.symbol, isEnabled: command.enabled, isOn: command.on)
             }, query: sample.query, look: PaletteLook(store.configuration, on: ScreenKind(Self.display),
-                                                       mode: store.barPresentation.modePresentation(on: ScreenKind(Self.display))))
+                                                       mode: store.barPresentation.modePresentation(on: ScreenKind(Self.display))),
+                               clocks: clockCount)
             // The palette wears the theme's own light or dark, as its panel does on screen; the wallpaper stays the scene's.
             let paletteScheme = palette.look.appearance?.colorScheme ?? (dark ? .dark : .light)
-            try await OffscreenSnapshot.write(CommandPaletteView(palette: palette, focusOnAppear: false, insetsForMotion: false)
+            try await OffscreenSnapshot.write(CommandPaletteView(palette: palette, focusOnAppear: false, insetsForMotion: false,
+                                                                 fixedClockDate: DocsImages.date)
                                                 .environment(\.colorScheme, paletteScheme)
                                                 .padding(24).background { backdrop(wallpaper, dark: dark) },
                                               size: NSSize(width: CGFloat(scene.width ?? CommandPalettePanel.size.width + 48),
-                                                           height: CGFloat(scene.height ?? CommandPalettePanel.size.height + 48)),
+                                                           height: CGFloat(scene.height ?? palette.cardHeight + 48)),
                                               dark: dark, to: url)
         case .dropZone, .shelf, .shelfTab:
             try await drawDropZone(scene, configuration: configuration.dropZone, wallpaper: wallpaper, dark: dark, to: url)

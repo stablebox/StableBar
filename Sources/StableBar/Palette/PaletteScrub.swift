@@ -6,9 +6,10 @@ import CoreGraphics
 struct PaletteScrub: StateMachine {
     enum Event: Equatable {
         /// The pointer pressed or moved to `point`, in the list's content space; `visible` is the span of that space the
-        /// list shows, and `enabled` tells for each row whether it can run.
-        case moved(CGPoint, visible: ClosedRange<CGFloat>, enabled: [Bool])
-        case released(CGPoint, visible: ClosedRange<CGFloat>, rowCount: Int)
+        /// list shows, `frames` are each row's top and bottom Y (or nil for an ungrouped list), and `enabled` tells for
+        /// each row whether it can run.
+        case moved(CGPoint, visible: ClosedRange<CGFloat>, enabled: [Bool], frames: [PaletteCardLayout.RowSpan]? = nil)
+        case released(CGPoint, visible: ClosedRange<CGFloat>, rowCount: Int, frames: [PaletteCardLayout.RowSpan]? = nil)
         /// The gesture ended without a release, such as when the panel lost the pointer.
         case cancelled
         /// The palette opened again.
@@ -36,17 +37,26 @@ struct PaletteScrub: StateMachine {
 
     mutating func handle(_ event: Event) -> [Effect] {
         switch event {
-        case let .moved(point, visible, enabled):
-            let row = visible.contains(point.y)
-                ? PaletteCardLayout.rowIndex(at: point, rowCount: enabled.count, acceptsGaps: true) : nil
+        case let .moved(point, visible, enabled, frames):
+            let row: Int? = if visible.contains(point.y) {
+                if let frames {
+                    PaletteCardLayout.rowIndex(at: point, frames: frames, acceptsGaps: true)
+                } else {
+                    PaletteCardLayout.rowIndex(at: point, rowCount: enabled.count, acceptsGaps: true)
+                }
+            } else {
+                nil
+            }
             mode = .scrubbing(row: row)
             guard let row else { return [.press(false)] }
             return [.press(enabled[row]), .select(row)]
-        case let .released(point, visible, rowCount):
+        case let .released(point, visible, rowCount, frames):
             guard mode != .idle else { return [] }
             mode = .idle
-            guard visible.contains(point.y),
-                  let row = PaletteCardLayout.rowIndex(at: point, rowCount: rowCount) else { return [.press(false)] }
+            guard visible.contains(point.y) else { return [.press(false)] }
+            let row = frames.map { PaletteCardLayout.rowIndex(at: point, frames: $0) }
+                ?? PaletteCardLayout.rowIndex(at: point, rowCount: rowCount)
+            guard let row else { return [.press(false)] }
             return [.press(false), .choose(row)]
         case .cancelled:
             guard mode != .idle else { return [] }

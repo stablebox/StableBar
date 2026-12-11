@@ -7,13 +7,19 @@ import SwiftUI
 /// clipping against the window edge.
 enum PaletteCardLayout {
     static let width: CGFloat = 640
-    static let maxHeight: CGFloat = 392
+    static let maxHeight: CGFloat = 408
     static let headerHeight: CGFloat = 52
+    static let clockHeight: CGFloat = 38
+    static let answerSingleHeight: CGFloat = 70
+    static let answerMultiHeight: CGFloat = 104
+    static let sectionHeaderHeight: CGFloat = 24
+    static let sectionGap: CGFloat = 6
     static let footerHeight: CGFloat = 30
     static let rowHeight: CGFloat = 44
     static let rowSpacing: CGFloat = 2
     static let listVerticalPadding: CGFloat = 6
     static let listHorizontalPadding: CGFloat = 8
+    static let emptyListHeight: CGFloat = 112
 
     static let horizontalInset: CGFloat = 64
     static let topInset: CGFloat = 52
@@ -21,13 +27,98 @@ enum PaletteCardLayout {
 
     static let panelSize = CGSize(width: width + horizontalInset * 2, height: maxHeight + topInset + bottomInset)
 
-    /// Top and bottom Y coordinates of row `index` inside the results list's `LazyVStack`.
+    /// Vertical span of one row inside the scrollable list's content coordinate space.
+    struct RowSpan: Equatable, Sendable {
+        let top: CGFloat
+        let bottom: CGFloat
+    }
+
+    /// Exact row spans and total content height for the scrollable list rows of `machine`.
+    struct ListLayout: Equatable, Sendable {
+        /// One span per scrollable list row (`machine.listStartIndex..<machine.results.count`), in order.
+        let frames: [RowSpan]
+        let contentHeight: CGFloat
+    }
+
+    /// Computes exact row spans and content height for the scrollable rows (excluding a pinned answer at index 0).
+    static func listLayout(for machine: CommandPaletteStateMachine) -> ListLayout {
+        let start = machine.listStartIndex
+        let count = max(machine.results.count - start, 0)
+        guard count > 0 else { return ListLayout(frames: [], contentHeight: 0) }
+        var frames: [RowSpan] = []
+        frames.reserveCapacity(count)
+        var y = listVerticalPadding
+        if machine.sections.isEmpty {
+            for offset in 0..<count {
+                if offset > 0 { y += rowSpacing }
+                frames.append(RowSpan(top: y, bottom: y + rowHeight))
+                y += rowHeight
+            }
+        } else {
+            for (sectionOffset, group) in machine.sections.enumerated() {
+                if sectionOffset > 0 { y += sectionGap }
+                y += sectionHeaderHeight
+                for rowOffset in 0..<group.count {
+                    if rowOffset > 0 { y += rowSpacing }
+                    frames.append(RowSpan(top: y, bottom: y + rowHeight))
+                    y += rowHeight
+                }
+            }
+        }
+        return ListLayout(frames: frames, contentHeight: y + listVerticalPadding)
+    }
+
+    /// Height of the pinned hero answer block when `answer` is present, else 0.
+    static func answerHeight(for answer: PaletteAnswer?) -> CGFloat {
+        guard let answer else { return 0 }
+        return answer.choices.count > 1 ? answerMultiHeight : answerSingleHeight
+    }
+
+    /// Visible height of the card for `machine`, shrinking cleanly for sparse results and clamping at `maxHeight`.
+    static func cardHeight(for machine: CommandPaletteStateMachine, isLoading: Bool = false) -> CGFloat {
+        cardHeight(for: machine, layout: listLayout(for: machine), isLoading: isLoading)
+    }
+
+    /// Visible height of the card for `machine` reusing an already-computed `layout`.
+    static func cardHeight(for machine: CommandPaletteStateMachine, layout: ListLayout, isLoading: Bool = false) -> CGFloat {
+        let answerBlock = answerHeight(for: machine.answer)
+        let clockBlock: CGFloat = machine.showsClocks ? (clockHeight + 1) : 0
+        let chrome = headerHeight + 1 + clockBlock + (answerBlock > 0 ? answerBlock + 1 : 0) + footerHeight
+        let listRoom = max(maxHeight - chrome, 0)
+        let listHeight: CGFloat
+        if layout.frames.isEmpty {
+            if answerBlock > 0 {
+                listHeight = 0
+            } else {
+                listHeight = isLoading ? 72 : emptyListHeight
+            }
+        } else {
+            listHeight = min(layout.contentHeight, listRoom)
+        }
+        let listDivider: CGFloat = listHeight > 0 ? 1 : 0
+        return min(maxHeight, chrome + listHeight + listDivider)
+    }
+
+    /// Top and bottom Y coordinates of row `index` inside an ungrouped results list.
     static func rowFrame(at index: Int) -> (top: CGFloat, bottom: CGFloat) {
         let top = listVerticalPadding + CGFloat(index) * (rowHeight + rowSpacing)
         return (top, top + rowHeight)
     }
 
-    /// Row index under a point in the results list's `LazyVStack` coordinate space, or nil outside its rows.
+    /// Row index under a point in the results list's coordinate space for arbitrary `frames`.
+    static func rowIndex(at point: CGPoint, frames: [RowSpan], listWidth: CGFloat = width, acceptsGaps: Bool = false) -> Int? {
+        guard !frames.isEmpty, point.x >= 0, point.x <= listWidth else { return nil }
+        for (index, span) in frames.enumerated() {
+            if point.y >= span.top && point.y < span.bottom { return index }
+            if acceptsGaps && index + 1 < frames.count && point.y >= span.bottom && point.y < frames[index + 1].top {
+                // Only bridge the tight 2pt row gap, not a section header between groups.
+                if frames[index + 1].top - span.bottom <= rowSpacing + 1 { return index }
+            }
+        }
+        return nil
+    }
+
+    /// Row index under a point in an ungrouped results list's `LazyVStack` coordinate space, or nil outside its rows.
     /// The gap below a row counts as that row only with `acceptsGaps`, so a scrub stays pressed while crossing it
     /// but a release in it runs nothing.
     static func rowIndex(at point: CGPoint, rowCount: Int, listWidth: CGFloat = width, acceptsGaps: Bool = false) -> Int? {
@@ -39,6 +130,17 @@ enum PaletteCardLayout {
         guard index >= 0, index < rowCount else { return nil }
         guard acceptsGaps || relativeY - CGFloat(index) * stride < rowHeight else { return nil }
         return index
+    }
+
+    /// The visible card rectangle in AppKit window coordinates (origin bottom-left) for a top-anchored card of `height`.
+    static func cardRectInWindow(height: CGFloat) -> CGRect {
+        let clamped = min(max(height, headerHeight + footerHeight), maxHeight)
+        return CGRect(x: horizontalInset, y: bottomInset + (maxHeight - clamped), width: width, height: clamped)
+    }
+
+    /// Concentric radius for a nested highlight sitting `inset` points inside a card's corner radius.
+    static func innerRadius(cardRadius: CGFloat, inset: CGFloat) -> CGFloat {
+        max(cardRadius - inset, 5)
     }
 
     /// The padded `NSPanel` frame that places the card at `cardFrame` in screen coordinates.
@@ -181,6 +283,7 @@ struct PaletteDepartingSnapshot: Equatable {
     let results: [RankedPaletteCommand]
     let selection: Int?
     let chosenID: String?
+    var machine: CommandPaletteStateMachine?
 }
 
 /// Drives the floating selection sled behind the palette's rows: its leading edge shoots ahead and its trailing edge
@@ -195,6 +298,8 @@ final class PaletteSelectionMotion {
     let commit: Spring
     let rowPress: Spring
     private(set) var visibleIndex: Int?
+    /// Row currently bound to `rowPress`, kept until the spring settles at zero so release glides back.
+    private(set) var pressedRowID: String?
     /// Fired when user-driven movement imparts vertical momentum (`down` / `wrapped`) so the card recoils subtly.
     @ObservationIgnored var onImpulse: ((_ down: Bool, _ wrapped: Bool) -> Void)?
     @ObservationIgnored private let clock: SpringClock
@@ -207,6 +312,10 @@ final class PaletteSelectionMotion {
         bump = Spring(0, role: .press, epsilon: 0.02, clock: clock)
         commit = Spring(0, role: .press, epsilon: 0.002, clock: clock, fades: true)
         rowPress = Spring(0, role: .press, epsilon: 0.002, clock: clock, fades: true)
+        rowPress.onSettle = { [weak self] in
+            guard let self, self.rowPress.target == 0 else { return }
+            if self.pressedRowID != nil { self.pressedRowID = nil }
+        }
     }
 
     var pillHeight: CGFloat { max(14, CGFloat(bottom.value - top.value)) }
@@ -226,8 +335,9 @@ final class PaletteSelectionMotion {
         return 1 - (0.024 * rowPress.value + 0.028 * commit.value) * travel
     }
 
-    /// Moves the sled to `index`. User-driven moves stretch with `.lead`/`.trail` and tick a detent; a multi-row wrap
-    /// lands softly from the opposite edge with a boundary thunk instead of streaking across the whole list.
+    /// Moves the sled to `index` in an ungrouped list. User-driven moves stretch with `.lead`/`.trail` and tick a
+    /// detent; a multi-row wrap lands softly from the opposite edge with a boundary thunk instead of streaking across
+    /// the whole list.
     func move(to index: Int?, rowCount: Int, userDriven: Bool, wrapped: Bool = false) {
         guard let index, index >= 0, index < rowCount else {
             visibleIndex = nil
@@ -235,7 +345,22 @@ final class PaletteSelectionMotion {
             return
         }
         let target = PaletteCardLayout.rowFrame(at: index)
-        let targetTop = Double(target.top), targetBottom = Double(target.bottom)
+        move(to: index, span: PaletteCardLayout.RowSpan(top: target.top, bottom: target.bottom),
+             userDriven: userDriven, wrapped: wrapped)
+    }
+
+    /// Moves the sled to the scrollable row at `index` using `frames` (accounting for section headers).
+    func move(to index: Int?, frames: [PaletteCardLayout.RowSpan], userDriven: Bool, wrapped: Bool = false) {
+        guard let index, frames.indices.contains(index) else {
+            visibleIndex = nil
+            opacity.to(0)
+            return
+        }
+        move(to: index, span: frames[index], userDriven: userDriven, wrapped: wrapped)
+    }
+
+    private func move(to index: Int, span: PaletteCardLayout.RowSpan, userDriven: Bool, wrapped: Bool) {
+        let targetTop = Double(span.top), targetBottom = Double(span.bottom)
         let previous = visibleIndex
         visibleIndex = index
 
@@ -247,6 +372,12 @@ final class PaletteSelectionMotion {
         }
 
         guard previous != index else {
+            if abs(top.target - targetTop) > 0.5 || abs(bottom.target - targetBottom) > 0.5 {
+                top.role = .snap
+                bottom.role = .snap
+                top.to(targetTop)
+                bottom.to(targetBottom)
+            }
             opacity.to(1)
             return
         }
@@ -299,12 +430,24 @@ final class PaletteSelectionMotion {
         commit.to(0)
     }
 
-    func setPressed(_ pressed: Bool) {
-        rowPress.to(pressed ? 1 : 0)
+    func setPressed(_ pressed: Bool, rowID: String? = nil) {
+        if pressed {
+            if pressedRowID != rowID { pressedRowID = rowID }
+            rowPress.to(1)
+        } else {
+            if rowPress.value == 0 && rowPress.velocity == 0 && !rowPress.isMoving {
+                if pressedRowID != nil { pressedRowID = nil }
+                return
+            }
+            rowPress.to(0)
+        }
     }
 
     func reset() {
         visibleIndex = nil
+        if pressedRowID != nil { pressedRowID = nil }
+        top.jump(top.target)
+        bottom.jump(bottom.target)
         opacity.jump(0)
         bump.jump(0)
         commit.jump(0)
@@ -404,6 +547,21 @@ final class PaletteMotion {
         return dragBounds.rubberBanded(raw)
     }
 
+    /// Physical 2D affine transform and shadow state of the palette card on the current frame, without observing
+    /// pointer-tracked specular light (`lightX`).
+    struct CardTransform {
+        let opacity: Double
+        let scaleX: Double
+        let scaleY: Double
+        let scaleAnchor: UnitPoint
+        let offsetX: Double
+        let offsetY: Double
+        let bankZ: Double
+        let shadowOpacity: Double
+        let shadowRadius: Double
+        let shadowY: Double
+    }
+
     /// Physical 2D affine transform and optical state of the palette card on the current frame.
     struct CardPose {
         let opacity: Double
@@ -419,7 +577,7 @@ final class PaletteMotion {
         let specularX: Double
     }
 
-    var cardPose: CardPose {
+    var cardTransform: CardTransform {
         let r = min(max(reveal.value, 0), 1)
         let travel = clock.feel.travel
         let opacity = isHiding ? r : smoothstep(r / 0.52)
@@ -464,11 +622,24 @@ final class PaletteMotion {
         let shadowOpacity = 0.26 + 0.10 * lift.value
         let shadowRadius = 24.0 + 16.0 * lift.value * travel
         let shadowY = 12.0 + 10.0 * lift.value * travel
-        let specularX = clampValue(lightX.value + (flipSqueeze.value * 0.02 + bank * 0.025) * travel, 0.08, 0.92)
 
-        return CardPose(opacity: opacity, scaleX: scaleX, scaleY: scaleY, scaleAnchor: scaleAnchor,
-                        offsetX: offsetX, offsetY: offsetY, bankZ: bank, shadowOpacity: shadowOpacity,
-                        shadowRadius: shadowRadius, shadowY: shadowY, specularX: specularX)
+        return CardTransform(opacity: opacity, scaleX: scaleX, scaleY: scaleY, scaleAnchor: scaleAnchor,
+                             offsetX: offsetX, offsetY: offsetY, bankZ: bank, shadowOpacity: shadowOpacity,
+                             shadowRadius: shadowRadius, shadowY: shadowY)
+    }
+
+    /// Horizontal specular rim highlight position (0...1), observed independently of `cardTransform`.
+    var specularX: Double {
+        let travel = clock.feel.travel
+        let bank = rubberBand(bankZ.value, limit: 5.5) * travel
+        return clampValue(lightX.value + (flipSqueeze.value * 0.02 + bank * 0.025) * travel, 0.08, 0.92)
+    }
+
+    var cardPose: CardPose {
+        let t = cardTransform
+        return CardPose(opacity: t.opacity, scaleX: t.scaleX, scaleY: t.scaleY, scaleAnchor: t.scaleAnchor,
+                        offsetX: t.offsetX, offsetY: t.offsetY, bankZ: t.bankZ, shadowOpacity: t.shadowOpacity,
+                        shadowRadius: t.shadowRadius, shadowY: t.shadowY, specularX: specularX)
     }
 
     /// Puts the card at rest, fully shown in place, for a palette drawn offscreen without a panel.
@@ -520,10 +691,48 @@ final class PaletteMotion {
             guard let self, self.isHiding, self.visibilityGeneration == token else { return }
             self.isHiding = false
             self.departing = nil
-            self.selection.reset()
+            self.settleAtRest()
             self.onHidden?()
         }
         reveal.to(0, velocity: forCommand ? -4.2 : 0)
+    }
+
+    /// Stops every palette spring and pending timer once the panel is hidden so the shared display link sleeps at rest.
+    private func settleAtRest() {
+        clock.cancel(tiltDecayTimer)
+        tiltDecayTimer = nil
+        isDragging = false
+        snappedToCenter = false
+        impactEdge = nil
+        edgeImpactPending = false
+        if x.isMoving || y.isMoving {
+            let finalOrigin = CGPoint(x: x.target, y: y.target)
+            x.jump(Double(finalOrigin.x))
+            y.jump(Double(finalOrigin.y))
+            if saveOnSettle {
+                saveOnSettle = false
+                onPositionSettle?(finalOrigin)
+            }
+        }
+        lift.jump(0)
+        shake.jump(0)
+        recoilY.jump(0)
+        bankZ.jump(0)
+        flipSqueeze.jump(0)
+        squashX.jump(0)
+        squashY.jump(0)
+        impactGlow.jump(0)
+        refusalGlow.jump(0)
+        lightX.jump(0.5)
+        keyNav.jump(0)
+        keyReturn.jump(0)
+        keyEscape.jump(0)
+        selection.reset()
+    }
+
+    /// Tactile click when a switch flips in place or a notation chip changes.
+    func click() {
+        Haptic.detent(clock)
     }
 
     /// Horizontal shake, warm border flash and low thunk for disabled commands or empty submit.
@@ -544,7 +753,9 @@ final class PaletteMotion {
 
     /// Updates the pointer-tracked glass specular highlight along the card's top rim (normalized 0...1).
     func hoverLight(normalizedX: Double?) {
-        lightX.to(normalizedX.map { clampValue($0, 0.05, 0.95) } ?? 0.5)
+        let target = normalizedX.map { clampValue($0, 0.05, 0.95) } ?? 0.5
+        guard abs(target - lightX.target) > 0.002 else { return }
+        lightX.to(target)
     }
 
     /// Brief tactile depression on the matching footer keycap when the user presses a navigation, submit or close key.
