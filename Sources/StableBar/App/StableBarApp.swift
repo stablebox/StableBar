@@ -296,6 +296,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var control: RuntimeControl?
     private var systemContext: SystemContext?
     private var panels: [CGDirectDisplayID: BarPanel] = [:]
+    private var hoverState = BarHoverStateMachine()
+    private var hoverTargets: [(target: BarHoverStateMachine.Target, display: BarDisplay, uuid: UUID?, selection: BarHoverSelection)] = []
+    private var hoverTask: Task<Void, Never>?
     private var hidesBar = false {
         didSet { updatePanels() }
     }
@@ -462,24 +465,58 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func sleeping() {
-        store.widgetScripts.setPaused(true, because: .systemAsleep)
+        setPaused(true, because: .systemAsleep)
         store.windowClearance.stop()
         store.menuBarDelay.stop()
         menuBarStrip.stop()
     }
 
     @objc private func woke() {
-        store.widgetScripts.setPaused(false, because: .systemAsleep)
+        setPaused(false, because: .systemAsleep)
         screensChanged()
         store.widgetScripts.send(.wake)
     }
 
-    @objc private func screensSlept() { store.widgetScripts.setPaused(true, because: .displaysAsleep) }
-    @objc private func screensWoke() { store.widgetScripts.setPaused(false, because: .displaysAsleep) }
-    @objc private func screenLocked() { store.widgetScripts.setPaused(true, because: .screenLocked) }
-    @objc private func screenUnlocked() { store.widgetScripts.setPaused(false, because: .screenLocked) }
-    @objc private func sessionResigned() { store.widgetScripts.setPaused(true, because: .sessionInactive) }
-    @objc private func sessionBecameActive() { store.widgetScripts.setPaused(false, because: .sessionInactive) }
+    @objc private func screensSlept() { setPaused(true, because: .displaysAsleep) }
+    @objc private func screensWoke() { setPaused(false, because: .displaysAsleep) }
+    @objc private func screenLocked() { setPaused(true, because: .screenLocked) }
+    @objc private func screenUnlocked() { setPaused(false, because: .screenLocked) }
+    @objc private func sessionResigned() { setPaused(true, because: .sessionInactive) }
+    @objc private func sessionBecameActive() { setPaused(false, because: .sessionInactive) }
+
+    private func setPaused(_ paused: Bool, because reason: PauseReason) {
+        store.widgetScripts.setPaused(paused, because: reason)
+        updateHoverTask()
+    }
+
+    private func updateHoverTask() {
+        guard !hoverTargets.isEmpty, store.widgetScripts.pauses.isEmpty else {
+            hoverTask?.cancel()
+            hoverTask = nil
+            return
+        }
+        guard hoverTask == nil else { return }
+        hoverTask = Task { [weak self] in
+            while !Task.isCancelled, self != nil {
+                if self?.sampleHover() == true { self?.updatePanels() }
+                try? await Task.sleep(for: .milliseconds(80), tolerance: .milliseconds(20))
+            }
+        }
+    }
+
+    private func sampleHover() -> Bool {
+        guard !hoverTargets.isEmpty else {
+            return hoverState.sample(.zero, targets: [], held: [])
+        }
+        let activeID = store.workspaceStore.workspaces.first(where: \.isFocused)?.monitor ?? store.appWatcher.activeDisplayID
+        let targets = hoverTargets.filter { $0.selection.includes($0.display, uuid: $0.uuid, activeID: activeID) }.map(\.target)
+        let held = Set(targets.compactMap { target -> UInt32? in
+            guard let panel = panels[target.id] else { return nil }
+            let themeTrialIsOpen = themeTrial.panel.map { $0.screen == panel.screen } == true
+            return panel.isKeyWindow || store.popup.isOpen(from: panel) || themeTrialIsOpen ? target.id : nil
+        })
+        return hoverState.sample(NSEvent.mouseLocation, targets: targets, held: held)
+    }
 
     func clearanceDisplay(frame: CGRect, visibleFrame: CGRect, display: BarDisplay, desktopTop: CGFloat) -> WindowClearanceDisplay? {
         guard let configuration = store.configurationStore.clearanceConfiguration else { return nil }
@@ -496,19 +533,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var clearanceDisplays: [WindowClearanceDisplay] = []
         var visibleFrames: [CGDirectDisplayID: CGRect] = [:]
         let ids = screens.map { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as! NSNumber).uint32Value }
-        for (id, panel) in panels where hidden || !ids.contains(id) {
+        let layouts = zip(screens, ids).map { screen, id in
+            let display = BarDisplay(screen: screen)
+            let bar = config.bar(on: ScreenKind(display))
+            let geometry = config.barGeometry(for: display)
+            let frame = bar.frame(height: geometry.inputHeight, on: screen.frame, menuBar: screen.menuBarHeight)
+            return (screen: screen, id: id, display: display, bar: bar, geometry: geometry, frame: frame)
+        }
+        hoverTargets = hidden || store.barEditing.isActive ? [] : layouts.compactMap { layout in
+            let selection = layout.bar.revealOnHover
+            let uuid = if case .displays = selection { layout.screen.displayUUID } else { UUID?.none }
+            guard selection.includes(layout.display, uuid: uuid, activeID: layout.display.id) else { return nil }
+            let target = BarHoverStateMachine.Target(id: layout.id, screen: layout.screen.frame, bar: layout.frame,
+                                                     opensUpward: layout.bar.position == .bottom)
+            return (target, layout.display, uuid, selection)
+        }
+        _ = sampleHover()
+        updateHoverTask()
+        let visible = layouts.filter { !hidden && !hoverState.hides($0.id) }
+        let visibleIDs = Set(visible.map(\.id))
+        if hidden { store.popup.close() }
+        if hidden || !Set(panels.keys).isSubset(of: visibleIDs) {
+            store.widgetScripts.retainDisplays(Set(visible.map { $0.display.id }))
+        }
+        for (id, panel) in panels where !visibleIDs.contains(id) {
             panel.close()
             panels.removeValue(forKey: id)
         }
-        if hidden {
-            store.popup.close()
-            store.widgetScripts.retainDisplays([])
-        }
         var replaced: [(old: BarPanel, new: BarPanel)] = []
-        for (index, screen) in screens.enumerated() where !hidden {
-            let id = ids[index]
-            let behavior = NSWindow.CollectionBehavior.bar(
-                showOnFullScreen: config.onScreen(ScreenKind(BarDisplay(screen: screen))).bar.showOnFullScreen)
+        for (screen, id, display, bar, geometry, frame) in visible {
+            let behavior = NSWindow.CollectionBehavior.bar(showOnFullScreen: bar.showOnFullScreen)
             // A window joins or leaves the full-screen Space on screen only when it's created, so a new behavior needs a new panel.
             var retired: BarPanel?
             // Whether the retired panel had the keyboard, and whether it was moving between widgets.
@@ -535,21 +589,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 panel.autorecalculatesKeyViewLoop = true
                 panel.level = .floating
                 panel.collectionBehavior = behavior
-                panel.contentView = NSHostingView(rootView: BarView(store: store, display: BarDisplay(screen: screen), nativeDecorations: true))
+                panel.contentView = NSHostingView(rootView: BarView(store: store, display: display, nativeDecorations: true))
                 panels[id] = panel
                 if let retired { replaced.append((retired, panel)) }
             }
             let host = panel.contentView as! NSHostingView<BarView>
             host.sizingOptions = []
-            host.rootView = BarView(store: store, display: BarDisplay(screen: screen), nativeDecorations: true)
-            let geometry = config.onScreen(ScreenKind(BarDisplay(screen: screen))).barGeometry(for: BarDisplay(screen: screen))
+            host.rootView = BarView(store: store, display: display, nativeDecorations: true)
             let wasEditing = panel.isEditingBar
             panel.isEditingBar = store.barEditing.isActive
             if panel.isEditingBar { panel.setDecorations(nil) }
             panel.barGeometry = geometry
-            let height = geometry.inputHeight
-            let bar = config.onScreen(ScreenKind(BarDisplay(screen: screen))).bar
-            let frame = bar.frame(height: height, on: screen.frame, menuBar: screen.menuBarHeight)
             if wasEditing && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = bar.animation.duration
@@ -567,15 +617,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 panel.selectNextKeyView(nil)
             }
             visibleFrames[id] = screen.visibleFrame
-            if let clearance = clearanceDisplay(frame: screen.frame, visibleFrame: screen.visibleFrame,
-                                                      display: BarDisplay(screen: screen), desktopTop: screens[0].frame.maxY) {
+            if !hoverState.managed.contains(id),
+               let clearance = clearanceDisplay(frame: screen.frame, visibleFrame: screen.visibleFrame,
+                                                display: display, desktopTop: screens[0].frame.maxY) {
                 clearanceDisplays.append(clearance)
             }
         }
         menuBarStrip.update(panels: panels)
         editingControls.update(store: store, bars: panels, visibleFrames: visibleFrames)
-        store.windowClearance.update(windows: !hidden && store.configurationStore.clearanceConfiguration?.bar.keepWindowsClear == true,
-                                     notifications: !hidden && store.configurationStore.clearanceConfiguration?.bar.keepNotificationsClear == true,
+        store.windowClearance.update(windows: !clearanceDisplays.isEmpty && store.configurationStore.clearanceConfiguration?.bar.keepWindowsClear == true,
+                                     notifications: !clearanceDisplays.isEmpty && store.configurationStore.clearanceConfiguration?.bar.keepNotificationsClear == true,
                                      displays: clearanceDisplays)
         store.menuBarDelay.update(milliseconds: config.bar.menuBarRevealDelay, menuBars: screens.map {
             CGRect(x: $0.frame.minX, y: screens[0].frame.maxY - $0.frame.maxY, width: $0.frame.width,
@@ -712,6 +763,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         store.update?.stop()
+        hoverTask?.cancel()
         editingKeyboard.stop()
         editingControls.close()
         themeTrial.cancel()

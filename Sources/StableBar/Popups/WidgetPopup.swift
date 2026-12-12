@@ -173,6 +173,8 @@ final class WidgetPopup {
 
     var isOpen: Bool { panel != nil }
 
+    func isOpen(from window: NSWindow) -> Bool { isOpen && anchor?.window === window }
+
     /// The running morph's card window and where its card is, for tests.
     var morphCard: (window: NSWindow, frame: NSRect)? { morph.map { ($0.window, morphFrame.rect) } }
 

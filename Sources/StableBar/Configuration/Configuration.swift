@@ -784,6 +784,7 @@ struct BarSettings: Decodable, Sendable {
     var hideMenuBar = false
     var hidden = false
     var showOnFullScreen = false
+    var revealOnHover: BarHoverSelection = .groups(.ids([]))
     var hoverDelay = 400.0
     var inset = 12.0
     var spacing = 8.0
@@ -813,7 +814,7 @@ struct BarSettings: Decodable, Sendable {
     var glass = GlassSettings()
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case height, displayScale, position, offset, belowMenuBar, margin, marginHorizontal, marginVertical, keepWindowsClear, keepNotificationsClear, menuBarRevealDelay, hideMenuBar, hidden, showOnFullScreen, hoverDelay, inset, spacing, background, motion, popupTransition, morphPopups, sounds, popupOffset, inlineHoverControls, animationDuration, notchWidth, notchSpacing, fillNotch, style, divider, appearance, followsWallpaper, textFollowsBackground, glass
+        case height, displayScale, position, offset, belowMenuBar, margin, marginHorizontal, marginVertical, keepWindowsClear, keepNotificationsClear, menuBarRevealDelay, hideMenuBar, hidden, showOnFullScreen, revealOnHover, hoverDelay, inset, spacing, background, motion, popupTransition, morphPopups, sounds, popupOffset, inlineHoverControls, animationDuration, notchWidth, notchSpacing, fillNotch, style, divider, appearance, followsWallpaper, textFollowsBackground, glass
     }
 
     init() {}
@@ -843,6 +844,7 @@ struct BarSettings: Decodable, Sendable {
         hideMenuBar = try values.decodeIfPresent(Bool.self, forKey: .hideMenuBar) ?? hideMenuBar
         hidden = try values.decodeIfPresent(Bool.self, forKey: .hidden) ?? hidden
         showOnFullScreen = try values.decodeIfPresent(Bool.self, forKey: .showOnFullScreen) ?? showOnFullScreen
+        revealOnHover = try values.decodeIfPresent(BarHoverSelection.self, forKey: .revealOnHover) ?? revealOnHover
         hoverDelay = try values.decodeIfPresent(Double.self, forKey: .hoverDelay) ?? hoverDelay
         inset = try values.decodeIfPresent(Double.self, forKey: .inset) ?? inset
         spacing = try values.decodeIfPresent(Double.self, forKey: .spacing) ?? spacing
@@ -923,7 +925,7 @@ struct BarSettings: Decodable, Sendable {
 }
 
 struct ScreenConfiguration: Decodable, Sendable {
-    static let barKeys: Set<String> = ["height", "position", "offset", "belowMenuBar", "showOnFullScreen", "margin", "marginHorizontal", "marginVertical", "inset", "spacing", "background", "notchWidth", "notchSpacing", "fillNotch", "style",
+    static let barKeys: Set<String> = ["height", "position", "offset", "belowMenuBar", "showOnFullScreen", "revealOnHover", "margin", "marginHorizontal", "marginVertical", "inset", "spacing", "background", "notchWidth", "notchSpacing", "fillNotch", "style",
                                        "divider", "glass", "appearance", "followsWallpaper", "textFollowsBackground", "motion", "popupTransition", "morphPopups", "popupOffset"]
     let bar: [String: ConfigurationValue]?
     let layout: [String: [String]]?

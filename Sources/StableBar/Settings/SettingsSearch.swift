@@ -36,8 +36,8 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
         case .uninstall: ("Uninstall StableBar", .general, "General › Uninstall", "remove delete trash app menu bar auto-hide restore login keychain homebrew")
         case .barSize: ("Bar height, side inset and margin", .appearance, "Appearance › Bar", "tall size px pt radius rounded corners inset spacing margin floating sides top bottom")
         case .barLook: ("Bar background and border", .appearance, "Appearance › Bar", "look color fill gradient edges line corners")
-        case .barPlacement: ("Bar position, below the menu bar, offset and full-screen apps", .appearance, "Appearance › Bar",
-                            "placement position top bottom edge display fullscreen full screen spaces")
+        case .barPlacement: ("Bar position, hover reveal and full-screen apps", .appearance, "Appearance › Bar",
+                            "placement position top bottom edge display fullscreen full screen spaces below the menu bar offset hover auto hide reveal")
         case .screenSetups: ("Own bar for these screens", .widgets, "Widgets › Screens", "screen setup monitor laptop vertical shared external")
         case .everyWidget: ("Look of every widget", .appearance, "Appearance › Widgets", "defaults font size color padding corners shadow px pt")
         case .everyGroup: ("Look of every group", .appearance, "Appearance › Groups", "groups defaults background border corners padding spacing px pt")

@@ -2431,6 +2431,20 @@
           "$ref": "#/definitions/boolean",
           "description": "Hides the bar on every display, for example from a profile while an app is in front. StableBar --hide also hides it; the bar shows only when neither does. Disabled by default."
         },
+        "revealOnHover": {
+          "description": "Displays where StableBar hides until the pointer reaches its screen edge. An empty array disables hover reveal.",
+          "anyOf": [
+            { "$ref": "#/definitions/display" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["displays"],
+              "properties": {
+                "displays": { "type": "array", "items": { "type": "string", "format": "uuid" } }
+              }
+            }
+          ]
+        },
         "showOnFullScreen": {
           "$ref": "#/definitions/boolean",
           "description": "Keeps the bar, with its popups and tooltips, on native full-screen Spaces, where it sits as on the desktop, over the edge of the full-screen app. Disabled by default: the bar hides on full-screen Spaces."
@@ -2710,6 +2724,9 @@
             },
             "showOnFullScreen": {
               "$ref": "#/definitions/bar/properties/showOnFullScreen"
+            },
+            "revealOnHover": {
+              "$ref": "#/definitions/bar/properties/revealOnHover"
             },
             "margin": {
               "$ref": "#/definitions/bar/properties/margin"

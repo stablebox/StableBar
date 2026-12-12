@@ -1,4 +1,5 @@
 import AppKit
+import ColorSync
 
 struct BarDisplay {
     let id: Int
@@ -75,6 +76,29 @@ enum DisplaySelection: Decodable, Equatable, Sendable {
         case .unnotched: display.notch == nil
         case let .ids(ids): ids.contains(display.id)
         case let .any(kinds): kinds.contains { $0.includes(display, activeID: activeID()) }
+        }
+    }
+}
+
+enum BarHoverSelection: Decodable, Equatable, Sendable {
+    case groups(DisplaySelection)
+    case displays([UUID])
+
+    enum CodingKeys: String, CodingKey, CaseIterable { case displays }
+
+    init(from decoder: Decoder) throws {
+        if let values = try? decoder.container(keyedBy: CodingKeys.self) {
+            try decoder.rejectUnknownKeys(CodingKeys.self)
+            self = .displays(try values.decode([UUID].self, forKey: .displays))
+        } else {
+            self = .groups(try DisplaySelection(from: decoder))
+        }
+    }
+
+    func includes(_ display: BarDisplay, uuid: UUID?, activeID: Int) -> Bool {
+        switch self {
+        case let .groups(groups): groups.includes(display, activeID: activeID)
+        case let .displays(ids): uuid.map(ids.contains) ?? false
         }
     }
 }
@@ -176,4 +200,12 @@ func menuBarHeight(frame: CGRect, visibleFrame: CGRect) -> Double {
 
 extension NSScreen {
     var menuBarHeight: Double { StableBar.menuBarHeight(frame: frame, visibleFrame: visibleFrame) }
+}
+
+extension NSScreen {
+    var displayUUID: UUID? {
+        guard let id = deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+              let uuid = CGDisplayCreateUUIDFromDisplayID(id.uint32Value)?.takeRetainedValue() else { return nil }
+        return UUID(uuidString: CFUUIDCreateString(nil, uuid) as String)
+    }
 }

@@ -372,6 +372,7 @@ struct AppearanceView: View {
             }
             bar.toggle("Show on full-screen apps", "showOnFullScreen", default: false,
                        hint: "Keeps the bar on the Spaces of apps in full screen, over the app’s edge. Off, the bar stays on the desktop.")
+            hoverRevealRow(bar)
         }
         lookGroup("Background", paths: [style.path]) {
             LightDarkHeader()
@@ -396,6 +397,31 @@ struct AppearanceView: View {
             divider.color("Color", "background")
             divider.number("Width", "width", default: 1, in: 0...6, step: 0.5)
             divider.number("Height", "height", default: 16, in: 0...100, slider: true)
+        }
+    }
+
+    private func hoverRevealRow(_ bar: StyleFields) -> some View {
+        let key = "revealOnHover"
+        let screens = NSScreen.screens
+        let options: [(title: String, value: ConfigurationValue)] = [
+            ("Off", .array([])), ("All displays", .string("all")), ("Laptop screen", .string("builtIn")),
+            ("External displays", .string("external")), ("Landscape monitors", .string("monitor")),
+            ("Vertical monitors", .string("vertical"))
+        ] + screens.enumerated().compactMap { index, screen in
+            guard let uuid = screen.displayUUID else { return nil }
+            let title = "\(screen.localizedName) (\(index + 1))"
+            return (title, .object(["displays": .array([.string(uuid.uuidString)])]))
+        }
+        return bar.row("Reveal on hover", key, hint: "Hides StableBar on the chosen displays until the pointer reaches the bar’s screen edge.") { _ in
+            let saved = bar.property(key).editingValue
+            let value = saved == .null ? .array([]) : saved ?? .array([])
+            let title = options.first { $0.value == value }?.title ?? "Custom displays"
+            SettingsMenu(title: "Reveal on hover", selectedTitle: title) {
+                ForEach(options.indices, id: \.self) { index in
+                    let option = options[index]
+                    Button(option.title) { bar.set([key: option.value]) }
+                }
+            }
         }
     }
 
