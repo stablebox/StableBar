@@ -175,10 +175,11 @@ struct GlassSettings: Decodable, Equatable, Sendable {
     var enabled = false
     var transparency = 0.3
     var widgets = true
+    var groups = true
     var popups = true
     var bar = true
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case enabled, transparency, widgets, popups, bar }
+    enum CodingKeys: String, CodingKey, CaseIterable { case enabled, transparency, widgets, groups, popups, bar }
 
     init() {}
 
@@ -191,6 +192,7 @@ struct GlassSettings: Decodable, Equatable, Sendable {
             throw DecodingError.dataCorruptedError(forKey: .transparency, in: values, debugDescription: "Use a number from 0 to 1.")
         }
         widgets = try values.decodeIfPresent(Bool.self, forKey: .widgets) ?? widgets
+        groups = try values.decodeIfPresent(Bool.self, forKey: .groups) ?? groups
         popups = try values.decodeIfPresent(Bool.self, forKey: .popups) ?? popups
         bar = try values.decodeIfPresent(Bool.self, forKey: .bar) ?? bar
     }

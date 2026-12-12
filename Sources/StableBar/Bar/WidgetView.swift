@@ -45,6 +45,7 @@ struct WidgetView: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.measuringBarWidths) private var measuring
     @Environment(\.barUnitID) private var unitID
+    @Environment(\.insideGlassGroup) private var insideGlassGroup
     @Environment(\.screenKind) private var screenKind
     @Environment(\.moreWidgetsAnchor) private var moreWidgetsAnchor
     @Environment(\.barExpansion) private var barExpansion
@@ -288,7 +289,7 @@ struct WidgetView: View {
             .frame(width: appearance.width, height: style.height.map { CGFloat($0) })
             .frame(minWidth: style.minWidth.map { CGFloat($0) }, maxWidth: style.maxWidth.map { CGFloat($0) })
             .contentShape(Rectangle())
-        let glass = store.configuration?.bar(on: screenKind).glass ?? GlassSettings()
+        let glass = (store.configuration?.bar(on: screenKind).glass ?? GlassSettings()).forWidget(insideGlassGroup: insideGlassGroup)
         clickable(tile, chrome: chrome, isOpen: isOpen)
         .font(appearance.font)
         .foregroundStyle(appearance.foreground)

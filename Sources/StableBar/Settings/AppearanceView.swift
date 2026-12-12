@@ -423,6 +423,7 @@ struct AppearanceView: View {
         if glass.values["enabled"] == .bool(true) {
             glass.percentage("See-through", "transparency", default: 0.3)
             glass.toggle("Widgets", "widgets", default: true)
+            glass.toggle("Groups", "groups", default: true)
             glass.toggle("Popups", "popups", default: true)
             glass.toggle("Bar", "bar", default: true)
         }

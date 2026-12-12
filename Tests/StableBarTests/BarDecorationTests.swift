@@ -49,3 +49,25 @@ import Testing
         visibleBar: CGRect(x: 0, y: 0, width: 100, height: 50 * 1.1), position: .top, style: WidgetStyle(height: 2), scale: 1, pixelsPerPoint: 2)
     #expect(rect?.minY == 55)
 }
+
+@Test func groupLiquidGlass() throws {
+    let enabled = try JSONDecoder().decode(GlassSettings.self, from: Data(#"{"enabled":true}"#.utf8))
+    let disabled = try JSONDecoder().decode(GlassSettings.self, from: Data(#"{"enabled":true,"groups":false}"#.utf8))
+    #expect(enabled.groups == true)
+    #expect(disabled.groups == false)
+
+    let fill = BackgroundFill.color(HexColor(light: 0xffffff80, dark: 0x00000080))
+    #expect(enabled.painted(fill, on: \.groups, reduceTransparency: true) == fill)
+    if #available(macOS 26, *) {
+        #expect(enabled.painted(fill, on: \.groups, reduceTransparency: false) == enabled.painted(fill, on: \.widgets, reduceTransparency: false))
+        #expect(disabled.painted(fill, on: \.groups, reduceTransparency: false) == fill)
+    }
+
+    let clearDark = BackgroundFill.color(HexColor(light: 0xffffff80, dark: 0x00000000))
+    #expect(clearDark.isVisible(in: .light) == true)
+    #expect(clearDark.isVisible(in: .dark) == false)
+
+    #expect(enabled.forWidget(insideGlassGroup: true).widgets == false)
+    #expect(enabled.forWidget(insideGlassGroup: true).popups == true)
+    #expect(enabled.forWidget(insideGlassGroup: false).widgets == true)
+}

@@ -29,7 +29,7 @@ struct BarUnitView: View {
             Color.clear.frame(minWidth: unit.widgets[0].style.minWidth ?? 0,
                               idealWidth: unit.widgets[0].style.minWidth ?? 0, maxWidth: .infinity, minHeight: 1)
         } else {
-            BarUnitSurface(style: unit.style ?? WidgetStyle(), defaults: config.defaults, spacing: config.bar.spacing) {
+            BarUnitSurface(style: unit.style ?? WidgetStyle(), defaults: config.defaults, spacing: config.bar.spacing, glass: config.bar.glass) {
                 ForEach(unit.widgets) { widget in
                     WidgetView(widget: widget, defaults: config.defaults, popupDefaults: config.popupDefaults, store: store,
                                monitor: display, defaultAnimation: config.bar.animation, defaultTransition: config.bar.motion.transition)
@@ -46,25 +46,38 @@ struct BarUnitSurface<Content: View>: View {
     let style: WidgetStyle
     let defaults: WidgetStyle
     let spacing: Double
+    var glass = GlassSettings()
     @ViewBuilder let content: () -> Content
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
+        let painted = glass.painted(style.background, on: \.groups, reduceTransparency: reduceTransparency)
+        let groupHasGlass: Bool = if #available(macOS 26, *), glass.enabled, glass.groups, !reduceTransparency {
+            style.background?.isVisible(in: colorScheme) ?? false
+        } else {
+            false
+        }
         let surface = HStack(spacing: style.spacing ?? spacing, content: content)
+            .environment(\.insideGlassGroup, groupHasGlass)
             .padding(.leading, style.paddingLeading ?? style.paddingHorizontal ?? 0)
             .padding(.trailing, style.paddingTrailing ?? style.paddingHorizontal ?? 0)
             .padding(.top, style.paddingTop ?? style.paddingVertical ?? 0)
             .padding(.bottom, style.paddingBottom ?? style.paddingVertical ?? 0)
-            .modifier(FollowsBackground(fill: style.background))
-        let fill = style.background?.shapeStyle ?? AnyShapeStyle(Color.clear)
+            .modifier(FollowsBackground(fill: painted))
         let shadow = WidgetAppearance(style, defaults: WidgetStyle())
         if let flare = style.flare {
-            surface.background { FlaredRectangle(cornerRadius: style.cornerRadius ?? 0, flare: flare).fill(fill).styledShadow(shadow) }
+            surface.modifier(GlassBackground(fill: style.background, glass: glass, surface: \.groups,
+                                             shape: FlaredRectangle(cornerRadius: style.cornerRadius ?? 0, flare: flare),
+                                             shadow: shadow))
         } else {
             let outlined = contrast == .increased && style.background != nil
             let appearance = WidgetAppearance(WidgetStyle(), defaults: defaults)
             surface
-                .background { RoundedRectangle(cornerRadius: style.cornerRadius ?? 0).fill(fill).styledShadow(shadow) }
+                .modifier(GlassBackground(fill: style.background, glass: glass, surface: \.groups,
+                                          shape: RoundedRectangle(cornerRadius: style.cornerRadius ?? 0),
+                                          shadow: shadow))
                 .overlay {
                     if outlined {
                         // As in WidgetView, a RoundedRectangle's border would get stray marks at the ends of a pill offscreen.

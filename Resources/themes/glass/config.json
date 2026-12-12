@@ -73,7 +73,8 @@
     "glass": {
       "enabled": true,
       "transparency": 0.3,
-      "widgets": false
+      "widgets": false,
+      "groups": false
     },
     "style": {
       "background": {

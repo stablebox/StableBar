@@ -80,7 +80,8 @@ struct BarEditView: View {
                                     .overlay { shape.pixelBorder(Color.accentColor, width: 1.5) }
                                     .frame(width: frame.width, height: Self.slot)
                                     .opacity(lifted ? 1 : 0)
-                                BarUnitSurface(style: unit.style ?? WidgetStyle(), defaults: config.defaults, spacing: config.bar.spacing) {
+                                BarUnitSurface(style: unit.style ?? WidgetStyle(), defaults: config.defaults, spacing: config.bar.spacing,
+                                               glass: config.bar.glass) {
                                     ForEach(unit.widgets) { widget in
                                         BarEditTile(store: store, display: display.id, kind: ScreenKind(display),
                                                     entry: entries.first { $0.id == widget.id }!, config: config)
