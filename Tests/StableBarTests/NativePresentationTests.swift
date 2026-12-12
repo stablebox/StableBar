@@ -499,6 +499,7 @@ private final class AccessibilityTree: @unchecked Sendable {
     // An app without an Accessibility server exposes no attributes, while its element still carries its PID.
     let zeroTier = AXUIElementCreateApplication(994)
     let busyApp = AXUIElementCreateApplication(995)
+    tree.add(996, role: kAXApplicationRole)
     let slot = tree.add(6016, role: kAXGroupRole, children: [zeroTier], [
         kAXPositionAttribute: position, kAXSizeAttribute: dimensions,
         kAXIdentifierAttribute: "slot" as CFString, kAXDescriptionAttribute: "slot" as CFString,
@@ -506,23 +507,39 @@ private final class AccessibilityTree: @unchecked Sendable {
     let busySlot = tree.add(6017, role: kAXGroupRole, children: [busyApp])
     let emptySlot = tree.add(6018, role: kAXGroupRole)
     let inactiveSlot = tree.add(6019, role: kAXGroupRole, children: [tree.add(957, role: kAXApplicationRole)])
-    let window = tree.add(5002, role: kAXWindowRole, children: [slot, busySlot, emptySlot, inactiveSlot])
-    tree.add(721, role: kAXApplicationRole, [kAXWindowsAttribute: [window] as CFArray])
+    let raycast = tree.add(955, role: kAXButtonRole)
+    let active = tree.add(5002, role: kAXWindowRole, children: [
+        tree.add(6021, role: kAXGroupRole, children: [raycast]), slot, busySlot, emptySlot, inactiveSlot,
+    ])
+    // An inactive display holding only fallback slots can't outvote an active display with direct items.
+    let inactive = tree.add(5001, role: kAXWindowRole, children: [
+        tree.add(6030, role: kAXGroupRole, children: [zeroTier]),
+        tree.add(6031, role: kAXGroupRole, children: [AXUIElementCreateApplication(997)]),
+        tree.add(6032, role: kAXGroupRole, children: [AXUIElementCreateApplication(998)]),
+    ])
+    tree.add(721, role: kAXApplicationRole, [kAXWindowsAttribute: [inactive, active] as CFArray])
 
-    let items = await foundMenuBarItems(apps: [721, 957, 994, 995], agent: 721, readAttribute: tree.read,
-                                        hasNoAccessibility: { pid, _ in pid == 994 })
-    #expect(items.count == 1)
-    #expect(items[0].pid == 994)
-    #expect(items[0].element == slot)
-    #expect(items[0].frame == CGRect(x: 722, y: 0, width: 37, height: 30))
-    #expect(items[0].identifier == nil)
-    #expect(items[0].description == nil)
-    #expect(!items[0].hasMenu)
+    // Model immediate failure for apps without an Accessibility server and a 50 ms timeout for a busy app.
+    let checkAccessibility: @Sendable (pid_t, (String, AXUIElement) -> CFTypeRef?) -> Bool = { pid, read in
+        var tick = ContinuousClock.now
+        let step: Duration = pid == 995 ? .milliseconds(50) : .zero
+        return appHasNoAccessibilityServer(pid, read) {
+            let current = tick
+            tick = tick.advanced(by: step)
+            return current
+        }
+    }
 
-    // A healthy app whose own application element answers Accessibility isn't treated as missing an Accessibility server.
-    tree.add(996, role: kAXApplicationRole)
-    #expect(appHasNoAccessibilityServer(994, tree.read))
-    #expect(!appHasNoAccessibilityServer(996, tree.read))
+    let items = await foundMenuBarItems(apps: [721, 955, 957, 994, 995], agent: 721, readAttribute: tree.read,
+                                        hasNoAccessibility: checkAccessibility).sorted { $0.pid < $1.pid }
+    #expect(items.map(\.pid) == [955, 994])
+    #expect(items[1].element == slot)
+    #expect(items[1].frame == CGRect(x: 722, y: 0, width: 37, height: 30))
+    #expect(items[1].identifier == nil)
+    #expect(items[1].description == nil)
+    #expect(!items[1].hasMenu)
+    #expect(!checkAccessibility(995, tree.read))
+    #expect(!checkAccessibility(996, tree.read))
 }
 
 @Test(arguments: [false, true])

@@ -588,7 +588,9 @@ let menuBarAgentID = "com.apple.MenuBarAgent"
 /// MenuBarAgent draws them all, and when its windows hold none, as on systems without it, the apps' lists are read instead.
 func foundMenuBarItems(apps: [pid_t], agent: pid_t?,
                        readAttribute: @escaping @Sendable (String, AXUIElement) -> CFTypeRef?,
-                       hasNoAccessibility: @escaping @Sendable (pid_t, (String, AXUIElement) -> CFTypeRef?) -> Bool = appHasNoAccessibilityServer) async -> [FoundMenuBarItem] {
+                       hasNoAccessibility: @escaping @Sendable (pid_t, (String, AXUIElement) -> CFTypeRef?) -> Bool = {
+                           appHasNoAccessibilityServer($0, $1)
+                       }) async -> [FoundMenuBarItem] {
     if let agent {
         let items = await menuBarAgentItems(agent: agent, readAttribute: readAttribute, hasNoAccessibility: hasNoAccessibility)
         if !items.isEmpty { return items }
@@ -621,7 +623,9 @@ func menuBarExtra(_ element: AXUIElement, _ readAttribute: (String, AXUIElement)
 /// window per display, and only the active display's window holds the items themselves; the others hold their apps, which
 /// can't be pressed. So the window with the most items is the one to read.
 func menuBarAgentItems(agent: pid_t, readAttribute: @escaping @Sendable (String, AXUIElement) -> CFTypeRef?,
-                       hasNoAccessibility: @escaping @Sendable (pid_t, (String, AXUIElement) -> CFTypeRef?) -> Bool = appHasNoAccessibilityServer) async -> [FoundMenuBarItem] {
+                       hasNoAccessibility: @escaping @Sendable (pid_t, (String, AXUIElement) -> CFTypeRef?) -> Bool = {
+                           appHasNoAccessibilityServer($0, $1)
+                       }) async -> [FoundMenuBarItem] {
     let app = AXUIElementCreateApplication(agent)
     AXUIElementSetMessagingTimeout(app, 0.1)
     let windows = (readAttribute(kAXWindowsAttribute, app) as? [AXUIElement] ?? []).map {
@@ -630,15 +634,18 @@ func menuBarAgentItems(agent: pid_t, readAttribute: @escaping @Sendable (String,
     let found = await withTaskGroup { group in
         for (window, slots) in windows.enumerated() {
             for slot in slots {
-                group.addTask { menuBarAgentItem(in: slot, agent: agent, readAttribute, hasNoAccessibility).map { (window, $0) } }
+                group.addTask { menuBarAgentItem(in: slot, agent: agent, readAttribute, hasNoAccessibility).map { (window, $0.item, $0.isFallback) } }
             }
         }
-        var found: [(window: Int, item: FoundMenuBarItem)] = []
+        var found: [(window: Int, item: FoundMenuBarItem, isFallback: Bool)] = []
         for await item in group { if let item { found.append(item) } }
         return found
     }
-    let counts = windows.indices.map { window in found.count { $0.window == window } }
-    guard let window = counts.indices.max(by: { counts[$0] < counts[$1] }) else { return [] }
+    // Prefer windows with more direct items so fallback slots on inactive displays can't outvote the active menu bar.
+    let counts = windows.indices.map { window in
+        (direct: found.count { $0.window == window && !$0.isFallback }, total: found.count { $0.window == window })
+    }
+    guard let window = counts.indices.max(by: { counts[$0] < counts[$1] }), counts[window].total > 0 else { return [] }
     return found.filter { $0.window == window }.map(\.item)
 }
 
@@ -646,7 +653,7 @@ func menuBarAgentItems(agent: pid_t, readAttribute: @escaping @Sendable (String,
 /// Time Machine's item, which SystemUIServer draws, reports its role as unknown. An app that never finishes launching its
 /// `NSApplication` rejects Accessibility immediately, so it falls back to MenuBarAgent's own slot frame.
 private func menuBarAgentItem(in slot: AXUIElement, agent: pid_t, _ readAttribute: @escaping @Sendable (String, AXUIElement) -> CFTypeRef?,
-                              _ hasNoAccessibility: (pid_t, (String, AXUIElement) -> CFTypeRef?) -> Bool) -> FoundMenuBarItem? {
+                              _ hasNoAccessibility: (pid_t, (String, AXUIElement) -> CFTypeRef?) -> Bool) -> (item: FoundMenuBarItem, isFallback: Bool)? {
     AXUIElementSetMessagingTimeout(slot, 0.1)
     guard let child = (readAttribute(kAXChildrenAttribute, slot) as? [AXUIElement])?.first else { return nil }
     AXUIElementSetMessagingTimeout(child, 0.1)
@@ -659,16 +666,16 @@ private func menuBarAgentItem(in slot: AXUIElement, agent: pid_t, _ readAttribut
     }
     switch role {
     case kAXMenuBarItemRole:
-        return FoundMenuBarItem(element, pid: agent, readAttribute)
+        return (FoundMenuBarItem(element, pid: agent, readAttribute), false)
     case kAXButtonRole, kAXUnknownRole:
         var pid: pid_t = 0
         AXUIElementGetPid(element, &pid)
-        return FoundMenuBarItem(element, pid: pid, readAttribute)
+        return (FoundMenuBarItem(element, pid: pid, readAttribute), false)
     case nil:
         var pid: pid_t = 0
         AXUIElementGetPid(element, &pid)
         guard pid != 0, pid != agent, hasNoAccessibility(pid, readAttribute) else { return nil }
-        return FoundMenuBarItem(slot: slot, pid: pid, readAttribute)
+        return (FoundMenuBarItem(slot: slot, pid: pid, readAttribute), true)
     default:
         return nil
     }
@@ -676,12 +683,13 @@ private func menuBarAgentItem(in slot: AXUIElement, agent: pid_t, _ readAttribut
 
 /// Whether `pid` rejects Accessibility right away rather than timing out, as an app that never finished launching its
 /// `NSApplication` does. A busy app waits out the full 0.05 s messaging timeout before returning an error.
-func appHasNoAccessibilityServer(_ pid: pid_t, _ readAttribute: (String, AXUIElement) -> CFTypeRef?) -> Bool {
+func appHasNoAccessibilityServer(_ pid: pid_t, _ readAttribute: (String, AXUIElement) -> CFTypeRef?,
+                                 now: () -> ContinuousClock.Instant = { .now }) -> Bool {
     let app = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(app, 0.05)
-    let start = ContinuousClock.now
+    let start = now()
     guard readAttribute(kAXRoleAttribute, app) == nil else { return false }
-    return ContinuousClock.now - start < .milliseconds(25)
+    return now() - start < .milliseconds(25)
 }
 
 /// The app a menu bar item belongs to. MenuBarAgent draws macOS's own items, which Control Center drew before macOS 27,
