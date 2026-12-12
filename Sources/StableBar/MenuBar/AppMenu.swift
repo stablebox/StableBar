@@ -245,10 +245,11 @@ final class AppMenu: NSObject {
         submenus.removeSubrange(kept...)
     }
 
-    func openControlCenter() {
+    func toggleControlCenter() {
         guard checkAccess() else { return requestAccessibility() }
-        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first,
-              !showsPanel(app.processIdentifier) else { return }
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first else { return }
+        // Up to macOS 26 the click on the bar closes Control Center's panel by itself, and a press of its item would reopen it.
+        if #unavailable(macOS 27), showsPanel(app.processIdentifier) { return }
         // Control Center lists the item up to macOS 26, MenuBarAgent from macOS 27 on.
         let owners = [app] + NSRunningApplication.runningApplications(withBundleIdentifier: menuBarAgentID)
         let readAttribute = readAttribute
