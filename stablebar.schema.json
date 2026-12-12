@@ -666,6 +666,10 @@
           "$ref": "#/definitions/boolean",
           "description": "Glass for widgets that have a background. On by default."
         },
+        "groups": {
+          "$ref": "#/definitions/boolean",
+          "description": "Glass for groups that have a background. On by default."
+        },
         "popups": {
           "$ref": "#/definitions/boolean",
           "description": "Glass for popups that have a background. On by default."

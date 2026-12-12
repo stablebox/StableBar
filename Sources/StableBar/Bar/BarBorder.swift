@@ -45,7 +45,7 @@ struct GlassBackground<S: Shape>: ViewModifier {
         if #available(macOS 26, *), glass.enabled, glass[keyPath: surface], !reduceTransparency {
             // Keep one view structure while the color comes and goes (hover, open, data states): switching
             // branches rebuilds the content, which dismantles a widget's popup anchor and closes its popup.
-            let visible = fill.map { (colorScheme == .dark ? $0.firstColor.dark : $0.firstColor.light) & 0xff > 0 } ?? false
+            let visible = fill?.isVisible(in: colorScheme) ?? false
             content.background {
                 ZStack {
                     Color.clear.glassEffect(visible && backdrop == nil ? .clear : .identity, in: shape)
@@ -100,14 +100,28 @@ struct GlassBackdrop {
 
 extension EnvironmentValues {
     @Entry var glassBackdrop: GlassBackdrop?
+    @Entry var insideGlassGroup = false
+}
+
+extension BackgroundFill {
+    func isVisible(in scheme: ColorScheme) -> Bool {
+        (scheme == .dark ? firstColor.dark : firstColor.light) & 0xff > 0
+    }
 }
 
 extension GlassSettings {
+    func forWidget(insideGlassGroup: Bool) -> GlassSettings {
+        guard insideGlassGroup else { return self }
+        var copy = self
+        copy.widgets = false
+        return copy
+    }
+
     /// `fill` as `GlassBackground` paints it on `surface`: faded by the transparency on Liquid Glass, and opaque under
     /// Reduce Transparency except on widgets, which keep their tints since they sit on the opaque bar or a popup.
     func painted(_ fill: BackgroundFill?, on surface: KeyPath<GlassSettings, Bool>, reduceTransparency: Bool) -> BackgroundFill? {
         if #available(macOS 26, *), enabled, self[keyPath: surface], !reduceTransparency { return fill?.faded(1 - transparency) }
-        return reduceTransparency && surface != \GlassSettings.widgets ? fill?.opaque : fill
+        return reduceTransparency && surface != \GlassSettings.widgets && surface != \GlassSettings.groups ? fill?.opaque : fill
     }
 }
 
