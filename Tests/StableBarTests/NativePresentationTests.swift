@@ -490,6 +490,41 @@ private final class AccessibilityTree: @unchecked Sendable {
     #expect(items.map(\.description) == ["Wi‑Fi", nil, nil, "Timesheet"])
 }
 
+@Test func macOS27UsesMenuBarAgentSlotOnlyWhenAppHasNoAccessibilityServer() async {
+    let tree = AccessibilityTree()
+    var origin = CGPoint(x: 722, y: 0)
+    var size = CGSize(width: 37, height: 30)
+    let position = AXValueCreate(.cgPoint, &origin)!
+    let dimensions = AXValueCreate(.cgSize, &size)!
+    // An app without an Accessibility server exposes no attributes, while its element still carries its PID.
+    let zeroTier = AXUIElementCreateApplication(994)
+    let busyApp = AXUIElementCreateApplication(995)
+    let slot = tree.add(6016, role: kAXGroupRole, children: [zeroTier], [
+        kAXPositionAttribute: position, kAXSizeAttribute: dimensions,
+        kAXIdentifierAttribute: "slot" as CFString, kAXDescriptionAttribute: "slot" as CFString,
+    ])
+    let busySlot = tree.add(6017, role: kAXGroupRole, children: [busyApp])
+    let emptySlot = tree.add(6018, role: kAXGroupRole)
+    let inactiveSlot = tree.add(6019, role: kAXGroupRole, children: [tree.add(957, role: kAXApplicationRole)])
+    let window = tree.add(5002, role: kAXWindowRole, children: [slot, busySlot, emptySlot, inactiveSlot])
+    tree.add(721, role: kAXApplicationRole, [kAXWindowsAttribute: [window] as CFArray])
+
+    let items = await foundMenuBarItems(apps: [721, 957, 994, 995], agent: 721, readAttribute: tree.read,
+                                        hasNoAccessibility: { pid, _ in pid == 994 })
+    #expect(items.count == 1)
+    #expect(items[0].pid == 994)
+    #expect(items[0].element == slot)
+    #expect(items[0].frame == CGRect(x: 722, y: 0, width: 37, height: 30))
+    #expect(items[0].identifier == nil)
+    #expect(items[0].description == nil)
+    #expect(!items[0].hasMenu)
+
+    // A healthy app whose own application element answers Accessibility isn't treated as missing an Accessibility server.
+    tree.add(996, role: kAXApplicationRole)
+    #expect(appHasNoAccessibilityServer(994, tree.read))
+    #expect(!appHasNoAccessibilityServer(996, tree.read))
+}
+
 @Test(arguments: [false, true])
 func beforeMacOS27MenuBarItemsComeFromEachAppsOwnList(withMenuBarAgent: Bool) async {
     let tree = AccessibilityTree()
