@@ -634,11 +634,15 @@ func menuBarAgentItems(agent: pid_t, readAttribute: @escaping @Sendable (String,
     let found = await withTaskGroup { group in
         for (window, slots) in windows.enumerated() {
             for slot in slots {
-                group.addTask { menuBarAgentItem(in: slot, agent: agent, readAttribute, hasNoAccessibility).map { (window, $0.item, $0.isFallback) } }
+                group.addTask {
+                    try? await BlockingWork.run {
+                        menuBarAgentItem(in: slot, agent: agent, readAttribute, hasNoAccessibility).map { (window, $0.item, $0.isFallback) }
+                    }
+                }
             }
         }
         var found: [(window: Int, item: FoundMenuBarItem, isFallback: Bool)] = []
-        for await item in group { if let item { found.append(item) } }
+        for await item in group { if let item = item ?? nil { found.append(item) } }
         return found
     }
     // Prefer windows with more direct items so fallback slots on inactive displays can't outvote the active menu bar.
