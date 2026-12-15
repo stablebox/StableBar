@@ -112,9 +112,10 @@ struct PopupView: View {
             }
             .padding(.horizontal, appearance.paddingHorizontal)
             .padding(.vertical, appearance.paddingVertical)
-            .background {
+            .backgroundPreferenceValue(PopupSpringResizePreference.self) { spring in
                 GeometryReader { proxy in
-                    Color.clear.preference(key: PopupHeightPreference.self, value: proxy.size.height)
+                    Color.clear.preference(key: PopupHeightPreference.self,
+                                           value: PopupHeightMetric(height: proxy.size.height, spring: spring))
                 }
             }
             .environment(\.popupFillsHeight, fillsHeight)
@@ -128,8 +129,10 @@ struct PopupView: View {
             } else {
                 // A popup as tall as its content has nothing to scroll, yet while its height animates to taller content,
                 // its scroll view would show a scroll bar. Blocks inside keep their own scroll bars.
-                ScrollView { content.scrollIndicators(.automatic) }
-                    .scrollIndicators(size?.followsContent == true ? .never : .automatic)
+                CappedScrollLayout(maxHeight: size?.liveMaxHeight) {
+                    ScrollView { content.scrollIndicators(.automatic) }
+                        .scrollIndicators(size?.followsContent == true ? .never : .automatic)
+                }
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -171,10 +174,35 @@ struct PopupBackground: ViewModifier {
     }
 }
 
+/// Sizes its scroll view directly to its content up to `maxHeight` while an inner spring moves, and otherwise passes
+/// through the height proposed by `PopupCanvas`.
+private struct CappedScrollLayout: Layout {
+    var maxHeight: CGFloat?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        guard let maxHeight else { return view.sizeThatFits(proposal) }
+        let natural = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: proposal.width ?? natural.width, height: min(natural.height, maxHeight))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+struct PopupHeightMetric: Equatable {
+    var height: CGFloat = 0
+    var spring = PopupSpringResize()
+}
+
 struct PopupHeightPreference: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
+    static let defaultValue = PopupHeightMetric()
+    static func reduce(value: inout PopupHeightMetric, nextValue: () -> PopupHeightMetric) {
+        let next = nextValue()
+        value.height = max(value.height, next.height)
+        value.spring.active = value.spring.active || next.spring.active
+        value.spring.extraReach += next.spring.extraReach
     }
 }
 

@@ -16,7 +16,22 @@ final class PopupPanel: NSPanel {
     /// Leaves the keyboard with the app in front, even when clicked, as a native menu does. For another app's menus: the
     /// app can drop a command that arrives while none of its windows has the keyboard, as VS Code does.
     var leavesKeyboard = false
+    private var resizeTask: Task<Void, Never>?
+    private var resizeLink: CADisplayLink?
     override var canBecomeKey: Bool { !leavesKeyboard }
+
+    func trackResize(link: CADisplayLink, task: Task<Void, Never>) {
+        stopResize()
+        resizeLink = link
+        resizeTask = task
+    }
+
+    func stopResize() {
+        resizeTask?.cancel()
+        resizeTask = nil
+        resizeLink?.invalidate()
+        resizeLink = nil
+    }
     override var canBecomeMain: Bool { false }
     @objc var hasKeyAppearance: Bool { true }
 
@@ -179,6 +194,9 @@ final class PopupSize {
     var height: CGFloat?
     /// The popup is as tall as its content, which then has nothing to scroll.
     var followsContent = false
+    /// When set, `PopupView` hugs its content up to this height in the same layout pass while an inner spring moves,
+    /// avoiding a one-frame preference lag between cards and the popup frame.
+    var liveMaxHeight: CGFloat?
 }
 
 /// The view a popup shows in place of its layout, opened from a block's `view`; nil shows the layout.
@@ -193,11 +211,14 @@ struct PopupCanvas<Content: View>: View {
     let size: PopupSize
     let inset: CGFloat
     let upward: Bool
+    /// True for the shadow window, which has no content of its own and always takes `size.height`.
+    var followsSizeOnly = false
     @ViewBuilder let content: Content
 
     var body: some View {
+        let fixedHeight = (!followsSizeOnly && size.liveMaxHeight != nil) ? nil : size.height.map { $0 + inset * 2 }
         content
-            .frame(height: size.height.map { $0 + inset * 2 })
+            .frame(height: fixedHeight)
             .frame(maxHeight: .infinity, alignment: upward ? .bottom : .top)
     }
 }

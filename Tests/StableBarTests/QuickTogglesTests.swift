@@ -1,5 +1,7 @@
+import AppKit
 import CoreWLAN
 import Foundation
+import SwiftUI
 @testable import StableBar
 import Testing
 
@@ -474,15 +476,44 @@ private func growingDetails() -> DetailsGrowthState {
 }
 
 @MainActor
-@Test func theDetailsSlotSlidesOnlyWhileMotionIsOn() {
+@Test func theDetailsSlotHeightFollowsTheSpringOnlyWhileMotionIsOn() {
     let clock = SpringClock(manual: true)
     let growth = DetailsGrowth(open: false, clock: clock)
-    #expect(growth.layoutAnimation != nil)
+    growth.open()
+    growth.begin(slot: detailsSlot, tile: detailsTile)
+    #expect(growth.drivesHeight)
+    #expect(growth.slotHeight == 0)
+    #expect(growth.reachSlotHeight >= detailsSlot.height)
+    clock.advance(0.05)
+    #expect(growth.slotHeight > 0 && growth.slotHeight < detailsSlot.height)
     clock.motion = .none
-    #expect(growth.layoutAnimation == nil)
+    #expect(!growth.drivesHeight)
     clock.motion = .bouncy
     clock.reduceMotion = true
-    #expect(growth.layoutAnimation == nil)
+    #expect(!growth.drivesHeight)
+}
+
+@MainActor
+@Test func closingDetailsShrinkMonotonicallyToZeroWithoutWaitingEmpty() {
+    for motion in [BarMotion.subtle, .smooth, .snappy, .bouncy] {
+        let clock = SpringClock(manual: true)
+        clock.motion = motion
+        let growth = DetailsGrowth(open: true, clock: clock)
+        growth.close(slot: detailsSlot, tile: detailsTile)
+        #expect(growth.phase == .closing && growth.drivesHeight)
+        #expect(abs(growth.slotHeight - detailsSlot.height) < 0.01)
+        var previous = growth.slotHeight
+        // Height starts shrinking on the very first frame and decreases monotonically to 0 without bouncing back.
+        for step in 1...60 {
+            clock.advance(1.0 / 60)
+            guard growth.mounted else { break }
+            let current = growth.slotHeight
+            if step == 1 { #expect(current < previous, "Collapse must begin moving on frame 1 (\(motion))") }
+            #expect(current <= previous + 1e-6, "Closing slot must not bounce back open (\(motion))")
+            previous = current
+        }
+        #expect(!growth.mounted, "Closing slot must settle within 1 s (\(motion))")
+    }
 }
 
 @MainActor
@@ -522,4 +553,63 @@ private func growingDetails() -> DetailsGrowthState {
     #expect(growth.phase == .closing && growth.mounted)
     clock.advance(3)
     #expect(!growth.mounted && !clock.isRunning)
+}
+
+@MainActor
+@Test func inlineTopEdgeDisclosuresGrowAndCollapseBetweenZeroAndFullHeight() {
+    let clock = SpringClock(manual: true)
+    let growth = DetailsGrowth(open: false, clock: clock)
+    let slot = CGRect(x: 0, y: 0, width: 300, height: 180)
+    let topEdge = CGRect(x: 0, y: 0, width: 300, height: 0)
+    growth.open()
+    growth.begin(slot: slot, tile: topEdge)
+    #expect(growth.phase == .opening && growth.slotHeight == 0 && growth.reachSlotHeight >= 180)
+    clock.advance(0.05)
+    #expect(growth.slotHeight > 0 && growth.slotHeight < 180)
+    clock.advance(2)
+    #expect(growth.phase == .open && abs(growth.slotHeight - 180) < 0.01)
+    growth.close(slot: slot, tile: topEdge)
+    clock.advance(0.05)
+    #expect(growth.phase == .closing && growth.slotHeight < 180 && growth.slotHeight > 0)
+    clock.advance(2)
+    #expect(!growth.mounted && !clock.isRunning)
+}
+
+@Test func popupHeightPreferenceCombinesActiveSpringsAndExtraReach() {
+    var metric = PopupHeightPreference.defaultValue
+    PopupHeightPreference.reduce(value: &metric) {
+        PopupHeightMetric(height: 420, spring: PopupSpringResize(active: true, extraReach: 80))
+    }
+    PopupHeightPreference.reduce(value: &metric) {
+        PopupHeightMetric(height: 500, spring: PopupSpringResize(active: false, extraReach: 40))
+    }
+    #expect(metric.height == 500)
+    #expect(metric.spring.active)
+    #expect(metric.spring.extraReach == 120)
+}
+
+@MainActor
+@Test func settledOuterExpandingDetailsPreservesNestedSpringResizePreference() async throws {
+    var received = PopupSpringResize()
+    let appearance = WidgetAppearance(WidgetStyle(), defaults: WidgetStyle())
+    let root = ExpandingDetails(open: true, tile: nil, space: "card", appearance: appearance, radius: 10) {
+        Color.clear
+            .frame(width: 200, height: 60)
+            .preference(key: PopupSpringResizePreference.self, value: PopupSpringResize(active: true, extraReach: 75))
+    }
+    .onPreferenceChange(PopupSpringResizePreference.self) { received = $0 }
+    let host = NSHostingView(rootView: root)
+    host.frame = NSRect(x: 0, y: 0, width: 200, height: 100)
+    let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    defer { window.close() }
+    try await awaitCondition {
+        host.layoutSubtreeIfNeeded()
+        if let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
+            host.cacheDisplay(in: host.bounds, to: rep)
+        }
+        return received == PopupSpringResize(active: true, extraReach: 75)
+    }
+    #expect(received == PopupSpringResize(active: true, extraReach: 75))
 }

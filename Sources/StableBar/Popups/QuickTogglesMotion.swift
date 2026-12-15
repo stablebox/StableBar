@@ -36,21 +36,33 @@ struct DetailsReveal {
     }
 }
 
-/// A details card growing out of its tile and shrinking back into it, in the space the details always reserve.
+/// Active spring-driven height motion inside a popup, and the extra height it may reach before settling.
+struct PopupSpringResize: Equatable {
+    var active = false
+    var extraReach: CGFloat = 0
+}
+
+struct PopupSpringResizePreference: PreferenceKey {
+    static let defaultValue = PopupSpringResize()
+
+    static func reduce(value: inout PopupSpringResize, nextValue: () -> PopupSpringResize) {
+        let next = nextValue()
+        value.active = value.active || next.active
+        value.extraReach += next.extraReach
+    }
+}
+
+/// A details card growing out of its tile and shrinking back into it, sizing its slot directly from its springs.
 /// `DetailsGrowthState` decides; this moves the springs it asks for.
 @Observable @MainActor
 final class DetailsGrowth {
     typealias Phase = DetailsGrowthState.Mode
 
-    /// The state's mode, set once its effects are done, so leaving layout can run under `layoutAnimation`.
     private(set) var phase: Phase
     let frame: EdgeFrame
     let fade: Spring
     @ObservationIgnored private var state: DetailsGrowthState
     private let clock: SpringClock
-    /// How the views below the card slide when its slot enters or leaves layout, as the details always did; nil, when
-    /// motion is reduced or off, moves them at once with the card.
-    var layoutAnimation: Animation? { clock.feel.reduced ? nil : WidgetAnimation().value }
 
     init(open: Bool, clock: SpringClock = .shared) {
         self.clock = clock
@@ -62,14 +74,33 @@ final class DetailsGrowth {
         fade.onSettle = { [weak self] in self?.settled() }
     }
 
-    /// Mounted while it grows, shows and shrinks: the details leave layout only once the shrink settles.
+    /// Mounted while it grows, shows and shrinks: the details leave layout once the shrink settles at zero height.
     var mounted: Bool { phase != .closed }
     var isOpening: Bool { phase != .closing && phase != .closed }
     var isAwaitingSlot: Bool { phase == .awaiting }
+    var isMoving: Bool { phase == .opening || phase == .closing }
+    /// Whether this growth drives the slot's layout height continuously on `SpringClock`.
+    var drivesHeight: Bool { isMoving && !clock.feel.reduced }
 
     /// The card's rectangle in the slot's space while it moves.
     var rect: CGRect { frame.rect }
     var grow: Double { DetailsReveal.grow(of: frame.rect, from: state.from, to: state.to) }
+
+    /// The slot's current layout height while opening or closing: 0 at `from`, `to.height` at `to`.
+    var slotHeight: CGFloat {
+        let span = state.to.maxY - state.from.maxY
+        guard span > 0 else { return max(0, state.to.height) }
+        let progress = (frame.rect.maxY - state.from.maxY) / span
+        return max(0, progress * state.to.height)
+    }
+
+    /// The tallest height the slot will reach before settling, spring overshoot included.
+    var reachSlotHeight: CGFloat {
+        let span = state.to.maxY - state.from.maxY
+        guard span > 0 else { return max(0, state.to.height) }
+        let progress = (frame.reach.maxY - state.from.maxY) / span
+        return max(0, progress * state.to.height)
+    }
 
     /// Starts opening; if the card was still mounted during its removal animation, `slot` begins the growth at once
     /// because SwiftUI reuses the card without firing its initial geometry callback again.
@@ -98,11 +129,7 @@ final class DetailsGrowth {
         for effect in effects { perform(effect) }
         // A spring that jumps settles at once, so an effect can send `settled` before this one ends.
         guard phase != state.mode else { return }
-        if effects.contains(.leaveLayout) {
-            withAnimation(layoutAnimation) { phase = state.mode }
-        } else {
-            phase = state.mode
-        }
+        phase = state.mode
     }
 
     private func perform(_ effect: DetailsGrowthState.Effect) {
@@ -110,30 +137,33 @@ final class DetailsGrowth {
         case let .jumpFrame(rect): frame.jump(rect)
         case let .jumpFade(value): fade.jump(value)
         case let .grow(from, to): frame.to(to, from: from)
-        case let .shrink(to): frame.to(to, role: .press)
+        case let .shrink(to): frame.to(to, role: .close)
         case .fadeIn:
             fade.role = .press
             fade.to(1)
         case .fadeOut:
-            fade.role = .quick
+            fade.role = clock.feel.reduced ? .quick : .close
             fade.to(0)
         case .leaveLayout: break
         }
     }
 }
 
-/// Places its one subview at the width the card has reached while reserving the room it needs at the full width.
+/// Places its one subview at the width the card has reached while sizing the slot to its animated height.
 private struct GrowLayout: Layout {
     var rect: CGRect?
+    var height: CGFloat?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        subviews.first?.sizeThatFits(proposal) ?? .zero
+        guard let view = subviews.first else { return .zero }
+        let full = view.sizeThatFits(proposal)
+        return CGSize(width: full.width, height: height ?? full.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard let view = subviews.first else { return }
         guard let rect else {
-            view.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size))
+            view.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: nil))
             return
         }
         view.place(at: CGPoint(x: bounds.minX + rect.minX, y: bounds.minY), anchor: .topLeading,
@@ -142,76 +172,177 @@ private struct GrowLayout: Layout {
 }
 
 /// A tile's details, which grow out of the tile when `open` turns on and shrink back into it when it turns off.
-/// The details are laid out at the card's current width, so nothing is cut while it grows.
+/// The slot's own layout height follows the springs so cards below and the popup frame move in lockstep.
 struct ExpandingDetails<Content: View>: View {
+    fileprivate enum Origin {
+        case tile(CGRect?)
+        case topEdge
+    }
+
     let open: Bool
-    /// The tile's frame in `space`.
-    let tile: CGRect?
-    let space: String
-    let appearance: WidgetAppearance
+    private let origin: Origin
+    private let space: String?
+    private let appearance: WidgetAppearance?
     let radius: Double
+    let topGap: Double
     @ViewBuilder let content: Content
     @State private var growth: DetailsGrowth
-    @State private var slot: CGRect?
+    /// The slot's origin and full width in `space`, updated even while moving so siblings collapsing above keep it current.
+    @State private var slotFrame: CGRect?
+    /// The padded content's natural unclipped height at full width.
+    @State private var naturalHeight: CGFloat?
+    /// Most recently reported content height, synced into `naturalHeight` once motion settles so mid-flight content changes aren't lost.
+    @State private var latestHeight: CGFloat?
 
-    init(open: Bool, tile: CGRect?, space: String, appearance: WidgetAppearance, radius: Double,
+    init(open: Bool, tile: CGRect?, space: String, appearance: WidgetAppearance, radius: Double, topGap: Double = 0,
          @ViewBuilder content: () -> Content) {
         self.open = open
-        self.tile = tile
+        origin = .tile(tile)
         self.space = space
         self.appearance = appearance
         self.radius = radius
+        self.topGap = topGap
         self.content = content()
         _growth = State(initialValue: DetailsGrowth(open: open))
     }
 
+    fileprivate init(open: Bool, radius: Double, topGap: Double, @ViewBuilder content: () -> Content) {
+        self.open = open
+        origin = .topEdge
+        space = nil
+        appearance = nil
+        self.radius = radius
+        self.topGap = topGap
+        self.content = content()
+        _growth = State(initialValue: DetailsGrowth(open: open))
+    }
+
+    private var slot: CGRect? {
+        guard let slotFrame, let naturalHeight else { return nil }
+        return CGRect(x: slotFrame.minX, y: slotFrame.minY, width: slotFrame.width, height: naturalHeight)
+    }
+
     var body: some View {
+        let resize = springResize
         Group {
             if growth.mounted { card }
         }
+        // Merge instead of replacing so nested disclosures (such as Keep awake's app list) still reach the popup.
+        .transformPreference(PopupSpringResizePreference.self) { value in
+            value.active = value.active || resize.active
+            value.extraReach += resize.extraReach
+        }
         .onChange(of: open) { _, open in
-            // The slot slides in and out; the card's own motion stays on springs.
-            withAnimation(growth.layoutAnimation) {
-                if open { growth.open(slot: slot, tile: tile) } else { growth.close(slot: slot, tile: tile) }
+            let current = slot
+            if open {
+                growth.open(slot: current, tile: originRect(for: current))
+            } else {
+                growth.close(slot: current, tile: originRect(for: current))
             }
+        }
+        .onChange(of: growth.phase) { _, phase in
+            if phase == .open, let latestHeight { naturalHeight = latestHeight }
         }
     }
 
+    private var springResize: PopupSpringResize {
+        guard growth.drivesHeight else { return PopupSpringResize() }
+        return PopupSpringResize(active: true, extraReach: max(0, growth.reachSlotHeight - growth.slotHeight))
+    }
+
+    private func originRect(for slot: CGRect?) -> CGRect? {
+        switch origin {
+        case let .tile(rect): rect
+        case .topEdge: slot.map { CGRect(x: $0.minX, y: $0.minY, width: $0.width, height: 0) }
+        }
+    }
+
+    private func tryBegin() {
+        guard let current = slot else { return }
+        growth.begin(slot: current, tile: originRect(for: current))
+    }
+
     private var card: some View {
-        let moving = growth.phase == .opening || growth.phase == .closing
-        let grow = growth.grow, fade = min(1, max(0, growth.fade.value))
-        let reveal = DetailsReveal.opacities(grow: grow, fade: fade, opening: growth.isOpening, reduced: SpringClock.shared.feel.reduced)
+        let moving = growth.isMoving
+        let reduced = SpringClock.shared.feel.reduced
         let rect = moving ? growth.rect : nil
-        let shown = growth.isAwaitingSlot ? 0 : moving ? reveal.content : 1
-        // The backing lights the card while it grows and gives way as it settles, so the settled card is the card around it.
-        let lift = moving ? reveal.backing * (1 - smoothstep((grow - 0.8) / 0.2)) : 0
-        let space = self.space
-        return GrowLayout(rect: rect) { content.opacity(shown) }
-            .mask(alignment: .topLeading) {
-                if let rect {
-                    RoundedRectangle(cornerRadius: radius)
-                        .frame(width: rect.width, height: max(0, rect.maxY))
-                        .offset(x: rect.minX)
-                } else {
-                    // Wider than the details, so a focus ring or a shadow isn't cut.
-                    Rectangle().padding(-40)
+        let slotHeight: CGFloat? = if growth.isAwaitingSlot { 0 } else if moving { growth.slotHeight } else { nil }
+        let shown: Double
+        let lift: Double
+        if growth.isAwaitingSlot {
+            shown = 0
+            lift = 0
+        } else if moving {
+            let grow = growth.grow, fade = min(1, max(0, growth.fade.value))
+            let reveal = DetailsReveal.opacities(grow: grow, fade: fade, opening: growth.isOpening, reduced: reduced)
+            shown = reveal.content
+            // The backing lights the card while it grows and gives way as it settles, so the settled card is the card around it.
+            lift = appearance != nil ? reveal.backing * (1 - smoothstep((grow - 0.8) / 0.2)) : 0
+        } else {
+            shown = 1
+            lift = 0
+        }
+        let spaceName = space
+        // Highlight only while a narrower tile (like Wi-Fi or Bluetooth) widens into the full card, never slicing across the pill above.
+        let showsWidthLift = appearance != nil && lift > 0 && rect.map { abs($0.width - (slotFrame?.width ?? $0.width)) > 1 } == true
+        return GrowLayout(rect: rect, height: slotHeight) {
+            content
+                .padding(.top, topGap)
+                .opacity(shown)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    latestHeight = height
+                    // Ignore mid-flight heights measured while laid out at a narrower intermediate width.
+                    guard !growth.isMoving else { return }
+                    naturalHeight = height
+                    tryBegin()
                 }
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: spaceName.map { .named($0) } ?? .local) } action: { frame in
+            slotFrame = frame
+            tryBegin()
+        }
+        .mask(alignment: .topLeading) {
+            if growth.isAwaitingSlot {
+                Color.clear
+            } else if let rect, let slotHeight {
+                RoundedRectangle(cornerRadius: radius)
+                    .frame(width: rect.width, height: max(0, slotHeight))
+                    .offset(x: rect.minX)
+            } else {
+                // Wider than the details, so a focus ring or a shadow isn't cut.
+                Rectangle().padding(-40)
             }
-            .background(alignment: .topLeading) {
-                if let rect {
-                    RoundedRectangle(cornerRadius: radius).fill(appearance.foreground.opacity(0.08))
-                        .frame(width: rect.width, height: rect.height)
-                        .offset(x: rect.minX, y: rect.minY)
-                        .opacity(lift)
-                }
+        }
+        .background(alignment: .topLeading) {
+            if let rect, let slotHeight, let appearance, showsWidthLift {
+                RoundedRectangle(cornerRadius: radius).fill(appearance.foreground.opacity(0.08))
+                    .frame(width: rect.width, height: max(0, slotHeight))
+                    .offset(x: rect.minX)
+                    .opacity(lift)
             }
-            .transition(.identity)
-            .allowsHitTesting(growth.phase != .closing)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { frame in
-                slot = frame
-                growth.begin(slot: frame, tile: tile)
+        }
+        .transition(.identity)
+        .allowsHitTesting(growth.phase != .closing)
+        .onDisappear {
+            if !growth.mounted {
+                slotFrame = nil
+                naturalHeight = nil
+                latestHeight = nil
             }
-            .onDisappear { if !growth.mounted { slot = nil } }
+        }
+    }
+}
+
+/// An inline disclosure section (such as display resolutions or audio devices) that expands and collapses on springs,
+/// clipped to its animated height so siblings never overlap its fading content.
+struct CollapsibleDetails<Content: View>: View {
+    let open: Bool
+    var radius: Double = 8
+    var topGap: Double = 0
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ExpandingDetails(open: open, radius: radius, topGap: topGap, content: content)
     }
 }
 

@@ -55,46 +55,49 @@ struct SoundDetails: View {
         let muted = fields["muted"] == "true"
         let name = input ? "Microphone" : "Sound"
         return card {
-            HStack(spacing: 8) {
-                title(name, detail: fields["device"] ?? (input ? "No input" : "No output"))
-                if devices.count > 1 {
-                    RoundButton(symbol: "chevron.down", active: false, label: showsDevices.wrappedValue ? "Hide devices" : "Show devices",
-                                iconRotation: showsDevices.wrappedValue ? 180 : 0, appearance: appearance) {
-                        withAnimation(reduceMotion ? nil : WidgetAnimation().value) { showsDevices.wrappedValue.toggle() }
-                    }
-                }
-            }
-            if volume != nil || fields["muted"] != nil {
-                HStack(spacing: 8) {
-                    if let volume {
-                        level(volume, title: input ? "Input volume" : "Volume",
-                              symbol: input ? "mic.fill" : (muted || volume <= 0.005 ? "speaker.slash.fill" : "speaker.wave.3.fill")) {
-                            context.runAction(.set(input ? .inputVolume : .volume), ["VALUE": String($0)])
-                        }
-                    } else {
-                        Spacer()
-                    }
-                    if fields["muted"] != nil {
-                        RoundButton(symbol: input ? "mic.slash.fill" : "speaker.slash.fill", active: muted,
-                                    label: muted ? "Unmute \(name.lowercased())" : "Mute \(name.lowercased())", appearance: appearance) {
-                            context.runAction(.set(input ? .inputMuted : .muted), ["VALUE": String(!muted)])
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        title(name, detail: fields["device"] ?? (input ? "No input" : "No output"))
+                        if devices.count > 1 {
+                            RoundButton(symbol: "chevron.down", active: false, label: showsDevices.wrappedValue ? "Hide devices" : "Show devices",
+                                        iconRotation: showsDevices.wrappedValue ? 180 : 0, appearance: appearance) {
+                                showsDevices.wrappedValue.toggle()
+                            }
                         }
                     }
-                }
-            }
-            if showsDevices.wrappedValue {
-                VStack(spacing: 2) {
-                    ForEach(devices, id: \.["id"]) { device in
-                        let name = device["name"] ?? ""
-                        SoundDeviceRow(name: name, symbol: Self.deviceSymbol(named: name, input: input),
-                                       selected: device["selected"] == "true", radius: cardRadius, appearance: appearance) {
-                            // Sent as a control's value, so the popup stays open as Control Center's does.
-                            context.runAction(.selectAudioDevice(device["id"]!, input: input), ["VALUE": device["id"]!])
+                    if volume != nil || fields["muted"] != nil {
+                        HStack(spacing: 8) {
+                            if let volume {
+                                level(volume, title: input ? "Input volume" : "Volume",
+                                      symbol: input ? "mic.fill" : (muted || volume <= 0.005 ? "speaker.slash.fill" : "speaker.wave.3.fill")) {
+                                    context.runAction(.set(input ? .inputVolume : .volume), ["VALUE": String($0)])
+                                }
+                            } else {
+                                Spacer()
+                            }
+                            if fields["muted"] != nil {
+                                RoundButton(symbol: input ? "mic.slash.fill" : "speaker.slash.fill", active: muted,
+                                            label: muted ? "Unmute \(name.lowercased())" : "Mute \(name.lowercased())", appearance: appearance) {
+                                    context.runAction(.set(input ? .inputMuted : .muted), ["VALUE": String(!muted)])
+                                }
+                            }
                         }
                     }
                 }
-                .hoverLens(appearance.foreground.opacity(0.1), cornerRadius: cardRadius)
-                .transition(.opacity)
+                CollapsibleDetails(open: showsDevices.wrappedValue, radius: cardRadius, topGap: 10) {
+                    VStack(spacing: 2) {
+                        ForEach(devices, id: \.["id"]) { device in
+                            let name = device["name"] ?? ""
+                            SoundDeviceRow(name: name, symbol: Self.deviceSymbol(named: name, input: input),
+                                           selected: device["selected"] == "true", radius: cardRadius, appearance: appearance) {
+                                // Sent as a control's value, so the popup stays open as Control Center's does.
+                                context.runAction(.selectAudioDevice(device["id"]!, input: input), ["VALUE": device["id"]!])
+                            }
+                        }
+                    }
+                    .hoverLens(appearance.foreground.opacity(0.1), cornerRadius: cardRadius)
+                }
             }
         }
     }
@@ -439,6 +442,7 @@ struct RoundFace: View {
     let appearance: WidgetAppearance
     @State private var hovered = false
     @State private var fill: Spring
+    @State private var turn: Spring
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(symbol: String, active: Bool, size: Double = 28, iconRotation: Double = 0, appearance: WidgetAppearance) {
@@ -448,6 +452,7 @@ struct RoundFace: View {
         self.iconRotation = iconRotation
         self.appearance = appearance
         _fill = State(initialValue: Spring(active ? 1 : 0, role: .morph, epsilon: 0.002, fades: true))
+        _turn = State(initialValue: Spring(iconRotation, role: .press, epsilon: 0.1))
     }
 
     var body: some View {
@@ -456,7 +461,7 @@ struct RoundFace: View {
         let filled = fill.value, reduced = SpringClock.shared.feel.reduced
         Image(systemName: symbol)
             .font(.system(size: size * 0.4, weight: .semibold))
-            .rotationEffect(.degrees(iconRotation))
+            .rotationEffect(.degrees(turn.value))
             .foregroundStyle(active ? appearance.accentText : appearance.foreground)
             .frame(width: size, height: size)
             .background(shape.fill(appearance.foreground.opacity(hovered ? 0.18 : 0.1)))
@@ -472,6 +477,7 @@ struct RoundFace: View {
             .contentShape(Rectangle())
             .onHover { hovered = $0 }
             .onChange(of: active) { _, on in fill.to(on ? 1 : 0) }
+            .onChange(of: iconRotation) { _, angle in withAnimation(nil) { turn.to(angle) } }
     }
 }
 

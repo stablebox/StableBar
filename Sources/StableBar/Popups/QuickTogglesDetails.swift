@@ -20,8 +20,9 @@ struct QuickTogglesDetails: View {
     @State private var password = ""
     /// Each wide toggle's frame in its card, which its details grow out of.
     @State private var pillFrames: [QuickTile: CGRect] = [:]
+    /// Keeps the last picked colour visible while its banner collapses after `toggles.pickedColor` clears.
+    @State private var lastPickedColor: NSColor?
     @FocusState private var typesPassword: Bool
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.fixedDate) private var fixedDate
 
     init(tiles: [QuickTile], style: WidgetStyle, context: BlockContext, appearance: WidgetAppearance) {
@@ -33,6 +34,7 @@ struct QuickTogglesDetails: View {
         // A join left asking for a password opens with the networks shown.
         _expanded = State(initialValue: QuickToggles.shared.opensExpanded ?? (QuickToggles.shared.join.mode == .idle ? nil : .wifi))
         _expandedDisplay = State(initialValue: QuickToggles.shared.displays.opensExpanded)
+        _lastPickedColor = State(initialValue: QuickToggles.shared.pickedColor)
     }
 
     var body: some View {
@@ -145,14 +147,14 @@ struct QuickTogglesDetails: View {
         case .mirror: toggles.setMirrored(!isOn(.mirror))
         case .bluetooth:
             guard ![.denied, .restricted].contains(toggles.bluetoothAccess) else {
-                withAnimation(reduceMotion ? nil : WidgetAnimation().value) { explainsBluetooth = true }
+                explainsBluetooth = true
                 return
             }
             let change = toggles.toggle(.bluetooth, from: isOn(.bluetooth))
             Task {
                 _ = await change?.value
                 context.refreshProvider(DataSourceType.bluetooth.name)
-                if toggles.bluetoothAccess == .denied { withAnimation(reduceMotion ? nil : WidgetAnimation().value) { explainsBluetooth = true } }
+                if toggles.bluetoothAccess == .denied { explainsBluetooth = true }
             }
         default: toggles.toggle(tile, from: isOn(tile))
         }
@@ -160,7 +162,7 @@ struct QuickTogglesDetails: View {
 
     /// Shows or hides the details of Wi-Fi, Bluetooth, the network or Keep awake.
     private func expand(_ tile: QuickTile) {
-        withAnimation(reduceMotion ? nil : WidgetAnimation().value) { expanded = expanded == tile ? nil : tile }
+        expanded = expanded == tile ? nil : tile
         if expanded == .wifi { toggles.showNetworks() }
     }
 
@@ -172,40 +174,45 @@ struct QuickTogglesDetails: View {
 
     private func connectivity(_ members: [QuickTile]) -> some View {
         card {
-            ForEach(runs(members, apart: .network), id: \.self) { run in
-                if run == [.network] {
-                    pill(.network)
-                } else {
-                    HStack(spacing: 8) { ForEach(run, id: \.self) { pill($0) } }
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(runs(members, apart: .network), id: \.self) { run in
+                        if run == [.network] {
+                            pill(.network)
+                        } else {
+                            HStack(spacing: 8) { ForEach(run, id: \.self) { pill($0) } }
+                        }
+                    }
                 }
-            }
-            if explainsBluetooth {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Allow StableBar under Bluetooth to turn it on or off from here.").font(.system(size: 11)).opacity(0.6)
-                        .fixedSize(horizontal: false, vertical: true)
-                    link("Privacy & Security…", "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")
+                CollapsibleDetails(open: explainsBluetooth, radius: cardRadius, topGap: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Allow StableBar under Bluetooth to turn it on or off from here.").font(.system(size: 11)).opacity(0.6)
+                            .fixedSize(horizontal: false, vertical: true)
+                        link("Privacy & Security…", "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")
+                    }
                 }
-                .transition(.opacity)
+                ForEach(members, id: \.self) { details(of: $0, topGap: 10) }
             }
-            ForEach(members, id: \.self) { details(of: $0) }
         }
     }
 
     private var keepAwakeCard: some View {
         card {
-            if case .on(.minutes, _) = toggles.keepAwake.state.mode {
-                // Counts the minutes left down while the panel stays open.
-                TimelineView(.periodic(from: .now, by: 30)) { _ in pill(.keepAwake) }
-            } else {
-                pill(.keepAwake)
+            VStack(alignment: .leading, spacing: 0) {
+                if case .on(.minutes, _) = toggles.keepAwake.state.mode {
+                    // Counts the minutes left down while the panel stays open.
+                    TimelineView(.periodic(from: .now, by: 30)) { _ in pill(.keepAwake) }
+                } else {
+                    pill(.keepAwake)
+                }
+                details(of: .keepAwake, topGap: 10)
             }
-            details(of: .keepAwake)
         }
     }
 
-    private func details(of tile: QuickTile) -> some View {
+    private func details(of tile: QuickTile, topGap: Double) -> some View {
         ExpandingDetails(open: expanded == tile && expandable(tile), tile: pillFrames[tile], space: Self.cardSpace,
-                         appearance: appearance, radius: cardRadius) {
+                         appearance: appearance, radius: cardRadius, topGap: topGap) {
             switch tile {
             case .wifi: networks(wifi ?? [:])
             case .bluetooth: bluetoothDevices
@@ -217,19 +224,25 @@ struct QuickTogglesDetails: View {
 
     /// Each display's brightness, the display's switches, and Night Shift's warmth while it's on.
     private func displayCard(_ members: [QuickTile]) -> some View {
-        card {
-            ForEach(runs(members, apart: .brightness), id: \.self) { run in
-                if run == [.brightness] {
-                    ForEach(toggles.displays.displays) { display(row: $0) }
-                } else {
-                    switches(run)
+        let warmth = members.contains(.nightShift) && isOn(.nightShift) ? toggles.nightShiftStrength : nil
+        return card {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(runs(members, apart: .brightness), id: \.self) { run in
+                        if run == [.brightness] {
+                            ForEach(toggles.displays.displays) { display(row: $0) }
+                        } else {
+                            switches(run)
+                        }
+                    }
                 }
-            }
-            if members.contains(.nightShift), isOn(.nightShift), let warmth = toggles.nightShiftStrength {
-                slider("Night Shift warmth", symbol: QuickTile.nightShift.symbol) {
-                    level(warmth, title: "Night Shift warmth", symbol: "thermometer.sun.fill") { toggles.setNightShiftStrength($0) }
+                CollapsibleDetails(open: warmth != nil, radius: cardRadius, topGap: 10) {
+                    slider("Night Shift warmth", symbol: QuickTile.nightShift.symbol) {
+                        level(warmth ?? toggles.nightShiftStrength ?? 0.5, title: "Night Shift warmth", symbol: "thermometer.sun.fill") {
+                            toggles.setNightShiftStrength($0)
+                        }
+                    }
                 }
-                .transition(.opacity)
             }
         }
     }
@@ -254,27 +267,19 @@ struct QuickTogglesDetails: View {
 
     /// A display's name, and its resolution, which opens the others, over its brightness.
     private func display(row display: DisplayControls.Display) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 0) {
             slider(display.name, symbol: display.builtIn ? "laptopcomputer" : "display") {
                 level(display.level, title: "\(display.name) brightness", symbol: QuickTile.brightness.symbol) {
                     toggles.displays.setLevel($0, of: display.id)
                 }
             } accessory: {
                 if display.modes.count > 1, let mode = display.mode {
-                    Button {
-                        withAnimation(reduceMotion ? nil : WidgetAnimation().value) { expandedDisplay = expandedDisplay == display.id ? nil : display.id }
-                    } label: {
-                        HStack(spacing: 3) {
-                            Text(verbatim: "\(mode.width) × \(mode.height)").monospacedDigit()
-                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
-                                .rotationEffect(.degrees(expandedDisplay == display.id ? 180 : 0))
-                        }
-                        .contentShape(Rectangle())
+                    ResolutionButton(label: "\(mode.width) × \(mode.height)", expanded: expandedDisplay == display.id) {
+                        expandedDisplay = expandedDisplay == display.id ? nil : display.id
                     }
-                    .buttonStyle(PressButtonStyle())
                 }
             }
-            if expandedDisplay == display.id {
+            CollapsibleDetails(open: expandedDisplay == display.id, radius: cardRadius, topGap: 6) {
                 VStack(spacing: 2) {
                     ForEach(display.modes) { mode in
                         SoundDeviceRow(name: resolution(mode, among: display.modes), selected: mode == display.mode, radius: cardRadius,
@@ -282,7 +287,6 @@ struct QuickTogglesDetails: View {
                     }
                 }
                 .hoverLens(appearance.foreground.opacity(0.1), cornerRadius: cardRadius)
-                .transition(.opacity)
             }
         }
     }
@@ -313,23 +317,29 @@ struct QuickTogglesDetails: View {
 
     private func tools(_ members: [QuickTile]) -> some View {
         card {
-            // Up to 7 in a row, more in two even rows.
-            rows(members, columns: members.count > 7 ? (members.count + 1) / 2 : members.count, spacing: 8) { tile in
-                ToolButton(tile: tile, done: toggles.done == tile, busy: toggles.running.contains(tile), appearance: appearance,
-                           hover: context.hoverMenuBarItem) { press(tile) }
-            }
-            if confirmsTrash { trashQuestion.transition(.opacity) }
-            if let color = toggles.pickedColor {
-                HStack(spacing: 6) {
-                    Circle().fill(Color(nsColor: color)).frame(width: 12, height: 12)
-                        .overlay(Circle().pixelBorder(appearance.foreground.opacity(0.25)))
-                    Text("Copied \(QuickToggles.hex(color))").font(.system(size: 11, weight: .medium)).monospacedDigit()
+            VStack(alignment: .leading, spacing: 0) {
+                // Up to 7 in a row, more in two even rows.
+                rows(members, columns: members.count > 7 ? (members.count + 1) / 2 : members.count, spacing: 8) { tile in
+                    ToolButton(tile: tile, done: toggles.done == tile, busy: toggles.running.contains(tile), appearance: appearance,
+                               hover: context.hoverMenuBarItem) { press(tile) }
                 }
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(Capsule().fill(appearance.foreground.opacity(0.1)))
-                .frame(maxWidth: .infinity)
-                .transition(.opacity)
+                CollapsibleDetails(open: confirmsTrash, radius: cardRadius, topGap: 10) { trashQuestion }
+                CollapsibleDetails(open: toggles.pickedColor != nil, radius: cardRadius, topGap: 10) {
+                    if let color = toggles.pickedColor ?? lastPickedColor {
+                        HStack(spacing: 6) {
+                            Circle().fill(Color(nsColor: color)).frame(width: 12, height: 12)
+                                .overlay(Circle().pixelBorder(appearance.foreground.opacity(0.25)))
+                            Text("Copied \(QuickToggles.hex(color))").font(.system(size: 11, weight: .medium)).monospacedDigit()
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(Capsule().fill(appearance.foreground.opacity(0.1)))
+                        .frame(maxWidth: .infinity)
+                    }
+                }
             }
+        }
+        .onChange(of: toggles.pickedColor) { _, color in
+            if let color { lastPickedColor = color }
         }
     }
 
@@ -352,7 +362,7 @@ struct QuickTogglesDetails: View {
     private func press(_ tile: QuickTile) {
         switch tile {
         case .emptyTrash:
-            withAnimation(reduceMotion ? nil : WidgetAnimation().value) { confirmsTrash = true }
+            confirmsTrash = true
         case .lockScreen, .sleepDisplay, .screenSaver, .screenshot, .hideApps:
             context.close()
             toggles.press(tile)
@@ -555,22 +565,23 @@ struct QuickTogglesDetails: View {
             KeepAwakeDurationControl(choices: choices, chosen: chosen, radius: min(cardRadius, 8), appearance: appearance) { until in
                 keepAwake.turnOn(until)
             }
-            SoundLink(title: "Until an app quits…", appearance: appearance) {
-                withAnimation(reduceMotion ? nil : WidgetAnimation().value) { choosesApp.toggle() }
-            }
-            .padding(.horizontal, -4)
-            if choosesApp {
-                VStack(spacing: 2) {
-                    ForEach(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }, id: \.processIdentifier) { app in
-                        let name = app.localizedName ?? app.bundleIdentifier ?? "App"
-                        SoundDeviceRow(name: name, selected: chosen == .appQuits(KeepAwakeState.App(pid: app.processIdentifier, name: name)),
-                                       radius: cardRadius, appearance: appearance) {
-                            keepAwake.turnOn(.appQuits(KeepAwakeState.App(pid: app.processIdentifier, name: name)))
+            VStack(alignment: .leading, spacing: 0) {
+                SoundLink(title: "Until an app quits…", appearance: appearance) {
+                    choosesApp.toggle()
+                }
+                .padding(.horizontal, -4)
+                CollapsibleDetails(open: choosesApp, radius: cardRadius, topGap: 8) {
+                    VStack(spacing: 2) {
+                        ForEach(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }, id: \.processIdentifier) { app in
+                            let name = app.localizedName ?? app.bundleIdentifier ?? "App"
+                            SoundDeviceRow(name: name, selected: chosen == .appQuits(KeepAwakeState.App(pid: app.processIdentifier, name: name)),
+                                           radius: cardRadius, appearance: appearance) {
+                                keepAwake.turnOn(.appQuits(KeepAwakeState.App(pid: app.processIdentifier, name: name)))
+                            }
                         }
                     }
+                    .hoverLens(appearance.foreground.opacity(0.1), cornerRadius: cardRadius)
                 }
-                .hoverLens(appearance.foreground.opacity(0.1), cornerRadius: cardRadius)
-                .transition(.opacity)
             }
             option("Let the display sleep", keepAwake.state.options.displaySleeps) { on in
                 var options = keepAwake.state.options
@@ -601,7 +612,7 @@ struct QuickTogglesDetails: View {
                     confirmsTrash = false
                     toggles.press(.emptyTrash)
                 }
-                Button("Cancel") { withAnimation(reduceMotion ? nil : WidgetAnimation().value) { confirmsTrash = false } }
+                Button("Cancel") { confirmsTrash = false }
                     .buttonStyle(PressButtonStyle()).font(.system(size: 12, weight: .medium)).opacity(0.7)
             }
         }
@@ -620,6 +631,36 @@ struct QuickTogglesDetails: View {
 
     private func link(_ title: String, _ target: String) -> some View {
         SoundLink(title: title, appearance: appearance) { context.open(OpenTarget(target)!) }
+    }
+}
+
+/// A display's current resolution and a spring chevron that opens the other modes.
+private struct ResolutionButton: View {
+    let label: String
+    let expanded: Bool
+    let action: () -> Void
+    @State private var turn: Spring
+
+    init(label: String, expanded: Bool, action: @escaping () -> Void) {
+        self.label = label
+        self.expanded = expanded
+        self.action = action
+        _turn = State(initialValue: Spring(expanded ? 180 : 0, role: .press, epsilon: 0.1))
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                Text(verbatim: label).monospacedDigit()
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                    .rotationEffect(.degrees(turn.value))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressButtonStyle())
+        .onChange(of: expanded) { _, expanded in
+            withAnimation(nil) { turn.to(expanded ? 180 : 0) }
+        }
     }
 }
 

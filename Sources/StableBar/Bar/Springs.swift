@@ -14,7 +14,7 @@ func smoothstep(_ x: Double) -> Double {
 
 /// What a spring is for. Each role scales the feel's response and damping.
 enum SpringRole: Hashable {
-    case snap, press, morph, lead, trail, draw, roll, quick, shake, twang, follow
+    case snap, press, morph, lead, trail, draw, roll, quick, close, shake, twang, follow
 
     /// `response` multiplies the feel's response, `damping` adds to its damping, `fixedDamping` replaces it.
     fileprivate var scale: (response: Double, damping: Double, fixedDamping: Double?) {
@@ -27,6 +27,7 @@ enum SpringRole: Hashable {
         case .draw: (0.9, 0.18, nil)
         case .roll: (0.55, 0, 0.86)
         case .quick: (0.3, 0, 1)
+        case .close: (0.65, 0, 1)
         case .shake: (0.45, 0, 0.2)
         case .twang: (0.28, 0, 0.09)
         case .follow: (1, 0, 1)
