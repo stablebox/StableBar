@@ -299,6 +299,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hidesBar = false {
         didSet { updatePanels() }
     }
+    private lazy var appFullScreen = AppFullScreen { [weak self] in self?.updatePanels() }
+    /// Displays whose bar stepped aside for an app that took them over, so it fades back in once the app leaves.
+    private var barsAside: Set<CGDirectDisplayID> = []
     private var statusItem: NSStatusItem!
     let quitHistory: QuitHistory
 
@@ -432,6 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        appFullScreen.start()
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(sleeping),
                                                           name: NSWorkspace.willSleepNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(woke),
@@ -458,6 +462,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.configurationStore.showScreenSetup(ScreenSetup(NSScreen.screens.map(BarDisplay.init)))
         store.configurationStore.refreshContext()
         updatePanels()
+        appFullScreen.update()
         store.workspaceStore.refreshForDisplayChange()
     }
 
@@ -496,7 +501,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var clearanceDisplays: [WindowClearanceDisplay] = []
         var visibleFrames: [CGDirectDisplayID: CGRect] = [:]
         let ids = screens.map { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as! NSNumber).uint32Value }
-        for (id, panel) in panels where hidden || !ids.contains(id) {
+        let showsOnFullScreen = Dictionary(zip(ids, screens.map { config.onScreen(ScreenKind(BarDisplay(screen: $0))).bar.showOnFullScreen }),
+                                           uniquingKeysWith: { first, _ in first })
+        let aside = AppFullScreen.barsAside(covered: appFullScreen.covered) { showsOnFullScreen[$0] ?? false }
+        let returning = barsAside.subtracting(aside)
+        barsAside = aside
+        for (id, panel) in panels where hidden || !ids.contains(id) || aside.contains(id) {
             panel.close()
             panels.removeValue(forKey: id)
         }
@@ -505,7 +515,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             store.widgetScripts.retainDisplays([])
         }
         var replaced: [(old: BarPanel, new: BarPanel)] = []
-        for (index, screen) in screens.enumerated() where !hidden {
+        for (index, screen) in screens.enumerated() where !hidden && !aside.contains(ids[index]) {
             let id = ids[index]
             let behavior = NSWindow.CollectionBehavior.bar(
                 showOnFullScreen: config.onScreen(ScreenKind(BarDisplay(screen: screen))).bar.showOnFullScreen)
@@ -559,7 +569,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } else {
                 panel.setFrame(frame, display: true)
             }
+            let fadesIn = returning.contains(id)
+            if fadesIn { panel.alphaValue = 0 }
             panel.orderFrontRegardless()
+            if fadesIn {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = bar.animation.duration
+                    panel.animator().alphaValue = 1
+                }
+            }
             if keyboard.focusesWidgets {
                 panel.focusWidgets()
             } else if keyboard.had, panel.isEditingBar {

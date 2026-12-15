@@ -2433,7 +2433,7 @@
         },
         "showOnFullScreen": {
           "$ref": "#/definitions/boolean",
-          "description": "Keeps the bar, with its popups and tooltips, on native full-screen Spaces, where it sits as on the desktop, over the edge of the full-screen app. Disabled by default: the bar hides on full-screen Spaces."
+          "description": "Keeps the bar, with its popups and tooltips, on native full-screen Spaces, where it sits as on the desktop, over the edge of the full-screen app, and over an app that covers a display while it hides the menu bar, such as a slide show. Disabled by default: the bar hides there."
         },
         "hoverDelay": {
           "$ref": "#/definitions/number",
