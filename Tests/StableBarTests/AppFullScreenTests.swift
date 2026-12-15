@@ -14,7 +14,7 @@ import Testing
 @Test func theBarsStepAsideOnTheDisplaysTheReadFindsCovered() {
     var machine = AppFullScreenStateMachine()
     _ = machine.handle(.changed(hidesMenuBar: true))
-    #expect(machine.handle(.read([2], of: 1)) == [.cover([2])])
+    #expect(machine.handle(.read([2], of: 1)) == [.cover([2])] + [.read(after: AppFullScreenStateMachine.refreshDelay)])
     #expect(machine.covered == [2])
 }
 
@@ -24,16 +24,16 @@ import Testing
     for _ in 1..<AppFullScreenStateMachine.attempts {
         #expect(machine.handle(.read([], of: 1)) == [.read(after: AppFullScreenStateMachine.retryDelay)])
     }
-    #expect(machine.handle(.read([], of: 1)) == [])
-    #expect(machine.handle(.read([1], of: 1)) == [], "Once its reads are spent, the machine waits for the next change.")
+    #expect(machine.handle(.read([], of: 1)) == [.read(after: AppFullScreenStateMachine.refreshDelay)])
     #expect(machine.covered.isEmpty)
+    #expect(machine.handle(.read([1], of: 1)) == [.cover([1])] + [.read(after: AppFullScreenStateMachine.refreshDelay)], "Then it keeps looking, for a window that shows up late.")
 }
 
 @Test func aWindowShowingUpOnALaterReadCoversItsDisplay() {
     var machine = AppFullScreenStateMachine()
     _ = machine.handle(.changed(hidesMenuBar: true))
     _ = machine.handle(.read([], of: 1))
-    #expect(machine.handle(.read([1], of: 1)) == [.cover([1])])
+    #expect(machine.handle(.read([1], of: 1)) == [.cover([1])] + [.read(after: AppFullScreenStateMachine.refreshDelay)])
 }
 
 @Test func theMenuBarComingBackBringsTheBarsBack() {
@@ -63,9 +63,9 @@ import Testing
     _ = machine.handle(.read([2], of: 1))
     #expect(machine.handle(.changed(hidesMenuBar: true)) == [.cancelRead, .read(after: 0)])
     #expect(machine.covered == [2])
-    #expect(machine.handle(.read([2], of: 1)) == [])
+    #expect(machine.handle(.read([2], of: 1)) == [.read(after: AppFullScreenStateMachine.refreshDelay)])
     _ = machine.handle(.changed(hidesMenuBar: true))
-    #expect(machine.handle(.read([1], of: 1)) == [.cover([1])])
+    #expect(machine.handle(.read([1], of: 1)) == [.cover([1])] + [.read(after: AppFullScreenStateMachine.refreshDelay)])
 }
 
 /// A slide show and its presenter view can show up on their displays a moment apart.
@@ -73,7 +73,7 @@ import Testing
     var machine = AppFullScreenStateMachine()
     _ = machine.handle(.changed(hidesMenuBar: true))
     #expect(machine.handle(.read([1], of: 2)) == [.cover([1]), .read(after: AppFullScreenStateMachine.retryDelay)])
-    #expect(machine.handle(.read([1, 2], of: 2)) == [.cover([1, 2])])
+    #expect(machine.handle(.read([1, 2], of: 2)) == [.cover([1, 2])] + [.read(after: AppFullScreenStateMachine.refreshDelay)])
     #expect(machine.mode == .read)
 }
 
@@ -86,7 +86,18 @@ import Testing
         #expect(machine.handle(.read([1], of: 2)) == [.read(after: AppFullScreenStateMachine.retryDelay)])
         #expect(machine.covered == [1, 2])
     }
-    #expect(machine.handle(.read([1], of: 2)) == [.cover([1])])
+    #expect(machine.handle(.read([1], of: 2)) == [.cover([1])] + [.read(after: AppFullScreenStateMachine.refreshDelay)])
+}
+
+/// The app can move or close its window without showing the menu bar, as a game leaving full screen can.
+@Test func whileTheAppHidesTheMenuBarItsWindowsAreReadAgain() {
+    var machine = AppFullScreenStateMachine()
+    _ = machine.handle(.changed(hidesMenuBar: true))
+    _ = machine.handle(.read([1], of: 1))
+    #expect(machine.handle(.read([], of: 1)) == [.cover([])] + [.read(after: AppFullScreenStateMachine.refreshDelay)])
+    #expect(machine.handle(.read([1], of: 1)) == [.cover([1])] + [.read(after: AppFullScreenStateMachine.refreshDelay)])
+    #expect(machine.handle(.changed(hidesMenuBar: false)) == [.cancelRead, .cover([])])
+    #expect(machine.handle(.read([1], of: 1)) == [], "A read on its way when the menu bar came back changes nothing.")
 }
 
 @Test func anAppHidesTheMenuBarWhenItHidesItOrHidesTheDockToo() {

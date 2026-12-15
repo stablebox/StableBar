@@ -300,8 +300,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         didSet { updatePanels() }
     }
     private lazy var appFullScreen = AppFullScreen { [weak self] in self?.updatePanels() }
-    /// Displays whose bar stepped aside for an app that took them over, so it fades back in once the app leaves.
-    private var barsAside: Set<CGDirectDisplayID> = []
+    /// Bars stepped aside for an app that took their display, kept whole so they come back as they were, with the
+    /// widgets pinned popups return under.
+    private var asideBars: [CGDirectDisplayID: BarPanel] = [:]
     private var statusItem: NSStatusItem!
     let quitHistory: QuitHistory
 
@@ -506,16 +507,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let showsOnFullScreen = Dictionary(zip(ids, screens.map { config.onScreen(ScreenKind(BarDisplay(screen: $0))).bar.showOnFullScreen }),
                                            uniquingKeysWith: { first, _ in first })
         let aside = AppFullScreen.barsAside(covered: appFullScreen.covered) { showsOnFullScreen[$0] ?? false }
-        let returning = barsAside.subtracting(aside)
-        barsAside = aside
         store.popup.setAside { panel in
             (panel.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber).map { aside.contains($0.uint32Value) } ?? false
         }
-        var closed: [BarPanel] = []
+        var returning: Set<CGDirectDisplayID> = []
+        for (id, panel) in asideBars where hidden || !ids.contains(id) || !aside.contains(id) {
+            asideBars.removeValue(forKey: id)
+            if hidden || !ids.contains(id) { panel.close() } else { panels[id] = panel; returning.insert(id) }
+        }
+        var gone: [BarPanel] = []
         for (id, panel) in panels where hidden || !ids.contains(id) || aside.contains(id) {
-            panel.close()
             panels.removeValue(forKey: id)
-            closed.append(panel)
+            if hidden || !ids.contains(id) { panel.close() } else { panel.orderOut(nil); asideBars[id] = panel }
+            gone.append(panel)
         }
         if hidden {
             store.popup.close()
@@ -619,7 +623,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else { editingKeyboard.stop() }
         for (old, new) in replaced { themeTrial.barReplaced(old, by: new) }
         // Last: ending a trial shows the configuration it replaced, which updates the panels again.
-        for panel in closed { themeTrial.barClosed(panel) }
+        for panel in gone { themeTrial.barClosed(panel) }
         themeTrial.reposition()
     }
 

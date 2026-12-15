@@ -9,7 +9,8 @@ struct AppFullScreenStateMachine: StateMachine {
         case shown
         /// The app in front hides the menu bar, and read `attempt` of the window list is on its way.
         case reading(attempt: Int)
-        /// The app in front hides the menu bar, and the last read is in.
+        /// The app in front hides the menu bar, and the startup reads are in. The window list is read again every
+        /// `refreshDelay`, since the app can move or close its windows without a word.
         case read
     }
 
@@ -32,6 +33,8 @@ struct AppFullScreenStateMachine: StateMachine {
     /// uncovered is tried again, up to this many reads in all.
     static let attempts = 5
     static let retryDelay: TimeInterval = 0.2
+    /// A game can load for seconds before its window shows, and leave full screen with the menu bar still hidden.
+    static let refreshDelay: TimeInterval = 2
 
     private(set) var mode = Mode.shown
     private(set) var covered: Set<CGDirectDisplayID> = []
@@ -47,14 +50,17 @@ struct AppFullScreenStateMachine: StateMachine {
             mode = .shown
             return [.cancelRead] + cover([])
         case let .read(displays, of: count):
-            guard case let .reading(attempt) = mode else { return [] }
-            if displays.count < count, attempt < Self.attempts {
+            switch mode {
+            case .shown:
+                return []
+            case let .reading(attempt) where displays.count < count && attempt < Self.attempts:
                 // Until the last read, a bar only steps aside: one coming back could flash over a window on its way.
                 mode = .reading(attempt: attempt + 1)
                 return cover(covered.union(displays)) + [.read(after: Self.retryDelay)]
+            case .reading, .read:
+                mode = .read
+                return cover(displays) + [.read(after: Self.refreshDelay)]
             }
-            mode = .read
-            return cover(displays)
         }
     }
 

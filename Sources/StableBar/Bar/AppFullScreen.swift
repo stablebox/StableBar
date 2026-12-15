@@ -1,8 +1,8 @@
 import AppKit
 
 /// Steps the bar aside on displays an app in front takes over without a full-screen Space (#1072). macOS reports the
-/// menu bar that app hides to every app, so this costs nothing until one does; then one read of the window list tells
-/// which displays its windows cover.
+/// menu bar that app hides to every app, so this costs nothing until one does; then reads of the window list, every
+/// couple of seconds while it hides it, tell which displays its windows cover.
 @MainActor
 final class AppFullScreen {
     private var machine = AppFullScreenStateMachine()
