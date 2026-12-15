@@ -113,6 +113,11 @@ final class ThemeTrialPanel {
         close()
     }
 
+    /// Ends the trial when its bar closes, such as when it steps aside for an app, so it doesn't stay over that app.
+    func barClosed(_ closed: BarPanel) {
+        if bar === closed { cancel() }
+    }
+
     private func close() {
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }

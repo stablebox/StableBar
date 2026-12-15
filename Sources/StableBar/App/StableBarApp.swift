@@ -471,11 +471,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.windowClearance.stop()
         store.menuBarDelay.stop()
         menuBarStrip.stop()
+        appFullScreen.stop()
     }
 
     @objc private func woke() {
         store.widgetScripts.setPaused(false, because: .systemAsleep)
         screensChanged()
+        appFullScreen.start()
         store.widgetScripts.send(.wake)
     }
 
@@ -506,9 +508,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let aside = AppFullScreen.barsAside(covered: appFullScreen.covered) { showsOnFullScreen[$0] ?? false }
         let returning = barsAside.subtracting(aside)
         barsAside = aside
+        store.popup.setAside { panel in
+            (panel.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber).map { aside.contains($0.uint32Value) } ?? false
+        }
+        var closed: [BarPanel] = []
         for (id, panel) in panels where hidden || !ids.contains(id) || aside.contains(id) {
             panel.close()
             panels.removeValue(forKey: id)
+            closed.append(panel)
         }
         if hidden {
             store.popup.close()
@@ -611,6 +618,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         } else { editingKeyboard.stop() }
         for (old, new) in replaced { themeTrial.barReplaced(old, by: new) }
+        // Last: ending a trial shows the configuration it replaced, which updates the panels again.
+        for panel in closed { themeTrial.barClosed(panel) }
         themeTrial.reposition()
     }
 
@@ -735,6 +744,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         themeTrial.cancel()
         control?.stop()
         systemContext?.stop()
+        appFullScreen.stop()
         store.stop()
         store.appMenu.hidesMenuBar = false
         endMenuBarReveals()

@@ -142,6 +142,8 @@ final class WidgetPopup {
     private typealias MorphSource = (panel: PopupPanel, shadow: NSPanel?, box: NSRect, cornerRadius: CGFloat, reach: NSRect)
     private var morphPopups = false
     private var pinnedPopups: [String: PinnedPopup] = [:]
+    /// Pinned popups faded out of the way of an app that took their display, by widget ID.
+    private var asidePins: Set<String> = []
     /// Where each widget's popup was last pinned, and whether it closed pinned, so it pins there again when it next opens.
     private var spots: [String: (frame: NSRect, pinned: Bool)] = [:]
     /// The size each widget's popup was last resized to by hand, which it opens at again.
@@ -800,6 +802,7 @@ final class WidgetPopup {
     func unpin(_ id: String) {
         let popup = pinnedPopups.removeValue(forKey: id)!
         popup.panel.onEscape = nil
+        let wasAside = asidePins.remove(id) != nil
         spots[id] = (popup.panel.frame, false)
         close()
         // The widget can leave the bar, with a configuration change or its display, while its popup is pinned.
@@ -811,6 +814,7 @@ final class WidgetPopup {
                     upward: popup.panel.opensUpward, animation: popup.animation)
             return
         }
+        if wasAside { fade(popup, aside: false) }
         popup.panel.resizeEdges?.resizable = [.leading, .trailing, popup.panel.opensUpward ? .top : .bottom]
         panel = popup.panel
         shadowWindow = popup.shadow
@@ -838,6 +842,7 @@ final class WidgetPopup {
     func closePinned(_ id: String) {
         let popup = pinnedPopups.removeValue(forKey: id)!
         popup.panel.onEscape = nil
+        asidePins.remove(id)
         pins.ids.remove(id)
         spots[id] = (popup.panel.frame, true)
         pins.resized.remove(id)
@@ -851,6 +856,25 @@ final class WidgetPopup {
     func close(where isStale: (PopupPanel) -> Bool) {
         if let panel, isStale(panel) { close() }
         for (id, popup) in pinnedPopups where isStale(popup.panel) { closePinned(id) }
+    }
+
+    /// Fades out the pinned popups that `isAside` picks, such as those over a display an app took over, without
+    /// unpinning them, and brings back the others.
+    func setAside(where isAside: (PopupPanel) -> Bool) {
+        for (id, popup) in pinnedPopups {
+            let aside = isAside(popup.panel)
+            guard aside != asidePins.contains(id) else { continue }
+            if aside { asidePins.insert(id) } else { asidePins.remove(id) }
+            fade(popup, aside: aside)
+        }
+    }
+
+    private func fade(_ popup: PinnedPopup, aside: Bool) {
+        popup.panel.ignoresMouseEvents = aside
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = popup.animation.duration
+            for window in [popup.panel, popup.shadow].compactMap({ $0 }) { window.animator().alphaValue = aside ? 0 : 1 }
+        }
     }
 
     /// Closes the open popup and every pinned one.

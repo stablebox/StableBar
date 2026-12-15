@@ -8,7 +8,7 @@ final class AppFullScreen {
     private var machine = AppFullScreenStateMachine()
     private let changed: @MainActor () -> Void
     private var presentationOptions: NSKeyValueObservation?
-    private var activation: NSObjectProtocol?
+    private var workspaceObservers: [NSObjectProtocol] = []
     private var reading: Task<Void, Never>?
 
     /// Displays a window of the app in front covers whole while it hides the menu bar.
@@ -24,14 +24,27 @@ final class AppFullScreen {
         presentationOptions = NSApp.observe(\.currentSystemPresentationOptions) { [weak self] _, _ in
             Task { @MainActor in self?.update() }
         }
-        activation = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.update() } }
+        // The app in front keeps its options on another Space, where its windows may cover nothing, or something else.
+        workspaceObservers = [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification].map { name in
+            NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.update() }
+            }
+        }
         update()
+    }
+
+    /// Stops watching, such as while the Mac sleeps. The bars stay where they are until `start()` reads again.
+    func stop() {
+        presentationOptions = nil
+        for observer in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        workspaceObservers = []
+        reading?.cancel()
+        reading = nil
     }
 
     /// Reads again what the app in front covers, such as after the displays changed.
     func update() {
+        guard presentationOptions != nil else { return }
         send(.changed(hidesMenuBar: Self.hidesMenuBar(NSApp.currentSystemPresentationOptions)))
     }
 
@@ -44,6 +57,11 @@ final class AppFullScreen {
     /// The displays the bars step aside on: those covered, unless their bar shows on full-screen apps.
     nonisolated static func barsAside(covered: Set<CGDirectDisplayID>, showsOnFullScreen: (CGDirectDisplayID) -> Bool) -> Set<CGDirectDisplayID> {
         covered.filter { !showsOnFullScreen($0) }
+    }
+
+    /// The bounds of these displays, in window-list coordinates.
+    nonisolated static func displays(_ ids: [CGDirectDisplayID]) -> [CGDirectDisplayID: CGRect] {
+        Dictionary(ids.map { ($0, CGDisplayBounds($0)) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// The displays, in window-list coordinates, that a visible window of `frontApp` covers whole.
@@ -79,17 +97,15 @@ final class AppFullScreen {
             if delay > 0 { try? await Task.sleep(for: .seconds(delay), tolerance: .seconds(delay / 10)) }
             guard !Task.isCancelled else { return }
             let frontApp = NSWorkspace.shared.frontmostApplication?.processIdentifier
-            let displays = Dictionary(uniqueKeysWithValues: NSScreen.screens.compactMap { screen in
-                (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber).map { number in
-                    (number.uint32Value, CGDisplayBounds(number.uint32Value))
-                }
+            let displays = Self.displays(NSScreen.screens.compactMap { screen in
+                (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
             })
             let covered = (try? await BlockingWork.run { () -> Set<CGDirectDisplayID> in
                 let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
                 return Self.coveredDisplays(windows: windows as? [[String: Any]] ?? [], frontApp: frontApp, displays: displays)
             }) ?? []
             guard !Task.isCancelled else { return }
-            self?.send(.read(covered))
+            self?.send(.read(covered, of: displays.count))
         }
     }
 }

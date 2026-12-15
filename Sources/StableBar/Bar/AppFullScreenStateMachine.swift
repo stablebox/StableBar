@@ -16,8 +16,8 @@ struct AppFullScreenStateMachine: StateMachine {
     enum Event {
         /// The app in front changed, or the menu bar it asks for, or the displays.
         case changed(hidesMenuBar: Bool)
-        /// A read of the window list found the app in front covering these displays.
-        case read(Set<CGDirectDisplayID>)
+        /// A read of the window list found the app in front covering these displays, of all `displays`.
+        case read(Set<CGDirectDisplayID>, of: Int)
     }
 
     enum Effect: Equatable {
@@ -28,8 +28,8 @@ struct AppFullScreenStateMachine: StateMachine {
         case cover(Set<CGDirectDisplayID>)
     }
 
-    /// An app hides the menu bar a moment before its window shows, so an empty read is tried again, up to this many
-    /// reads in all.
+    /// An app hides the menu bar a moment before its windows show, one display at a time, so a read that leaves a display
+    /// uncovered is tried again, up to this many reads in all.
     static let attempts = 5
     static let retryDelay: TimeInterval = 0.2
 
@@ -46,11 +46,12 @@ struct AppFullScreenStateMachine: StateMachine {
             guard mode != .shown else { return [] }
             mode = .shown
             return [.cancelRead] + cover([])
-        case let .read(displays):
+        case let .read(displays, of: count):
             guard case let .reading(attempt) = mode else { return [] }
-            if displays.isEmpty, attempt < Self.attempts {
+            if displays.count < count, attempt < Self.attempts {
+                // Until the last read, a bar only steps aside: one coming back could flash over a window on its way.
                 mode = .reading(attempt: attempt + 1)
-                return [.read(after: Self.retryDelay)]
+                return cover(covered.union(displays)) + [.read(after: Self.retryDelay)]
             }
             mode = .read
             return cover(displays)
