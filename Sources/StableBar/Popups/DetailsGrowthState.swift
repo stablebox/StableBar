@@ -18,6 +18,8 @@ struct DetailsGrowthState: StateMachine, Equatable {
         case open(reduced: Bool)
         /// Where the slot and the tile are, in the same space; the tile is nil when it can't be found.
         case measured(slot: CGRect, tile: CGRect?, reduced: Bool)
+        /// The content's natural height changed at full width while the card was opening.
+        case resized(height: CGFloat, reduced: Bool)
         case close(slot: CGRect?, tile: CGRect?, reduced: Bool)
         /// The card's frame and its content's fade have both come to rest.
         case settled
@@ -62,6 +64,10 @@ struct DetailsGrowthState: StateMachine, Equatable {
         case (.measured(_, nil, _), .awaiting):
             mode = .open
             return [.jumpFade(1)]
+        case let (.resized(height, reduced), .opening):
+            guard abs(height - to.height) > 0.5 else { return [] }
+            to = CGRect(origin: .zero, size: CGSize(width: to.width, height: height))
+            return reduced ? [.jumpFrame(to)] : [.grow(from: from, to: to)]
         case (.close, .awaiting):
             mode = .closed
             return []

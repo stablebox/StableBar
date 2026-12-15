@@ -613,3 +613,39 @@ private func growingDetails() -> DetailsGrowthState {
     }
     #expect(received == PopupSpringResize(active: true, extraReach: 75))
 }
+
+@MainActor
+@Test func closingMidOpenPreservesSlotHeightWhenSlotOriginShifts() {
+    let clock = SpringClock(manual: true)
+    let growth = DetailsGrowth(open: false, clock: clock)
+    let initialSlot = CGRect(x: 0, y: 230, width: 200, height: 120)
+    let shiftedSlot = CGRect(x: 0, y: 170, width: 200, height: 120)
+    growth.open()
+    growth.begin(slot: initialSlot, tile: detailsTile)
+    clock.advance(0.08)
+    let heightBeforeClose = growth.slotHeight
+    #expect(heightBeforeClose > 10 && heightBeforeClose < initialSlot.height)
+    // Remeasuring from a shifted slot origin (e.g. a sibling above collapsing) must not jump the slot height.
+    growth.close(slot: shiftedSlot, tile: detailsTile)
+    #expect(abs(growth.slotHeight - heightBeforeClose) < 1e-6)
+    clock.advance(2)
+    #expect(!growth.mounted && !clock.isRunning)
+}
+
+@MainActor
+@Test func genuineContentHeightChangeMidOpenRetargetsWithoutRestarting() {
+    let clock = SpringClock(manual: true)
+    let growth = DetailsGrowth(open: false, clock: clock)
+    growth.open()
+    growth.begin(slot: detailsSlot, tile: detailsTile)
+    clock.advance(0.08)
+    let heightBeforeResize = growth.slotHeight
+    let velocityBeforeResize = growth.height.velocity
+    #expect(heightBeforeResize > 10 && velocityBeforeResize > 0)
+    growth.resize(height: 240)
+    #expect(abs(growth.slotHeight - heightBeforeResize) < 1e-6)
+    #expect(abs(growth.height.velocity - velocityBeforeResize) < 1e-6)
+    #expect(growth.reachSlotHeight >= 240)
+    clock.advance(2)
+    #expect(growth.phase == .open && abs(growth.slotHeight - 240) < 0.01 && !clock.isRunning)
+}

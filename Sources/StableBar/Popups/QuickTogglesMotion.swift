@@ -60,6 +60,8 @@ final class DetailsGrowth {
 
     private(set) var phase: Phase
     let frame: EdgeFrame
+    /// Drives the slot's layout height directly in points so shifting the slot's origin mid-flight never jumps its height.
+    let height: Spring
     let fade: Spring
     @ObservationIgnored private var state: DetailsGrowthState
     private let clock: SpringClock
@@ -69,8 +71,10 @@ final class DetailsGrowth {
         state = DetailsGrowthState(open: open)
         phase = state.mode
         frame = EdgeFrame(clock: clock)
+        height = Spring(0, role: .morph, epsilon: 0.1, clock: clock)
         fade = Spring(open ? 1 : 0, role: .press, epsilon: 0.002, clock: clock, fades: true)
         frame.onSettle = { [weak self] in self?.settled() }
+        height.onSettle = { [weak self] in self?.settled() }
         fade.onSettle = { [weak self] in self?.settled() }
     }
 
@@ -86,21 +90,11 @@ final class DetailsGrowth {
     var rect: CGRect { frame.rect }
     var grow: Double { DetailsReveal.grow(of: frame.rect, from: state.from, to: state.to) }
 
-    /// The slot's current layout height while opening or closing: 0 at `from`, `to.height` at `to`.
-    var slotHeight: CGFloat {
-        let span = state.to.maxY - state.from.maxY
-        guard span > 0 else { return max(0, state.to.height) }
-        let progress = (frame.rect.maxY - state.from.maxY) / span
-        return max(0, progress * state.to.height)
-    }
+    /// The slot's current layout height while opening or closing: 0 closed, `to.height` open.
+    var slotHeight: CGFloat { max(0, height.value) }
 
     /// The tallest height the slot will reach before settling, spring overshoot included.
-    var reachSlotHeight: CGFloat {
-        let span = state.to.maxY - state.from.maxY
-        guard span > 0 else { return max(0, state.to.height) }
-        let progress = (frame.reach.maxY - state.from.maxY) / span
-        return max(0, progress * state.to.height)
-    }
+    var reachSlotHeight: CGFloat { max(0, height.reach.high) }
 
     /// Starts opening; if the card was still mounted during its removal animation, `slot` begins the growth at once
     /// because SwiftUI reuses the card without firing its initial geometry callback again.
@@ -114,13 +108,18 @@ final class DetailsGrowth {
         send(.measured(slot: slot, tile: tile, reduced: clock.feel.reduced))
     }
 
+    /// Retargets an in-flight opening to a genuine full-width content height change without restarting motion.
+    func resize(height: CGFloat) {
+        send(.resized(height: height, reduced: clock.feel.reduced))
+    }
+
     func close(slot: CGRect?, tile: CGRect?) {
         send(.close(slot: slot, tile: tile, reduced: clock.feel.reduced))
     }
 
     private func settled() {
-        // The frame and the fade each report settling; the card has settled only once neither moves.
-        guard !frame.isMoving, !fade.isMoving else { return }
+        // The frame, height and fade each report settling; the card has settled only once none moves.
+        guard !frame.isMoving, !height.isMoving, !fade.isMoving else { return }
         send(.settled)
     }
 
@@ -134,10 +133,18 @@ final class DetailsGrowth {
 
     private func perform(_ effect: DetailsGrowthState.Effect) {
         switch effect {
-        case let .jumpFrame(rect): frame.jump(rect)
+        case let .jumpFrame(rect):
+            frame.jump(rect)
+            height.jump(rect == state.to ? state.to.height : 0)
         case let .jumpFade(value): fade.jump(value)
-        case let .grow(from, to): frame.to(to, from: from)
-        case let .shrink(to): frame.to(to, role: .close)
+        case let .grow(from, to):
+            frame.to(to, from: from)
+            height.role = abs(to.maxY - from.maxY) > 40 ? .trail : .morph
+            height.to(to.height)
+        case let .shrink(to):
+            frame.to(to, role: .close)
+            height.role = .close
+            height.to(0)
         case .fadeIn:
             fade.role = .press
             fade.to(1)
@@ -291,10 +298,15 @@ struct ExpandingDetails<Content: View>: View {
                 .opacity(shown)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                     latestHeight = height
-                    // Ignore mid-flight heights measured while laid out at a narrower intermediate width.
-                    guard !growth.isMoving else { return }
+                    // Ignore heights measured while a narrower tile is still widening into the full card.
+                    let atFullWidth = !growth.isMoving || slotFrame.map { abs(growth.rect.width - $0.width) <= 1 } == true
+                    guard atFullWidth else { return }
                     naturalHeight = height
-                    tryBegin()
+                    if growth.phase == .opening {
+                        growth.resize(height: height)
+                    } else {
+                        tryBegin()
+                    }
                 }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: spaceName.map { .named($0) } ?? .local) } action: { frame in
