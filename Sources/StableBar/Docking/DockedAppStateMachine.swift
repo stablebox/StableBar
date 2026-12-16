@@ -26,6 +26,8 @@ struct DockedAppStateMachine: StateMachine, Equatable {
         case forceTuck
         case revealFinished(succeeded: Bool)
         case tuckFinished
+        /// The docked app came back to the front while tucking away, so it stays out at `placement`.
+        case reactivated(DockedAppPlacement)
         /// An app came to the front: the docked app itself, or another.
         case appActivated(isDockedApp: Bool)
         /// Another docked app's window came out at `placement`, in front.
@@ -39,6 +41,16 @@ struct DockedAppStateMachine: StateMachine, Equatable {
         case appTerminated
         /// Another station took the app's window: it came out there, or was docked there.
         case shownElsewhere
+        /// The revealed window was minimized into the Dock, so it's no longer out without needing to hide the app.
+        case windowMinimized
+        /// The window was tiled or moved to another workspace in the window manager, so StableBar stops hiding it.
+        case windowDetached
+        /// The user moved the revealed window to `placement` (possibly onto another display) while keeping it docked.
+        case windowMoved(DockedAppPlacement)
+        /// The workspace showing this revealed window left view (e.g. switched workspaces in AeroSpace).
+        /// `canHide` is false when the docked app is still active on an empty workspace, where hiding it would activate
+        /// another workspace's app and yank focus back.
+        case workspaceChanged(canHide: Bool)
         case configure(DockedAppSettings)
     }
 
@@ -46,7 +58,8 @@ struct DockedAppStateMachine: StateMachine, Equatable {
         /// Launches the app if needed, moves its window to the placement and brings it to the front.
         case reveal(DockedAppPlacement)
         /// Hides `settings`'s app; `immediate` skips any tuck glide, such as for a screen share or retargeting.
-        case tuck(DockedAppSettings, immediate: Bool)
+        /// `checkDetached` lets the owner skip hiding if the window manager already tiled or moved it elsewhere.
+        case tuck(DockedAppSettings, immediate: Bool, checkDetached: Bool = false)
     }
 
     private(set) var mode = Mode.tucked
@@ -107,9 +120,13 @@ struct DockedAppStateMachine: StateMachine, Equatable {
         case .tuckFinished:
             if case .tucking = mode { mode = .tucked }
             return []
+        case let .reactivated(placement):
+            guard case .tucking = mode else { return [] }
+            mode = .revealed(placement)
+            return []
         case let .appActivated(isDockedApp):
             guard !isDockedApp, settings.autoTuck, case .revealed = mode else { return [] }
-            return tuck()
+            return tuck(immediate: false, checkDetached: true)
         case let .anotherCameOut(placement):
             // One docked window out at a time, whatever order macOS reports the apps coming forward in. A window
             // covered by the other hides at once, as in a swap; one still coming out goes on.
@@ -126,6 +143,19 @@ struct DockedAppStateMachine: StateMachine, Equatable {
             guard let placement, !displays.contains(placement.display) else { return [] }
             return tuck()
         case .appTerminated, .shownElsewhere:
+            mode = .tucked
+            return []
+        case .windowMinimized, .windowDetached:
+            guard isOut else { return [] }
+            mode = .tucked
+            return []
+        case let .windowMoved(placement):
+            guard case .revealed = mode else { return [] }
+            mode = .revealed(placement)
+            return []
+        case let .workspaceChanged(canHide):
+            guard case .revealed = mode else { return [] }
+            if settings.autoTuck, canHide { return tuck(immediate: true) }
             mode = .tucked
             return []
         case let .configure(settings):
@@ -145,10 +175,10 @@ struct DockedAppStateMachine: StateMachine, Equatable {
         return [.reveal(placement)]
     }
 
-    private mutating func tuck(immediate: Bool = false) -> [Effect] {
+    private mutating func tuck(immediate: Bool = false, checkDetached: Bool = false) -> [Effect] {
         guard isOut else { return [] }
         mode = .tucking(settings)
-        return [.tuck(settings, immediate: immediate)]
+        return [.tuck(settings, immediate: immediate, checkDetached: checkDetached)]
     }
 }
 
@@ -188,5 +218,21 @@ enum DockedAppLayout {
     /// whose height is `mainHeight`.
     static func accessibilityFrame(_ frame: CGRect, mainHeight: CGFloat) -> CGRect {
         CGRect(x: frame.minX, y: mainHeight - frame.maxY, width: frame.width, height: frame.height)
+    }
+
+    /// Inverse of `accessibilityFrame(_:mainHeight:)`, converting Accessibility coordinates back to AppKit's.
+    static func appKitFrame(from accessibilityFrame: CGRect, mainHeight: CGFloat) -> CGRect {
+        CGRect(x: accessibilityFrame.minX, y: mainHeight - accessibilityFrame.maxY,
+               width: accessibilityFrame.width, height: accessibilityFrame.height)
+    }
+
+    /// Clamps a window of `size` placed near `origin` so an app with a minimum size wider or taller than requested
+    /// stays inside `visible` (in Accessibility coordinates).
+    static func clampedOrigin(for origin: CGPoint, size: CGSize, within visible: CGRect) -> CGPoint {
+        let maxX = max(visible.minX + gap, visible.maxX - gap - size.width)
+        let maxY = max(visible.minY + gap, visible.maxY - gap - size.height)
+        let x = min(max(origin.x, visible.minX + gap), maxX)
+        let y = min(max(origin.y, visible.minY), maxY)
+        return CGPoint(x: x.rounded(), y: y.rounded())
     }
 }

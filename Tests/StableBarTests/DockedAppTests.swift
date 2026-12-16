@@ -172,7 +172,7 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
 @Test func anotherAppInFrontTucksTheAppUnlessAutoTuckIsOff() {
     var machine = revealed()
     #expect(machine.handle(.appActivated(isDockedApp: true)).isEmpty)
-    #expect(machine.handle(.appActivated(isDockedApp: false)) == [.tuck(notes, immediate: false)])
+    #expect(machine.handle(.appActivated(isDockedApp: false)) == [.tuck(notes, immediate: false, checkDetached: true)])
     let keptSettings = DockedAppSettings(app: "com.apple.Notes", autoTuck: false)
     var kept = revealed(keptSettings)
     #expect(kept.handle(.appActivated(isDockedApp: false)).isEmpty)
@@ -186,7 +186,68 @@ private func revealed(_ settings: DockedAppSettings = notes) -> DockedAppStateMa
     #expect(machine.handle(.appActivated(isDockedApp: false)).isEmpty)
     #expect(machine.handle(.revealFinished(succeeded: true)).isEmpty)
     #expect(machine.mode == .revealed(here))
-    #expect(machine.handle(.appActivated(isDockedApp: false)) == [.tuck(notes, immediate: false)], "Once out, it tucks.")
+    #expect(machine.handle(.appActivated(isDockedApp: false)) == [.tuck(notes, immediate: false, checkDetached: true)], "Once out, it tucks.")
+}
+
+@Test func minimizingOrDetachingARevealedWindowMarksItTuckedWithoutHiding() {
+    var minimized = revealed()
+    #expect(minimized.handle(.windowMinimized).isEmpty)
+    #expect(minimized.mode == .tucked)
+    #expect(minimized.handle(.toggle(here)) == [.reveal(here)], "A single click reveals it again.")
+
+    var minimizedPinned = revealed(DockedAppSettings(app: "com.apple.Notes", autoTuck: false))
+    #expect(minimizedPinned.handle(.windowMinimized).isEmpty)
+    #expect(minimizedPinned.mode == .tucked)
+
+    var detached = revealed()
+    #expect(detached.handle(.windowDetached).isEmpty)
+    #expect(detached.mode == .tucked)
+    #expect(detached.handle(.windowDetached).isEmpty)
+}
+
+@Test func movingARevealedWindowKeepsItDockedAtItsNewDisplayAndFrame() {
+    var machine = revealed()
+    #expect(machine.handle(.windowMoved(there)).isEmpty)
+    #expect(machine.mode == .revealed(there))
+    #expect(machine.handle(.displaysChanged([2])).isEmpty, "Now follows the display it moved to.")
+    #expect(machine.handle(.displaysChanged([1])) == [.tuck(notes, immediate: false)])
+
+    var moved = revealed()
+    _ = moved.handle(.windowMoved(there))
+    #expect(moved.handle(.appActivated(isDockedApp: false)) == [.tuck(notes, immediate: false, checkDetached: true)],
+            "autoTuck stays armed after a drag.")
+    var movedReveal = revealed()
+    _ = movedReveal.handle(.windowMoved(there))
+    #expect(movedReveal.handle(.reveal(here)) == [.reveal(here)], "Explicit reveal snaps it back to the bar.")
+}
+
+@Test func switchingAwayFromTheWorkspaceTucksAutoTuckImmediatelyAndDetachesPinned() {
+    var autoTuck = revealed()
+    #expect(autoTuck.handle(.workspaceChanged(canHide: true)) == [.tuck(notes, immediate: true)])
+    #expect(autoTuck.mode == .tucking(notes))
+
+    var emptyWorkspace = revealed()
+    #expect(emptyWorkspace.handle(.workspaceChanged(canHide: false)).isEmpty,
+            "Hiding the still-active app on an empty workspace would yank focus back to another workspace.")
+    #expect(emptyWorkspace.mode == .tucked)
+
+    var pinned = revealed(DockedAppSettings(app: "com.apple.Notes", autoTuck: false))
+    #expect(pinned.handle(.workspaceChanged(canHide: true)).isEmpty)
+    #expect(pinned.mode == .tucked)
+}
+
+@Test func reactivatingATuckingAppReturnsItToRevealed() {
+    var machine = revealed()
+    #expect(machine.handle(.appActivated(isDockedApp: false)) == [.tuck(notes, immediate: false, checkDetached: true)])
+    #expect(machine.mode == .tucking(notes))
+    #expect(machine.handle(.reactivated(here)).isEmpty)
+    #expect(machine.mode == .revealed(here))
+    #expect(machine.handle(.tuckFinished).isEmpty, "A stale tuck completion doesn't tuck the reactivated app.")
+    #expect(machine.mode == .revealed(here))
+
+    var tucked = DockedAppStateMachine(settings: notes)
+    #expect(tucked.handle(.reactivated(here)).isEmpty)
+    #expect(tucked.mode == .tucked, "Reactivating only applies while tucking.")
 }
 
 @Test func escapeTucksOnlyWhenAsked() {
@@ -296,8 +357,15 @@ private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)
 }
 
 @Test func accessibilityCountsFromTheTopOfTheMainScreen() {
-    #expect(DockedAppLayout.accessibilityFrame(CGRect(x: 10, y: 100, width: 300, height: 200), mainHeight: 944)
-            == CGRect(x: 10, y: 644, width: 300, height: 200))
+    let appKit = CGRect(x: 10, y: 100, width: 300, height: 200)
+    let ax = DockedAppLayout.accessibilityFrame(appKit, mainHeight: 944)
+    #expect(ax == CGRect(x: 10, y: 644, width: 300, height: 200))
+    #expect(DockedAppLayout.appKitFrame(from: ax, mainHeight: 944) == appKit)
+
+    let visible = CGRect(x: 0, y: 40, width: 1_440, height: 860)
+    // A window whose minimum width (900) exceeds requested (640) shifts left so it stays inside the screen.
+    #expect(DockedAppLayout.clampedOrigin(for: CGPoint(x: 794, y: 46), size: CGSize(width: 900, height: 680), within: visible)
+            == CGPoint(x: 534, y: 46))
 }
 
 // MARK: Configuration
@@ -391,6 +459,17 @@ private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)
     #expect(AeroSpaceDocking.Window.pick(in: "", title: nil) == nil)
     #expect(AeroSpaceDocking.Window.pick(in: "1\t8\tfloating\tNotes\n2\t8\th_tiles\tNotes", title: "Notes") == nil,
             "Either window of two with the same title may be the one.")
+    #expect(AeroSpaceDocking.Window.match(in: "1\t8\tfloating\tNotes\n2\t8\th_tiles\tNotes", title: "Notes") == .ambiguous,
+            "Ambiguous multi-window title fallback must not look like a confirmed absence.")
+    #expect(AeroSpaceDocking.Window.match(in: "1\t8\tfloating\tNotes\n2\t8\th_tiles\tOther", title: "Changed") == .ambiguous,
+            "An unmatched title among multiple windows is ambiguous without a window ID.")
+    #expect(AeroSpaceDocking.Window.match(in: "", title: "Notes") == .absent)
+    #expect(AeroSpaceDocking.Window.match(in: "1\t8\tfloating\tNotes", windowID: 99, title: "Notes") == .absent,
+            "A known window ID missing from the list is confirmed absent.")
+    #expect(AeroSpaceDocking.Window.pick(in: "1\t8\tfloating\tNotes\n2\t8\th_tiles\tNotes", windowID: 2, title: "Notes")?.id == 2,
+            "An exact window ID disambiguates windows with identical titles.")
+    #expect(AeroSpaceDocking.Window.pick(in: "1\t8\tfloating\tNotes", windowID: 99, title: "Notes") == nil,
+            "A known window ID doesn't match a different window of the same app.")
     #expect(AeroSpaceDocking.Window.pick(in: "1\t8\tfloating\t\n2\t8\th_tiles\t", title: "") == nil,
             "Either of two untitled windows may be the one.")
     #expect(AeroSpaceDocking.Window.pick(in: "1\t8\tfloating\tNotes\n2\t8\th_tiles\t", title: "")?.id == 2)
@@ -400,6 +479,8 @@ private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)
     #expect(!AeroSpaceDocking.Window(id: 1, workspace: "8", layout: "floating", title: "").isTiled)
     let hidden = AeroSpaceDocking.Window(id: 1, workspace: "8", layout: "macos_native_window_of_hidden_app", title: "")
     #expect(hidden.isOfHiddenApp && !hidden.canFloat)
+    let minimized = AeroSpaceDocking.Window(id: 1, workspace: "8", layout: "macos_native_minimized", title: "")
+    #expect(minimized.isMinimized && !minimized.canFloat && !minimized.isFloating)
     #expect(!AeroSpaceDocking.Window(id: 1, workspace: "8", layout: "macos_native_fullscreen", title: "").canFloat)
     #expect(AeroSpaceDocking.Window(id: 1, workspace: "8", layout: "v_accordion", title: "").canFloat)
 
@@ -407,9 +488,38 @@ private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)
     #expect(AeroSpaceDocking.workspace(in: visible, screen: 0) == "3")
     #expect(AeroSpaceDocking.workspace(in: visible, screen: 1) == "8")
     #expect(AeroSpaceDocking.workspace(in: visible, screen: 2) == nil)
+    let visibleSet = AeroSpaceDocking.visibleWorkspaces(in: visible)
+    #expect(visibleSet == ["3", "8"])
+    #expect(AeroSpaceDocking.classify(.init(id: 1, workspace: "3", layout: "floating", title: ""), visibleWorkspaces: visibleSet)
+            == .floatingVisible(workspace: "3"))
+    #expect(AeroSpaceDocking.classify(.init(id: 1, workspace: "5", layout: "floating", title: ""), visibleWorkspaces: visibleSet)
+            == .floatingHidden(workspace: "5"))
+    #expect(AeroSpaceDocking.classify(.init(id: 1, workspace: "3", layout: "h_tiles", title: ""), visibleWorkspaces: visibleSet)
+            == .tiled(workspace: "3"))
+    #expect(AeroSpaceDocking.classify(hidden, visibleWorkspaces: visibleSet)
+            == .native(workspace: "8", layout: "macos_native_window_of_hidden_app"))
 
     #expect(AeroSpaceDocking.commands(window: 14325, workspace: "3") == [
         ["layout", "--window-id", "14325", "floating"],
         ["move-node-to-workspace", "--window-id", "14325", "--", "3"],
     ])
+    #expect(AeroSpaceDocking.commands(for: .init(id: 14325, workspace: "3", layout: "floating", title: ""), workspace: "3").isEmpty,
+            "Already floating on the target workspace needs no AeroSpace command.")
+    #expect(AeroSpaceDocking.commands(for: .init(id: 14325, workspace: "8", layout: "floating", title: ""), workspace: "3") == [
+        ["move-node-to-workspace", "--window-id", "14325", "--", "3"],
+    ])
+    #expect(AeroSpaceDocking.commands(for: .init(id: 14325, workspace: "3", layout: "h_tiles", title: ""), workspace: "3") == [
+        ["layout", "--window-id", "14325", "floating"],
+    ])
+    #expect(AeroSpaceDocking.commands(for: .init(id: 14325, workspace: "8", layout: "h_tiles", title: ""), workspace: "3") == [
+        ["eval", "layout --window-id 14325 floating; move-node-to-workspace --window-id 14325 -- 3"],
+    ])
+    #expect(AeroSpaceDocking.commands(for: .init(id: 14325, workspace: "8", layout: "h_tiles", title: ""), workspace: "my space") == [
+        ["layout", "--window-id", "14325", "floating"],
+        ["move-node-to-workspace", "--window-id", "14325", "--", "my space"],
+    ], "Workspace names with spaces stay separate arguments rather than shell-parsed in eval.")
+}
+
+@Test func privateAPIResolvesAXUIElementGetWindow() {
+    #expect(PrivateAPI.axUIElementGetWindow != nil)
 }

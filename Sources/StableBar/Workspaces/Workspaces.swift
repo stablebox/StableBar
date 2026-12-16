@@ -235,6 +235,7 @@ final class WorkspaceStore {
     private(set) var connectionError: String?
     var reconnectDelay = 2.0
     var onWorkspaceChange: (() -> Void)?
+    var onVisibleWorkspacesChange: (([Workspace]) -> Void)?
     var onModeChange: ((String?) -> Void)?
     private(set) var mode: String?
     /// Injectable executable lookup lets lifecycle tests use a scratch event stream.
@@ -510,8 +511,11 @@ final class WorkspaceStore {
         try Task.checkCancellation()
         guard source == self.source else { return }
         let previousWorkspace = workspaces.first(where: \.isFocused)?.name
+        let previousVisible = Set(workspaces.filter(\.isVisible).map(\.name))
         if workspaces != snapshot { workspaces = snapshot }
         if previousWorkspace != workspaces.first(where: \.isFocused)?.name { onWorkspaceChange?() }
+        let currentVisible = Set(workspaces.filter(\.isVisible).map(\.name))
+        if source == .aerospace, previousVisible != currentVisible { onVisibleWorkspacesChange?(workspaces) }
         if reportedError != nil || failedDesktopShortcut != nil { error = nil }
         // Rift's subscription sends nothing when it connects, so a query that works while it runs is the first
         // sign it's back. Between attempts its process has exited, and the disconnect stays.

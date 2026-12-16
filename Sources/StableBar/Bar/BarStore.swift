@@ -89,6 +89,9 @@ final class BarStore: NSObject {
             let focused = workspaceStore.workspaces.first(where: \.isFocused)
             widgetScripts.send(.workspace, ["INFO": (workspaceStore.source == .rift ? focused?.label : focused?.name) ?? "", "SID": String(focused?.monitor ?? appWatcher.activeDisplayID)])
         }
+        workspaceStore.onVisibleWorkspacesChange = { workspaces in
+            DockedApps.shared.workspacesChanged(workspaces)
+        }
         do {
             try configurationStore.createStarterAndMigrateFiles()
         } catch {

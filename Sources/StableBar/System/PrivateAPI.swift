@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import CoreGraphics
 import Darwin
 
@@ -24,6 +25,10 @@ enum PrivateAPI {
     // field CoreGraphics has no name for, and carries its place in that window.
     static let eventWindowField = CGEventField(rawValue: 51)
     static let setEventWindowLocation = symbol("CGEventSetWindowLocation", as: (@convention(c) (CGEvent, CGPoint) -> Void).self)
+
+    // Matching an Accessibility window to its CoreGraphics / AeroSpace window ID.
+    static let axUIElementGetWindow = symbol(
+        "_AXUIElementGetWindow", as: (@convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError).self)
 
     // Reading Spaces. The copy calls return an array the caller owns.
     static let getActiveSpace = symbol("CGSGetActiveSpace", as: (@convention(c) (Int32) -> UInt64).self)
