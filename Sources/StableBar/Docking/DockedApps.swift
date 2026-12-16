@@ -984,6 +984,7 @@ final class DockedApps {
 
     /// A size waiting to be kept: the window it reads, and where the station's apps came from when it was resized.
     private struct SizeSave {
+        let token: UUID
         let window: DockedWindowElement
         let pid: pid_t?
         let windowID: Int?
@@ -999,23 +1000,25 @@ final class DockedApps {
         let layer = if let pending = sizeSaves[id] { pending.layer } else { station(of: id).flatMap { station in
             store.flatMap { DockStationEdits.layer(of: station.id, in: $0) }
         } }
+        let token = UUID()
         sizeSaves[id]?.task.cancel()
         let task = Task { [weak self] in
+            defer {
+                if self?.sizeSaves[id]?.token == token { self?.sizeSaves[id] = nil }
+            }
             if delay > .zero {
                 try? await Task.sleep(for: delay)
                 while NSEvent.pressedMouseButtons != 0, !Task.isCancelled {
                     try? await Task.sleep(for: .milliseconds(50))
                 }
             }
-            guard !Task.isCancelled else { return }
-            if await Self.isMinimized(window) {
-                self?.sizeSaves[id] = nil
-                return
-            }
+            guard !Task.isCancelled, let self, self.sizeSaves[id]?.token == token else { return }
+            if await Self.isMinimized(window) { return }
+            guard !Task.isCancelled, self.sizeSaves[id]?.token == token else { return }
             if let pid, AeroSpaceDocking.isRunning {
                 let title = await Self.windowTitle(window)
                 let state = await AeroSpaceDocking.state(pid: pid, windowID: windowID, title: title)
-                guard !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled, self.sizeSaves[id]?.token == token else { return }
                 switch state {
                 case .tiled:
                     self.sizeSaves[id] = nil
@@ -1026,13 +1029,9 @@ final class DockedApps {
                 case .absent:
                     let exists = await Self.windowExists(window, pid: pid)
                     let minimized = exists ? await Self.isMinimized(window) : true
-                    if !exists || minimized {
-                        if !Task.isCancelled { self.sizeSaves[id] = nil }
-                        return
-                    }
-                    guard !Task.isCancelled else { return }
+                    guard !Task.isCancelled, self.sizeSaves[id]?.token == token else { return }
+                    if !exists || minimized { return }
                 case .floatingHidden, .unknown:
-                    self.sizeSaves[id] = nil
                     return
                 case .floatingVisible, .native, .unmanaged:
                     break
@@ -1040,11 +1039,11 @@ final class DockedApps {
             }
             // Asking the app waits on it, so the size is read off the main thread.
             let size = try? await BlockingWork.run { DockedWindow.size(of: window.element) } ?? nil
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled, self.sizeSaves[id]?.token == token else { return }
             self.sizeSaves[id] = nil
             if let size { self.save(size, of: id, layer: layer) }
         }
-        sizeSaves[id] = SizeSave(window: window, pid: pid, windowID: windowID, layer: layer, task: task)
+        sizeSaves[id] = SizeSave(token: token, window: window, pid: pid, windowID: windowID, layer: layer, task: task)
         return task
     }
 
@@ -1788,12 +1787,28 @@ final class DockedApps {
                 othersGiveWay(to: id)
                 if let tracked = state.tracked, let startOrigin = state.startOrigin {
                     let window = tracked.element
+                    let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                    let frame = Self.frameDuration
                     homings[id]?.cancel()
                     homings[id] = Task {
-                        // Wait for any in-flight glide step from the cancelled tuck before restoring the window.
+                        // Wait for any in-flight glide step from the cancelled tuck before reversing the glide.
                         await cancelledTuck?.value
                         guard !Task.isCancelled else { return }
-                        _ = try? await BlockingWork.run { DockedWindow.move(window, to: startOrigin) }
+                        let current = (try? await BlockingWork.run { DockedWindow.origin(of: window) }) ?? nil
+                        guard !Task.isCancelled else { return }
+                        if !reduceMotion, let current, abs(current.y - startOrigin.y) > 1 {
+                            let fraction = min(Double(abs(current.y - startOrigin.y) / Self.slide), 1)
+                            let duration = max(0.06, 0.16 * fraction)
+                            let outcome = await Self.glide(window, x: startOrigin.x, from: current.y, to: startOrigin.y,
+                                                           duration: duration, frame: frame) {
+                                1 - pow(1 - $0, 3)
+                            }
+                            if outcome == .incomplete, !Task.isCancelled {
+                                _ = try? await BlockingWork.run { DockedWindow.move(window, to: startOrigin) }
+                            }
+                        } else {
+                            _ = try? await BlockingWork.run { DockedWindow.move(window, to: startOrigin) }
+                        }
                     }
                 }
                 if state.pendingDrag, let window = state.tracked?.element {

@@ -519,7 +519,3 @@ private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)
         ["move-node-to-workspace", "--window-id", "14325", "--", "my space"],
     ], "Workspace names with spaces stay separate arguments rather than shell-parsed in eval.")
 }
-
-@Test func privateAPIResolvesAXUIElementGetWindow() {
-    #expect(PrivateAPI.axUIElementGetWindow != nil)
-}

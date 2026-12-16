@@ -158,47 +158,66 @@ enum AeroSpaceDocking {
             }
             return
         }
-        guard watcher == nil, let executable = executable() else { return }
+        guard watcher == nil else { return }
         let token = UUID()
         let task = Task {
-            let stream = Process()
-            let output = Pipe()
-            stream.executableURL = URL(filePath: executable)
-            stream.arguments = ["subscribe", "focused-workspace-changed", "focused-monitor-changed", "--no-send-initial"]
-            stream.standardOutput = output
-            stream.standardError = FileHandle.nullDevice
-            let lines = AsyncStream<Void> { continuation in
-                output.fileHandleForReading.readabilityHandler = { handle in
-                    let data = handle.availableData
-                    if data.isEmpty { continuation.finish(); return }
-                    if data.contains(10) { continuation.yield(()) }
-                }
-                continuation.onTermination = { _ in output.fileHandleForReading.readabilityHandler = nil }
-            }
-            do {
-                try stream.run()
-            } catch {
-                output.fileHandleForReading.readabilityHandler = nil
-                if watcher?.token == token { watcher = nil }
-                return
-            }
-            if watcher?.token == token {
-                watcher?.process = stream
-                // Reconcile once the subscription is connected so a switch that landed during reveal isn't missed.
-                onChange()
-            } else {
-                output.fileHandleForReading.readabilityHandler = nil
-                if stream.isRunning { stream.terminate() }
-                return
-            }
             defer {
-                output.fileHandleForReading.readabilityHandler = nil
-                if stream.isRunning { stream.terminate() }
                 if watcher?.token == token { watcher = nil }
             }
-            for await _ in lines {
-                if Task.isCancelled || watcher?.token != token { break }
-                onChange()
+            var backoff: Duration = .seconds(1)
+            while !Task.isCancelled, watcher?.token == token {
+                guard let executable = executable() else {
+                    try? await Task.sleep(for: backoff)
+                    backoff = min(backoff * 2, .seconds(10))
+                    continue
+                }
+                let stream = Process()
+                let output = Pipe()
+                stream.executableURL = URL(filePath: executable)
+                stream.arguments = ["subscribe", "focused-workspace-changed", "focused-monitor-changed", "--no-send-initial"]
+                stream.standardOutput = output
+                stream.standardError = FileHandle.nullDevice
+                let lines = AsyncStream<Void> { continuation in
+                    output.fileHandleForReading.readabilityHandler = { handle in
+                        let data = handle.availableData
+                        if data.isEmpty { continuation.finish(); return }
+                        if data.contains(10) { continuation.yield(()) }
+                    }
+                    continuation.onTermination = { _ in output.fileHandleForReading.readabilityHandler = nil }
+                }
+                let started = ContinuousClock.now
+                do {
+                    try stream.run()
+                } catch {
+                    output.fileHandleForReading.readabilityHandler = nil
+                    try? await Task.sleep(for: backoff)
+                    backoff = min(backoff * 2, .seconds(10))
+                    continue
+                }
+                if watcher?.token == token {
+                    watcher?.process = stream
+                    // Reconcile once connected so a switch that landed during reveal or an AeroSpace restart isn't missed.
+                    onChange()
+                } else {
+                    output.fileHandleForReading.readabilityHandler = nil
+                    if stream.isRunning { stream.terminate() }
+                    return
+                }
+                var receivedEvent = false
+                for await _ in lines {
+                    if Task.isCancelled || watcher?.token != token { break }
+                    receivedEvent = true
+                    onChange()
+                }
+                output.fileHandleForReading.readabilityHandler = nil
+                if stream.isRunning { stream.terminate() }
+                if watcher?.token == token { watcher?.process = nil }
+                guard !Task.isCancelled, watcher?.token == token else { break }
+                if receivedEvent || started.duration(to: .now) >= .seconds(5) {
+                    backoff = .seconds(1)
+                }
+                try? await Task.sleep(for: backoff)
+                backoff = min(backoff * 2, .seconds(10))
             }
         }
         watcher = (token, task, nil)

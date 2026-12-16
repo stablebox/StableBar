@@ -21,6 +21,7 @@ import Testing
     #expect(PrivateAPI.avServiceCreateWithService != nil)
     #expect(PrivateAPI.avServiceReadI2C != nil)
     #expect(PrivateAPI.avServiceWriteI2C != nil)
+    #expect(PrivateAPI.axUIElementGetWindow != nil)
 }
 
 @Test func aCallThisMacOSDoesNotHaveIsNil() {
