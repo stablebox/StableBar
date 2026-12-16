@@ -146,6 +146,8 @@ indirect enum PopupContent: Sendable {
     case essentials(EssentialsPopup, timeZone: String?)
     /// The Quick toggles widget's panel. Configurations can't use it.
     case quickToggles([QuickTile])
+    /// The Agents widget's sessions and the approvals they wait on. Configurations can't use it.
+    case agentSessions
 }
 
 struct PopupBlock: Decodable, Sendable {
@@ -532,7 +534,7 @@ extension PopupBlock {
         switch content {
         case let .row(children), let .column(children):
             for child in children { child.collectDataNeeds(into: &needs, liveLeaves: liveLeaves, insideListRow: insideListRow) }
-        case .text, .button, .divider, .appIcon, .appUpdate, .appMenu, .menuBarItems:
+        case .text, .button, .divider, .appIcon, .appUpdate, .appMenu, .menuBarItems, .agentSessions:
             break
         case let .field(name):
             if !insideListRow && !liveLeaves { needs.fields.insert(name) }

@@ -35,6 +35,7 @@ extension WidgetContent {
         case .dockedApp: "menubar.dock.rectangle"
         case .contextualHUD: "rectangle.split.3x1"
         case .dropShelf: "tray"
+        case .agents: "sparkles"
         }
     }
 }

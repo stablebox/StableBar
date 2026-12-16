@@ -348,6 +348,23 @@ private final class FakeBackgroundMonitor: ChangeMonitor {
     }
 }
 
+@Test @MainActor func agentToolCallsLeaveTheSessionsQuietWhileNoApprovalWaits() async {
+    let sessions = AgentSessions()
+    defer { sessions.configure(AgentsConfiguration(), active: false) }
+    func request(_ kind: AgentHookEvent.Kind) -> AgentHookRequest {
+        AgentHookRequest(agent: "Claude Code", event: AgentHookEvent(session: "claude:s1", cwd: "/repo", kind: kind),
+                         hook: getpid(), parent: getpid(), project: "repo", branch: "main")
+    }
+    var configuration = AgentsConfiguration()
+    configuration.sounds = false
+    sessions.configure(configuration, active: true)
+    _ = sessions.receive(request(.prompt("Fix the clock")))
+    await confirmation("A tool that ran with no approval waiting leaves observers quiet", expectedCount: 0) { changed in
+        withObservationTracking { _ = sessions.sessions } onChange: { changed() }
+        _ = sessions.receive(request(.toolFinished(AgentToolCall(name: "Read", input: .object(["file_path": .string("/repo/README.md")])))))
+    }
+}
+
 @Test @MainActor func systemWidgetViewAndBlocksStayQuietWhenOnlyGraphSeriesListsAndSubPercentValuesChange() async throws {
     let json = #"""
     {"providers":{"system":{"type":"system"}},

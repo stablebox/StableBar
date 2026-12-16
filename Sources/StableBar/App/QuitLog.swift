@@ -202,6 +202,8 @@ struct KernelProcess {
     var name: String
     var parent: pid_t
     var started: Date
+    /// The terminal it runs in, such as /dev/ttys003.
+    var tty: String?
 
     init?(pid: pid_t) {
         var info = kinfo_proc()
@@ -212,6 +214,7 @@ struct KernelProcess {
         parent = info.kp_eproc.e_ppid
         let start = info.kp_proc.p_un.__p_starttime
         started = Date(timeIntervalSince1970: Double(start.tv_sec) + Double(start.tv_usec) / 1_000_000)
+        tty = devname(info.kp_eproc.e_tdev, S_IFCHR).map { "/dev/" + String(cString: $0) }
     }
 }
 

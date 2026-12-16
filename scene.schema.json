@@ -166,6 +166,52 @@
         }
       }
     },
+    "agents": {
+      "description": "The coding agents' sessions the Agents widget shows, in the order they started: working on task unless done or stopped with an error, and waiting while they ask to run tools.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["project"],
+        "additionalProperties": false,
+        "properties": {
+          "agent": {"enum": ["claude", "codex", "opencode", "gemini", "droid", "cursor", "copilot", "windsurf"]},
+          "project": {"type": "string"},
+          "branch": {"type": "string"},
+          "task": {"type": "string", "description": "The first line of the prompt it works on."},
+          "reply": {"type": "string", "description": "The start of its last message, which the popup shows once it's done."},
+          "minutes": {"type": "integer", "minimum": 0, "description": "Minutes since it last changed status."},
+          "subagents": {"type": "integer", "minimum": 0},
+          "done": {"type": "boolean"},
+          "error": {"type": "string"},
+          "asks": {
+            "description": "The tools it asks to run, with their input as the agent gives it.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["tool", "input"],
+              "additionalProperties": false,
+              "properties": {
+                "tool": {"type": "string"},
+                "input": {},
+                "always": {"description": "The rules the agent offers to always allow, such as Bash(npm test:*).", "type": "array", "items": {"type": "string"}}
+              }
+            }
+          },
+          "window": {"type": "integer", "description": "The window-id of the window it runs in, which marks its workspace."},
+          "threads": {
+            "description": "The T3 Code threads its thread delegated, working unless done or failed.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["title"],
+              "additionalProperties": false,
+              "properties": {"title": {"type": "string"}, "done": {"type": "boolean"}, "error": {"type": "boolean"}}
+            }
+          },
+          "expanded": {"type": "boolean", "description": "Whether the popup lists its delegated threads."}
+        }
+      }
+    },
     "quickToggles": {
       "description": "The Quick toggles' panel, as on a Mac with these settings. Without it, the panel shows no toggles and reads nothing from the Mac that draws it.",
       "type": "object",

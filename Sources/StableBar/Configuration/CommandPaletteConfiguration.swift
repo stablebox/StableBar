@@ -86,7 +86,7 @@ struct ClipboardHistoryConfiguration: Decodable, Equatable, Sendable {
     }
 }
 
-private extension KeyedDecodingContainer {
+extension KeyedDecodingContainer {
     func decodeHotkey(forKey key: Key) throws -> HotKeyShortcut? {
         guard let text = try decodeIfPresent(String.self, forKey: key) else { return nil }
         guard let shortcut = HotKeyShortcut(text) else {
@@ -96,7 +96,7 @@ private extension KeyedDecodingContainer {
         return shortcut
     }
 
-    func decodeDoublePress(forKey key: Key) throws -> DoublePressKey? {
+    fileprivate func decodeDoublePress(forKey key: Key) throws -> DoublePressKey? {
         guard let text = try decodeIfPresent(String.self, forKey: key) else { return nil }
         guard let double = DoublePressKey(text) else {
             throw DecodingError.dataCorruptedError(forKey: key, in: self,

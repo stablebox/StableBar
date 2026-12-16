@@ -579,6 +579,10 @@ struct BarInspector: View {
                 iconGroup(widget)
             case .appleMenu:
                 iconGroup(widget)
+            case .agents:
+                SettingsGroup("Coding agents") {
+                    AgentsSettings(editor: editor)
+                }
             default:
                 if widget.content.drawsOwnView {
                     SettingsCallout(systemImage: "sparkle",

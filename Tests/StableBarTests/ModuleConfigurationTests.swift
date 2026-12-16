@@ -430,6 +430,7 @@ private func writeConfiguration(_ json: String, to url: URL) throws {
         (#"{"widgets":[],"popups":{"ask":{"style":{},"layout":{"type":"text","text":"Answer","wrap":true}}}}"#, "popups.ask.layout.wrap: wrap applies to field and input blocks, markdown to field blocks, and maxHeight to field blocks that wrap and to vertical lists."),
         (#"{"widgets":[],"popups":{"ask":{"style":{},"layout":{"type":"symbol","name":"sparkles","shimmer":true}}}}"#, "popups.ask.layout.shimmer: shimmer applies to text and field blocks."),
         (#"{"widgets":[],"popups":{"ask":{"style":{},"layout":{"type":"field","field":"answer","wrap":true,"maxHeight":0}}}}"#, "popups.ask.layout.maxHeight: maxHeight must be greater than zero."),
+        (#"{"widgets":[],"agents":{"clearFinishedAfter":0}}"#, "agents.clearFinishedAfter: clearFinishedAfter must be greater than zero."),
         (#"{"widgets":[}"#, "The given data was not valid JSON. Unexpected character '}' around line 1, column 13."),
         (#"{"providers":{"machine":{"type":"sytem"}},"widgets":[]}"#, "providers.machine.type: Unknown provider type."),
         (#"{"providers":{"feed":{"type":"stream"}},"widgets":[]}"#, "providers.feed: Missing property command."),
@@ -492,7 +493,7 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
         "dropZone": DropZoneConfiguration.CodingKeys.allCases, "dropScript": DropScript.CodingKeys.allCases,
         "dropImage": DropImageSettings.CodingKeys.allCases, "autopilot": AutopilotConfiguration.CodingKeys.allCases,
         "reflex": AutopilotReflex.CodingKeys.allCases, "reflexTriggers": AutopilotTriggers.CodingKeys.allCases,
-        "reflexActions": AutopilotActions.CodingKeys.allCases
+        "reflexActions": AutopilotActions.CodingKeys.allCases, "agents": AgentsConfiguration.CodingKeys.allCases
     ]
     for (name, keys) in decoders {
         #expect(try schemaProperties(definitions[name]) == Set(keys.map(\.stringValue) + (name == "widget" ? ["template"] : [])), "\(name)")
@@ -644,7 +645,7 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
     }
     let registry = DataSourceRegistry.builtIn
     #expect(typeNames("provider") == Set(registry.types.map(\.name)))
-    #expect(typeNames("widget") == Set(["aerospace", "workspaces", "activeApp", "appMenu", "appleMenu", "controlCenter", "stableBar", "menuBarItems", "quickToggles", "clock", "text", "script", "provider", "spacer", "dockedApp", "contextualHUD", "dropShelf"]
+    #expect(typeNames("widget") == Set(["aerospace", "workspaces", "activeApp", "appMenu", "appleMenu", "controlCenter", "stableBar", "menuBarItems", "quickToggles", "clock", "text", "script", "provider", "spacer", "dockedApp", "contextualHUD", "dropShelf", "agents"]
         + registry.types.filter(\.isNative).map(\.name)))
     // Each optional setting has a value of its type, which sets it, and one of another type, which the decoder rejects.
     let samples: [ProviderConfiguration.CodingKeys: (valid: String, invalid: String)] = [

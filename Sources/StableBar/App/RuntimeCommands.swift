@@ -46,23 +46,7 @@ extension BarStore {
                 break
             }
             if request.action == .closePopup { break }
-            func find(_ name: String, in view: NSView) -> NSView? {
-                view.identifier?.rawValue == name ? view : view.subviews.lazy.compactMap { find(name, in: $0) }.first
-            }
-            let activeID = workspaceStore.workspaces.first(where: \.isFocused)?.monitor ?? appWatcher.activeDisplayID
-            guard let bar = barPanel(activeID),
-                  let widget = barEditing.widgets(on: BarDisplay(screen: bar.screen!)).first(where: { $0.id == id }),
-                  let anchor = find(id, in: bar.contentView!)
-                    ?? find(BarView.moreWidgetsID(widget.position, notched: configuration!.bar(on: ScreenKind(BarDisplay(screen: bar.screen!)))
-                        .notch(on: BarDisplay(screen: bar.screen!)) != nil), in: bar.contentView!) else {
-                throw CommandFailure(message: "Widget \(id) is not on the bar of the active display.")
-            }
-            guard let content = widgetPopup(widget, store: self) else {
-                throw CommandFailure(message: "Widget \(id) has no popup or menu.")
-            }
-            let config = configuration!.onScreen(ScreenKind(BarDisplay(screen: bar.screen!)))
-            popup.open(content, widget: widget, defaults: config.popupDefaults.popupStyle(over: config.defaults),
-                       store: self, anchor: anchor, onHover: false)
+            try openPopup(id)
             if let duration = request.duration { popup.close(after: .seconds(duration)) }
         case .focus:
             let activeID = workspaceStore.workspaces.first(where: \.isFocused)?.monitor ?? appWatcher.activeDisplayID
@@ -103,11 +87,38 @@ extension BarStore {
             let shelf = DropShelfStore.shared
             return .object(["open": .bool(zone.isShelfOpen), "masked": .bool(shelf.isMasked),
                             "items": .array(shelf.isMasked ? [] : shelf.items.map { .string($0.title) })])
+        case .agent:
+            guard let event = request.agentEvent else { throw CommandFailure(message: "An agent event needs its hook's payload.") }
+            return AgentSessions.shared.receive(event)
+        case .agentAnswer:
+            guard let id = request.id.flatMap(UUID.init(uuidString:)) else { throw CommandFailure(message: "An answer needs its approval's id.") }
+            return AgentSessions.shared.answer(id)
         case .query: break
         // AppDelegate, which owns the bar's windows, hides or shows them before passing these on.
         case .hide, .show, .toggle: break
         }
         return try snapshot(id: request.action == .query ? request.id : nil)
+    }
+
+    /// Opens widget `id`'s popup on the bar of the active display. `leavesKeyboard` leaves typing with the app in front.
+    func openPopup(_ id: String, leavesKeyboard: Bool = false) throws {
+        func find(_ name: String, in view: NSView) -> NSView? {
+            view.identifier?.rawValue == name ? view : view.subviews.lazy.compactMap { find(name, in: $0) }.first
+        }
+        let activeID = workspaceStore.workspaces.first(where: \.isFocused)?.monitor ?? appWatcher.activeDisplayID
+        guard let bar = barPanel(activeID),
+              let widget = barEditing.widgets(on: BarDisplay(screen: bar.screen!)).first(where: { $0.id == id }),
+              let anchor = find(id, in: bar.contentView!)
+                ?? find(BarView.moreWidgetsID(widget.position, notched: configuration!.bar(on: ScreenKind(BarDisplay(screen: bar.screen!)))
+                    .notch(on: BarDisplay(screen: bar.screen!)) != nil), in: bar.contentView!) else {
+            throw CommandFailure(message: "Widget \(id) is not on the bar of the active display.")
+        }
+        guard let content = widgetPopup(widget, store: self) else {
+            throw CommandFailure(message: "Widget \(id) has no popup or menu.")
+        }
+        let config = configuration!.onScreen(ScreenKind(BarDisplay(screen: bar.screen!)))
+        popup.open(content, widget: widget, defaults: config.popupDefaults.popupStyle(over: config.defaults),
+                   store: self, anchor: anchor, onHover: false, leavesKeyboard: leavesKeyboard)
     }
 
     /// Toggles, reveals or tucks a docked app, or tucks them all, and lists the docked apps.

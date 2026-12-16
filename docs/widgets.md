@@ -119,6 +119,10 @@ A **Contextual HUD** widget shows buttons for the app in front: your microphone'
 
 A **Shelf** widget holds files, links and text you drop on it, to drag out later, and shows how many wait there. Turn on the drop zone for more targets, such as converting images or AirDrop. See [Drop zone and shelf](drop-zone.md).
 
+## Agents
+
+An **Agents** widget shows the sessions of your coding agents, such as Claude Code, Codex, OpenCode or Cursor, working, waiting for you or done, and lets you approve or deny the tools Claude Code, Codex and OpenCode ask to run. It leaves the bar while no session runs. See [Coding agents](agents.md).
+
 ## Quick toggles
 
 A click on the Quick toggles widget opens a panel in the theme's colors, in cards like the Sound details':

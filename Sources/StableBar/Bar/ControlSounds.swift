@@ -15,6 +15,8 @@ final class ControlSounds: ControlSoundPlaying {
 
     enum Kind: CaseIterable {
         case detent, thunk
+        /// Cues for a coding agent's session that needs the user, finished, or failed.
+        case attention, success, failure
     }
 
     nonisolated static let sampleRate = 48_000.0
@@ -99,7 +101,8 @@ final class ControlSounds: ControlSoundPlaying {
 
     // MARK: Synthesis
 
-    /// The sound of `kind` as mono samples at `sampleRate`: band-passed noise for a click, a falling sine for a thunk.
+    /// The sound of `kind` as mono samples at `sampleRate`: band-passed noise for a click, a falling sine for a thunk, two
+    /// taps for attention, two notes rising for success and a low falling tone for failure.
     nonisolated static func samples(_ kind: Kind, sampleRate: Double = sampleRate) -> [Float] {
         switch kind {
         case .detent:
@@ -108,7 +111,26 @@ final class ControlSounds: ControlSoundPlaying {
             let tone = tone(from: 150, to: 52, peak: 0.22, duration: 0.09, sampleRate: sampleRate)
             let click = click(frequency: 800, peak: 0.05, duration: 0.02, q: 2, sampleRate: sampleRate)
             return tone.indices.map { tone[$0] + ($0 < click.count ? click[$0] : 0) }
+        case .attention:
+            let tap = click(frequency: 2600, peak: 0.07, duration: 0.018, q: 4, sampleRate: sampleRate)
+            return mix(tap, (tap, at: 0.075), sampleRate: sampleRate)
+        case .success:
+            let low = tone(from: 784, to: 784, peak: 0.07, duration: 0.14, sampleRate: sampleRate)
+            let high = tone(from: 1175, to: 1175, peak: 0.07, duration: 0.2, sampleRate: sampleRate)
+            return mix(low, (high, at: 0.08), sampleRate: sampleRate)
+        case .failure:
+            let tone = tone(from: 196, to: 98, peak: 0.18, duration: 0.18, sampleRate: sampleRate)
+            let click = click(frequency: 600, peak: 0.05, duration: 0.02, q: 2, sampleRate: sampleRate)
+            return mix(tone, (click, at: 0), sampleRate: sampleRate)
         }
+    }
+
+    /// `base` with `overlay` added from `at` seconds in, as long as the longer of the two.
+    private nonisolated static func mix(_ base: [Float], _ overlay: (samples: [Float], at: Double), sampleRate: Double) -> [Float] {
+        let offset = Int(overlay.at * sampleRate)
+        var mixed = base + [Float](repeating: 0, count: max(offset + overlay.samples.count - base.count, 0))
+        for (i, sample) in overlay.samples.enumerated() { mixed[offset + i] += sample }
+        return mixed
     }
 
     /// Rises to `peak` in 2 ms, then falls away over the rest of `duration`, both exponentially.

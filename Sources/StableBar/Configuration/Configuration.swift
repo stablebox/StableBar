@@ -518,6 +518,8 @@ enum WidgetContent: Equatable, Sendable {
     case contextualHUD
     /// The drop zone's shelf, with how many items it holds.
     case dropShelf
+    /// Coding agents' sessions, as their hooks report them.
+    case agents
 }
 
 enum AppMenuDisplayMode: String, Decodable, Sendable {
@@ -532,7 +534,7 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
     /// The types besides those of native providers, such as `battery`.
     private static let fixedTypeNames: Set<String> = ["spacer", "provider", "aerospace", "workspaces", "activeApp", "appMenu", "appleMenu",
                                                       "controlCenter", "stableBar", "menuBarItems", "quickToggles", "clock", "text", "script",
-                                                      "dockedApp", "contextualHUD", "dropShelf"]
+                                                      "dockedApp", "contextualHUD", "dropShelf", "agents"]
 
     let id: String
     /// The `type` the widget declares, with `aerospace` as `workspaces`.
@@ -689,6 +691,7 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
             content = .dockedApp(apps: apps)
         case "contextualHUD": content = .contextualHUD
         case "dropShelf": content = .dropShelf
+        case "agents": content = .agents
         case let type: content = .provider(type)
         }
         if !rules.isEmpty {
@@ -977,6 +980,7 @@ struct Configuration: Decodable, Sendable {
     let contextualHUD: ContextualHUDConfiguration
     let dropZone: DropZoneConfiguration
     let autopilot: AutopilotConfiguration
+    let agents: AgentsConfiguration
     /// Events that enabled widgets, and the providers they show, subscribe to.
     let subscribedEvents: Set<String>
     /// The providers to run: those enabled widgets show, with the inputs of a merge among them, and,
@@ -990,7 +994,7 @@ struct Configuration: Decodable, Sendable {
     enum CodingKeys: String, CodingKey, CaseIterable {
         case workspaceSource, modeAliases, bar, defaults, popupDefaults, groupDefaults, roles, workspaceDefaults, widgets, screens, popups, templates
         case widgetOverrides, environment, providers, groups, audio, commandPalette, contextualHUD, dropZone
-        case autopilot
+        case autopilot, agents
     }
 
     init(from decoder: Decoder) throws {
@@ -1058,6 +1062,7 @@ struct Configuration: Decodable, Sendable {
         contextualHUD = try values.decodeIfPresent(ContextualHUDConfiguration.self, forKey: .contextualHUD) ?? ContextualHUDConfiguration()
         dropZone = try values.decodeIfPresent(DropZoneConfiguration.self, forKey: .dropZone) ?? DropZoneConfiguration()
         autopilot = try values.decodeIfPresent(AutopilotConfiguration.self, forKey: .autopilot) ?? AutopilotConfiguration()
+        agents = try values.decodeIfPresent(AgentsConfiguration.self, forKey: .agents) ?? AgentsConfiguration()
         popups = try values.decodeIfPresent([String: PopupConfiguration].self, forKey: .popups) ?? [:]
         var providers = try values.decodeIfPresent([String: ProviderConfiguration].self, forKey: .providers) ?? [:]
         for (name, provider) in providers.sorted(by: { $0.key < $1.key }) {

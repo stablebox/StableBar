@@ -983,7 +983,7 @@ private struct NetworkRow: View {
 }
 
 /// A button filled with the theme's accent, for what a question confirms.
-private struct AccentButton: View {
+struct AccentButton: View {
     let title: String
     let appearance: WidgetAppearance
     let action: () -> Void

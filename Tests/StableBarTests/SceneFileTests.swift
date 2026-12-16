@@ -279,6 +279,12 @@ func sceneRejectsASetupItCannotDraw(json: String) {
     }
     #expect(Set(dropZoneProperties.keys) == Set(SceneFile.DropZone.CodingKeys.allCases.map(\.stringValue)))
     #expect(choices(dropZoneProperties["payload"]) == Set(SceneFile.DropZone.Payload.allCases.map(\.rawValue)))
+    guard case let .object(agents)? = properties["agents"], case let .object(agent)? = agents["items"],
+          case let .object(agentProperties)? = agent["properties"] else {
+        Issue.record("scene.schema.json describes no agents properties"); return
+    }
+    #expect(Set(agentProperties.keys) == Set(SceneFile.Agent.CodingKeys.allCases.map(\.stringValue)))
+    #expect(choices(agentProperties["agent"]) == Set(AgentKind.allCases.map(\.rawValue)))
 }
 
 @Test @MainActor func everySceneInTheRepositoryLoads() throws {

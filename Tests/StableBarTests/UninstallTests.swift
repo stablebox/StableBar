@@ -69,13 +69,15 @@ private let app = URL(filePath: "/Applications/StableBar.app", directoryHint: .i
 }
 
 @Test func uninstallLeavesWhatTheBarRunsOnUntilItQuits() {
+    let hooks = AgentHookInstaller(.claude, file: URL(filePath: "/Users/me/.claude/settings.json"),
+                                   executable: app.appending(path: "Contents/MacOS/StableBar").path, configuration: nil)
     let snapshot = UninstallSnapshot(running: 1, menuBarHides: true, turnedOnMenuBarAutoHide: true, opensAtLogin: true,
-                                     commands: [command], hasKeychainItems: true, configuration: configuration,
+                                     commands: [command], hasKeychainItems: true, agentHooks: [hooks], configuration: configuration,
                                      files: [cache], app: app)
     var options = UninstallOptions(snapshot)
     options.removesConfiguration = true
     #expect(snapshot.stepsBeforeQuit(options) == [.quit(1), .showMenuBar, .loginItem, .command(command), .keychain,
-                                                  .configuration(configuration)])
+                                                  .agentHooks(hooks), .configuration(configuration)])
     #expect(snapshot.stepsAfterQuit == [.permissions, .files([cache]), .app(app)])
     #expect(snapshot.steps(options) == snapshot.stepsBeforeQuit(options) + snapshot.stepsAfterQuit)
 }

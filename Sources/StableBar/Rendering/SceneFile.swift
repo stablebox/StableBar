@@ -79,6 +79,8 @@ struct SceneFile: Decodable {
     var dock: Dock?
     /// The Quick toggles' panel, as on a Mac with these settings.
     var quickToggles: QuickToggles?
+    /// The coding agents' sessions the Agents widget shows, in the order they started.
+    var agents: [Agent] = []
     /// What the command palette lists and what's typed in it, for `palette`.
     var palette: Palette?
     /// What a drag carries over the drop zone and what its shelf holds, for `dropZone`, `shelf` and `shelfTab`, or how far
@@ -132,7 +134,7 @@ struct SceneFile: Decodable {
     var height: Double?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, desktopShortcuts, activeApp, menu, mixer, dock, quickToggles, palette, dropZone, draw, widget, group, view, section, tab, package, uninstall,
+        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, desktopShortcuts, activeApp, menu, mixer, dock, quickToggles, agents, palette, dropZone, draw, widget, group, view, section, tab, package, uninstall,
              themeLink, barLink, untickedWidgets, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, shareScreen, sharePreset, macOSMajorVersion, appearances,
              accessibilityDisplay, wallpaper, width, height
     }
@@ -161,6 +163,60 @@ struct SceneFile: Decodable {
         var suggested: [PackageIndex.Entry] = []
         /// The Store's widgets presets can add, as if the Store listed them; without them, the Store can't be reached.
         var storeWidgets: [PackageIndex.Entry]?
+    }
+
+    /// A coding agent's session: working on `task` unless it's `done` or stopped with an `error`, and waiting while it
+    /// asks to run tools. `window` is the window it runs in, by `window-id`, which marks its workspace.
+    struct Agent: Equatable {
+        var agent = AgentKind.claude
+        var project: String
+        var branch: String?
+        var task: String?
+        /// The start of its last message, once done.
+        var reply: String?
+        /// Minutes since it last changed status.
+        var minutes = 0
+        var subagents = 0
+        var done = false
+        var error: String?
+        var asks: [Ask] = []
+        var window: Int?
+        /// The T3 Code threads its thread delegated, which the popup lists under it once `expanded`.
+        var threads: [Subthread] = []
+        var expanded = false
+
+        struct Subthread: Equatable, Decodable {
+            var title: String
+            var done = false
+            var error = false
+
+            enum CodingKeys: String, CodingKey, CaseIterable { case title, done, error }
+
+            init(from decoder: Decoder) throws {
+                try decoder.rejectUnknownKeys(CodingKeys.self)
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                title = try values.decode(String.self, forKey: .title)
+                done = try values.decodeIfPresent(Bool.self, forKey: .done) ?? false
+                error = try values.decodeIfPresent(Bool.self, forKey: .error) ?? false
+            }
+        }
+
+        /// A tool it asks to run, with its input as the agent gives it, and the rules the agent offers to always allow.
+        struct Ask: Equatable, Decodable {
+            var tool: String
+            var input: ConfigurationValue
+            var always: [String]?
+
+            enum CodingKeys: String, CodingKey, CaseIterable { case tool, input, always }
+
+            init(from decoder: Decoder) throws {
+                try decoder.rejectUnknownKeys(CodingKeys.self)
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                tool = try values.decode(String.self, forKey: .tool)
+                input = try values.decode(ConfigurationValue.self, forKey: .input)
+                always = try values.decodeIfPresent([String].self, forKey: .always)
+            }
+        }
     }
 
     /// The docked apps, by bundle ID, that are open, whose window is out or still coming out, and a window dragged
@@ -383,6 +439,7 @@ struct SceneFile: Decodable {
         mixer = try values.decodeIfPresent(Mixer.self, forKey: .mixer)
         dock = try values.decodeIfPresent(Dock.self, forKey: .dock)
         quickToggles = try values.decodeIfPresent(QuickToggles.self, forKey: .quickToggles)
+        agents = try values.decodeIfPresent([Agent].self, forKey: .agents) ?? []
         palette = try values.decodeIfPresent(Palette.self, forKey: .palette)
         dropZone = try values.decodeIfPresent(DropZone.self, forKey: .dropZone)
         draw = try values.decode(Draw.self, forKey: .draw)
@@ -660,6 +717,28 @@ extension SceneFile.Dock: Decodable {
         hovered = try values.decodeIfPresent(String.self, forKey: .hovered)
         justDocked = try values.decodeIfPresent(String.self, forKey: .justDocked)
         pulled = try values.decodeIfPresent(Pulled.self, forKey: .pulled)
+    }
+}
+
+extension SceneFile.Agent: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case agent, project, branch, task, reply, minutes, subagents, done, error, asks, window, threads, expanded }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        agent = try values.decodeIfPresent(AgentKind.self, forKey: .agent) ?? .claude
+        project = try values.decode(String.self, forKey: .project)
+        branch = try values.decodeIfPresent(String.self, forKey: .branch)
+        task = try values.decodeIfPresent(String.self, forKey: .task)
+        reply = try values.decodeIfPresent(String.self, forKey: .reply)
+        minutes = try values.decodeIfPresent(Int.self, forKey: .minutes) ?? 0
+        subagents = try values.decodeIfPresent(Int.self, forKey: .subagents) ?? 0
+        done = try values.decodeIfPresent(Bool.self, forKey: .done) ?? false
+        error = try values.decodeIfPresent(String.self, forKey: .error)
+        asks = try values.decodeIfPresent([Ask].self, forKey: .asks) ?? []
+        window = try values.decodeIfPresent(Int.self, forKey: .window)
+        threads = try values.decodeIfPresent([Subthread].self, forKey: .threads) ?? []
+        expanded = try values.decodeIfPresent(Bool.self, forKey: .expanded) ?? false
     }
 }
 

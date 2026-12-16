@@ -1,0 +1,34 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "workspaceSource": "aerospace",
+    "widgets": [
+      { "id": "workspaces", "type": "workspaces", "position": "left" },
+      { "id": "agents", "type": "agents", "position": "right" },
+      { "id": "clock", "type": "clock", "format": "EEE MMM d  h:mm a", "position": "right" }
+    ]
+  },
+  "workspaces": [
+    { "workspace": "1", "workspace-is-focused": true, "workspace-is-visible": true, "monitor-appkit-nsscreen-screens-id": 1 },
+    { "workspace": "2", "workspace-is-focused": false, "workspace-is-visible": false, "monitor-appkit-nsscreen-screens-id": 1 },
+    { "workspace": "3", "workspace-is-focused": false, "workspace-is-visible": false, "monitor-appkit-nsscreen-screens-id": 1 },
+    { "workspace": "4", "workspace-is-focused": false, "workspace-is-visible": false, "monitor-appkit-nsscreen-screens-id": 1 }
+  ],
+  "windows": [
+    { "window-id": 1, "window-title": "Inbox", "workspace": "1", "app-name": "Mail", "app-bundle-id": "com.apple.mail" },
+    { "window-id": 2, "window-title": "StableBar", "workspace": "2", "app-name": "Terminal", "app-bundle-id": "com.apple.Terminal" },
+    { "window-id": 3, "window-title": "site", "workspace": "3", "app-name": "Terminal", "app-bundle-id": "com.apple.Terminal" },
+    { "window-id": 4, "window-title": "api", "workspace": "4", "app-name": "Terminal", "app-bundle-id": "com.apple.Terminal" }
+  ],
+  "agents": [
+    { "project": "StableBar", "branch": "feat/agents", "task": "Add the Agents widget", "minutes": 12, "subagents": 2, "window": 2 },
+    {
+      "agent": "codex", "project": "site", "branch": "main", "task": "Fix the pricing table on mobile", "minutes": 1, "window": 3,
+      "asks": [{ "tool": "Bash", "input": { "command": "npm run build" } }]
+    },
+    { "project": "api", "branch": "fix/timeouts", "task": "Retry the upload when S3 times out", "minutes": 4, "done": true, "window": 4 }
+  ],
+  "appearances": ["dark"],
+  "draw": "bar",
+  "width": 700
+}

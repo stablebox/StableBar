@@ -153,8 +153,8 @@ final class WidgetPopup {
     let backgrounds = PopupBackgrounds()
     let pins = PopupPins()
 
-    init(present: @escaping (PopupPanel, Bool) -> Void = { panel, onHover in
-        if onHover || !panel.canBecomeKey { panel.orderFront(nil) } else { panel.makeKeyAndOrderFront(nil) }
+    init(present: @escaping (PopupPanel, Bool) -> Void = { panel, leavesKeyboard in
+        if leavesKeyboard || !panel.canBecomeKey { panel.orderFront(nil) } else { panel.makeKeyAndOrderFront(nil) }
         panel.makeFirstResponder(nil)
     }, mouseLocation: @escaping () -> NSPoint = { NSEvent.mouseLocation }, clock: any Clock<Duration> = ContinuousClock(),
          springClock: SpringClock = .shared) {
@@ -432,15 +432,15 @@ final class WidgetPopup {
         transition = bar.popupTransition ?? bar.motion.popupTransition
         source = frame.midX - x
         if let from {
-            morph(from, into: panel, inset: shadowInset, shadow: shadow, style: style, glass: bar.glass, onHover: true)
+            morph(from, into: panel, inset: shadowInset, shadow: shadow, style: style, glass: bar.glass, leavesKeyboard: true)
         } else {
-            reveal(panel, shadow: shadow, onHover: true, with: animation)
+            reveal(panel, shadow: shadow, leavesKeyboard: true, with: animation)
         }
         attachToParentPopup()
     }
 
     func open(_ popup: PopupConfiguration, widget: WidgetConfiguration, defaults: WidgetStyle,
-              store: BarStore, anchor: NSView, onHover: Bool, userInitiated: Bool = false) {
+              store: BarStore, anchor: NSView, onHover: Bool, userInitiated: Bool = false, leavesKeyboard: Bool = false) {
         if pinnedPopups[widget.id] != nil {
             if !onHover { closePinned(widget.id) }
             return
@@ -570,9 +570,11 @@ final class WidgetPopup {
         morphPopups = bar.morphPopups
         watchEvents(anchor: anchor, pinnable: popup.pinnable)
         if let from {
-            morph(from, into: panel, inset: shadowInset, shadow: shadow, style: style, glass: bar.glass, onHover: onHover)
+            morph(from, into: panel, inset: shadowInset, shadow: shadow, style: style, glass: bar.glass,
+                  leavesKeyboard: onHover || leavesKeyboard)
         } else {
-            reveal(panel, shadow: shadow, onHover: onHover, with: animation, pop: userInitiated && !pinsAgain && parentPopup == nil)
+            reveal(panel, shadow: shadow, leavesKeyboard: onHover || leavesKeyboard, with: animation,
+                   pop: userInitiated && !pinsAgain && parentPopup == nil)
         }
         attachToParentPopup()
         if pinsAgain { pin() }
@@ -585,7 +587,7 @@ final class WidgetPopup {
     /// Moves and reshapes the open popup or tooltip `from` into `panel`, the next one on the same bar: a card with the
     /// next one's background travels between their places on edge springs while their contents cross-fade.
     private func morph(_ from: MorphSource, into panel: PopupPanel, inset: CGFloat, shadow: NSPanel?, style: WidgetStyle,
-                       glass: GlassSettings, onHover: Bool) {
+                       glass: GlassSettings, leavesKeyboard: Bool) {
         let appearance = WidgetAppearance(style, defaults: WidgetStyle())
         let toBox = panel.frame.insetBy(dx: inset, dy: inset)
         let (fromHalf, toHalf) = (min(from.box.width, from.box.height) / 2, min(toBox.width, toBox.height) / 2)
@@ -647,7 +649,7 @@ final class WidgetPopup {
         from.panel.ignoresMouseEvents = true
         panel.hasShadow = false
         panel.contentView!.alphaValue = 0
-        present(panel, onHover)
+        present(panel, leavesKeyboard)
         if panel.isVisible {
             shadow?.order(.below, relativeTo: panel.windowNumber)
             morph.order(.below, relativeTo: from.panel.windowNumber)
@@ -677,10 +679,10 @@ final class WidgetPopup {
     }
 
     /// Presents `panel` and its shadow's window, fading them in with the popup's transition.
-    private func reveal(_ panel: PopupPanel, shadow: NSPanel?, onHover: Bool, with animation: WidgetAnimation, pop: Bool = false) {
+    private func reveal(_ panel: PopupPanel, shadow: NSPanel?, leavesKeyboard: Bool, with animation: WidgetAnimation, pop: Bool = false) {
         let windows = [panel, shadow].compactMap { $0 }
         panel.alphaValue = 0
-        present(panel, onHover)
+        present(panel, leavesKeyboard)
         if panel.isVisible { shadow?.order(.below, relativeTo: panel.windowNumber) }
         if pop { Haptic.pop(springClock) }
         if animation.duration > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {

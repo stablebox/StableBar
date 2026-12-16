@@ -1,7 +1,7 @@
 import Foundation
 
 enum SettingsSearchResult: String, CaseIterable, Identifiable {
-    case login, menuBar, windows, hover, commandPalette, contextualHUD, dropZone, autopilot, sound, workspaces, access, configuration, commandLine, updates, help, feedback, uninstall
+    case login, menuBar, windows, hover, commandPalette, contextualHUD, dropZone, autopilot, agents, sound, workspaces, access, configuration, commandLine, updates, help, feedback, uninstall
     case barSize, barLook, barPlacement, screenSetups, everyWidget, everyGroup, widgetContent, widgetStyle, widgetBehavior, addWidget
     case theme, colors, glass, popups, animation, roles, workspaceStyle, modeAliases
     case profiles, library, store, packageSources, status
@@ -25,6 +25,8 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
                          "labs experimental drag drop files images shelf airdrop share convert jpeg png webp exif metadata")
         case .autopilot: ("Autopilot reflexes", .labs, "Labs › Autopilot",
                           "labs experimental reflex automation call meeting zoom presets screen share shield presentation battery desk external display portable")
+        case .agents: ("Coding agents", .labs, "Labs › Coding agents",
+                       "labs experimental claude code codex ai agent session hook approve deny permission request worktree open popup")
         case .sound: ("Sound ducking", .labs, "Labs › Sound", "labs experimental audio duck music lower call microphone volume mixer")
         case .workspaces: ("Workspace manager", .general, "General", "aerospace yabai omniwm rift kiwidesk spaces mission control desktops source rescan reconnect connection")
         case .access: ("Permissions and setup", .general, "General › Access", "access accessibility calendar location automation denied desktop shortcuts keyboard spaces setup onboarding getting started run again")

@@ -10,6 +10,8 @@ struct UninstallSnapshot: Equatable {
     var opensAtLogin = false
     var commands: [URL] = []
     var hasKeychainItems = false
+    /// The coding agents' files that run StableBar's hooks.
+    var agentHooks: [AgentHookInstaller] = []
     /// `~/.config/stablebar`, when it exists.
     var configuration: URL?
     /// Caches and HTTP storage that exist; preferences are removed through `UserDefaults`.
@@ -33,6 +35,7 @@ struct UninstallSnapshot: Equatable {
         if opensAtLogin { steps.append(.loginItem) }
         steps += commands.map(UninstallStep.command)
         if hasKeychainItems { steps.append(.keychain) }
+        steps += agentHooks.map(UninstallStep.agentHooks)
         if let configuration, options.removesConfiguration { steps.append(.configuration(configuration)) }
         return steps
     }
@@ -80,6 +83,7 @@ enum UninstallStep: Hashable {
     case loginItem
     case command(URL)
     case keychain
+    case agentHooks(AgentHookInstaller)
     case configuration(URL)
     case permissions
     case files([URL])
@@ -92,6 +96,7 @@ enum UninstallStep: Hashable {
         case .loginItem: "Turn off Open at login"
         case let .command(url): "Remove the \(CommandLineTool.name) command from \(abbreviated(url.deletingLastPathComponent()))"
         case .keychain: "Delete package and source tokens from the Keychain"
+        case let .agentHooks(installer): "Remove StableBar’s hooks from \(abbreviated(installer.file))"
         case let .configuration(url): "Move \(abbreviated(url)) to the Trash"
         case .permissions: "Reset StableBar’s permissions in Privacy & Security"
         case .files: "Delete StableBar’s caches and preferences"
@@ -107,6 +112,11 @@ enum UninstallStep: Hashable {
         case .loginItem: "Remove StableBar in System Settings → General → Login Items."
         case let .command(url): "Run sudo rm '\(url.path.replacingOccurrences(of: "'", with: "'\\''"))' in Terminal."
         case .keychain: "Run security delete-generic-password -s StableBar in Terminal until it finds no item."
+        case let .agentHooks(installer):
+            switch installer.agent.layout {
+            case .plugin, .ownFile: "Delete \(abbreviated(installer.file))."
+            case .grouped, .flat: "Remove the hooks that run StableBar from \(abbreviated(installer.file))."
+            }
         case let .configuration(url): "Move \(abbreviated(url)) to the Trash in Finder."
         case .permissions: "Remove StableBar in System Settings → Privacy & Security → \(MacOSVersion().accessibilityName), Screen Recording, Calendars and Automation."
         case let .files(urls):
@@ -243,6 +253,7 @@ enum UninstallSystem {
             opensAtLogin: status == .enabled || status == .requiresApproval,
             commands: commands,
             hasKeychainItems: packageSecretsExist(),
+            agentHooks: agentHooks(),
             configuration: FileManager.default.fileExists(atPath: configuration.path) ? configuration : nil,
             files: files(),
             app: app,
@@ -251,6 +262,14 @@ enum UninstallSystem {
     }
 
     private static var app: URL? { Bundle.main.bundleURL.pathExtension == "app" ? Bundle.main.bundleURL : nil }
+
+    private static func agentHooks() -> [AgentHookInstaller] {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return AgentKind.allCases.flatMap { agent in
+            agent.hookFiles(home: home).map { AgentHookInstaller(agent, file: $0, executable: Bundle.main.executablePath!, configuration: nil) }
+        }
+        .filter { installer in (try? Data(contentsOf: installer.file)).map(installer.holdsStableBarHooks) == true }
+    }
 
     private static func files() -> [URL] {
         UninstallSnapshot.files(home: FileManager.default.homeDirectoryForCurrentUser, bundleID: bundleID)
@@ -272,6 +291,9 @@ enum UninstallSystem {
             try await CommandLineTool.remove(url)
         case .keychain:
             try deletePackageSecrets()
+        case let .agentHooks(installer):
+            let current = try Data(contentsOf: installer.file)
+            try installer.write(installer.removing(from: current), replacing: current)
         case let .configuration(url), let .app(url):
             try FileManager.default.trashItem(at: url, resultingItemURL: nil)
         case .permissions:

@@ -61,6 +61,7 @@ struct WidgetSampleContent: View {
             case .stableBar: if let image = NSImage(named: "StatusBarIconTemplate") { Image(nsImage: image) }
             case let .appMenu(expandOnHover, _): Text(expandOnHover ? "Finder" : "File   Edit   View")
             case .spacer: Label("Space", systemImage: "arrow.left.and.right")
+            case .agents: Label("Agents", systemImage: "sparkles")
             case let .dockedApp(apps):
                 if let layout = widget.layout {
                     ownLayout(layout)

@@ -185,6 +185,7 @@ final class BarEditing {
         default: false
         }
         if widget.content == .contextualHUD && widget.layout == nil { return ContextualHUD.shared.strip != nil }
+        if widget.content == .agents && widget.layout == nil { return AgentSessions.shared.showsWidget }
         return drawsCells && widget.layout == nil
             || layout.map { BarEditContent.hasContent($0, fields: label.fields, output: output,
                                                       menu: output?.menu ?? widget.menu ?? []) } == true

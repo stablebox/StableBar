@@ -13,6 +13,10 @@ enum LaunchCommand {
     case renderScenes(output: URL, scenes: [URL])
     case triage(URL, agent: TriageAgent?, model: String?, notes: URL?)
     case triageContext(URL)
+    /// Run by a coding agent's hooks, not by hand: see `AgentHook`.
+    case agentHook(URL, AgentKind)
+    /// A session of a program without hooks: see `AgentHook.report`.
+    case agentReport(URL, name: String, AgentHookEvent.Kind)
     case report(URL)
     case uninstall(removesConfiguration: Bool, showsMenuBar: Bool, confirmed: Bool)
     /// Started by Settings › Uninstall, not by hand: finishes the uninstall once the bar with this process ID has quit.
@@ -54,6 +58,9 @@ enum LaunchCommand {
            StableBar [--config PATH] --enable-package ID VERSION [--persist]
            StableBar [--config PATH] --uninstall-package ID VERSION
            StableBar [--config PATH] triage [--agent claude|codex] [--model MODEL] [--notes FILE]
+           StableBar [--config PATH] hook AGENT
+           StableBar [--config PATH] agent NAME working|waiting|done|failed|ended [TEXT]
+           StableBar [--config PATH] agent NAME ask TEXT
            StableBar [--config PATH] --report
            StableBar --uninstall [--remove-config] [--show-menu-bar] [--yes]
            StableBar --version
@@ -199,6 +206,13 @@ enum LaunchCommand {
             self = .renderScenes(output: paths[0], scenes: Array(paths.dropFirst()))
         case "triage":
             self = try Self.triage(url, Array(arguments.dropFirst()))
+        case "hook" where arguments.count == 2:
+            guard let agent = AgentKind(rawValue: arguments[1]) else {
+                throw CommandFailure(message: "hook takes \(AgentKind.allCases.map(\.rawValue).joined(separator: ", ")).")
+            }
+            self = .agentHook(url, agent)
+        case "agent" where (3...4).contains(arguments.count):
+            self = .agentReport(url, name: arguments[1], try AgentHook.kind(status: arguments[2], text: arguments.count == 4 ? arguments[3] : nil))
         case "--triage-context" where arguments.count == 1:
             self = .triageContext(url)
         case "--report" where arguments.count == 1 && !persist:

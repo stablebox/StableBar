@@ -76,6 +76,7 @@ final class BarPresentation {
             case .script: true
             // The HUD takes no room until a strip for the app in front shows.
             case .contextualHUD: true
+            case .agents: true
             case let .provider(name): configuration.providers[name]?.whenVisible != true
             default: false
             }

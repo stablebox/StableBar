@@ -1,0 +1,41 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      { "id": "agents", "type": "agents", "position": "right" },
+      { "id": "clock", "type": "clock", "position": "right" }
+    ]
+  },
+  "agents": [
+    { "project": "StableBar", "branch": "feat/agents", "task": "Add the Agents widget", "minutes": 12, "subagents": 2 },
+    {
+      "project": "site", "branch": "main", "task": "Fix the pricing table on mobile", "minutes": 1,
+      "asks": [
+        {
+          "tool": "Edit",
+          "input": {
+            "file_path": "/Users/you/site/src/pricing.css",
+            "old_string": "  .plans {\n    display: flex;\n  }",
+            "new_string": "  .plans {\n    display: grid;\n    grid-template-columns: 1fr;\n  }"
+          }
+        }
+      ]
+    },
+    {
+      "project": "api", "branch": "fix/timeouts", "task": "Retry the upload when S3 times out", "minutes": 3,
+      "asks": [{
+        "tool": "Bash", "input": { "command": "swift test --filter UploadRetryTests", "description": "Run the upload retry tests" },
+        "always": ["Bash(swift test:*)"]
+      }]
+    },
+    {
+      "agent": "codex", "project": "docs", "branch": "main", "task": "Proofread the guide", "minutes": 25, "done": true,
+      "reply": "Fixed 14 typos and two broken links in getting-started.md and widgets.md. The widgets table now matches the code."
+    },
+    { "project": "infra", "task": "Bump the runner image", "minutes": 7, "error": "API error: overloaded" }
+  ],
+  "appearances": ["dark"],
+  "draw": "popup",
+  "widget": "agents",
+  "height": 720
+}

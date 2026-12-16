@@ -17,7 +17,7 @@
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSAudioCaptureUsageDescription</key><string>Play each app at its own volume and on its own output, from the Sound widget's mixer. StableBar records nothing, except an app's last seconds in memory when you turn on replay for it.</string>
-    <key>NSAppleEventsUsageDescription</key><string>Hide the macOS menu bar when StableBar replaces it, read app status and run actions configured in your widgets.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Hide the macOS menu bar when StableBar replaces it, read app status, run actions configured in your widgets and bring a coding agent’s terminal tab to the front.</string>
     <key>NSBluetoothAlwaysUsageDescription</key><string>Turn Bluetooth on and off from the Quick toggles widget.</string>
     <key>NSCameraUsageDescription</key><string>Show your camera in a small window from the Quick toggles widget, to check how you look before a call. StableBar records nothing.</string>
     <key>NSMicrophoneUsageDescription</key><string>Show your microphone's level in the Contextual HUD while you're in a call. StableBar records nothing.</string>

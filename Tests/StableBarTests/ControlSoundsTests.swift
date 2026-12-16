@@ -48,7 +48,8 @@ private final class RecordingSounds: ControlSoundPlaying {
 func eachSoundIsShortQuietAndDiesAway(kind: ControlSounds.Kind) {
     let samples = ControlSounds.samples(kind)
     let duration = Double(samples.count) / ControlSounds.sampleRate
-    #expect(duration > 0.01 && duration < 0.1)
+    // A control's sound keeps up with a drag; an agent's cue may ring a little longer.
+    #expect(duration > 0.01 && duration < ([.detent, .thunk].contains(kind) ? 0.1 : 0.3))
     #expect(samples.allSatisfy { $0.isFinite })
     let loudest = samples.map(abs).max() ?? 0
     #expect(loudest > 0.01 && loudest < 0.3)

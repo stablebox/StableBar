@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Experimental features (Autopilot, Command palette, Contextual HUD, Drop zone, and Sound ducking).
+/// Experimental features (Autopilot, Coding agents, Command palette, Contextual HUD, Drop zone, and Sound ducking).
 struct LabsSettingsView: View {
     let editor: ConfigurationEditor
 
@@ -15,6 +15,10 @@ struct LabsSettingsView: View {
                         AutopilotSettings(editor: editor)
                     }
                     .id(SettingsSearchResult.autopilot.id)
+                    SettingsGroup("Coding agents") {
+                        AgentsSettings(editor: editor)
+                    }
+                    .id(SettingsSearchResult.agents.id)
                     SettingsGroup("Command palette") {
                         CommandPaletteSettings(editor: editor)
                     }

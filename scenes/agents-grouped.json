@@ -1,0 +1,30 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "agents": { "groupByProject": true, "showSource": true },
+    "widgets": [
+      { "id": "agents", "type": "agents", "position": "right" },
+      { "id": "clock", "type": "clock", "position": "right" }
+    ]
+  },
+  "agents": [
+    {
+      "project": "StableBar", "branch": "feat/agents", "task": "Add the Agents widget", "minutes": 12, "window": 1, "expanded": true,
+      "threads": [
+        { "title": "Review the Agents widget", "done": true },
+        { "title": "Count the widget's tests" },
+        { "title": "Check the Codex hooks' trust" }
+      ]
+    },
+    { "project": "site", "branch": "main", "task": "Fix the pricing table on mobile", "minutes": 4, "window": 2 },
+    {
+      "agent": "codex", "project": "StableBar", "branch": "fix/notch", "task": "Keep the clock visible on a notched display", "minutes": 6,
+      "done": true, "reply": "The clock now moves left of the notch on built-in displays. Added a test for the 14-inch layout.", "window": 3
+    },
+    { "agent": "gemini", "project": "site", "task": "Translate the pricing page", "minutes": 2, "window": 4 }
+  ],
+  "appearances": ["dark"],
+  "draw": "popup",
+  "widget": "agents",
+  "height": 520
+}

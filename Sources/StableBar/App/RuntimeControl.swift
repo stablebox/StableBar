@@ -5,6 +5,8 @@ struct RuntimeRequest: Codable {
     enum Action: String, Codable {
         case query, batch, reset, refresh, popup, openPopup, closePopup, focus, trigger, reload, customize, uninstallPackage, report, status, quit, hide, show, toggle
         case dock, palette, hud, shelf, reflex, sharing
+        /// An event from a coding agent's hook, and a waiting hook asking for the user's answer, by its approval's `id`.
+        case agent, agentAnswer
     }
     let action: Action
     var id: String?
@@ -18,6 +20,7 @@ struct RuntimeRequest: Codable {
     /// without one; `clear` or `dismiss` for `hud`; `open`, `close` or `clear` for `shelf`; `on`, `off`, `auto` or
     /// `toggle` for a `reflex`; `on` or `off` for `sharing`.
     var mode: String?
+    var agentEvent: AgentHookRequest?
 }
 
 /// The command line exits with status 3 for it, so a script can tell it from a refused command.

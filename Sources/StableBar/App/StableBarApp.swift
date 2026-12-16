@@ -17,6 +17,10 @@ struct StableBarApp {
                 let configuration = try loader.load(url)
                 print("Valid configuration: \(configuration.widgets.count) widgets in \(loader.dependencies.count) files.")
                 if let warning = loader.newerVersionWarning { FileHandle.standardError.write(Data("Warning: \(warning)\n".utf8)) }
+            case let .agentHook(url, agent):
+                AgentHook.run(agent, url: url)
+            case let .agentReport(url, name, kind):
+                exit(AgentHook.report(name: name, kind: kind, url: url))
             case let .control(url, request):
                 let result = try RuntimeControl.send(request, url: url)
                 let encoder = JSONEncoder()
@@ -351,6 +355,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             ContextualHUD.shared.store = store
             ContextualHUD.shared.configure(store.configuration?.contextualHUD ?? ContextualHUDConfiguration(),
                                            active: store.configuration?.widgets.contains { $0.enabled && $0.content == .contextualHUD } == true)
+            AgentSessions.shared.store = store
+            AgentSessions.shared.configure(store.configuration?.agents ?? AgentsConfiguration(),
+                                           active: store.configuration?.widgets.contains { $0.enabled && $0.content == .agents } == true)
             Autopilot.shared.store = store
             Autopilot.shared.configure(store.configuration?.autopilot ?? AutopilotConfiguration(),
                                        audio: store.configuration?.audio ?? AudioConfiguration())

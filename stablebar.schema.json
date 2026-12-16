@@ -317,6 +317,9 @@
     "autopilot": {
       "$ref": "#/definitions/autopilot"
     },
+    "agents": {
+      "$ref": "#/definitions/agents"
+    },
     "tokens": {
       "type": "object",
       "description": "Values referenced as \"@token.name\"."
@@ -1690,6 +1693,7 @@
                 "dockedApp",
                 "contextualHUD",
                 "dropShelf",
+                "agents",
                 "clock",
                 "text",
                 "script",
@@ -2323,6 +2327,7 @@
                 "dockedApp",
                 "contextualHUD",
                 "dropShelf",
+                "agents",
                 "clock",
                 "text",
                 "script",
@@ -3271,6 +3276,38 @@
             }
           ],
           "description": "The longest side in pixels; larger images shrink to it."
+        }
+      }
+    },
+    "agents": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The Agents widget: the shortcut that opens its popup, its sounds, whether its popup opens by itself, how the popup lists sessions, and when finished ones leave. Coding agents report to it through hooks that Settings › Labs › Coding agents connects.",
+      "properties": {
+        "hotkey": {
+          "$ref": "#/definitions/string",
+          "description": "A shortcut that opens the Agents widget's popup anywhere, such as ctrl+shift+a. A key other than F1 to F12 needs cmd, ctrl or opt."
+        },
+        "sounds": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether the bar plays a sound when a session needs you, finishes or fails. On when omitted."
+        },
+        "openPopup": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether the Agents widget's popup opens when a session needs you, finishes or fails, leaving the keyboard with the app you type in. Off when omitted."
+        },
+        "groupByProject": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether the popup lists sessions under their project, the folder of their repository. Off when omitted."
+        },
+        "showSource": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether the popup shows each session's agent and the app it runs in, such as Claude Code in Terminal. Off when omitted."
+        },
+        "clearFinishedAfter": {
+          "type": ["number", "null"],
+          "exclusiveMinimum": 0,
+          "description": "Seconds a finished session stays on the bar and in the popup. Without it, a finished session stays until its agent quits or works again."
         }
       }
     },

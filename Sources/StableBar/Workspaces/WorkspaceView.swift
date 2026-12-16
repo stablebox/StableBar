@@ -7,6 +7,7 @@ struct WorkspaceView: View {
     var padding = EdgeInsets()
     var configuration: WorkspaceConfiguration?
     let animation: WidgetAnimation
+    var agentColors = AgentStatusColors([:])
     var defaults = WidgetStyle()
     var modeAliases: [String: String] = [:]
     var widgetID = ""
@@ -123,6 +124,11 @@ struct WorkspaceView: View {
                 .padding(.leading, style.paddingLeading ?? style.paddingHorizontal ?? 7)
                 .padding(.trailing, style.paddingTrailing ?? style.paddingHorizontal ?? 7)
                 .frame(width: style.width.map { CGFloat($0) }, height: style.height.map { CGFloat($0) })
+                .overlay(alignment: .topTrailing) {
+                    AgentWorkspaceMarker(windows: workspace.windows.map(\.id), size: 6, colors: agentColors)
+                        .offset(x: 3, y: -1)
+                        .allowsHitTesting(false)
+                }
                 .background {
                     if indicator == .cells {
                         let shape = RoundedRectangle(cornerRadius: styles.resting.cornerRadius ?? max(appearance.cornerRadius - 4, 0))
