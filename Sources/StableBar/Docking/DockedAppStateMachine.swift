@@ -227,11 +227,14 @@ enum DockedAppLayout {
     }
 
     /// Clamps a window of `size` placed near `origin` so an app with a minimum size wider or taller than requested
-    /// stays inside `visible` (in Accessibility coordinates).
+    /// stays inside `visible` (in Accessibility coordinates), preserving `gap` when it fits with the gaps.
     static func clampedOrigin(for origin: CGPoint, size: CGSize, within visible: CGRect) -> CGPoint {
-        let maxX = max(visible.minX + gap, visible.maxX - gap - size.width)
-        let maxY = max(visible.minY + gap, visible.maxY - gap - size.height)
-        let x = min(max(origin.x, visible.minX + gap), maxX)
+        let fitsWidthWithGaps = size.width <= visible.width - 2 * gap
+        let minX = fitsWidthWithGaps ? visible.minX + gap : visible.minX
+        let maxX = max(minX, (fitsWidthWithGaps ? visible.maxX - gap : visible.maxX) - size.width)
+        let fitsHeightWithGap = size.height <= visible.height - gap
+        let maxY = max(visible.minY, (fitsHeightWithGap ? visible.maxY - gap : visible.maxY) - size.height)
+        let x = min(max(origin.x, minX), maxX)
         let y = min(max(origin.y, visible.minY), maxY)
         return CGPoint(x: x.rounded(), y: y.rounded())
     }

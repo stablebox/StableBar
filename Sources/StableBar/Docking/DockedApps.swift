@@ -66,6 +66,8 @@ final class DockedApps {
     /// Moving tucked windows back to where they were out, by entry ID.
     @ObservationIgnored private var homings: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var broughtBack = BroughtBackStateMachine()
+    /// Token identifying the latest `.outWentAway` event so an older async window-count reply cannot clear a newer one.
+    @ObservationIgnored private var broughtBackToken: UUID?
     /// Last user-facing status/error note for a docked app, such as missing Accessibility access.
     private(set) var lastNotice: String?
 
@@ -611,6 +613,20 @@ final class DockedApps {
                                 case .native, .unmanaged, .unknown:
                                     break
                                 }
+                                // Recheck after the AeroSpace query in case the user minimized the window while the
+                                // CLI ran and after the AX observer had already been removed.
+                                if shouldHide, let window, await Self.isMinimized(window) {
+                                    if let tracked {
+                                        minimizedToRemember = tracked
+                                    } else {
+                                        let windowID = (try? await BlockingWork.run { DockedWindow.windowID(of: window.element) }) ?? nil
+                                        minimizedToRemember = TrackedWindow(element: window, pid: app.processIdentifier,
+                                                                            windowID: windowID, workspace: nil)
+                                    }
+                                    shouldForgetAeroSpace = true
+                                    shouldHide = false
+                                    shouldSlide = false
+                                }
                             }
                             let workspaceLeft = self?.tuckingState[id]?.token == tuckToken
                                 && self?.tuckingState[id]?.workspaceLeftView == true
@@ -863,6 +879,7 @@ final class DockedApps {
 
     /// Detaches a revealed window that AeroSpace tiled or moved away, without hiding the app or saving a tiled size.
     private func detach(_ id: String, forgetWindowID: Int?) {
+        homings.removeValue(forKey: id)?.cancel()
         sizeSaves.removeValue(forKey: id)?.task.cancel()
         moveChecks.removeValue(forKey: id)?.task.cancel()
         moveWasDrag[id] = nil
@@ -941,13 +958,25 @@ final class DockedApps {
         for (id, machine) in machines {
             guard case .revealed = machine.mode, let tracked = trackedWindows[id],
                   let ws = tracked.workspace, !visible.contains(ws) else { continue }
+            // Stop any in-flight reverse glide before AeroSpace moves the window off-workspace.
+            homings.removeValue(forKey: id)?.cancel()
             let token = UUID()
             let task = Task { [weak self] in
                 defer {
                     if self?.workspaceChecks[id]?.token == token { self?.workspaceChecks[id] = nil }
                 }
-                let title = await Self.windowTitle(tracked.element)
-                let state = await AeroSpaceDocking.state(pid: tracked.pid, windowID: tracked.windowID, title: title)
+                var state = AeroSpaceDocking.WindowState.unknown
+                for attempt in 0..<3 {
+                    let title = await Self.windowTitle(tracked.element)
+                    state = await AeroSpaceDocking.state(pid: tracked.pid, windowID: tracked.windowID, title: title)
+                    guard !Task.isCancelled, let self, self.workspaceChecks[id]?.token == token,
+                          self.workspaceEpoch == epoch,
+                          case .revealed = self.machines[id]?.mode,
+                          self.trackedWindows[id].map({ CFEqual($0.element.element, tracked.element.element) && $0.workspace == ws }) == true
+                    else { return }
+                    guard state == .unknown, attempt < 2 else { break }
+                    try? await Task.sleep(for: .milliseconds(attempt == 0 ? 250 : 500))
+                }
                 guard !Task.isCancelled, let self, self.workspaceChecks[id]?.token == token,
                       self.workspaceEpoch == epoch,
                       case .revealed = self.machines[id]?.mode,
@@ -955,7 +984,7 @@ final class DockedApps {
                 else { return }
                 switch state {
                 case let .floatingVisible(currentWS):
-                    if currentWS != ws {
+                    if currentWS != ws, !(self.moveWasDrag[id] == true && self.moveChecks[id] != nil) {
                         // The window was sent to another workspace in AeroSpace (e.g. --focus-follows-window): detach it.
                         self.detach(id, forgetWindowID: tracked.windowID)
                     }
@@ -965,6 +994,7 @@ final class DockedApps {
                     if currentWS != ws {
                         self.detach(id, forgetWindowID: tracked.windowID)
                     } else {
+                        self.homings.removeValue(forKey: id)?.cancel()
                         self.sizeSaves.removeValue(forKey: id)?.task.cancel()
                         let active = NSRunningApplication(processIdentifier: tracked.pid)?.isActive == true
                         if active { self.trackedWindows[id] = nil }
@@ -1285,26 +1315,38 @@ final class DockedApps {
                     let title = await windowTitle(window)
                     let state = await AeroSpaceDocking.state(pid: pid, windowID: resolvedID, title: title,
                                                              deadline: settleDeadline)
+                    // When initial handover fell back to Accessibility, check the screen's destination workspace
+                    // before accepting whatever workspace AeroSpace reports.
+                    let expectedWorkspace: String? = if let known = aeroSpaceWorkspace {
+                        known
+                    } else {
+                        await AeroSpaceDocking.workspace(forScreen: screen, deadline: settleDeadline)
+                    }
                     let needsRehandover: Bool
                     switch state {
                     case .tiled:
                         needsRehandover = true
                     case let .floatingHidden(ws):
-                        if let known = aeroSpaceWorkspace, ws != known {
-                            needsRehandover = true
+                        if let expected = expectedWorkspace {
+                            if ws != expected {
+                                needsRehandover = true
+                            } else {
+                                aeroSpaceWorkspace = ws
+                                needsRehandover = false
+                                leftWorkspace = true
+                            }
                         } else {
-                            // User switched away to an empty workspace while the docked app stayed active: adopt the
-                            // confirmed workspace when handover fell back to Accessibility, leave AeroSpace's parked
-                            // frame alone, and reconcile visibility once the reveal finishes.
-                            aeroSpaceWorkspace = aeroSpaceWorkspace ?? ws
                             needsRehandover = false
-                            leftWorkspace = true
                         }
                     case let .floatingVisible(ws):
-                        if let known = aeroSpaceWorkspace, ws != known {
-                            needsRehandover = true
+                        if let expected = expectedWorkspace {
+                            if ws != expected {
+                                needsRehandover = true
+                            } else {
+                                aeroSpaceWorkspace = ws
+                                needsRehandover = false
+                            }
                         } else {
-                            aeroSpaceWorkspace = aeroSpaceWorkspace ?? ws
                             needsRehandover = false
                         }
                     case .native, .absent, .unmanaged, .unknown:
@@ -1329,8 +1371,12 @@ final class DockedApps {
                         } ?? targetFrame.origin
                         let drifted = abs(actual.minX - expectedOrigin.x) > 2 || abs(actual.minY - expectedOrigin.y) > 2
                         if drifted || needsRehandover {
-                            _ = await place(window: window, pid: pid, frame: targetFrame, within: visibleAX, unminimizeIfNeeded: false)
-                            if !Task.isCancelled, !(await lostFocus()),
+                            let corrected = await place(window: window, pid: pid, frame: targetFrame, within: visibleAX, unminimizeIfNeeded: false)
+                            if corrected == nil, drifted, !Task.isCancelled, !(await lostFocus()) {
+                                await unlessCanceled { _ = app.hide() }
+                                return RevealResult(succeeded: false, failureReason: "Couldn’t position window")
+                            }
+                            if corrected != nil, !Task.isCancelled, !(await lostFocus()),
                                await MainActor.run(body: { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }) {
                                 _ = try? await BlockingWork.run { DockedWindow.raise(window) }
                             }
@@ -1790,20 +1836,28 @@ final class DockedApps {
                     let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
                     let frame = Self.frameDuration
                     homings[id]?.cancel()
-                    homings[id] = Task {
+                    homings[id] = Task { [weak self] in
                         // Wait for any in-flight glide step from the cancelled tuck before reversing the glide.
                         await cancelledTuck?.value
-                        guard !Task.isCancelled else { return }
+                        guard !Task.isCancelled, case .revealed = self?.machines[id]?.mode else { return }
                         let current = (try? await BlockingWork.run { DockedWindow.origin(of: window) }) ?? nil
-                        guard !Task.isCancelled else { return }
+                        guard !Task.isCancelled, case .revealed = self?.machines[id]?.mode else { return }
                         if !reduceMotion, let current, abs(current.y - startOrigin.y) > 1 {
                             let fraction = min(Double(abs(current.y - startOrigin.y) / Self.slide), 1)
                             let duration = max(0.06, 0.16 * fraction)
-                            let outcome = await Self.glide(window, x: startOrigin.x, from: current.y, to: startOrigin.y,
-                                                           duration: duration, frame: frame) {
-                                1 - pow(1 - $0, 3)
-                            }
-                            if outcome == .incomplete, !Task.isCancelled {
+                            let outcome = await Self.glide(
+                                window, x: startOrigin.x, from: current.y, to: startOrigin.y,
+                                duration: duration, frame: frame,
+                                abortIfDisplaced: AeroSpaceDocking.isRunning,
+                                shouldAbort: { [weak self] in
+                                    await MainActor.run {
+                                        if case .revealed = self?.machines[id]?.mode { return false }
+                                        return true
+                                    }
+                                },
+                                curve: { 1 - pow(1 - $0, 3) }
+                            )
+                            if outcome == .incomplete, !Task.isCancelled, case .revealed = self?.machines[id]?.mode {
                                 _ = try? await BlockingWork.run { DockedWindow.move(window, to: startOrigin) }
                             }
                         } else {
@@ -1858,6 +1912,7 @@ final class DockedApps {
         }.first
         for id in minimized.keys {
             resizeObservers[id] = nil
+            homings.removeValue(forKey: id)?.cancel()
             sizeSaves.removeValue(forKey: id)?.task.cancel()
             moveChecks.removeValue(forKey: id)?.task.cancel()
             moveWasDrag[id] = nil
@@ -1867,12 +1922,14 @@ final class DockedApps {
             AeroSpaceDocking.forget(windowID: tracked?.windowID)
             send(.windowMinimized, to: id)
         }
+        let token = UUID()
+        broughtBackToken = token
         bringingBack(.outWentAway(now: .now))
         Task { [weak self] in
             for observer in minimized.values { observer.stop() }
             guard let pid else { return }
             let left = (try? await BlockingWork.run { DockedWindow.visibleWindowCount(pid: pid, besides: window) }) ?? nil
-            if let left, left > 0 { self?.bringingBack(.outStayed) }
+            if let left, left > 0, self?.broughtBackToken == token { self?.bringingBack(.outStayed) }
         }
     }
 
@@ -1887,6 +1944,7 @@ final class DockedApps {
         }.first
         for id in closed.keys {
             resizeObservers[id] = nil
+            homings.removeValue(forKey: id)?.cancel()
             moveChecks.removeValue(forKey: id)?.task.cancel()
             moveWasDrag[id] = nil
             workspaceChecks.removeValue(forKey: id)?.task.cancel()
@@ -1896,12 +1954,14 @@ final class DockedApps {
         }
         // macOS brings back the app before it about 20 ms after the window closes, too soon to wait for the app to
         // answer, so the count of windows left only calls it off afterwards.
+        let token = UUID()
+        broughtBackToken = token
         bringingBack(.outWentAway(now: .now))
         Task { [weak self] in
             for observer in closed.values { observer.stop() }
             guard let pid else { return }
             let left = (try? await BlockingWork.run { DockedWindow.windowCount(pid: pid, besides: window) }) ?? nil
-            if let left, left > 0 { self?.bringingBack(.outStayed) }
+            if let left, left > 0, self?.broughtBackToken == token { self?.bringingBack(.outStayed) }
         }
     }
 
@@ -1930,8 +1990,12 @@ final class DockedApps {
                 ? url?.standardizedFileURL == URL(filePath: (settings.app as NSString).expandingTildeInPath).standardizedFileURL
                 : bundleID == settings.app
             guard matches else { continue }
-            if machine.isOut { bringingBack(.outWentAway(now: .now)) }
+            if machine.isOut {
+                broughtBackToken = UUID()
+                bringingBack(.outWentAway(now: .now))
+            }
             // A reveal still under way would open the app again.
+            homings.removeValue(forKey: id)?.cancel()
             reveals.removeValue(forKey: id)?.cancel()
             revealActivated.remove(id)
             revealingLostFocus.remove(id)

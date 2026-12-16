@@ -366,6 +366,9 @@ private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)
     // A window whose minimum width (900) exceeds requested (640) shifts left so it stays inside the screen.
     #expect(DockedAppLayout.clampedOrigin(for: CGPoint(x: 794, y: 46), size: CGSize(width: 900, height: 680), within: visible)
             == CGPoint(x: 534, y: 46))
+    // A near-full-width window that fits only without gaps clamps to the visible edges instead of overflowing right/bottom.
+    #expect(DockedAppLayout.clampedOrigin(for: CGPoint(x: 100, y: 50), size: CGSize(width: 1_439, height: 858), within: visible)
+            == CGPoint(x: 1, y: 42))
 }
 
 // MARK: Configuration
@@ -512,7 +515,7 @@ private let screen = CGRect(x: 0, y: 0, width: 1_512, height: 944)
         ["layout", "--window-id", "14325", "floating"],
     ])
     #expect(AeroSpaceDocking.commands(for: .init(id: 14325, workspace: "8", layout: "h_tiles", title: ""), workspace: "3") == [
-        ["eval", "layout --window-id 14325 floating; move-node-to-workspace --window-id 14325 -- 3"],
+        ["eval", "layout --window-id 14325 floating && move-node-to-workspace --window-id 14325 -- 3"],
     ])
     #expect(AeroSpaceDocking.commands(for: .init(id: 14325, workspace: "8", layout: "h_tiles", title: ""), workspace: "my space") == [
         ["layout", "--window-id", "14325", "floating"],

@@ -146,6 +146,12 @@ enum AeroSpaceDocking {
         return visibleWorkspaces(in: String(decoding: output, as: UTF8.self))
     }
 
+    /// The workspace currently showing on `screen`, or nil if AeroSpace isn't running or didn't answer.
+    static func workspace(forScreen screen: Int, deadline: ContinuousClock.Instant? = nil) async -> String? {
+        guard let executable = executable() else { return nil }
+        return try? await workspace(screen: screen, executable: executable, deadline: deadline)
+    }
+
     /// Lightweight on-demand subscription for bars without a Workspaces widget; runs only while a docked window is out.
     private static var watcher: (token: UUID, task: Task<Void, Never>, process: Process?)?
 
@@ -323,13 +329,14 @@ enum AeroSpaceDocking {
     }
 
     /// Minimal commands needed to make `window` float on `workspace`: skips already-satisfied steps so AeroSpace
-    /// doesn't restore `lastFloatingSize` unnecessarily, and combines float + move into one atomic `eval` when safe.
+    /// doesn't restore `lastFloatingSize` unnecessarily, and joins float + move with `&&` in one `eval` when safe so
+    /// the move runs only if floating succeeds.
     nonisolated static func commands(for window: Window, workspace: String) -> [[String]] {
         let needsFloat = !window.isFloating
         let needsMove = window.workspace != workspace
         if needsFloat && needsMove {
             if isSafeEvalToken(workspace) {
-                return [["eval", "layout --window-id \(window.id) floating; move-node-to-workspace --window-id \(window.id) -- \(workspace)"]]
+                return [["eval", "layout --window-id \(window.id) floating && move-node-to-workspace --window-id \(window.id) -- \(workspace)"]]
             }
             return commands(window: window.id, workspace: workspace)
         }
