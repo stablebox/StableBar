@@ -47,10 +47,10 @@ extension CommandPalettePanel {
     override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
 
     override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
-        panel.dataSource = PaletteQuickLook.shared
+        MainActor.assumeIsolated { panel.dataSource = PaletteQuickLook.shared }
     }
 
     override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
-        panel.dataSource = nil
+        MainActor.assumeIsolated { panel.dataSource = nil }
     }
 }

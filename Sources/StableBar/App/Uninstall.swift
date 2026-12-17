@@ -50,7 +50,8 @@ struct UninstallSnapshot: Equatable {
     }
 
     static func files(home: URL, bundleID: String) -> [URL] {
-        ["Library/Caches/\(bundleID)", "Library/Caches/\(bundleID).sparkle", "Library/Caches/StableBar", "Library/HTTPStorages/\(bundleID)"]
+        ["Library/Caches/\(bundleID)", "Library/Caches/\(bundleID).sparkle", "Library/Caches/StableBar", "Library/HTTPStorages/\(bundleID)",
+         "Library/Application Support/StableBar/Clipboard"]
             .map { home.appending(path: $0, directoryHint: .isDirectory) }
             .filter { FileManager.default.fileExists(atPath: $0.path) }
     }
@@ -99,7 +100,7 @@ enum UninstallStep: Hashable {
         case let .agentHooks(installer): "Remove StableBar’s hooks from \(abbreviated(installer.file))"
         case let .configuration(url): "Move \(abbreviated(url)) to the Trash"
         case .permissions: "Reset StableBar’s permissions in Privacy & Security"
-        case .files: "Delete StableBar’s caches and preferences"
+        case .files: "Delete StableBar’s caches, preferences and saved clipboard history"
         case let .app(url): "Move \(abbreviated(url)) to the Trash"
         }
     }

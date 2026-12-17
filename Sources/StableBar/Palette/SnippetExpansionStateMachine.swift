@@ -54,3 +54,44 @@ struct SnippetExpansionStateMachine: StateMachine, Equatable {
     /// Return, Enter, Tab, Escape, forward delete, Home, End, Page Up, Page Down and the arrows.
     private static let interrupting: Set = [36, 76, 48, 53, 117, 115, 119, 116, 121, 123, 124, 125, 126]
 }
+
+/// What the clipboard held before StableBar pasted snippets, put back once the last paste is done. While a snippet it
+/// put is still on the clipboard, a later paste keeps the clipboard the first one replaced, so the person's own comes
+/// back once. Its owner reads and writes the clipboard, `Clipboard` being what it saves of it, and waits for each paste.
+struct SnippetClipboardStateMachine<Clipboard: Equatable>: StateMachine, Equatable {
+    enum Mode: Equatable {
+        case idle
+        /// The latest snippet went on the clipboard at change `change`, and `original` goes back once its paste is done.
+        case holding(original: Clipboard, change: Int)
+    }
+
+    enum Event: Equatable {
+        /// A snippet replaced `replaced`, the clipboard at change `before`, and is on it at change `after`.
+        case pasted(replaced: Clipboard, before: Int, after: Int)
+        /// The paste of the snippet put on the clipboard at change `put` is done, and the clipboard is at change `now`.
+        case done(put: Int, now: Int)
+    }
+
+    enum Effect: Equatable {
+        case putBack(Clipboard)
+    }
+
+    private(set) var mode = Mode.idle
+
+    mutating func handle(_ event: Event) -> [Effect] {
+        switch (event, mode) {
+        case let (.pasted(_, before, after), .holding(original, change)) where change == before:
+            mode = .holding(original: original, change: after)
+            return []
+        case let (.pasted(replaced, _, after), _):
+            mode = .holding(original: replaced, change: after)
+            return []
+        case let (.done(put, now), .holding(original, change)) where change == put:
+            mode = .idle
+            // Something copied since stays.
+            return now == put ? [.putBack(original)] : []
+        case (.done, _):
+            return []
+        }
+    }
+}

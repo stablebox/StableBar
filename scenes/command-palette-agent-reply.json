@@ -1,0 +1,12 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": "../Resources/config.json",
+  "appearances": ["dark"],
+  "draw": "palette",
+  "palette": {
+    "reply": "Run `lsof -nP -iTCP:3000 -sTCP:LISTEN` in Terminal. It lists the app listening on port 3000 with its **PID**, and `kill PID` stops it.",
+    "commands": [
+      {"title": "Ask Claude Code", "kind": "agent", "argument": "Question", "input": "Which app is using port 3000?"}
+    ]
+  }
+}

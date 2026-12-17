@@ -10,7 +10,7 @@ final class PaletteFileSearch {
     /// The files and folders whose name holds every word of `text`, most recently used first, at most 8. Searching again
     /// cancels this search, which then returns nothing.
     func search(_ text: String) async -> [PaletteEntry] {
-        finish([])
+        cancel()
         let query = NSMetadataQuery()
         query.predicate = Self.predicate(text)
         query.searchScopes = [NSMetadataQueryUserHomeScope]
@@ -23,8 +23,13 @@ final class PaletteFileSearch {
                                                               queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.listResults() }
             }
-            query.start()
+            if !query.start() { finish([]) }
         }
+    }
+
+    /// Stops the search under way, which then returns nothing.
+    func cancel() {
+        finish([])
     }
 
     private func listResults() {
@@ -68,13 +73,18 @@ final class PaletteFileSearch {
         return entries
     }
 
+    /// The file or folder a command it found opens.
+    nonisolated static func url(of command: PaletteCommand) -> URL {
+        URL(fileURLWithPath: String(command.id.dropFirst("file:".count)))
+    }
+
     private static func entry(_ path: String) -> PaletteEntry {
         let url = URL(fileURLWithPath: path)
         let name = url.lastPathComponent
         var command = PaletteCommand(id: "file:\(path)", title: name, kind: .file, subtitle: folder(of: path), appIcon: path)
         command.actions = [
-            PaletteCommand.Action(id: "reveal", title: "Show in Finder", symbol: "folder"),
-            PaletteCommand.Action(id: "quickLook", title: "Quick Look", symbol: "eye", shortcut: "⌘Y"),
+            PaletteCommand.Action(id: "reveal", title: "Show in Finder", symbol: "folder", shortcut: "⌘↩"),
+            PaletteCommand.Action(id: "quickLook", title: "Quick Look", symbol: "eye", shortcut: "⌘Y", keepsOpen: true),
             PaletteCommand.Action(id: "copyPath", title: "Copy Path", symbol: "doc.on.doc", shortcut: "⇧⌘C"),
         ]
         return PaletteEntry(command: command, perform: { action in

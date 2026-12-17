@@ -154,16 +154,35 @@
             "required": ["title"],
             "properties": {
               "title": { "type": "string" },
-              "kind": { "description": "What the command is, which picks its icon and label; `menu` by default.", "enum": ["menu", "menuBarItem", "window", "app", "dockedApp", "toggle", "audio", "popup", "reflex", "stableBar", "clipboard"] },
+              "kind": { "description": "What the command is, which picks its icon and label; `menu` by default.", "enum": ["menu", "menuBarItem", "window", "app", "dockedApp", "toggle", "audio", "popup", "reflex", "stableBar", "clipboard", "file", "script", "snippet", "system", "emoji", "agent"] },
               "path": { "description": "The menus above a menu item, such as File and Export.", "type": "array", "items": { "type": "string" } },
               "subtitle": { "description": "Where it comes from or its state, such as the app.", "type": "string" },
               "shortcut": { "description": "Its key equivalent as a menu shows it, such as ⇧⌘E.", "type": "string" },
               "symbol": { "description": "An SF Symbol drawn in place of the kind's.", "type": "string" },
               "enabled": { "description": "Whether it can run; true by default.", "type": "boolean" },
-              "on": { "description": "Live switch state for an in-place toggle row.", "type": "boolean" }
+              "on": { "description": "Live switch state for an in-place toggle row.", "type": "boolean" },
+              "fallback": { "description": "Whether it's offered below the results of any search; false by default.", "type": "boolean" },
+              "argument": { "description": "The name of the text it asks for before it runs, such as Query.", "type": "string" },
+              "input": { "description": "What's typed for its argument, which starts asking for it. One command at most.", "type": "string" },
+              "actions": {
+                "description": "What ⌘K lists for it, before making it a favorite and giving it an alias or a hotkey.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["title", "symbol"],
+                  "properties": {
+                    "title": { "type": "string" },
+                    "symbol": { "description": "An SF Symbol.", "type": "string" },
+                    "shortcut": { "description": "The keys that run it, such as ⌘Q.", "type": "string" }
+                  }
+                }
+              }
             }
           }
-        }
+        },
+        "showsActions": { "description": "Whether ⌘K's list of actions is open on the selected command; false by default.", "type": "boolean" },
+        "reply": { "description": "What the agent answers, for an `agent` command with `input`, once it's sent.", "type": "string" }
       }
     },
     "agents": {

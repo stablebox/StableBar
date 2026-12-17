@@ -79,6 +79,32 @@ private func typed(_ text: String) -> [SnippetExpansionStateMachine.Event] { tex
     }
 }
 
+// MARK: The clipboard around a paste
+
+@Test func aPastedSnippetPutsTheClipboardBack() {
+    var clipboard = SnippetClipboardStateMachine<String>()
+    #expect(clipboard.handle(.pasted(replaced: "mine", before: 1, after: 2)).isEmpty)
+    #expect(clipboard.handle(.done(put: 2, now: 2)) == [.putBack("mine")])
+    #expect(clipboard.mode == .idle)
+    // A copy made while the snippet was pasted stays.
+    _ = clipboard.handle(.pasted(replaced: "mine", before: 3, after: 4))
+    #expect(clipboard.handle(.done(put: 4, now: 5)).isEmpty && clipboard.mode == .idle)
+}
+
+@Test func overlappingSnippetsPutTheClipboardBackOnce() {
+    var clipboard = SnippetClipboardStateMachine<String>()
+    _ = clipboard.handle(.pasted(replaced: "mine", before: 1, after: 2))
+    // The second replaces the first snippet, which isn't what to put back.
+    _ = clipboard.handle(.pasted(replaced: "first snippet", before: 2, after: 3))
+    #expect(clipboard.handle(.done(put: 2, now: 3)).isEmpty)
+    #expect(clipboard.handle(.done(put: 3, now: 3)) == [.putBack("mine")])
+    // Something copied between two pastes is what the second puts back.
+    _ = clipboard.handle(.pasted(replaced: "mine", before: 4, after: 5))
+    _ = clipboard.handle(.pasted(replaced: "copied", before: 6, after: 7))
+    #expect(clipboard.handle(.done(put: 5, now: 7)).isEmpty)
+    #expect(clipboard.handle(.done(put: 7, now: 7)) == [.putBack("copied")])
+}
+
 // MARK: Import
 
 @Test func importReadsRaycastSnippets() throws {
@@ -149,13 +175,18 @@ private func typed(_ text: String) -> [SnippetExpansionStateMachine.Event] { tex
     var imported = PaletteImport()
     imported.snippets = [PaletteSnippetConfiguration(name: "Email", text: "new"), PaletteSnippetConfiguration(name: "Sig", text: "—", keyword: ";s"),
                          PaletteSnippetConfiguration(name: "Sig", text: "again")]
-    imported.commands = [PaletteCommandConfiguration(title: "Docs", url: "https://docs"), PaletteCommandConfiguration(title: "Home", open: "~")]
-    let palette: [String: ConfigurationValue] = [
+    imported.commands = [PaletteCommandConfiguration(title: "Docs", url: "https://docs"), PaletteCommandConfiguration(title: "Home", open: "~"),
+                         PaletteCommandConfiguration(title: "Deploy", url: "https://deploy")]
+    let own: [String: ConfigurationValue] = [
         "enabled": .bool(true),
         "snippets": .array([.object(["name": .string("Email"), "text": .string("old")])]),
         "commands": .array([.object(["title": .string("Docs"), "command": .string("open -a Dash"), "keywords": .array([.string("help")])])]),
     ]
-    let edit = try imported.adding(to: palette)
+    // A package's command is in the merged palette but not in the main file.
+    var palette = own
+    palette["commands"] = .array([.object(["title": .string("Docs"), "command": .string("open -a Dash")]),
+                                  .object(["title": .string("Deploy"), "command": .string("make deploy")])])
+    let edit = try imported.adding(to: palette, own: own)
     #expect(edit.added == ["Snippet “Sig”", "Command “Home”"])
     #expect(edit.properties == [
         "snippets": .array([.object(["name": .string("Email"), "text": .string("old")]),
@@ -163,5 +194,5 @@ private func typed(_ text: String) -> [SnippetExpansionStateMachine.Event] { tex
         "commands": .array([.object(["title": .string("Docs"), "command": .string("open -a Dash"), "keywords": .array([.string("help")])]),
                             .object(["title": .string("Home"), "open": .string("~")])]),
     ])
-    #expect(try imported.adding(to: [:]).added.count == 4)
+    #expect(try imported.adding(to: [:], own: [:]).added.count == 5)
 }

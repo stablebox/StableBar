@@ -32,7 +32,7 @@ struct PaletteEntry {
 @MainActor @Observable
 final class CommandPalette {
     static var shared = CommandPalette()
-    static let recentsKey = "commandPaletteRecents"
+    static let usageKey = "commandPaletteUsage"
 
     private(set) var machine: CommandPaletteStateMachine
     let motion: PaletteMotion
@@ -46,6 +46,27 @@ final class CommandPalette {
     @ObservationIgnored private(set) var configuration = CommandPaletteConfiguration()
     @ObservationIgnored private var actions: [String: @MainActor () -> Void] = [:]
     @ObservationIgnored private var flips: [String: @MainActor (Bool) -> Task<String?, Never>?] = [:]
+    @ObservationIgnored private var performers: [String: @MainActor (String) -> Void] = [:]
+    @ObservationIgnored private var inputs: [String: @MainActor (String) -> Void] = [:]
+    @ObservationIgnored private var usage: PaletteUsage
+    /// What was typed last, and when the palette closed on it.
+    @ObservationIgnored private var typed = ""
+    @ObservationIgnored private var lastSearch: (query: String, closed: Date)?
+    /// Whether the search field selects what it holds when it next takes the keyboard, as it does for the last search.
+    var selectsQuery = false
+    /// The meeting the world clock strip shows, read while the palette is open.
+    let meeting = HUDMeeting()
+    /// The menus last read of each app, by process, listed at once while they're read again.
+    @ObservationIgnored private var menus: [pid_t: [PaletteEntry]] = [:]
+    @ObservationIgnored private var answering: Task<Void, Never>?
+    @ObservationIgnored private var commandHotKeys: [PaletteHotKeyRegistration] = []
+    /// The commands whose hotkey another app or macOS already has.
+    @ObservationIgnored private var hotkeyConflicts: Set<String> = []
+    @ObservationIgnored private let fileSearch = PaletteFileSearch()
+    @ObservationIgnored private var searching: Task<Void, Never>?
+    /// The files found for the search, which stay listed while other sources answer.
+    @ObservationIgnored private var foundFiles: [PaletteEntry] = []
+    @ObservationIgnored private var loadingRates: Task<Void, Never>?
     @ObservationIgnored private var sources: [String: @MainActor () -> [PaletteEntry]] = [:]
     @ObservationIgnored private var panel: CommandPalettePanel?
     @ObservationIgnored private var loading: Task<Void, Never>?
@@ -72,8 +93,8 @@ final class CommandPalette {
     init(defaults: UserDefaults = .standard, clock: SpringClock = .shared) {
         self.defaults = defaults
         motion = PaletteMotion(clock: clock)
-        machine = CommandPaletteStateMachine(recents: defaults.stringArray(forKey: Self.recentsKey) ?? [], enabled: false,
-                                             clocks: Self.clockPlaces().count)
+        usage = defaults.data(forKey: Self.usageKey).flatMap { try? JSONDecoder().decode(PaletteUsage.self, from: $0) } ?? PaletteUsage()
+        machine = CommandPaletteStateMachine(recents: usage.ranked(at: .now), enabled: false, clocks: Self.clockPlaces().count)
     }
 
     /// The world clock's places now, as the idle header shows them.
@@ -104,9 +125,17 @@ final class CommandPalette {
 
     func configure(_ configuration: CommandPaletteConfiguration) {
         self.configuration = configuration
-        send(.configure(limit: configuration.limit, enabled: configuration.enabled))
+        send(.configure(limit: configuration.limit, enabled: configuration.enabled, favorites: configuration.favorites,
+                        aliases: Dictionary(configuration.aliases.map { ($0.key.lowercased(), $0.value) }, uniquingKeysWith: { first, _ in first }),
+                        hotkeys: Set(configuration.hotkeys.keys), searchesFiles: configuration.sources.contains(.files),
+                        suggestions: configuration.suggestions))
         followTheme()
-        ClipboardHistory.shared.configure(configuration.enabled ? configuration.clipboard : ClipboardHistoryConfiguration())
+        // Palettes without a bar, as in tests, leave the history alone, so they never touch a history saved on disk.
+        if let store {
+            ClipboardHistory.shared.configure(configuration.enabled ? configuration.clipboard : ClipboardHistoryConfiguration(),
+                                              folder: ClipboardHistoryFolder(configuration: store.configurationStore.sharedConfigurationURL))
+        }
+        SnippetExpander.shared.configure(configuration)
         registerShortcuts()
         followFrontApp(configuration.enabled)
         // Reads the installed apps ahead, so the first opening lists them at once.
@@ -157,6 +186,17 @@ final class CommandPalette {
         let clipboardShortcut = listens ? clipboard.hotkey : nil
         let registered = hotKey.register(shortcut) { CommandPalette.shared.toggle() }
         let clipboardRegistered = clipboardHotKey.register(clipboardShortcut) { CommandPalette.shared.toggle(.clipboard) }
+        let commands = listens ? configuration.hotkeys.sorted { $0.key < $1.key } : []
+        while commandHotKeys.count < commands.count {
+            commandHotKeys.append(PaletteHotKeyRegistration(id: UInt32(100 + commandHotKeys.count)))
+        }
+        hotkeyConflicts = []
+        // Each lets go first: a shortcut that moves to another slot is still held by the one it leaves.
+        for registration in commandHotKeys { registration.register(nil) {} }
+        for (registration, command) in zip(commandHotKeys, commands)
+        where !registration.register(command.value, action: { CommandPalette.shared.run(command.key) }) {
+            hotkeyConflicts.insert(command.key)
+        }
         doublePress.watch(listens ? [configuration.doublePress.map { ($0, .everything) },
                                      configuration.clipboardDoublePress.map { ($0, .clipboard) }].compactMap { $0 } : [])
         guard !shortcutsPaused else { return }
@@ -210,12 +250,22 @@ final class CommandPalette {
     }
 
     /// Lists `commands` searched for `query` without opening the panel or running anything, for a scene drawn offscreen.
-    func showSample(_ commands: [PaletteCommand], query: String, look: PaletteLook = PaletteLook(), clocks: Int = 0) {
+    func showSample(_ commands: [PaletteCommand], query: String, look: PaletteLook = PaletteLook(), clocks: Int = 0,
+                    input: (id: String, text: String)? = nil, reply: String? = nil, showsActions: Bool = false) {
         self.look = look
         machine = CommandPaletteStateMachine(clocks: clocks)
         _ = machine.handle(.open(.everything))
         _ = machine.handle(.commandsLoaded(commands, finished: true))
         _ = machine.handle(.queryChanged(query))
+        if let input {
+            _ = machine.handle(.startInput(input.id))
+            _ = machine.handle(.queryChanged(input.text))
+        }
+        if let reply {
+            _ = machine.handle(.submit)
+            _ = machine.handle(.replied(reply))
+        }
+        if showsActions { _ = machine.handle(.toggleActions) }
     }
 
     func open(_ scope: CommandPaletteStateMachine.Scope = .everything) {
@@ -233,6 +283,7 @@ final class CommandPalette {
     func setQuery(_ query: String) {
         guard isOpen, query != machine.query else { return }
         send(.queryChanged(query))
+        typed = machine.scope == .everything && machine.asking == nil ? machine.query : ""
     }
 
     func move(_ rows: Int) {
@@ -276,7 +327,8 @@ final class CommandPalette {
 
     private func submit(pasting: Bool) {
         guard isOpen else { return }
-        guard let selected = machine.selected, selected.isEnabled else {
+        // A reply or what's typed for a command is submitted even once a late source took the selection away.
+        guard machine.reply != nil || machine.asking != nil || machine.selected?.isEnabled == true else {
             motion.refuse()
             return
         }
@@ -297,6 +349,47 @@ final class CommandPalette {
         send(.flip(id))
     }
 
+    func chooseAction(_ id: String) {
+        guard isOpen else { return }
+        send(.chooseAction(id))
+    }
+
+    /// Joins the call of the meeting the world clock strip shows.
+    func join(_ link: URL) {
+        close()
+        NSWorkspace.shared.open(link)
+    }
+
+    /// Runs the command with `id` from its hotkey, in any app: a switch flips, a command that asks for something opens the
+    /// palette on it, and the rest run at once.
+    func run(_ id: String) {
+        let wanted = Set(configuration.sources), store = store
+        let front = NSWorkspace.shared.frontmostApplication
+        let entries = immediateEntries(wanted, target: front)
+        Task {
+            var entry = entries.first { $0.command.id == id }
+            if entry == nil, id.hasPrefix("menu:"), wanted.contains(.menus), let front {
+                entry = await PaletteSources.menus(of: front).first { $0.command.id == id }
+            } else if entry == nil, id.hasPrefix("menubar:"), wanted.contains(.menuBarItems), let store {
+                entry = await PaletteSources.menuBarItems(store: store).first { $0.command.id == id }
+            }
+            guard let entry, entry.command.isEnabled else {
+                PaletteSystemCommands.warn("Nothing to run", "The command of this hotkey isn’t available here.")
+                return
+            }
+            if entry.command.argument != nil {
+                open()
+                send(.startInput(id))
+                return
+            }
+            record(id)
+            guard let on = entry.command.isOn else { return entry.run() }
+            if let failure = await entry.flip?(!on)?.value {
+                PaletteSystemCommands.warn(entry.command.title, failure)
+            }
+        }
+    }
+
     /// Copies the answer's notation at `index`.
     func copyAnswer(_ index: Int) {
         guard isOpen else { return }
@@ -313,9 +406,18 @@ final class CommandPalette {
         let wasOpen = isOpen
         let previousScope = machine.scope
         let before = NSWorkspace.shared.isVoiceOverEnabled ? machine : nil
+        let selected = machine.selected?.id
         let effects = machine.handle(event)
+        if machine.selected?.id != selected, PaletteQuickLook.shared.isShown {
+            if let file = machine.selected, file.kind == .file {
+                PaletteQuickLook.shared.show(PaletteFileSearch.url(of: file))
+            } else {
+                PaletteQuickLook.shared.hide()
+            }
+        }
         if wasOpen, isOpen, previousScope != machine.scope {
             motion.flipScope(toClipboard: machine.scope == .clipboard)
+            typed = ""
         }
         if let panel {
             panel.cardHeight = cardHeight
@@ -355,13 +457,84 @@ final class CommandPalette {
                 guard places.indices.contains(index) else { continue }
                 ClipboardHistory.shared.put(PaletteWorldClock.time(places[index], at: now), pasting: false)
             case let .run(command):
-                defaults.set(machine.recents, forKey: Self.recentsKey)
-                guard let action = actions[command.id] else { continue }
+                let id = CommandPaletteStateMachine.commandID(of: command)
+                let run = actions[id], runWithInput = inputs[id]
                 actions = [:]
+                inputs = [:]
                 flips = [:]
-                action()
+                if command.kind == .emoji {
+                    ClipboardHistory.shared.put(command.emoji, pasting: true)
+                } else if let input = command.input {
+                    runWithInput?(input)
+                } else {
+                    run?()
+                }
+            case let .put(text, pasting):
+                ClipboardHistory.shared.put(text, pasting: pasting)
+            case let .perform(command, action):
+                performers[command.id]?(action)
+            case let .used(id):
+                record(id)
+            case let .forget(id):
+                usage.forget(id)
+                defaults.set(try? JSONEncoder().encode(usage), forKey: Self.usageKey)
+            case let .favorite(command, on):
+                let favorites = on ? configuration.favorites + [command.id] : configuration.favorites.filter { $0 != command.id }
+                save([ConfigurationEdit(action: .commandPalette, properties: ["favorites": .array(favorites.map(ConfigurationValue.string))])])
+            case let .alias(command, alias):
+                // A command has one alias, so the one it had goes.
+                save(configuration.aliases.filter { $0.value == command.id }.map { Self.edit("aliases", $0.key, to: nil) }
+                     + [alias.map { Self.edit("aliases", $0, to: command.id) }].compactMap(\.self))
+                if let alias {
+                    FeedbackToast.shared.show("Type “\(alias)” for \(command.title)", symbol: "character.cursor.ibeam", tone: .neutral)
+                }
+            case let .hotkey(command, text):
+                save([Self.edit("hotkeys", command.id, to: text)])
+                if let text, let shortcut = HotKeyShortcut(text) {
+                    if hotkeyConflicts.contains(command.id) {
+                        PaletteSystemCommands.warn(command.title, "“\(shortcut.display)” is already in use by another app or macOS.")
+                    } else {
+                        FeedbackToast.shared.show("Press \(shortcut.display) for \(command.title)", symbol: "keyboard", tone: .neutral)
+                    }
+                }
+            case let .searchFiles(text):
+                searching?.cancel()
+                searching = Task { [weak self] in
+                    // Spotlight is asked once typing pauses, not for every key.
+                    try? await Task.sleep(for: .milliseconds(120))
+                    guard !Task.isCancelled, let self else { return }
+                    let found = await fileSearch.search(text)
+                    guard !Task.isCancelled else { return }
+                    foundFiles = found
+                    for entry in found {
+                        actions[entry.command.id] = entry.run
+                        performers[entry.command.id] = entry.perform
+                    }
+                    send(.filesFound(text, found.map(\.command)))
+                }
+            case let .ask(command):
+                answering?.cancel()
+                let question = command.input!
+                answering = Task { [weak self] in
+                    do {
+                        let answer = try await PaletteAgents.answer(question, for: command)
+                        self?.send(.replied(answer))
+                    } catch {
+                        guard !Task.isCancelled else { return }
+                        self?.send(.replyFailed(errorMessage(error)))
+                    }
+                }
+            case .loadRates:
+                guard loadingRates == nil else { continue }
+                loadingRates = Task { [weak self] in
+                    defer { self?.loadingRates = nil }
+                    do {
+                        self?.send(.ratesLoaded(try await PaletteRates.load()))
+                    } catch {
+                        PaletteSystemCommands.warn("Couldn’t get exchange rates", errorMessage(error))
+                    }
+                }
             case let .flip(id, on, generation):
-                defaults.set(machine.recents, forKey: Self.recentsKey)
                 let title = machine.commands.first { $0.id == id }?.title ?? "Switch"
                 motion.click()
                 guard let work = flips[id]?(on) else {
@@ -397,6 +570,26 @@ final class CommandPalette {
         }
     }
 
+    private func record(_ id: String) {
+        usage.record(id, at: .now)
+        defaults.set(try? JSONEncoder().encode(usage), forKey: Self.usageKey)
+    }
+
+    /// Writes `edits` to the configuration file, or says on screen why it couldn't.
+    private func save(_ edits: [ConfigurationEdit]) {
+        do {
+            try store?.configurationStore.applyEdits(edits, persist: true)
+        } catch {
+            PaletteSystemCommands.warn("Couldn’t save the change", errorMessage(error))
+        }
+    }
+
+    /// The edit that sets `name` of the `commandPalette` object `key`, such as one alias, to `value`, or removes it.
+    private static func edit(_ key: String, _ name: String, to value: String?) -> ConfigurationEdit {
+        guard let value else { return ConfigurationEdit(action: .unset, properties: ["commandPalette": .object([key: .object([name: .null])])]) }
+        return ConfigurationEdit(action: .commandPalette, properties: [key: .object([name: .string(value)])])
+    }
+
     private func show() {
         launchDelay?.cancel()
         launchDelay = nil
@@ -412,6 +605,9 @@ final class CommandPalette {
         panel.onClickOutside = { [weak self] in self?.close() }
         panel.onResetPosition = { [weak self] in self?.resetPosition() }
         _ = machine.handle(.clocksChanged(Self.clockPlaces().count))
+        _ = machine.handle(.usage(usage.ranked(at: .now)))
+        meeting.read(store?.configuration.map(HUDMeeting.calendars) ?? [])
+        meeting.watch(true)
 
         motion.onPositionUpdate = { [weak panel] cardOrigin in
             guard let panel else { return }
@@ -440,6 +636,13 @@ final class CommandPalette {
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             MainActor.assumeIsolated { self?.handleKey(event) ?? false } ? nil : event
         }
+        // Opened again soon after, it shows the last search selected, so Return runs it again and typing replaces it.
+        selectsQuery = false
+        if let lastSearch, machine.scope == .everything, lastSearch.closed.timeIntervalSinceNow > -TimeInterval(configuration.keepSearch) {
+            send(.queryChanged(lastSearch.query))
+            typed = lastSearch.query
+            selectsQuery = true
+        }
     }
 
     private var savedPosition: CGPoint? {
@@ -460,17 +663,31 @@ final class CommandPalette {
         loading = nil
         announcement?.cancel()
         announcement = nil
+        searching?.cancel()
+        searching = nil
+        fileSearch.cancel()
+        answering?.cancel()
+        answering = nil
         if let keys { NSEvent.removeMonitor(keys) }
         keys = nil
         panel?.onResignKey = nil
         panel?.onClickOutside = nil
+        PaletteQuickLook.shared.hide()
+        meeting.watch(false)
+        lastSearch = typed.isEmpty ? nil : (typed, .now)
+        typed = ""
         published = []
+        foundFiles = []
         flips = [:]
         target = nil
-        if case let .closing(command) = machine.mode, let action = actions[command.id] {
-            actions = [command.id: action]
+        // The command chosen keeps what runs it; an action chosen runs from `performers`, which the next opening replaces.
+        if case let .closing(command) = machine.mode {
+            let id = CommandPaletteStateMachine.commandID(of: command)
+            actions = actions[id].map { [id: $0] } ?? [:]
+            inputs = inputs[id].map { [id: $0] } ?? [:]
         } else {
             actions = [:]
+            inputs = [:]
         }
         panel?.orderOut(nil)
         motion.settleAtRest()
@@ -479,12 +696,36 @@ final class CommandPalette {
 
     /// Arrows, Page Up and Down, Home and End, Return and Escape go to the list, except while an input method holds
     /// uncommitted marked text. ⌘↑ and ⌘↓ go to the first and last result; Tab / ⇧Tab and ⌥← / ⌥→ cycle notation
-    /// chips while a multi-notation answer is selected.
+    /// chips while a multi-notation answer is selected. Tab also cycles the kinds of copies the clipboard history lists,
+    /// and starts typing what the selected command asks for. ⌘K lists the selected command's actions, and an action's
+    /// shortcut runs it. While a hotkey is asked for, the keys pressed are the answer.
     private func handleKey(_ event: NSEvent) -> Bool {
         guard isOpen, event.window === panel else { return false }
         if (panel?.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
         let control = event.modifierFlags.contains(.control), command = event.modifierFlags.contains(.command)
         let option = event.modifierFlags.contains(.option), shift = event.modifierFlags.contains(.shift)
+        if case .hotkey = machine.asking,
+           let text = HotKeyShortcut.text(keyCode: UInt32(event.keyCode), modifiers: HotKeyShortcut.modifiers(event.modifierFlags)) {
+            setQuery(text)
+            return true
+        }
+        if let selection = machine.actionSelection {
+            switch event.keyCode {
+            case 125: send(.moveAction(1)); return true
+            case 126: send(.moveAction(-1)); return true
+            case 36, 76: send(.chooseAction(machine.actions[selection].id)); return true
+            case 53: send(.toggleActions); return true
+            default: break
+            }
+        }
+        if command, !control, !option, event.charactersIgnoringModifiers?.lowercased() == "k" {
+            send(.toggleActions)
+            return true
+        }
+        if let keys = Self.shortcut(event), let action = machine.actions.first(where: { $0.shortcut == keys }) {
+            send(.chooseAction(action.id))
+            return true
+        }
         if control, !command, !option, let letter = event.charactersIgnoringModifiers?.lowercased() {
             if letter == "n" { move(1); return true }
             if letter == "p" { move(-1); return true }
@@ -492,6 +733,10 @@ final class CommandPalette {
         switch event.keyCode {
         case 48 where !command && !control && !option && machine.canCycleChips:
             cycleChip(shift ? -1 : 1)
+        case 48 where !command && !control && !option && machine.scope == .clipboard:
+            send(.filterClipboard(shift ? -1 : 1))
+        case 48 where !command && !control && !option && !shift && machine.asking == nil && machine.selected?.argument != nil:
+            send(.startInput(machine.selected!.id))
         case 123 where option && !command && !control && machine.canCycleChips:
             cycleChip(-1)
         case 124 where option && !command && !control && machine.canCycleChips:
@@ -512,11 +757,29 @@ final class CommandPalette {
             submitPasting()
         case 36, 76:
             submit()
+        case 51 where machine.asking != nil && machine.query.isEmpty:
+            send(.stopInput)
+        case 53 where machine.asking != nil || machine.reply != nil:
+            answering?.cancel()
+            send(.stopInput)
         case 53:
-            close()
+            send(.back)
         default: return false
         }
         return true
+    }
+
+    /// The keys of `event` as a menu writes them, such as ⇧⌘C, while ⌘, ⌃ or ⌥ is held.
+    private static func shortcut(_ event: NSEvent) -> String? {
+        let flags = event.modifierFlags
+        guard !flags.isDisjoint(with: [.command, .control, .option]) else { return nil }
+        let key = switch event.keyCode {
+        case 36, 76: "↩"
+        case 51: "⌫"
+        default: event.charactersIgnoringModifiers?.uppercased() ?? ""
+        }
+        let held: [(NSEvent.ModifierFlags, String)] = [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
+        return held.filter { flags.contains($0.0) }.map(\.1).joined() + key
     }
 
     private func load() {
@@ -527,15 +790,18 @@ final class CommandPalette {
             return
         }
         let wanted = Set(configuration.sources), target = target, store = store
-        var entries = immediateEntries(wanted, refreshLiveState: false)
+        var entries = immediateEntries(wanted, target: target, refreshLiveState: false)
         let wantsSlowSources = (wanted.contains(.menus) && target != nil) || (wanted.contains(.menuBarItems) && store != nil)
-        let wantsAsyncRefresh = wanted.contains(.apps) || wanted.contains(.toggles) || wanted.contains(.audio)
+        let wantsAsyncRefresh = wanted.contains(.apps) || wanted.contains(.toggles) || wanted.contains(.audio) || wanted.contains(.system)
         guard wantsSlowSources || wantsAsyncRefresh else {
             publish(entries, finished: true)
             return
         }
-        publish(entries, finished: false)
+        // The app's menus as last read list at once, while they're read again.
+        let readMenus = wanted.contains(.menus) ? target.flatMap { menus[$0.processIdentifier] } ?? [] : []
+        publish(entries + readMenus, finished: false)
         loading = Task { [weak self] in
+            async let systemChanged: Bool = wanted.contains(.system) ? PaletteSystemCommands.shared.refresh() : false
             async let appsChanged: Bool = wanted.contains(.apps) ? InstalledApps.shared.refresh() : false
             async let togglesChanged: Bool = wanted.contains(.toggles)
                 ? QuickToggles.shared.refreshStatesAsync(includeMicrophone: !wanted.contains(.audio)) : false
@@ -543,15 +809,15 @@ final class CommandPalette {
             async let micMuted: Bool? = wanted.contains(.audio)
                 ? (try? await BlockingWork.run { AudioMonitor.isMuted(input: true) == true }) : nil
 
-            let (didChangeApps, didChangeToggles, didChangePermission, liveMicMuted) =
-                await (appsChanged, togglesChanged, permissionChanged, micMuted)
+            let (didChangeSystem, didChangeApps, didChangeToggles, didChangePermission, liveMicMuted) =
+                await (systemChanged, appsChanged, togglesChanged, permissionChanged, micMuted)
             guard !Task.isCancelled, let self else { return }
             let previousMicMuted = lastMicrophoneMuted ?? QuickToggles.existing?.states[.microphone] ?? false
             let didChangeMic = liveMicMuted.map { $0 != previousMicMuted } ?? false
             if let liveMicMuted { lastMicrophoneMuted = liveMicMuted }
-            if didChangeApps || didChangeToggles || didChangePermission || didChangeMic {
-                entries = immediateEntries(wanted, refreshLiveState: false)
-                publish(entries, finished: !wantsSlowSources)
+            if didChangeSystem || didChangeApps || didChangeToggles || didChangePermission || didChangeMic {
+                entries = immediateEntries(wanted, target: target, refreshLiveState: false)
+                publish(entries + readMenus, finished: !wantsSlowSources)
             } else if !wantsSlowSources {
                 publish(entries, finished: true)
             }
@@ -561,6 +827,7 @@ final class CommandPalette {
                 more += await PaletteSources.menus(of: target)
                 // The app's menus show as soon as they're read, without waiting for every app's menu bar items.
                 guard !Task.isCancelled else { return }
+                menus[target.processIdentifier] = more
                 publish(entries + more, finished: !(wanted.contains(.menuBarItems) && store != nil))
             }
             if wanted.contains(.menuBarItems), let store { more += await PaletteSources.menuBarItems(store: store) }
@@ -569,12 +836,17 @@ final class CommandPalette {
         }
     }
 
-    private func immediateEntries(_ wanted: Set<CommandPaletteConfiguration.Source>,
+    private func immediateEntries(_ wanted: Set<CommandPaletteConfiguration.Source>, target: NSRunningApplication?,
                                   refreshLiveState: Bool = true) -> [PaletteEntry] {
         let initialMicMuted = lastMicrophoneMuted ?? QuickToggles.existing?.states[.microphone] ?? false
         var entries = PaletteSources.immediate(wanted, store: store, target: target,
                                                refreshLiveState: refreshLiveState,
                                                microphoneMuted: refreshLiveState ? nil : initialMicMuted)
+        entries += PaletteScripts.entries(configuration.commands, webSearch: configuration.webSearch,
+                                          environment: store?.configuration?.environment ?? [:])
+        entries += PaletteSnippets.entries(configuration.snippets)
+        if wanted.contains(.system) { entries += PaletteSystemCommands.shared.entries + PaletteWindowCommands.entries(target: target) }
+        if wanted.contains(.agents) { entries += PaletteAgents.entries() }
         if wanted.contains(.reflexes) { entries += sources.values.flatMap { $0() } }
         return entries
     }
@@ -594,15 +866,25 @@ final class CommandPalette {
         var nextActions: [String: @MainActor () -> Void] = [:]
         nextActions.reserveCapacity(entries.count)
         var nextFlips: [String: @MainActor (Bool) -> Task<String?, Never>?] = [:]
+        var nextPerformers: [String: @MainActor (String) -> Void] = [:]
+        var nextInputs: [String: @MainActor (String) -> Void] = [:]
         for entry in entries {
             let id = entry.command.id
             guard seen.insert(id).inserted else { continue }
             commands.append(entry.command)
             nextActions[id] = entry.run
             if let flip = entry.flip { nextFlips[id] = flip }
+            if let perform = entry.perform { nextPerformers[id] = perform }
+            if let runWithInput = entry.runWithInput { nextInputs[id] = runWithInput }
+        }
+        for entry in foundFiles {
+            nextActions[entry.command.id] = entry.run
+            nextPerformers[entry.command.id] = entry.perform
         }
         actions = nextActions
         flips = nextFlips
+        performers = nextPerformers
+        inputs = nextInputs
         send(.commandsLoaded(commands, finished: finished))
     }
 }

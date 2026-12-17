@@ -87,6 +87,7 @@ StableBar should feel like the Dock: what the user touches responds at once, mov
 - **A change of state is a transition.** Widgets that appear, leave, reorder or resize animate between states, and a changing value moves instead of jumping.
 - **Work shows while it runs.** Work the user waits for shows progress beside the control that started it, and a failure says on screen what went wrong, never only in the log.
 - **Reduce Motion keeps the cue.** With Reduce Motion on, swap movement for a short fade or highlight instead of dropping the feedback.
+- **Typing doesn't wait.** In the command palette, what the keyboard drives (opening, closing, moving the selection, the results as you type) shows at once, without motion; springs stay for what's done by hand or rarely ([DECISIONS.md](DECISIONS.md#code)).
 
 Scenes are still images, so a change to how something moves needs a recording in the pull request. How something feels is a matter of taste: record two or three variants and let the maintainer pick.
 

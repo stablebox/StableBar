@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Labs › Command palette: whether the palette is on, its shortcut, the modifier pressed twice that opens it, how many
-/// results it lists and its clipboard history.
+/// Labs › Command palette: whether the palette is on, its shortcut, the modifier pressed twice that opens it, where it
+/// searches, what it lists before you type, its web search and its clipboard history.
 struct CommandPaletteSettings: View {
     typealias Target = ShortcutRecorderStateMachine.Target
 
@@ -43,8 +43,18 @@ struct CommandPaletteSettings: View {
         .onDisappear { record(.stop) }
         doublePressRow(.palette, palette, hint: "Press a modifier key twice on its own to open the palette.")
         palette.number("Results", "limit", default: 60, in: 5...500, step: 5, unit: "")
+        sourcesRow(palette)
+        palette.number("Suggestions", "suggestions", default: 8, in: 0...20, step: 1, unit: "",
+                       hint: "Before you type, lists the commands you run often and lately, after your favorites.")
+        palette.number("Keep last search", "keepSearch", default: 60, in: 0...600, step: 10, unit: "s",
+                       hint: "Opened again within this time, the palette shows your last search, selected. 0 always opens it empty.")
+        palette.choice("Web search", "webSearch", choices: CommandPaletteConfiguration.WebSearch.allCases.map(\.rawValue), default: "google",
+                       hint: "Offered for any search, below the results, while none of your own commands is.",
+                       name: { CommandPaletteConfiguration.WebSearch(rawValue: $0)?.engine?.name ?? "Off" })
+        palette.toggle("Expand snippets", "expandSnippets", default: false,
+                       hint: "Types a snippet in place of its keyword as you type the keyword in any app. It watches the keys you press, which needs Accessibility access.")
         clipboard.toggle("Clipboard history", "enabled", default: false,
-                         hint: "Keeps the text, images and files you copy, and forgets all but what you pin when the screen locks. Leaves out what password managers copy and what you copy while macOS’s secure input is on.")
+                         hint: "Keeps the text, images and files you copy. Unless it’s saved on disk, it forgets all but what you pin when the screen locks. Leaves out what password managers copy and what you copy while macOS’s secure input is on.")
         if (try? clipboard.values["enabled"]?.decoded(Bool.self)) == true {
             clipboardRows(clipboard)
         }
@@ -92,6 +102,54 @@ struct CommandPaletteSettings: View {
                        : "macOS asks before each read, so StableBar keeps no new copies. Choose Always Allow for StableBar.") {
                 Button("Open Privacy & Security") { NSWorkspace.shared.open(ClipboardHistory.privacyPane) }
             }
+        }
+    }
+
+    private func sourcesRow(_ palette: StyleFields) -> some View {
+        let all = CommandPaletteConfiguration.Source.allCases
+        let chosen = palette.values["sources"].flatMap { try? $0.decoded([CommandPaletteConfiguration.Source].self) } ?? all
+        return VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Search in")
+                Text("Where the palette finds what you type. Your own commands and snippets are always listed.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3), alignment: .leading, spacing: 6) {
+                ForEach(all, id: \.self) { source in
+                    Toggle(Self.title(source), isOn: Binding(get: { chosen.contains(source) }, set: { on in
+                        saveSources(all.filter { $0 == source ? on : chosen.contains($0) })
+                    }))
+                    .toggleStyle(.checkbox)
+                }
+            }
+        }
+        .labeledContentStyle(.automatic)
+        .groupRow()
+    }
+
+    /// Saves every source as no list at all, which also takes in the sources later versions add.
+    private func saveSources(_ sources: [CommandPaletteConfiguration.Source]) {
+        guard sources.count < CommandPaletteConfiguration.Source.allCases.count else {
+            return editor.change(ConfigurationEdit(action: .unset, properties: ["commandPalette": .object(["sources": .null])]))
+        }
+        editor.change(ConfigurationEdit(action: .commandPalette, properties: ["sources": .array(sources.map { .string($0.rawValue) })]))
+    }
+
+    private static func title(_ source: CommandPaletteConfiguration.Source) -> String {
+        switch source {
+        case .menus: "Menus of the app in front"
+        case .menuBarItems: "Menu bar items"
+        case .windows: "Windows"
+        case .apps: "Apps"
+        case .dockedApps: "Docked apps"
+        case .toggles: "Quick toggles"
+        case .audio: "Sound"
+        case .popups: "Widget popups"
+        case .reflexes: "Autopilot reflexes"
+        case .stableBar: "StableBar commands"
+        case .files: "Files"
+        case .system: "System commands and windows"
+        case .agents: "Coding agents"
         }
     }
 
@@ -201,7 +259,7 @@ struct CommandPaletteSettings: View {
                 keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                     let keyCode = event.keyCode
                     let flags = event.modifierFlags
-                    MainActor.assumeIsolated { record(.keyDown(keyCode: keyCode, modifiers: Self.modifiers(flags))) }
+                    MainActor.assumeIsolated { record(.keyDown(keyCode: keyCode, modifiers: HotKeyShortcut.modifiers(flags))) }
                     return nil
                 }
             case .stopListening:
@@ -212,11 +270,6 @@ struct CommandPaletteSettings: View {
             case .beep: NSSound.beep()
             }
         }
-    }
-
-    private static func modifiers(_ flags: NSEvent.ModifierFlags) -> UInt32 {
-        (flags.contains(.command) ? HotKeyShortcut.command : 0) | (flags.contains(.shift) ? HotKeyShortcut.shift : 0)
-            | (flags.contains(.option) ? HotKeyShortcut.option : 0) | (flags.contains(.control) ? HotKeyShortcut.control : 0)
     }
 
     private func saveHotkey(_ text: String?, _ target: Target) {

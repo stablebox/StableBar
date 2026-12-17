@@ -63,6 +63,8 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
         let symbol: String
         /// The keys that run it without opening the list, as a menu shows them, such as ⇧⌘C.
         var shortcut: String?
+        /// Whether the palette stays open after it, as it does for deleting a copy.
+        var keepsOpen = false
     }
 
     let id: String
@@ -82,6 +84,8 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
     var appIcon: String?
     /// The clipboard history's entry whose image it shows instead of an icon.
     var clipboardImage: Int?
+    /// What a clipboard history entry holds, which Tab filters by.
+    var clipboardKind: ClipboardHistoryStateMachine.Kind?
     /// The answer a `.answer` row shows, copies and pastes.
     var answer: PaletteAnswer?
     /// What Return does to it when that isn't its kind's, such as Open for an app that isn't running.
@@ -100,10 +104,15 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
     var input: String?
     /// Offered below the results of any search, which it then runs with.
     var isFallback = false
+    /// The search it switches the open palette to instead of running, as the clipboard history's command does.
+    var opens: CommandPaletteStateMachine.Scope?
     /// What ⌘K offers besides running it; ⌘Return runs the first.
     var actions: [Action] = []
 
     var action: String { verb ?? (isOn != nil ? "Toggle" : kind.action) }
+
+    /// The emoji an `.emoji` command pastes, which its id ends with.
+    var emoji: String { String(id.dropFirst("emoji:".count)) }
 
     /// The menu path and title, as the palette shows a menu item: File › Export….
     var pathTitle: String { (path + [title]).joined(separator: " › ") }

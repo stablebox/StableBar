@@ -1,0 +1,16 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": "../Resources/config.json",
+  "appearances": ["dark"],
+  "draw": "palette",
+  "palette": {
+    "query": "swift actors",
+    "commands": [
+      {"title": "Swift Actors — Swift.org", "kind": "window", "subtitle": "Safari · 2", "symbol": "macwindow"},
+      {"title": "Show in Finder", "path": ["File"], "subtitle": "Xcode", "shortcut": "⌥⌘R"},
+      {"title": "Search Google", "kind": "script", "symbol": "magnifyingglass", "argument": "Query", "fallback": true},
+      {"title": "Ask Claude Code", "kind": "agent", "argument": "Question", "fallback": true},
+      {"title": "Ask Codex", "kind": "agent", "argument": "Question", "fallback": true}
+    ]
+  }
+}

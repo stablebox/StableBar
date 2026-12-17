@@ -90,13 +90,15 @@ struct PaletteImport {
         if !found.isEmpty { unsupported.append("“\(name)” uses \(found.joined(separator: ", "))") }
     }
 
-    /// The `commandPalette` properties that add the snippets and commands `palette` doesn't have by name or title yet,
-    /// with the names and titles added. An edit replaces arrays whole, so they hold the ones there already too.
-    func adding(to palette: [String: ConfigurationValue]) throws -> (properties: [String: ConfigurationValue], added: [String]) {
-        var snippets = try palette["snippets"]?.decoded([[String: ConfigurationValue]].self) ?? []
-        var commands = try palette["commands"]?.decoded([[String: ConfigurationValue]].self) ?? []
-        var names = Set(try snippets.compactMap { try $0["name"]?.decoded(String.self) })
-        var titles = Set(try commands.compactMap { try $0["title"]?.decoded(String.self) })
+    /// The `commandPalette` properties that add the snippets and commands the merged `palette` doesn't have by name or title
+    /// yet, with the names and titles added. An edit replaces arrays whole, so they hold the main file's `own` ones too, and
+    /// none from packages, included files or profiles.
+    func adding(to palette: [String: ConfigurationValue], own: [String: ConfigurationValue]) throws
+        -> (properties: [String: ConfigurationValue], added: [String]) {
+        var snippets = try own["snippets"]?.decoded([[String: ConfigurationValue]].self) ?? []
+        var commands = try own["commands"]?.decoded([[String: ConfigurationValue]].self) ?? []
+        var names = Set(try palette["snippets"]?.decoded([PaletteSnippetConfiguration].self).map(\.name) ?? [])
+        var titles = Set(try palette["commands"]?.decoded([PaletteCommandConfiguration].self).map(\.title) ?? [])
         var added: [String] = []
         for snippet in self.snippets where names.insert(snippet.name).inserted {
             var object: [String: ConfigurationValue] = ["name": .string(snippet.name), "text": .string(snippet.text)]

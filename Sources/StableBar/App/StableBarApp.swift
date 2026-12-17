@@ -30,10 +30,12 @@ struct StableBarApp {
                 let snapshot = try RuntimeControl.send(RuntimeRequest(action: .query), url: url).decoded([String: ConfigurationValue].self)
                 let palette = try snapshot["configuration"]!.decoded([String: ConfigurationValue].self)["commandPalette"]?
                     .decoded([String: ConfigurationValue].self) ?? [:]
+                let own = try JSONDecoder().decode([String: ConfigurationValue].self, from: Data(contentsOf: url))["commandPalette"]?
+                    .decoded([String: ConfigurationValue].self) ?? [:]
                 Task {
                     do {
                         let imported = try await PaletteImport.read(file)
-                        let edit = try imported.adding(to: palette)
+                        let edit = try imported.adding(to: palette, own: own)
                         if !edit.added.isEmpty {
                             _ = try RuntimeControl.send(RuntimeRequest(action: .batch, edits: [ConfigurationEdit(action: .commandPalette, properties: edit.properties)],
                                                                        persist: persist), url: url)
@@ -767,7 +769,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.configurationStore.flushCustomization()
         DropShelfStore.shared.clear()
         QuitLog.recordQuit(pauses: store.widgetScripts.pauses, history: quitHistory)
-        if Autopilot.shared.stopBeforeQuitting(done: { sender.reply(toApplicationShouldTerminate: true) }) { return .terminateLater }
+        let reply: @MainActor () -> Void = { sender.reply(toApplicationShouldTerminate: true) }
+        let saved: @MainActor () -> Void = { if !ClipboardHistory.shared.finishSaving(done: reply) { reply() } }
+        if Autopilot.shared.stopBeforeQuitting(done: saved) { return .terminateLater }
+        if ClipboardHistory.shared.finishSaving(done: reply) { return .terminateLater }
         return .terminateNow
     }
 

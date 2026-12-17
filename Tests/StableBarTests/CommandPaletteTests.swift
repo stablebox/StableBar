@@ -216,7 +216,7 @@ private let sample = [
     #expect(palette.handle(.submit).isEmpty && palette.handle(.launchDelayEnded).isEmpty)
     #expect(palette.handle(.hidden) == [.startLaunchDelay])
     #expect(palette.recents.isEmpty)
-    #expect(palette.handle(.launchDelayEnded) == [.run(quit)])
+    #expect(palette.handle(.launchDelayEnded) == [.used("quit"), .run(quit)])
     #expect(palette.mode == .closed && palette.recents == ["quit"])
 
     // Only a menu item or a paste waits for the app in front to get the keyboard back.
@@ -224,7 +224,7 @@ private let sample = [
     _ = palette.handle(.open(.everything))
     _ = palette.handle(.commandsLoaded([safari], finished: true))
     #expect(palette.handle(.submit) == [.hide])
-    #expect(palette.handle(.hidden) == [.run(safari)])
+    #expect(palette.handle(.hidden) == [.used("safari"), .run(safari)])
     #expect(palette.mode == .closed && palette.recents == ["safari", "quit"])
 }
 
@@ -244,15 +244,15 @@ private let sample = [
 }
 
 @Test func aDisabledCommandDoesntRun() {
-    var palette = CommandPaletteStateMachine(recents: ["export"])
+    var palette = CommandPaletteStateMachine()
     _ = palette.handle(.open(.everything))
     _ = palette.handle(.commandsLoaded(sample, finished: true))
     #expect(palette.handle(.choose("print")) == [.edge])
     #expect(palette.mode == .open)
     #expect(palette.handle(.choose("missing")).isEmpty)
     #expect(palette.handle(.choose("dark")) == [.hide])
-    #expect(palette.handle(.hidden) == [.run(sample[2])])
-    #expect(palette.recents == ["dark", "export"])
+    #expect(palette.handle(.hidden) == [.used("dark"), .run(sample[2])])
+    #expect(palette.recents == ["dark"])
 }
 
 @Test func recentCommandsAreKeptToTheirLimit() {
@@ -586,6 +586,63 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
     #expect(defaults.contextualHUD.allRules.map(\.id) == ["call", "browser", "editor"])
 }
 
+@Test func thePalettesOwnCommandsAndSnippetsDecodeAndRefuseWhatTheyCantUse() throws {
+    let palette = try JSONDecoder().decode(Configuration.self, from: Data(#"""
+    {"commandPalette":{"commands":[{"title":"Search GitHub","url":"https://github.com/search?q={query}","fallback":true}],
+       "snippets":[{"name":"Sign-off","text":"Best, {cursor}","keyword":";bye"}],
+       "aliases":{"gh":"script:Search GitHub"},"favorites":["script:Search GitHub"],"hotkeys":{"snippet:Sign-off":"ctrl+opt+s"}},
+     "widgets":[]}
+    """#.utf8)).commandPalette
+    #expect(palette.commands.map(\.id) == ["script:Search GitHub"] && palette.commands[0].fallback)
+    #expect(palette.snippets.map(\.id) == ["snippet:Sign-off"])
+    #expect(palette.hotkeys["snippet:Sign-off"]?.display == "⌃⌥S")
+    for document in [#"{"commands":[{"title":"Both","command":"true","url":"https://example.com"}]}"#,
+                     #"{"commands":[{"title":" ","open":"~"}]}"#, #"{"aliases":{"two words":"app:x"}}"#,
+                     #"{"snippets":[{"name":"x","text":"y","keyword":"a b"}]}"#, #"{"hotkeys":{"app:x":"a"}}"#,
+                     #"{"commands":[{"title":"Home","open":"~"},{"title":"Home","url":"https://example.com"}]}"#] {
+        #expect(throws: (any Error).self, "\(document)") {
+            try JSONDecoder().decode(Configuration.self, from: Data(#"{"widgets":[],"commandPalette":\#(document)}"#.utf8))
+        }
+    }
+}
+
+@Test func anIncludedFilesPaletteCommandsJoinTheMainFiles() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try Data(#"{"commandPalette":{"commands":[{"title":"Deploy","command":"make deploy"}]}}"#.utf8)
+        .write(to: directory.appending(path: "team.json"))
+    var loader = ConfigurationLoader()
+    let palette = try loader.load(directory.appending(path: "config.json"), data: Data(#"""
+    {"includes":["team.json"],"commandPalette":{"commands":[{"title":"Home","open":"~"}]},"widgets":[]}
+    """#.utf8)).commandPalette
+    #expect(palette.commands.map(\.title) == ["Deploy", "Home"])
+    #expect(throws: (any Error).self) {
+        try loader.load(directory.appending(path: "config.json"), data: Data(#"""
+        {"includes":["team.json"],"commandPalette":{"commands":[{"title":"Deploy","command":"./deploy.sh"}]},"widgets":[]}
+        """#.utf8))
+    }
+}
+
+@Test func aPackageListsWhatItsPaletteCommandsRunAndOpenBeforeItInstalls() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let source = directory.appending(path: "source")
+    try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+    try Data(#"{"id":"team","name":"Team","version":"1.0.0","entry":"config.json"}"#.utf8).write(to: source.appending(path: "package.json"))
+    try Data(#"""
+    {"commandPalette":{"commands":[{"title":"Deploy","command":"make deploy"},{"title":"Docs","url":"https://example.com/{query}"},
+                                   {"title":"Projects","open":"~/Projects"}]},"widgets":[]}
+    """#.utf8).write(to: source.appending(path: "config.json"))
+    let store = WidgetPackageStore(directory: directory.appending(path: "packages"))
+    #expect(try store.inspect(source).commands == ["Opens https://example.com/{query}", "Opens ~/Projects", "make deploy"])
+    for document in [#"{"commandPalette":{"clipboard":{"persist":true}},"widgets":[]}"#,
+                     #"{"profiles":[{"name":"x","configuration":{"commandPalette":{"expandSnippets":true}}}],"widgets":[]}"#] {
+        try Data(document.utf8).write(to: source.appending(path: "config.json"))
+        #expect(throws: WidgetPackageError.self, "\(document)") { try store.inspect(source) }
+    }
+}
+
 @Test func thePaletteIsOffUntilTurnedOnOrGivenAWayToOpenIt() throws {
     func enabled(_ palette: String) throws -> Bool {
         try JSONDecoder().decode(Configuration.self, from: Data(#"{"widgets":[],"commandPalette":\#(palette)}"#.utf8)).commandPalette.enabled
@@ -602,7 +659,7 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
 
 @Test func thePaletteAndHUDRefuseWhatTheyCantUse() {
     let documents = [
-        #"{"commandPalette":{"hotkey":"shift+a"}}"#, #"{"commandPalette":{"doublePress":"space"}}"#, #"{"commandPalette":{"limit":1}}"#, #"{"commandPalette":{"sources":["files"]}}"#,
+        #"{"commandPalette":{"hotkey":"shift+a"}}"#, #"{"commandPalette":{"doublePress":"space"}}"#, #"{"commandPalette":{"limit":1}}"#, #"{"commandPalette":{"sources":["photos"]}}"#,
         #"{"commandPalette":{"color":"red"}}"#, #"{"commandPalette":{"enabled":"yes"}}"#, #"{"contextualHUD":{"settle":9}}"#, #"{"contextualHUD":{"presets":["games"]}}"#,
         #"{"contextualHUD":{"rules":[{"id":"a","items":["palette"]}]}}"#,
         #"{"contextualHUD":{"rules":[{"id":"a","apps":["x"],"items":[]}]}}"#,

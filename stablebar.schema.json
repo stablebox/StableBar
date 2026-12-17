@@ -2994,6 +2994,44 @@
           ],
           "description": "The most results the palette lists. 60 when omitted."
         },
+        "suggestions": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 20
+            },
+            {
+              "$ref": "#/definitions/reference"
+            }
+          ],
+          "description": "How many of the commands you run often and lately the palette lists under Suggestions before you type, after your favorites. 0 lists none. 8 when omitted."
+        },
+        "keepSearch": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 600
+            },
+            {
+              "$ref": "#/definitions/reference"
+            }
+          ],
+          "description": "How many seconds after it closes the palette opens again on your last search, selected, so typing replaces it and Return runs it again. 0 always opens on an empty search. 60 when omitted."
+        },
+        "webSearch": {
+          "enum": [
+            "google",
+            "duckduckgo",
+            "bing",
+            "brave",
+            "kagi",
+            "ecosia",
+            "none"
+          ],
+          "description": "The web search the palette offers for any search while none of your commands is a fallback, or none. google when omitted."
+        },
         "clipboard": {
           "$ref": "#/definitions/clipboardHistory"
         },
@@ -3046,6 +3084,11 @@
       "required": [
         "title"
       ],
+      "oneOf": [
+        { "required": ["command"] },
+        { "required": ["url"] },
+        { "required": ["open"] }
+      ],
       "properties": {
         "title": {
           "$ref": "#/definitions/string"
@@ -3082,7 +3125,7 @@
     "paletteSnippet": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Text the palette pastes. {date}, {time}, {clipboard} and {cursor} in it are filled in as it's pasted. Its id is snippet: and its name.",
+      "description": "Text the palette pastes. {date}, {time}, {datetime}, {clipboard} and {cursor} in it are filled in as it's pasted. Its id is snippet: and its name.",
       "required": [
         "name",
         "text"

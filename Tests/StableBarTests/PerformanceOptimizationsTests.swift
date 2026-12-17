@@ -924,7 +924,7 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     // Shrinking limit evicts the older failed image and prunes its ID immediately.
     var smaller = configuration
     smaller.limit = 1
-    history.configure(smaller)
+    history.configure(smaller, folder: ClipboardHistoryFolder(url: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)))
     #expect(history.failedThumbnails == [newerID])
 
     // Expiring the remaining failed image clears failedThumbnails completely.
@@ -1005,34 +1005,29 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     _ = NSApplication.shared
     let defaults = UserDefaults(suiteName: "palette-scroll-\(UUID().uuidString)")!
     let palette = CommandPalette(defaults: defaults, clock: SpringClock(manual: true))
-    var config = CommandPaletteConfiguration(enabled: true)
-    config.sources = [.reflexes]
-    palette.configure(config)
-    palette.register(source: "rows") {
-        (0..<40).map { PaletteEntry(command: PaletteCommand(id: "row\($0)", title: "Row \($0)", kind: .stableBar)) {} }
-    }
+    palette.showSample((0..<40).map { PaletteCommand(id: "row\($0)", title: "Row \($0)", kind: .stableBar) }, query: "")
 
-    let beforeWindows = Set(NSApp.windows.map(ObjectIdentifier.init))
-    palette.open()
-    let panel = try #require(NSApp.windows.compactMap { $0 as? CommandPalettePanel }
-        .first { !beforeWindows.contains(ObjectIdentifier($0)) })
-    defer {
-        palette.close()
-        panel.orderOut(nil)
-    }
+    // A borderless window never becomes key, so it can't close a palette that another test opened.
+    let host = NSHostingView(rootView: CommandPaletteView(palette: palette, focusOnAppear: false, insetsForMotion: false))
+    let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -9000, y: -6000), size: CommandPalettePanel.size),
+                          styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderFrontRegardless()
+    defer { window.orderOut(nil) }
     func scrollViews(in view: NSView) -> [NSScrollView] {
         ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
     }
     try await awaitCondition {
-        panel.contentView?.layoutSubtreeIfNeeded()
-        return palette.machine.results.count == 40 && panel.contentView.map(scrollViews)?.isEmpty == false
+        host.layoutSubtreeIfNeeded()
+        return !scrollViews(in: host).isEmpty
     }
-    let list = try #require(panel.contentView.map(scrollViews)?.first)
+    let list = try #require(scrollViews(in: host).first)
     let top = list.contentView.bounds.origin.y
 
     for _ in 0..<20 { palette.move(1) }
     try await awaitCondition {
-        panel.contentView?.layoutSubtreeIfNeeded()
+        host.layoutSubtreeIfNeeded()
         return list.contentView.bounds.origin.y != top
     }
 }

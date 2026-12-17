@@ -362,11 +362,26 @@ struct SceneFile: Decodable {
             var symbol: String?
             var enabled = true
             var on: Bool?
+            var fallback = false
+            var argument: String?
+            /// What's typed for its argument, which starts asking for it.
+            var input: String?
+            var actions: [Action] = []
+        }
+
+        struct Action: Equatable {
+            var title: String
+            var symbol: String
+            var shortcut: String?
         }
 
         var query = ""
         var clocks = false
         var commands: [Command] = []
+        /// Whether ⌘K's list of actions is open on the selected command.
+        var showsActions = false
+        /// What the agent asked answers, once its command's input is sent.
+        var reply: String?
     }
 
     /// A drag over the drop zone, the slot it's over or the target running, and the items on the shelf.
@@ -619,7 +634,7 @@ extension SceneFile.Setup: Decodable {
 }
 
 extension SceneFile.Palette: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case query, clocks, commands }
+    enum CodingKeys: String, CodingKey, CaseIterable { case query, clocks, commands, showsActions, reply }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
@@ -627,6 +642,20 @@ extension SceneFile.Palette: Decodable {
         query = try values.decodeIfPresent(String.self, forKey: .query) ?? ""
         clocks = try values.decodeIfPresent(Bool.self, forKey: .clocks) ?? false
         commands = try values.decodeIfPresent([Command].self, forKey: .commands) ?? []
+        showsActions = try values.decodeIfPresent(Bool.self, forKey: .showsActions) ?? false
+        reply = try values.decodeIfPresent(String.self, forKey: .reply)
+    }
+}
+
+extension SceneFile.Palette.Action: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case title, symbol, shortcut }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        title = try values.decode(String.self, forKey: .title)
+        symbol = try values.decode(String.self, forKey: .symbol)
+        shortcut = try values.decodeIfPresent(String.self, forKey: .shortcut)
     }
 }
 
@@ -682,7 +711,7 @@ extension SceneFile.DropZone.Item: Decodable {
 }
 
 extension SceneFile.Palette.Command: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case title, kind, path, subtitle, shortcut, symbol, enabled, on }
+    enum CodingKeys: String, CodingKey, CaseIterable { case title, kind, path, subtitle, shortcut, symbol, enabled, on, fallback, argument, input, actions }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
@@ -701,6 +730,10 @@ extension SceneFile.Palette.Command: Decodable {
         symbol = try values.decodeIfPresent(String.self, forKey: .symbol)
         enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         on = try values.decodeIfPresent(Bool.self, forKey: .on)
+        fallback = try values.decodeIfPresent(Bool.self, forKey: .fallback) ?? false
+        argument = try values.decodeIfPresent(String.self, forKey: .argument)
+        input = try values.decodeIfPresent(String.self, forKey: .input)
+        actions = try values.decodeIfPresent([SceneFile.Palette.Action].self, forKey: .actions) ?? []
     }
 }
 

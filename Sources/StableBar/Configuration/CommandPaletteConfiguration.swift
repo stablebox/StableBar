@@ -13,6 +13,24 @@ struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
         case agents
     }
 
+    /// The web search offered for any search while none of `commands` is a fallback.
+    enum WebSearch: String, CaseIterable, Decodable, Sendable {
+        case google, duckDuckGo = "duckduckgo", bing, brave, kagi, ecosia, none
+
+        /// The engine's name and the address it searches, with `{query}` for the search; nil for none.
+        var engine: (name: String, url: String)? {
+            switch self {
+            case .google: ("Google", "https://www.google.com/search?q={query}")
+            case .duckDuckGo: ("DuckDuckGo", "https://duckduckgo.com/?q={query}")
+            case .bing: ("Bing", "https://www.bing.com/search?q={query}")
+            case .brave: ("Brave", "https://search.brave.com/search?q={query}")
+            case .kagi: ("Kagi", "https://kagi.com/search?q={query}")
+            case .ecosia: ("Ecosia", "https://www.ecosia.org/search?q={query}")
+            case .none: nil
+            }
+        }
+    }
+
     /// Off by default: nothing opens the palette and it doesn't follow the app in front.
     var enabled = false
     /// Such as `cmd+shift+space`; nil leaves the palette to the command line, the StableBar menu and the HUD.
@@ -21,6 +39,11 @@ struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
     var doublePress: DoublePressKey?
     var sources: [Source] = Source.allCases
     var limit = 60
+    /// How many commands run often and lately are listed before anything is typed, after the favorites.
+    var suggestions = 8
+    /// How many seconds after it closes the palette opens again on the last search.
+    var keepSearch = 60
+    var webSearch = WebSearch.google
     var clipboard = ClipboardHistoryConfiguration()
     var commands: [PaletteCommandConfiguration] = []
     var snippets: [PaletteSnippetConfiguration] = []
@@ -34,7 +57,8 @@ struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
     var hotkeys: [String: HotKeyShortcut] = [:]
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case enabled, hotkey, doublePress, sources, limit, clipboard, commands, snippets, expandSnippets, aliases, favorites, hotkeys
+        case enabled, hotkey, doublePress, sources, limit, suggestions, keepSearch, webSearch, clipboard, commands, snippets, expandSnippets,
+             aliases, favorites, hotkeys
     }
 
     init(enabled: Bool = false) {
@@ -54,8 +78,23 @@ struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
             throw DecodingError.dataCorruptedError(forKey: .limit, in: values, debugDescription: "The palette lists 5 to 500 commands.")
         }
         self.limit = limit
+        suggestions = try values.decodeIfPresent(Int.self, forKey: .suggestions) ?? 8
+        guard (0...20).contains(suggestions) else {
+            throw DecodingError.dataCorruptedError(forKey: .suggestions, in: values, debugDescription: "The palette suggests 0 to 20 commands.")
+        }
+        keepSearch = try values.decodeIfPresent(Int.self, forKey: .keepSearch) ?? 60
+        guard (0...600).contains(keepSearch) else {
+            throw DecodingError.dataCorruptedError(forKey: .keepSearch, in: values,
+                                                   debugDescription: "The palette keeps the last search for 0 to 600 seconds.")
+        }
+        webSearch = try values.decodeIfPresent(WebSearch.self, forKey: .webSearch) ?? .google
         clipboard = try values.decodeIfPresent(ClipboardHistoryConfiguration.self, forKey: .clipboard) ?? ClipboardHistoryConfiguration()
         commands = try values.decodeIfPresent([PaletteCommandConfiguration].self, forKey: .commands) ?? []
+        var titles = Set<String>()
+        for command in commands where !titles.insert(command.title).inserted {
+            throw DecodingError.dataCorruptedError(forKey: .commands, in: values,
+                debugDescription: "Duplicate palette command: \(command.title). Each command needs its own title.")
+        }
         snippets = try values.decodeIfPresent([PaletteSnippetConfiguration].self, forKey: .snippets) ?? []
         expandSnippets = try values.decodeIfPresent(Bool.self, forKey: .expandSnippets) ?? false
         aliases = try values.decodeIfPresent([String: String].self, forKey: .aliases) ?? [:]
@@ -127,7 +166,8 @@ struct PaletteCommandConfiguration: Decodable, Equatable, Sendable {
 }
 
 /// One of `commandPalette.snippets`: text the palette pastes, found by its `name`, and in place of its `keyword` as it's
-/// typed when `expandSnippets` is on. `{date}`, `{time}`, `{clipboard}` and `{cursor}` in it are filled in as it's pasted.
+/// typed when `expandSnippets` is on. `{date}`, `{time}`, `{datetime}`, `{clipboard}` and `{cursor}` in it are filled in as
+/// it's pasted.
 struct PaletteSnippetConfiguration: Decodable, Equatable, Sendable {
     var name: String
     var text: String

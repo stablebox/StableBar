@@ -15,7 +15,7 @@ StableBar reads one JSON configuration, by default `~/.config/stablebar/config.j
 | [Shared providers and native data](providers.md) | Data sources shared by several widgets, system data, the calendar and merged providers |
 | [Custom popups](popups.md) | Popup layouts, blocks and controls |
 | [Drop zone and shelf](drop-zone.md) | Dropping files, images, links and text at the top of the screen, and the shelf |
-| [Command palette and contextual HUD](command-palette.md) | Searching menus, windows and actions from the keyboard, and buttons for the app in front |
+| [Command palette and contextual HUD](command-palette.md) | Searching menus, apps, windows, files and your own commands from the keyboard, with answers, snippets and a clipboard history, and buttons for the app in front |
 | [Coding agents](agents.md) | Your coding agents' sessions on the bar, and approving their tools from it |
 | [Autopilot](autopilot.md) | Reflexes that change your Mac during a call, a screen share or on battery, and put it back after |
 | [Displays and layout](layout.md) | Notch placement, screen setups, overflow and groups |

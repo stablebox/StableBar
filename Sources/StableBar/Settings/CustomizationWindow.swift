@@ -593,11 +593,12 @@ struct StyleFields {
         }
     }
 
-    func choice(_ title: String, _ key: String, choices: [String], default fallback: String) -> some View {
-        row(title, key) { _ in
+    func choice(_ title: String, _ key: String, choices: [String], default fallback: String, hint: String? = nil,
+                name: @escaping (String) -> String = \.capitalized) -> some View {
+        row(title, key, hint: hint) { _ in
             let selection = stringBinding(key, default: fallback)
-            choiceMenu(title, selection: selection, selectedTitle: selection.wrappedValue.capitalized) {
-                ForEach(choices, id: \.self) { Text($0.capitalized).tag($0) }
+            choiceMenu(title, selection: selection, selectedTitle: name(selection.wrappedValue)) {
+                ForEach(choices, id: \.self) { Text(name($0)).tag($0) }
             }
         }
     }

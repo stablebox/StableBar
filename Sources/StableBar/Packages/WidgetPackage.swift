@@ -754,10 +754,14 @@ func validateWidgetsDocument(_ document: [String: ConfigurationValue]) throws {
 }
 
 /// Command-capable legacy packages keep their existing powers, but the new shared presentation
-/// maps are owned by users/themes, never by a widget package (including its profiles).
+/// maps are owned by users/themes, never by a widget package (including its profiles). Of the
+/// palette, a package brings only commands: its clipboard history and snippets are the user's.
 func validateCommandPackagePresentation(_ document: [String: ConfigurationValue]) throws {
     for key in ["groupDefaults", "roles", "workspaceDefaults", "modeAliases"] where document[key] != nil {
         throw WidgetPackageError.widgetPresentationProperty(key)
+    }
+    if case let .object(palette)? = document["commandPalette"], let key = palette.keys.sorted().first(where: { $0 != "commands" }) {
+        throw WidgetPackageError.widgetPresentationProperty("commandPalette.\(key)")
     }
     for profile in try document["profiles"]?.decoded([ConfigurationProfile].self) ?? [] {
         try validateCommandPackagePresentation(profile.configuration)

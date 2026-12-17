@@ -20,6 +20,9 @@ enum PaletteCardLayout {
     static let listVerticalPadding: CGFloat = 6
     static let listHorizontalPadding: CGFloat = 8
     static let emptyListHeight: CGFloat = 112
+    static let actionRowHeight: CGFloat = 28
+    /// The width of a copy's preview beside the clipboard history's rows.
+    static let previewWidth: CGFloat = 280
 
     static let horizontalInset: CGFloat = 64
     static let topInset: CGFloat = 52
@@ -81,6 +84,8 @@ enum PaletteCardLayout {
 
     /// Visible height of the card for `machine` reusing an already-computed `layout`.
     static func cardHeight(for machine: CommandPaletteStateMachine, layout: ListLayout, isLoading: Bool = false) -> CGFloat {
+        // An agent's answer, and a copy beside its preview, take all the room there is.
+        if machine.reply != nil || machine.scope == .clipboard && machine.selected?.kind == .clipboard { return maxHeight }
         let answerBlock = answerHeight(for: machine.answer)
         let clockBlock: CGFloat = machine.showsClocks ? (clockHeight + 1) : 0
         let chrome = headerHeight + 1 + clockBlock + (answerBlock > 0 ? answerBlock + 1 : 0) + footerHeight
@@ -96,7 +101,9 @@ enum PaletteCardLayout {
             listHeight = min(layout.contentHeight, listRoom)
         }
         let listDivider: CGFloat = listHeight > 0 ? 1 : 0
-        return min(maxHeight, chrome + listHeight + listDivider)
+        // ⌘K's list of actions floats over the rows, so the card grows to hold it.
+        let actions = machine.actionSelection == nil ? 0 : headerHeight + footerHeight + CGFloat(machine.actions.count) * (actionRowHeight + 2) + 26
+        return min(maxHeight, max(chrome + listHeight + listDivider, actions))
     }
 
     /// Top and bottom Y coordinates of row `index` inside an ungrouped results list.

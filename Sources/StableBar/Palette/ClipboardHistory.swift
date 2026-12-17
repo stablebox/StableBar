@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import CryptoKit
 import ImageIO
 
 /// Keeps the clipboard history for the palette: it checks the clipboard twice a second while the history is on, has
@@ -22,14 +23,30 @@ final class ClipboardHistory {
     @ObservationIgnored private(set) var failedThumbnails: Set<Int> = []
     /// Saves of the history on disk; nil deletes it.
     @ObservationIgnored private var saving = LatestWrite<[ClipboardHistoryStateMachine.Entry]?>()
+    /// Called once the saves and deletions under way have finished, so StableBar can quit.
+    @ObservationIgnored private var saved: (@MainActor () -> Void)?
+    /// Where the history of the bar's configuration file is saved.
+    @ObservationIgnored private var folder: ClipboardHistoryFolder!
 
     var entries: [ClipboardHistoryStateMachine.Entry] { machine.entries }
 
-    init(machine: ClipboardHistoryStateMachine = ClipboardHistoryStateMachine()) {
+    init(machine: ClipboardHistoryStateMachine = ClipboardHistoryStateMachine(), folder: ClipboardHistoryFolder? = nil) {
         self.machine = machine
+        self.folder = folder
     }
 
-    func configure(_ configuration: ClipboardHistoryConfiguration) { send(.configure(configuration)) }
+    /// Follows the configuration of the palette's bar, whose history is saved in `folder`.
+    func configure(_ configuration: ClipboardHistoryConfiguration, folder: ClipboardHistoryFolder) {
+        self.folder = folder
+        send(.configure(configuration))
+    }
+
+    /// Calls `done` once the saves and deletions under way have finished; false when none is, and `done` isn't called.
+    func finishSaving(done: @escaping @MainActor () -> Void) -> Bool {
+        guard saving.mode != .idle else { return false }
+        saved = done
+        return true
+    }
     func clear() {
         thumbnails = [:]
         failedThumbnails = []
@@ -126,9 +143,10 @@ final class ClipboardHistory {
                 copy(content)
                 FeedbackToast.shared.show("Copied", symbol: "doc.on.clipboard", tone: .neutral)
             case .load:
+                let folder = folder!
                 Task {
                     do {
-                        send(.loaded(try await BlockingWork.run { try ClipboardHistoryFolder.standard.load() }))
+                        send(.loaded(try await BlockingWork.run { try folder.load() }))
                     } catch {
                         FeedbackToast.shared.show("Couldn’t read the clipboard history", detail: errorMessage(error), symbol: "doc.on.clipboard",
                                                   tone: .warning)
@@ -144,16 +162,21 @@ final class ClipboardHistory {
     /// Saves the history on disk off the main thread, or deletes it for nil; while one save runs, only the latest waits.
     private func save(_ effects: [LatestWrite<[ClipboardHistoryStateMachine.Entry]?>.Effect]) {
         for case let .write(entries) in effects {
+            let folder = folder!
             Task {
                 do {
                     try await BlockingWork.run {
-                        if let entries { try ClipboardHistoryFolder.standard.save(entries) } else { try ClipboardHistoryFolder.standard.delete() }
+                        if let entries { try folder.save(entries) } else { try folder.delete() }
                     }
                 } catch {
                     FeedbackToast.shared.show("Couldn’t save the clipboard history", detail: errorMessage(error), symbol: "doc.on.clipboard",
                                               tone: .warning)
                 }
                 save(saving.handle(.finished))
+                if saving.mode == .idle, let saved {
+                    self.saved = nil
+                    saved()
+                }
             }
         }
     }
@@ -250,6 +273,14 @@ final class ClipboardHistory {
         ownChange = pasteboard.changeCount
     }
 
+    /// Puts back `items`, what the clipboard held before a snippet was pasted, as StableBar's own change rather than a new copy.
+    func putBack(_ items: [NSPasteboardItem]) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.writeObjects(items)
+        ownChange = pasteboard.changeCount
+    }
+
     /// Puts `content` on the clipboard and presses ⌘V in the app in front once the palette has let go of the keyboard.
     /// Without Accessibility access, which posting keys needs, it's only copied.
     private func paste(_ content: ClipboardHistoryStateMachine.Content) {
@@ -277,8 +308,8 @@ final class ClipboardHistory {
 /// The clipboard history saved on disk while `persist` is on: an index of the entries, and a file named after its entry
 /// for each image or formatted text. Only the person can read them.
 struct ClipboardHistoryFolder: Sendable {
-    static let standard = ClipboardHistoryFolder(url: FileManager.default.homeDirectoryForCurrentUser
-        .appending(path: "Library/Application Support/StableBar/Clipboard", directoryHint: .isDirectory))
+    static let root = FileManager.default.homeDirectoryForCurrentUser
+        .appending(path: "Library/Application Support/StableBar/Clipboard", directoryHint: .isDirectory)
 
     let url: URL
 
@@ -356,5 +387,15 @@ struct ClipboardHistoryFolder: Sendable {
     private func write(_ data: Data, to file: URL) throws {
         try data.write(to: file, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    }
+}
+
+extension ClipboardHistoryFolder {
+    /// The folder of the history kept for the configuration file `configuration`, inside `root`: bars started with
+    /// different `--config` files each keep their own, and numbering their entries apart never mixes them up.
+    init(configuration: URL, root: URL = Self.root) {
+        let path = configuration.resolvingSymlinksInPath().standardizedFileURL.path
+        url = root.appending(path: SHA256.hash(data: Data(path.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined(),
+                             directoryHint: .isDirectory)
     }
 }

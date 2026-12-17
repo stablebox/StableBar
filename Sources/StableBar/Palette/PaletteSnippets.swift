@@ -9,6 +9,7 @@ enum PaletteSnippets {
             var command = PaletteCommand(id: snippet.id, title: snippet.name, kind: .snippet, subtitle: ClipboardPreview.title(snippet.text),
                                          keywords: [snippet.keyword].compactMap(\.self))
             command.actions = [PaletteCommand.Action(id: "copy", title: "Copy", symbol: "doc.on.doc")]
+            command.listedBeforeTyping = .whenRecent
             return PaletteEntry(command: command, perform: { _ in copy(snippet) }) { paste(snippet) }
         }
     }
@@ -16,6 +17,8 @@ enum PaletteSnippets {
     private nonisolated static let dateStyle = Date.FormatStyle(date: .abbreviated, time: .omitted)
     private nonisolated static let timeStyle = Date.FormatStyle(date: .omitted, time: .shortened)
     private nonisolated static let dateTimeStyle = Date.FormatStyle(date: .abbreviated, time: .shortened)
+    /// What the clipboard held before the snippets pasted lately, put back once they're done.
+    private static var clipboard = SnippetClipboardStateMachine<[NSPasteboardItem]>()
 
     /// `text` with `{date}`, `{time}`, `{datetime}` and `{clipboard}` filled in and `{cursor}` taken out, and how many
     /// characters from the end the first `{cursor}` was. Any other `{word}` stays as typed.
@@ -52,6 +55,7 @@ enum PaletteSnippets {
     static func paste(_ snippet: PaletteSnippetConfiguration) {
         let pasteboard = NSPasteboard.general
         let filled = fill(snippet.text, date: .now, clipboard: pasteboard.string(forType: .string), locale: .autoupdatingCurrent)
+        let before = pasteboard.changeCount
         let saved = (pasteboard.pasteboardItems ?? []).map { item in
             let copy = NSPasteboardItem()
             for type in item.types {
@@ -70,6 +74,7 @@ enum PaletteSnippets {
             FeedbackToast.shared.show("Copied", detail: "Press ⌘V to paste", symbol: "doc.on.clipboard", tone: .neutral)
             return
         }
+        _ = clipboard.handle(.pasted(replaced: saved, before: before, after: change))
         Task {
             var polls = 0
             while CommandPalette.shared.holdsKeyboard, polls < 20 {
@@ -80,10 +85,9 @@ enum PaletteSnippets {
             press(CGKeyCode(kVK_LeftArrow), times: filled.cursorFromEnd ?? 0)
             // The app reads the clipboard when it handles ⌘V, some time after the press.
             try? await Task.sleep(for: .seconds(1))
-            let pasteboard = NSPasteboard.general
-            guard pasteboard.changeCount == change else { return }
-            pasteboard.clearContents()
-            pasteboard.writeObjects(saved)
+            for case let .putBack(items) in clipboard.handle(.done(put: change, now: NSPasteboard.general.changeCount)) {
+                ClipboardHistory.shared.putBack(items)
+            }
         }
     }
 

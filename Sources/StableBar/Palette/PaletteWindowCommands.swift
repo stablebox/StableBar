@@ -90,7 +90,7 @@ enum PaletteWindowCommands {
         save.listedBeforeTyping = .whenRecent
         entries.append(PaletteEntry(command: save, runWithInput: { saveLayout($0) }) {})
         for layout in layouts() {
-            var command = PaletteCommand(id: "layout:\(layout.name)", title: "Restore Layout “\(layout.name)”", kind: .system,
+            var command = PaletteCommand(id: "layout:restore:\(layout.name)", title: "Restore Layout “\(layout.name)”", kind: .system,
                                          subtitle: "\(layout.windows.count) windows", symbol: "rectangle.3.group", keywords: ["windows"])
             command.actions = [PaletteCommand.Action(id: "delete", title: "Delete Layout", symbol: "trash")]
             command.listedBeforeTyping = .whenRecent

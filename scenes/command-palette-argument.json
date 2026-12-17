@@ -1,0 +1,12 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": "../Resources/config.json",
+  "appearances": ["dark"],
+  "draw": "palette",
+  "palette": {
+    "commands": [
+      {"title": "Search GitHub", "kind": "script", "symbol": "magnifyingglass", "argument": "Query", "input": "menu bar"},
+      {"title": "Open Projects", "kind": "script", "symbol": "folder"}
+    ]
+  }
+}

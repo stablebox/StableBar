@@ -79,7 +79,28 @@ enum PaletteSources {
                                          keywords: app.otherNames, appIcon: app.url.path)
             command.verb = "Open"
             command.listedBeforeTyping = .whenRecent
-            return PaletteEntry(command: command) { open(app) }
+            command.actions = Array(appActions.prefix(2))
+            return PaletteEntry(command: command, perform: { perform($0, app: nil, url: app.url) }) { open(app) }
+        }
+    }
+
+    /// What ⌘K offers for an app: the first two for one that isn't running.
+    private static let appActions = [
+        PaletteCommand.Action(id: "reveal", title: "Show in Finder", symbol: "folder", shortcut: "⌘↩"),
+        PaletteCommand.Action(id: "copyPath", title: "Copy Path", symbol: "doc.on.doc", shortcut: "⇧⌘C"),
+        PaletteCommand.Action(id: "hide", title: "Hide", symbol: "eye.slash", shortcut: "⌘H"),
+        PaletteCommand.Action(id: "quit", title: "Quit", symbol: "xmark.circle", shortcut: "⌘Q"),
+        PaletteCommand.Action(id: "forceQuit", title: "Force Quit", symbol: "exclamationmark.octagon", shortcut: "⌥⌘Q"),
+    ]
+
+    /// Only an app with a `url` offers to show it in Finder or copy its path.
+    private static func perform(_ action: String, app: NSRunningApplication?, url: URL?) {
+        switch action {
+        case "reveal": NSWorkspace.shared.activateFileViewerSelecting([url!])
+        case "copyPath": ClipboardHistory.shared.put(url!.path, pasting: false)
+        case "hide": app?.hide()
+        case "quit": app?.terminate()
+        default: app?.forceTerminate()
         }
     }
 
@@ -199,13 +220,11 @@ enum PaletteSources {
     static func clipboardCommands(_ history: ClipboardHistory = .shared, sharing: Bool = Autopilot.shared.screenSharing) -> [PaletteEntry] {
         guard history.machine.mode != .off else { return [] }
         let shown = !sharing && !history.entries.isEmpty
-        var entries = [
-            PaletteEntry(command: PaletteCommand(id: "stablebar:clipboard", title: "Clipboard History", kind: .stableBar,
-                                                 subtitle: shown ? "\(history.entries.count) \(history.entries.count == 1 ? "copy" : "copies")" : nil, symbol: "doc.on.clipboard",
-                                                 keywords: ["paste", "copied"])) {
-                CommandPalette.shared.open(.clipboard)
-            },
-        ]
+        var command = PaletteCommand(id: "stablebar:clipboard", title: "Clipboard History", kind: .stableBar,
+                                     subtitle: shown ? "\(history.entries.count) \(history.entries.count == 1 ? "copy" : "copies")" : nil,
+                                     symbol: "doc.on.clipboard", keywords: ["paste", "copied"])
+        command.opens = .clipboard
+        var entries = [PaletteEntry(command: command) { CommandPalette.shared.open(.clipboard) }]
         if shown { entries.append(clearClipboard(history)) }
         return entries
     }
@@ -248,14 +267,15 @@ enum PaletteSources {
                                          subtitle: ([entry.pinned == nil ? nil : "Pinned"] + details).compactMap { $0 }.joined(separator: " · "),
                                          keywords: keywords, appIcon: entry.app)
             command.clipboardImage = entry.image == nil ? nil : entry.id
+            command.clipboardKind = entry.kind
             if entry.text != nil {
                 command.actions.append(.init(id: "plainText", title: "Paste as Plain Text", symbol: "textformat", shortcut: "⌥↩"))
             }
             command.actions += [
                 .init(id: "copy", title: "Copy", symbol: "doc.on.doc", shortcut: "⇧⌘C"),
-                entry.pinned == nil ? .init(id: "pin", title: "Pin", symbol: "pin", shortcut: "⇧⌘P")
-                    : .init(id: "unpin", title: "Unpin", symbol: "pin.slash", shortcut: "⇧⌘P"),
-                .init(id: "delete", title: "Delete", symbol: "trash", shortcut: "⌘⌫"),
+                entry.pinned == nil ? .init(id: "pin", title: "Pin", symbol: "pin", shortcut: "⇧⌘P", keepsOpen: true)
+                    : .init(id: "unpin", title: "Unpin", symbol: "pin.slash", shortcut: "⇧⌘P", keepsOpen: true),
+                .init(id: "delete", title: "Delete", symbol: "trash", shortcut: "⌘⌫", keepsOpen: true),
             ]
             return PaletteEntry(command: command, perform: { action in
                 switch action {
@@ -350,10 +370,38 @@ enum PaletteSources {
     private static func windows(_ windows: [(window: WorkspaceWindow, workspace: Workspace)], store: BarStore) -> [PaletteEntry] {
         let workspaces = store.workspaceStore
         return windows.map { window, workspace in
-            PaletteEntry(command: PaletteCommand(id: "window:\(window.id)", title: window.title.isEmpty ? window.app.name : window.title,
-                                                 kind: .window, subtitle: "\(window.app.name) · \(workspace.label)",
-                                                 keywords: [window.app.name], appIcon: window.app.bundleID)) {
+            var command = PaletteCommand(id: "window:\(window.id)", title: window.title.isEmpty ? window.app.name : window.title,
+                                         kind: .window, subtitle: "\(window.app.name) · \(workspace.label)",
+                                         keywords: [window.app.name], appIcon: window.app.bundleID)
+            command.actions = [PaletteCommand.Action(id: "close", title: "Close Window", symbol: "xmark", shortcut: "⌘W"),
+                               PaletteCommand.Action(id: "minimize", title: "Minimize", symbol: "minus", shortcut: "⌘M")]
+            return PaletteEntry(command: command, perform: { press($0, window: window) }) {
                 workspaces.focus(window)
+            }
+        }
+    }
+
+    /// Closes or minimizes `window` through Accessibility, as its title bar's buttons do.
+    private static func press(_ action: String, window: WorkspaceWindow) {
+        let pids = NSRunningApplication.runningApplications(withBundleIdentifier: window.app.bundleID).map(\.processIdentifier)
+        let id = window.id
+        Task {
+            try? await BlockingWork.run {
+                for pid in pids {
+                    var windows: CFTypeRef?
+                    guard AXUIElementCopyAttributeValue(AXUIElementCreateApplication(pid), kAXWindowsAttribute as CFString, &windows) == .success
+                    else { continue }
+                    for element in windows as? [AXUIElement] ?? [] where DockedWindow.windowID(of: element) == id {
+                        if action == "minimize" {
+                            AXUIElementSetAttributeValue(element, kAXMinimizedAttribute as CFString, kCFBooleanTrue)
+                        } else {
+                            var button: CFTypeRef?
+                            if AXUIElementCopyAttributeValue(element, kAXCloseButtonAttribute as CFString, &button) == .success {
+                                AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -374,9 +422,10 @@ enum PaletteSources {
             let subtitle = sole.map { "\(title ?? "Switch to app") · \($0.workspace.label)" } ?? "Switch to app"
             let id = InstalledApp.commandID(bundleID: app.bundleIdentifier, url: app.bundleURL, pid: app.processIdentifier)
             let icon = app.bundleIdentifier ?? app.bundleURL?.standardizedFileURL.path
-            return PaletteEntry(command: PaletteCommand(id: id, title: name,
-                                                        kind: .app, subtitle: subtitle, keywords: ["switch"] + [title].compactMap(\.self),
-                                                        appIcon: icon)) {
+            var command = PaletteCommand(id: id, title: name, kind: .app, subtitle: subtitle, keywords: ["switch"] + [title].compactMap(\.self),
+                                         appIcon: icon)
+            command.actions = app.bundleURL == nil ? Array(appActions.suffix(3)) : appActions
+            return PaletteEntry(command: command, perform: { perform($0, app: app, url: app.bundleURL) }) {
                 // Spaces can't focus a window, and a window manager's list can still hold a window just closed.
                 app.unhide()
                 if let sole, let workspaces, workspaces.source != .spaces,

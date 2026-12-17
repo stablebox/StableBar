@@ -49,7 +49,7 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
     }
 
     /// What an entry is, which the palette filters by.
-    enum Kind: Sendable {
+    enum Kind: CaseIterable, Sendable {
         case text
         /// Text that is one address with a scheme and a host, such as https://example.com.
         case link
@@ -163,6 +163,8 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
     /// The copy macOS didn't let StableBar read, read once it does.
     private var waiting: Copy?
     private var nextID = 1
+    /// Whether a history may be saved on disk; before the first configuration, one saved by an earlier run may be.
+    private var mayBeSaved = true
 
     init(largestImage: Int = 50 << 20, mostPixels: Int = 64_000_000, imageBudget: Int = 256 << 20) {
         self.largestImage = largestImage
@@ -186,12 +188,12 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
     private mutating func update(_ event: Event) -> [Effect] {
         switch event {
         case let .configure(configuration):
-            let kept = keeps
             self.configuration = configuration
             trim()
-            let deleted: [Effect] = kept && !keeps ? [.deleteSaved] : []
+            let deleted: [Effect] = mayBeSaved && !keeps ? [.deleteSaved] : []
+            mayBeSaved = keeps
             if !configuration.enabled {
-                guard mode != .off else { return [] }
+                guard mode != .off else { return deleted }
                 mode = .off
                 entries = []
                 pending = nil
@@ -204,7 +206,7 @@ struct ClipboardHistoryStateMachine: StateMachine, Equatable {
                 return [.load]
             }
             mode = .watching
-            return [.watch(true)]
+            return [.watch(true)] + deleted
         case let .loaded(saved):
             guard mode == .loading else { return [] }
             entries = saved

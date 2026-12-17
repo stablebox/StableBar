@@ -500,11 +500,19 @@ enum SceneRenderer {
             let sample = scene.palette ?? SceneFile.Palette()
             let clockCount = sample.clocks ? CommandPalette.clockPlaces(at: DocsImages.date).count : 0
             palette.showSample(sample.commands.enumerated().map { index, command in
-                PaletteCommand(id: "scene:\(index)", title: command.title, kind: command.kind, path: command.path, subtitle: command.subtitle,
-                               shortcut: command.shortcut, symbol: command.symbol, isEnabled: command.enabled, isOn: command.on)
+                var sampled = PaletteCommand(id: "scene:\(index)", title: command.title, kind: command.kind, path: command.path,
+                                             subtitle: command.subtitle, shortcut: command.shortcut, symbol: command.symbol,
+                                             isEnabled: command.enabled, isOn: command.on)
+                sampled.isFallback = command.fallback
+                sampled.argument = command.argument
+                sampled.actions = command.actions.enumerated().map { PaletteCommand.Action(id: "scene:\(index):\($0)", title: $1.title,
+                                                                                            symbol: $1.symbol, shortcut: $1.shortcut) }
+                return sampled
             }, query: sample.query, look: PaletteLook(store.configuration, on: ScreenKind(Self.display),
                                                        mode: store.barPresentation.modePresentation(on: ScreenKind(Self.display))),
-                               clocks: clockCount)
+                               clocks: clockCount,
+                               input: sample.commands.enumerated().lazy.compactMap { index, command in command.input.map { ("scene:\(index)", $0) } }.first,
+                               reply: sample.reply, showsActions: sample.showsActions)
             // The palette wears the theme's own light or dark, as its panel does on screen; the wallpaper stays the scene's.
             let paletteScheme = palette.look.appearance?.colorScheme ?? (dark ? .dark : .light)
             try await OffscreenSnapshot.write(CommandPaletteView(palette: palette, focusOnAppear: false, insetsForMotion: false,

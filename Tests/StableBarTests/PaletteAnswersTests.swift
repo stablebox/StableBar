@@ -302,7 +302,7 @@ private func openPalette(_ scope: CommandPaletteStateMachine.Scope = .everything
     let export = try #require(palette.selected)
     #expect(palette.handle(.submitPasting) == [.hide])
     _ = palette.handle(.hidden)
-    #expect(palette.handle(.launchDelayEnded) == [.run(export)])
+    #expect(palette.handle(.launchDelayEnded) == [.used("export"), .run(export)])
     #expect(palette.recents == ["export"])
 }
 

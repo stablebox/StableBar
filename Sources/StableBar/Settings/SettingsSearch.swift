@@ -18,7 +18,7 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
         case .windows: ("Keep windows clear of the bar", .general, "General", "windows notifications overlap clearance accessibility")
         case .hover: ("Hover delay and controls", .general, "General › Hover", "tooltip wait milliseconds popup inline slider volume")
         case .commandPalette: ("Command palette", .labs, "Labs › Command palette",
-                               "labs experimental fuzzy search menus commands shortcut hotkey double press keyboard launcher turn on off")
+                               "labs experimental fuzzy search menus commands shortcut hotkey double press keyboard launcher turn on off sources files suggestions favorites last search web google")
         case .contextualHUD: ("Contextual HUD strips", .labs, "Labs › Contextual HUD",
                               "labs experimental hud widget strip buttons call browser editor app in front settle delay")
         case .dropZone: ("Drop zone and shelf", .labs, "Labs › Drop zone",

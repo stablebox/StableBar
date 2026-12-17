@@ -133,7 +133,7 @@ private func opened(_ commands: [PaletteCommand] = sampleCommands, recents: [Str
 
 @Test func switchesFlipInPlaceSerializeOverlapsAndRollBackOnFailure() {
     var palette = opened()
-    #expect(palette.handle(.choose("toggle:darkMode")) == [.flip("toggle:darkMode", on: true, generation: 1)])
+    #expect(palette.handle(.choose("toggle:darkMode")) == [.used("toggle:darkMode"), .flip("toggle:darkMode", on: true, generation: 1)])
     #expect(palette.mode == .open)
     #expect(palette.commands.first { $0.id == "toggle:darkMode" }?.isOn == true)
     #expect(palette.recents.first == "toggle:darkMode")
@@ -151,9 +151,9 @@ private func opened(_ commands: [PaletteCommand] = sampleCommands, recents: [Str
     #expect(palette.errors["toggle:darkMode"] == "Timed out")
 
     // Succeeding frees the switch for the next flip; stale failures are ignored.
-    #expect(palette.handle(.flip("audio:mic")) == [.flip("audio:mic", on: false, generation: 2)])
+    #expect(palette.handle(.flip("audio:mic")) == [.used("audio:mic"), .flip("audio:mic", on: false, generation: 2)])
     #expect(palette.handle(.flipSucceeded("audio:mic", generation: 2)).isEmpty)
-    #expect(palette.handle(.flip("audio:mic")) == [.flip("audio:mic", on: true, generation: 3)])
+    #expect(palette.handle(.flip("audio:mic")) == [.used("audio:mic"), .flip("audio:mic", on: true, generation: 3)])
     _ = palette.handle(.flipFailed("audio:mic", "Stale", generation: 2))
     #expect(palette.commands.first { $0.id == "audio:mic" }?.isOn == true && palette.errors["audio:mic"] == nil)
 }
@@ -265,4 +265,189 @@ private func opened(_ commands: [PaletteCommand] = sampleCommands, recents: [Str
     }
     #expect(PaletteRanking.asciiContains("café", "cafe") == nil)
     #expect(PaletteRanking.asciiContains("before\0after", "after") == nil)
+}
+
+// MARK: Favorites, aliases, actions and the commands that take the search
+
+@Test func favoritesComeFirstAndAnAliasFindsItsCommandOrTypesForIt() {
+    var search = command("script:Search GitHub", "Search GitHub", kind: .script)
+    search.argument = "Query"
+    var palette = opened(sampleCommands + [search])
+    _ = palette.handle(.configure(limit: 50, enabled: true, favorites: ["popup:clock"],
+                                  aliases: ["gh": "script:Search GitHub", "sf": "app:safari"]))
+    #expect(palette.sections.first?.section == .favorites && palette.results.first?.command.id == "popup:clock")
+
+    // Typed alone, an alias finds its command first; with a space after it, it types what the command asks for.
+    _ = palette.handle(.queryChanged("sf"))
+    #expect(palette.selected?.id == "app:safari")
+    _ = palette.handle(.queryChanged("gh "))
+    #expect(palette.asking == .input(search) && palette.query.isEmpty)
+    #expect(palette.handle(.submit) == [.edge])
+    _ = palette.handle(.queryChanged("stablebar"))
+    var typed = search
+    typed.input = "stablebar"
+    #expect(palette.handle(.submit) == [.hide] && palette.mode == .closing(typed))
+    #expect(palette.handle(.hidden) == [.used("script:Search GitHub"), .run(typed)])
+}
+
+@Test func commandsThatTakeTheSearchFollowAnySearch() throws {
+    var web = command("script:Search Google", "Search Google", kind: .script)
+    web.argument = "Query"
+    web.isFallback = true
+    var palette = opened(sampleCommands + [web])
+    #expect(!palette.sections.contains { $0.section == .fallbacks })
+    _ = palette.handle(.queryChanged("zzz"))
+    #expect(palette.sections.map(\.section) == [.fallbacks])
+    let row = try #require(palette.selected)
+    #expect(row.id == "fallback:script:Search Google" && row.input == "zzz")
+    #expect(palette.handle(.submit) == [.hide])
+    // It isn't counted as a run, so a command run only that way isn't suggested before typing.
+    #expect(palette.handle(.hidden) == [.run(row)])
+}
+
+@Test func beforeTypingFavoritesThenTheCommandsRunLatelyAreListed() {
+    var quit = command("stablebar:quit", "Quit StableBar", kind: .stableBar)
+    quit.listedBeforeTyping = .never
+    let commands = sampleCommands + [quit]
+    // With no favorite and nothing run yet, everything is listed.
+    #expect(opened(commands).sections.map(\.section) == [.commands, .apps])
+
+    var palette = opened(commands, recents: ["stablebar:quit", "app:safari", "popup:clock", "menu:export", "window:1"])
+    _ = palette.handle(.configure(limit: 50, enabled: true, favorites: ["popup:clock"], suggestions: 2))
+    #expect(palette.sections.map(\.section) == [.favorites, .suggestions])
+    #expect(palette.results.map(\.command.id) == ["popup:clock", "app:safari", "menu:export"])
+    _ = palette.handle(.select(1))
+    _ = palette.handle(.toggleActions)
+    #expect(palette.actions.last?.id == "palette:forget")
+    #expect(palette.handle(.chooseAction("palette:forget")) == [.forget("app:safari")])
+    #expect(palette.results.map(\.command.id) == ["popup:clock", "menu:export", "window:1"])
+    // A favorite isn't among the suggestions, so ⌘K doesn't offer to take it out of them.
+    _ = palette.handle(.select(0))
+    #expect(!palette.actions.contains { $0.id == "palette:forget" })
+}
+
+@Test func escapeGoesBackFromTheClipboardHistoryOpenedFromTheSearch() {
+    var history = command("stablebar:clipboard", "Clipboard History", kind: .stableBar)
+    history.opens = .clipboard
+    var palette = opened([history])
+    _ = palette.handle(.queryChanged("clip"))
+    #expect(palette.handle(.submit) == [.used("stablebar:clipboard"), .loadCommands])
+    #expect(palette.mode == .open && palette.scope == .clipboard)
+    #expect(palette.handle(.back) == [.loadCommands])
+    #expect(palette.scope == .everything && palette.query.isEmpty)
+    #expect(palette.handle(.back) == [.hide])
+    // Opened on its own, the history closes.
+    palette = opened(scope: .clipboard)
+    #expect(palette.handle(.back) == [.hide])
+}
+
+@Test func commandKListsActionsAndTheOnesThatNeedSomethingAskForIt() {
+    var safari = command("app:safari", "Safari", kind: .app)
+    safari.actions = [PaletteCommand.Action(id: "reveal", title: "Show in Finder", symbol: "folder"),
+                      PaletteCommand.Action(id: "hide", title: "Hide", symbol: "eye.slash", keepsOpen: true)]
+    var palette = opened([safari])
+    _ = palette.handle(.toggleActions)
+    #expect(palette.actionSelection == 0)
+    #expect(palette.actions.map(\.id) == ["reveal", "hide", "palette:favorite", "palette:alias", "palette:hotkey"])
+    _ = palette.handle(.moveAction(-1))
+    #expect(palette.actionSelection == 4)
+    // An action that keeps the palette open runs at once; the others run as it closes.
+    #expect(palette.handle(.chooseAction("hide")) == [.perform(safari, "hide")])
+    #expect(palette.mode == .open && palette.actionSelection == nil)
+    #expect(palette.handle(.chooseAction("palette:favorite")) == [.favorite(safari, true)])
+    #expect(palette.handle(.chooseAction("palette:alias")) == [] && palette.asking == .alias(safari))
+    _ = palette.handle(.queryChanged("two words"))
+    #expect(palette.handle(.submit) == [.edge])
+    _ = palette.handle(.queryChanged("SF"))
+    #expect(palette.handle(.submit) == [.hide, .alias(safari, "sf")])
+    // A command without actions of its own still has the palette's.
+    palette = opened([command("menu:export", "Export…")])
+    #expect(palette.handle(.toggleActions) == [] && palette.actions.count == 3)
+}
+
+@Test func equalsListsTheAnswersCopiedLately() throws {
+    var palette = opened()
+    _ = palette.handle(.queryChanged("2 + 2"))
+    _ = palette.handle(.submit)
+    _ = palette.handle(.open(.everything))
+    _ = palette.handle(.commandsLoaded(sampleCommands, finished: true))
+    _ = palette.handle(.queryChanged("="))
+    let row = try #require(palette.selected)
+    #expect(palette.results.count == 1 && row.title == "4")
+    #expect(palette.handle(.submit) == [.hide, .copy(try #require(row.answer))])
+}
+
+@Test func filesFoundForTheSearchListAfterTheCommands() {
+    var palette = opened()
+    _ = palette.handle(.configure(limit: 50, enabled: true, searchesFiles: true))
+    #expect(palette.handle(.queryChanged("e")) == [])
+    #expect(palette.handle(.queryChanged("ex")) == [.searchFiles("ex")])
+    let file = command("file:/Users/me/export.pdf", "export.pdf", kind: .file)
+    // What Spotlight found for an older search is dropped.
+    _ = palette.handle(.filesFound("e", [file]))
+    #expect(!palette.sections.contains { $0.section == .files })
+    _ = palette.handle(.filesFound("ex", [file]))
+    #expect(palette.sections.map(\.section) == [.commands, .files])
+    #expect(palette.selected?.id == "menu:export")
+}
+
+@Test func aQuestionForAnAgentWaitsForItsAnswerInThePalette() {
+    var ask = command("agent:ask:claude", "Ask Claude Code", kind: .agent)
+    ask.argument = "Question"
+    var palette = opened([ask])
+    #expect(palette.handle(.submit) == [] && palette.asking == .input(ask))
+    _ = palette.handle(.queryChanged("why"))
+    var asked = ask
+    asked.input = "why"
+    #expect(palette.handle(.submit) == [.used("agent:ask:claude"), .ask(asked)])
+    #expect(palette.reply == CommandPaletteStateMachine.Reply(agent: "Ask Claude Code", question: "why"))
+    // Return waits for the answer, then copies it.
+    #expect(palette.handle(.submit) == [])
+    _ = palette.handle(.replied("Because."))
+    #expect(palette.handle(.submit) == [.hide, .put("Because.", pasting: false)])
+}
+
+@Test func aColonFindsEmojiAndPastesOneLikeACopy() throws {
+    var palette = opened()
+    _ = palette.handle(.queryChanged(":thumbs"))
+    let thumbs = try #require(palette.selected)
+    #expect(thumbs.emoji == "👍" && palette.sections.isEmpty)
+    #expect(palette.handle(.submit) == [.hide])
+    #expect(palette.handle(.hidden) == [.startLaunchDelay])
+    #expect(palette.handle(.launchDelayEnded) == [.run(thumbs)])
+}
+
+@Test func tabListsOneKindOfCopyAtATime() {
+    var text = command("clipboard:1", "hello", kind: .clipboard)
+    text.clipboardKind = .text
+    var link = command("clipboard:2", "https://example.com", kind: .clipboard)
+    link.clipboardKind = .link
+    var palette = opened([text, link], scope: .clipboard)
+    _ = palette.handle(.filterClipboard(1))
+    #expect(palette.clipboardKind == .text && palette.results.map(\.command.id) == ["clipboard:1"])
+    _ = palette.handle(.filterClipboard(1))
+    #expect(palette.clipboardKind == .link && palette.results.map(\.command.id) == ["clipboard:2"])
+    _ = palette.handle(.filterClipboard(-2))
+    #expect(palette.clipboardKind == nil && palette.results.count == 2)
+}
+
+@Test func aCurrencyConversionFetchesTheRatesOnlyWhenItHasNone() {
+    var palette = opened()
+    #expect(palette.handle(.queryChanged("10 usd in eur")) == [.loadRates])
+    #expect(palette.answer == nil)
+    _ = palette.handle(.ratesLoaded(PaletteRates(base: "USD", rates: ["USD": 1, "EUR": 0.5], fetched: .now)))
+    #expect(palette.answer?.kind == .currency && palette.selection == 0)
+    #expect(palette.handle(.queryChanged("20 usd in eur")) == [])
+}
+
+@Test func commandsRunOftenAndLatelyRankFirstAndOldCountsFade() {
+    let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    var usage = PaletteUsage()
+    for _ in 0..<5 { usage.record("old", at: now.addingTimeInterval(-10 * 86_400)) }
+    usage.record("new", at: now.addingTimeInterval(-60))
+    #expect(usage.ranked(at: now) == ["new", "old"])
+    #expect(usage.ranked(at: now.addingTimeInterval(30 * 86_400)) == ["old", "new"])
+    // Past a thousand runs in all, every count fades, and a command left with less than one run is forgotten.
+    for _ in 0..<995 { usage.record("old", at: now) }
+    #expect(usage.runs["new"] == nil && usage.runs["old"]?.count == 900)
 }

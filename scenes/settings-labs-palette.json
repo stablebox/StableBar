@@ -6,5 +6,6 @@
   },
   "appearances": ["dark"],
   "draw": "settings",
-  "section": "labs"
+  "section": "labs",
+  "height": 1940
 }

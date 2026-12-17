@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// A system-wide shortcut such as `cmd+shift+space`, as Carbon registers it: a virtual key code and Carbon's modifier
 /// flags.
@@ -43,6 +43,12 @@ struct HotKeyShortcut: Equatable, Sendable {
         if modifiers & Self.shift != 0 { symbols += "⇧" }
         if modifiers & Self.command != 0 { symbols += "⌘" }
         display = symbols + (Self.names[key] ?? key.uppercased())
+    }
+
+    /// Carbon's flags for the modifier keys held in `flags`.
+    static func modifiers(_ flags: NSEvent.ModifierFlags) -> UInt32 {
+        (flags.contains(.command) ? command : 0) | (flags.contains(.shift) ? shift : 0)
+            | (flags.contains(.option) ? option : 0) | (flags.contains(.control) ? control : 0)
     }
 
     /// The hotkey's text for the key with virtual key code `keyCode` and Carbon's `modifiers`, as a recorded shortcut is

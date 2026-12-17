@@ -22,6 +22,8 @@ private func copy(_ text: String?, _ copy: History.Copy = .init(app: "com.apple.
 
 @Test func theClipboardHistoryWatchesOnlyWhileItsOn() {
     var history = History()
+    // What an earlier run saved goes at startup, since the configuration no longer keeps it.
+    #expect(history.handle(.configure(ClipboardHistoryConfiguration())) == [.deleteSaved])
     #expect(history.handle(.configure(ClipboardHistoryConfiguration())).isEmpty)
     #expect(history.handle(.changed(.init())).isEmpty)
     #expect(history.handle(.configure(ClipboardHistoryConfiguration(enabled: true))) == [.watch(true)])
@@ -342,6 +344,36 @@ private func copyImage(_ image: ClipboardImage?, text: String? = nil, _ copy: Hi
     #expect(history.handle(.configure(configuration)) == [.save])
     configuration.enabled = false
     #expect(history.handle(.configure(configuration)) == [.watch(false), .deleteSaved])
+    // Started without persist, it deletes what an earlier run saved, once.
+    var started = History()
+    #expect(started.handle(.configure(ClipboardHistoryConfiguration(enabled: true))) == [.watch(true), .deleteSaved])
+    #expect(started.handle(.configure(ClipboardHistoryConfiguration(enabled: true))).isEmpty)
+}
+
+@Test func eachConfigurationFileKeepsItsOwnSavedHistory() {
+    let root = URL(filePath: "/tmp/Clipboard", directoryHint: .isDirectory)
+    let main = ClipboardHistoryFolder(configuration: URL(filePath: "/Users/me/.config/stablebar/config.json"), root: root)
+    #expect(main.url.deletingLastPathComponent().path == root.path)
+    #expect(main.url == ClipboardHistoryFolder(configuration: URL(filePath: "/Users/me/.config/stablebar/../stablebar/config.json"), root: root).url)
+    #expect(main.url != ClipboardHistoryFolder(configuration: URL(filePath: "/tmp/scratch/config.json"), root: root).url)
+}
+
+@MainActor @Test func quittingWaitsForTheClipboardHistoryToBeSaved() async throws {
+    let folder = ClipboardHistoryFolder(url: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).appending(path: "Clipboard"))
+    defer { try? FileManager.default.removeItem(at: folder.url.deletingLastPathComponent()) }
+    var configuration = ClipboardHistoryConfiguration(enabled: true)
+    configuration.persist = true
+    var machine = History()
+    _ = machine.handle(.configure(configuration))
+    _ = machine.handle(.loaded([History.Entry(id: 1, content: .text("saved"), app: nil, appName: nil, date: .now)]))
+    let history = ClipboardHistory(machine: machine, folder: folder)
+    var saved = false
+    #expect(!history.finishSaving { saved = true })
+    history.delete(1)
+    #expect(history.finishSaving { saved = true })
+    try await awaitCondition { saved }
+    #expect(try folder.load().isEmpty && FileManager.default.fileExists(atPath: folder.url.appending(path: "index.json").path))
+    #expect(!history.finishSaving { saved = false } && saved)
 }
 
 @Test func aSavedClipboardHistoryReadsBack() throws {
