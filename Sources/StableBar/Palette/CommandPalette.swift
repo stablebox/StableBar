@@ -7,6 +7,10 @@ struct PaletteEntry {
     let command: PaletteCommand
     /// Sets the command's switch to `Bool` while the palette stays open, returning why it failed, if it did.
     var flip: (@MainActor (Bool) -> Task<String?, Never>?)? = nil
+    /// Runs the action of `command.actions` with this id.
+    var perform: (@MainActor (String) -> Void)? = nil
+    /// Runs a command that has an `argument` with what was typed for it.
+    var runWithInput: (@MainActor (String) -> Void)? = nil
     let run: @MainActor () -> Void
 
     /// Runs a throwing change on a background thread and returns why it failed, if it did.

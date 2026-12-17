@@ -904,6 +904,13 @@ private func packageCommands(_ value: ConfigurationValue) -> [String] {
             if key == "onClickField", case let .string(field) = value { return ["Command from field \"\(field)\""] }
             // A docked app's icon launches the app it names, which can be any program on disk.
             if let apps = dockedApps(key, value) { return apps.map { "Opens app \($0)" } }
+            // So can a palette command, by its path or a url.
+            if key == "commandPalette", case let .object(palette) = value, case let .array(commands)? = palette["commands"] {
+                return packageCommands(value) + commands.flatMap { command -> [String] in
+                    guard case let .object(command) = command else { return [] }
+                    return ["open", "url"].compactMap { if case let .string(target)? = command[$0] { "Opens \(target)" } else { nil } }
+                }
+            }
             return packageCommands(value)
         }
     case let .array(array): return array.flatMap(packageCommands)

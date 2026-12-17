@@ -347,6 +347,11 @@ struct ConfigurationLayer {
     mutating func merge(_ next: ConfigurationLayer) throws {
         let widgets = try (values["widgets"]?.decoded([ConfigurationValue].self) ?? [])
             + (next.values["widgets"]?.decoded([ConfigurationValue].self) ?? [])
+        // A package's palette commands join the person's own, as its widgets do.
+        let paletteCommands = try [values, next.values].flatMap { layer -> [ConfigurationValue] in
+            guard case let .object(palette)? = layer["commandPalette"] else { return [] }
+            return try palette["commands"]?.decoded([ConfigurationValue].self) ?? []
+        }
         let previous = values
         let previousProfiles = values["profiles"]
         values.merge(next.values) { $1.overriding($0) }
@@ -359,6 +364,10 @@ struct ConfigurationLayer {
             }
         }
         values["widgets"] = .array(widgets)
+        if !paletteCommands.isEmpty, case var .object(palette)? = values["commandPalette"] {
+            palette["commands"] = .array(paletteCommands)
+            values["commandPalette"] = .object(palette)
+        }
         origins.merge(next.origins) { $1 }
         contributions.merge(next.contributions) { $0 + $1 }
     }

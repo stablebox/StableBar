@@ -8,6 +8,17 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
         case menu, menuBarItem, window, app, dockedApp, toggle, audio, popup, reflex, stableBar, clipboard
         /// What the palette works out from the query, such as a sum or a conversion.
         case answer
+        /// A file or folder Spotlight found.
+        case file
+        /// One of the person's own commands, from `commandPalette.commands` or a package.
+        case script
+        /// Text kept in `commandPalette.snippets`, pasted into the app in front.
+        case snippet
+        /// Something macOS does: restart, sleep, a System Settings pane, a shortcut, or arranging the window in front.
+        case system
+        case emoji
+        /// A coding agent's session, or a question for an agent.
+        case agent
 
         /// Shown beside a command that has no symbol of its own.
         var symbol: String {
@@ -24,19 +35,34 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
             case .stableBar: "menubar.dock.rectangle"
             case .clipboard: "doc.on.clipboard"
             case .answer: "equal"
+            case .file: "doc"
+            case .script: "terminal"
+            case .snippet: "text.quote"
+            case .system: "gearshape"
+            case .emoji: "face.smiling"
+            case .agent: "sparkles"
             }
         }
 
         /// What Return does to a command of this kind, as the palette's footer says.
         var action: String {
             switch self {
-            case .clipboard: "Paste"
+            case .clipboard, .snippet, .emoji: "Paste"
             case .answer: "Copy"
-            case .app, .window: "Switch"
-            case .popup, .dockedApp: "Open"
+            case .app, .window, .agent: "Switch"
+            case .popup, .dockedApp, .file: "Open"
             default: "Run"
             }
         }
+    }
+
+    /// Something ⌘K offers to do with a command besides running it, such as Show in Finder.
+    struct Action: Equatable, Sendable {
+        let id: String
+        let title: String
+        let symbol: String
+        /// The keys that run it without opening the list, as a menu shows them, such as ⇧⌘C.
+        var shortcut: String?
     }
 
     let id: String
@@ -68,6 +94,14 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
     /// An app that isn't running is listed before typing only when run lately, so the many installed apps don't crowd
     /// out the rest; Quit StableBar never is, so Return on an empty search can't quit.
     var listedBeforeTyping = Listing.always
+    /// What it asks for before it runs, such as Search GitHub for; nil for a command that runs at once.
+    var argument: String?
+    /// What was typed for its `argument`.
+    var input: String?
+    /// Offered below the results of any search, which it then runs with.
+    var isFallback = false
+    /// What ⌘K offers besides running it; ⌘Return runs the first.
+    var actions: [Action] = []
 
     var action: String { verb ?? (isOn != nil ? "Toggle" : kind.action) }
 

@@ -2945,7 +2945,7 @@
     "commandPalette": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The command palette, which searches the menus of the app in front, apps, windows, docked apps, toggles, sound actions, popups and Autopilot reflexes.",
+      "description": "The command palette, which searches the menus of the app in front, apps, windows, docked apps, toggles, sound actions, popups, Autopilot reflexes, files, system commands, agents and your own commands and snippets.",
       "properties": {
         "enabled": {
           "$ref": "#/definitions/boolean",
@@ -2974,7 +2974,10 @@
               "audio",
               "popups",
               "reflexes",
-              "stableBar"
+              "stableBar",
+              "files",
+              "system",
+              "agents"
             ]
           }
         },
@@ -2993,13 +2996,114 @@
         },
         "clipboard": {
           "$ref": "#/definitions/clipboardHistory"
+        },
+        "commands": {
+          "type": "array",
+          "description": "Your own commands, which the palette lists with the rest.",
+          "items": {
+            "$ref": "#/definitions/paletteCommand"
+          }
+        },
+        "snippets": {
+          "type": "array",
+          "description": "Text the palette pastes into the app in front, found by its name.",
+          "items": {
+            "$ref": "#/definitions/paletteSnippet"
+          }
+        },
+        "expandSnippets": {
+          "$ref": "#/definitions/boolean",
+          "description": "Pastes a snippet in place of its keyword as you type it in any app. Needs Accessibility access. Off when omitted."
+        },
+        "aliases": {
+          "type": "object",
+          "description": "Words that find a command first, each naming the command's id, such as \"vs\": \"app:com.microsoft.VSCode\". Followed by a space, an alias starts typing what a command asks for.",
+          "additionalProperties": {
+            "$ref": "#/definitions/string"
+          }
+        },
+        "favorites": {
+          "type": "array",
+          "uniqueItems": true,
+          "description": "The ids of the commands listed first before anything is typed.",
+          "items": {
+            "$ref": "#/definitions/string"
+          }
+        },
+        "hotkeys": {
+          "type": "object",
+          "description": "Shortcuts that run a command from any app without opening the palette, by the command's id, such as \"app:com.apple.Safari\": \"ctrl+opt+s\".",
+          "additionalProperties": {
+            "$ref": "#/definitions/string"
+          }
+        }
+      }
+    },
+    "paletteCommand": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A command of your own. It runs a shell command, opens a url, or opens a file, folder or app, one of the three. {query} in it asks for text before it runs, and {selection} stands for the text selected in the app in front. Its id is script: and its title.",
+      "required": [
+        "title"
+      ],
+      "properties": {
+        "title": {
+          "$ref": "#/definitions/string"
+        },
+        "command": {
+          "$ref": "#/definitions/string",
+          "description": "A shell command, run like a widget's, such as open -a Terminal ~/Projects."
+        },
+        "url": {
+          "$ref": "#/definitions/string",
+          "description": "An address to open, such as https://github.com/search?q={query}."
+        },
+        "open": {
+          "$ref": "#/definitions/string",
+          "description": "The path of a file, folder or app to open, such as ~/Downloads."
+        },
+        "symbol": {
+          "$ref": "#/definitions/string",
+          "description": "An SF Symbol shown beside it."
+        },
+        "keywords": {
+          "type": "array",
+          "description": "More words it's found by.",
+          "items": {
+            "$ref": "#/definitions/string"
+          }
+        },
+        "fallback": {
+          "$ref": "#/definitions/boolean",
+          "description": "Offers it below the results of any search, which it then runs with as {query}."
+        }
+      }
+    },
+    "paletteSnippet": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Text the palette pastes. {date}, {time}, {clipboard} and {cursor} in it are filled in as it's pasted. Its id is snippet: and its name.",
+      "required": [
+        "name",
+        "text"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/string"
+        },
+        "text": {
+          "$ref": "#/definitions/string"
+        },
+        "keyword": {
+          "$ref": "#/definitions/string",
+          "description": "A word, such as ;addr, that the snippet takes the place of as you type it, when expandSnippets is on."
         }
       }
     },
     "clipboardHistory": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The clipboard history, which the palette lists from its own shortcut or double press. It keeps text and images, in memory, and leaves out what password managers copy or mark as secret and what is copied while macOS's secure input is on.",
+      "description": "The clipboard history, which the palette lists from its own shortcut or double press. It keeps text and images, in memory unless persist is on, and leaves out what password managers copy or mark as secret and what is copied while macOS's secure input is on.",
       "properties": {
         "enabled": {
           "$ref": "#/definitions/boolean",
@@ -3046,6 +3150,10 @@
           "items": {
             "$ref": "#/definitions/string"
           }
+        },
+        "persist": {
+          "$ref": "#/definitions/boolean",
+          "description": "Keeps the history on disk, readable only by you, so it lasts across restarts and when the screen locks. Off when omitted, which keeps it in memory and forgets it when the screen locks."
         }
       }
     },

@@ -1045,6 +1045,12 @@ private struct PaletteRowView: View, Equatable {
         case .stableBar: "StableBar"
         case .clipboard: "Paste"
         case .answer: "Copy"
+        case .file: "File"
+        case .script: "Command"
+        case .snippet: "Snippet"
+        case .system: "macOS"
+        case .emoji: "Emoji"
+        case .agent: "Agent"
         }
     }
 }
