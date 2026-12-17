@@ -26,6 +26,29 @@ struct StableBarApp {
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
                 print(String(decoding: try encoder.encode(result), as: UTF8.self))
+            case let .importPalette(url, file, persist):
+                let snapshot = try RuntimeControl.send(RuntimeRequest(action: .query), url: url).decoded([String: ConfigurationValue].self)
+                let palette = try snapshot["configuration"]!.decoded([String: ConfigurationValue].self)["commandPalette"]?
+                    .decoded([String: ConfigurationValue].self) ?? [:]
+                Task {
+                    do {
+                        let imported = try await PaletteImport.read(file)
+                        let edit = try imported.adding(to: palette)
+                        if !edit.added.isEmpty {
+                            _ = try RuntimeControl.send(RuntimeRequest(action: .batch, edits: [ConfigurationEdit(action: .commandPalette, properties: edit.properties)],
+                                                                       persist: persist), url: url)
+                        }
+                        print(edit.added.isEmpty ? "Nothing new to import." : "Added:\n" + edit.added.map { "  \($0)" }.joined(separator: "\n"))
+                        for warning in imported.unsupported {
+                            FileHandle.standardError.write(Data("Warning: \(warning), which the palette leaves as typed.\n".utf8))
+                        }
+                    } catch {
+                        FileHandle.standardError.write(Data("\(errorMessage(error))\n".utf8))
+                        exit(1)
+                    }
+                    exit(0)
+                }
+                dispatchMain()
             case let .packages(url, action, source):
                 let packages = WidgetPackageStore(directory: url.deletingLastPathComponent().appending(path: "packages"))
                 if action == "list" {

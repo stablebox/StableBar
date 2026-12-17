@@ -7,6 +7,8 @@ enum LaunchCommand {
     case validate(URL)
     case control(URL, RuntimeRequest)
     case packages(URL, String, URL?)
+    /// Adds the snippets and quicklinks of a Raycast or Alfred export to the palette's.
+    case importPalette(URL, file: URL, persist: Bool)
     case installFromStore(URL, String, String?)
     case buildSource(packages: URL, output: URL, previous: URL?, url: URL?, name: String?)
     case renderDocsImages(URL)
@@ -43,6 +45,7 @@ enum LaunchCommand {
            StableBar [--config PATH] --add JSON | --remove ID | --reorder ID... [--persist]
            StableBar [--config PATH] --batch JSON_ARRAY [--persist]
            StableBar [--config PATH] --profile NAME|auto [--persist]
+           StableBar [--config PATH] --import FILE [--persist]
            StableBar [--config PATH] --reset | --refresh ID | --popup ID | --focus
            StableBar [--config PATH] --popup ID --open [--duration SECONDS] | --popup [ID] --close
            StableBar [--config PATH] --status | --quit
@@ -103,6 +106,8 @@ enum LaunchCommand {
             self = batch(try JSONDecoder().decode([ConfigurationEdit].self, from: Data(arguments[1].utf8)))
         case "--profile" where arguments.count == 2:
             self = batch([ConfigurationEdit(action: .profile, name: arguments[1] == "auto" ? nil : arguments[1])])
+        case "--import" where arguments.count == 2:
+            self = .importPalette(url, file: URL(filePath: (arguments[1] as NSString).expandingTildeInPath), persist: persist)
         case "--reset" where arguments.count == 1:
             self = .control(url, RuntimeRequest(action: .reset))
         case "--refresh" where arguments.count == 2:
@@ -252,8 +257,10 @@ enum LaunchCommand {
             throw CommandFailure(message: Self.usage)
         }
         if persist {
-            guard case let .control(_, request) = self, request.action == .batch else {
-                throw CommandFailure(message: "--persist requires a configuration edit.")
+            switch self {
+            case let .control(_, request) where request.action == .batch: break
+            case .importPalette: break
+            default: throw CommandFailure(message: "--persist requires a configuration edit.")
             }
         }
     }
