@@ -218,7 +218,8 @@ enum PaletteSources {
         }
     }
 
-    /// The clipboard history, newest first, for the palette's clipboard scope; nothing while the screen is shared.
+    /// The clipboard history, the pinned entries first, then the rest newest first, for the palette's clipboard scope;
+    /// nothing while the screen is shared.
     static func clipboard(_ history: ClipboardHistory = .shared, sharing: Bool = Autopilot.shared.screenSharing) -> [PaletteEntry] {
         history.expire()
         guard history.machine.mode != .off, !sharing else { return [] }
@@ -232,18 +233,40 @@ enum PaletteSources {
         entries += history.entries.map { entry in
             let when = entry.date.formatted(.relative(presentation: .named, unitsStyle: .abbreviated))
             let (title, details, keywords): (String, [String?], [String]) = switch entry.content {
-            case let .text(text):
+            case let .text(text, _):
                 (ClipboardPreview.title(text), [entry.appName, when, ClipboardPreview.lines(text)], [text])
             case let .image(image):
                 ("Image, \(image.width) × \(image.height)",
                  [entry.appName, when, (UTType(image.type)?.preferredFilenameExtension?.uppercased() ?? "Image") + ", "
                     + ByteCountFormatter.string(fromByteCount: Int64(image.data.count), countStyle: .file)],
                  ["image", "picture", "screenshot"] + [entry.appName].compactMap { $0 })
+            case let .files(urls):
+                (ClipboardPreview.title(urls.map(\.lastPathComponent).joined(separator: ", ")),
+                 [entry.appName, when, urls.count > 1 ? "\(urls.count) files" : nil], urls.map(\.path))
             }
             var command = PaletteCommand(id: "clipboard:\(entry.id)", title: title, kind: .clipboard,
-                                         subtitle: details.compactMap { $0 }.joined(separator: " · "), keywords: keywords, appIcon: entry.app)
+                                         subtitle: ([entry.pinned == nil ? nil : "Pinned"] + details).compactMap { $0 }.joined(separator: " · "),
+                                         keywords: keywords, appIcon: entry.app)
             command.clipboardImage = entry.image == nil ? nil : entry.id
-            return PaletteEntry(command: command) { history.paste(entry.id) }
+            if entry.text != nil {
+                command.actions.append(.init(id: "plainText", title: "Paste as Plain Text", symbol: "textformat", shortcut: "⌥↩"))
+            }
+            command.actions += [
+                .init(id: "copy", title: "Copy", symbol: "doc.on.doc", shortcut: "⇧⌘C"),
+                entry.pinned == nil ? .init(id: "pin", title: "Pin", symbol: "pin", shortcut: "⇧⌘P")
+                    : .init(id: "unpin", title: "Unpin", symbol: "pin.slash", shortcut: "⇧⌘P"),
+                .init(id: "delete", title: "Delete", symbol: "trash", shortcut: "⌘⌫"),
+            ]
+            return PaletteEntry(command: command, perform: { action in
+                switch action {
+                case "plainText": history.paste(entry.id, plain: true)
+                case "copy": history.copy(entry.id)
+                case "pin": history.pin(entry.id)
+                case "unpin": history.unpin(entry.id)
+                default: history.delete(entry.id)
+                }
+                CommandPalette.shared.reloadClipboard()
+            }) { history.paste(entry.id) }
         }
         if !history.entries.isEmpty { entries.append(clearClipboard(history)) }
         return entries

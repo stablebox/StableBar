@@ -186,11 +186,9 @@ private func copyImage(_ image: ClipboardImage?, text: String? = nil, _ copy: Hi
     #expect(copyImage(image(2, type: "public.tiff"), text: "https://example.com/cat.png", .init(types: ["public.utf8-plain-text", "public.tiff"]),
                       into: &history) == .readImage("public.tiff"))
     #expect(history.entries.first?.image == image(2, type: "public.tiff"))
-    // Cells copied from a spreadsheet keep their text, and a file copied in Finder its name, not its icon.
+    // Cells copied from a spreadsheet keep their text.
     #expect(copyImage(image(3), text: "Name\tTotal\nRent\t1200", .init(types: ["public.utf8-plain-text", "public.png"]), into: &history) == nil)
     #expect(history.entries.first?.text == "Name\tTotal\nRent\t1200")
-    #expect(copyImage(image(4), text: "cat.png", .init(types: ["public.file-url", "public.utf8-plain-text", "public.tiff"]), into: &history) == nil)
-    #expect(history.entries.first?.text == "cat.png")
     // A cell's text that reads like a scheme and a value isn't an address.
     for cell in ["Note:x", "Total:42"] {
         #expect(copyImage(image(5), text: cell, .init(types: ["public.utf8-plain-text", "public.png"]), into: &history) == nil, "\(cell)")
@@ -241,6 +239,147 @@ private func copyImage(_ image: ClipboardImage?, text: String? = nil, _ copy: Hi
     _ = copyImage(image(4, bytes: 4), png, into: &history)
     #expect(history.entries.compactMap(\.image) == [image(4, bytes: 4), image(2, bytes: 4)])
     #expect(history.entries.map(\.text).contains("between"))
+}
+
+@Test func pinnedCopiesComeFirstAndStay() {
+    var configuration = ClipboardHistoryConfiguration(enabled: true)
+    configuration.limit = 2
+    configuration.hours = 1
+    var history = watching(configuration)
+    let start = Date(timeIntervalSince1970: 0)
+    copy("a", into: &history, at: start)
+    copy("b", into: &history, at: start.addingTimeInterval(60))
+    let a = history.entries[1].id, b = history.entries[0].id
+    _ = history.handle(.pin(a, at: start.addingTimeInterval(120)))
+    _ = history.handle(.pin(b, at: start.addingTimeInterval(180)))
+    // The latest pinned first, and the limit counts only the unpinned ones.
+    for (index, text) in ["c", "d", "e"].enumerated() { copy(text, into: &history, at: start.addingTimeInterval(Double(240 + index * 60))) }
+    #expect(history.entries.map(\.text) == ["b", "a", "e", "d"])
+    // Copied again, a pinned text stays pinned, and choosing it keeps it among the pinned.
+    copy("a", into: &history, at: start.addingTimeInterval(500))
+    #expect(history.entries.map(\.text) == ["b", "a", "e", "d"] && history.entries[1].pinned != nil)
+    _ = history.handle(.choose(history.entries[1].id, at: start.addingTimeInterval(600)))
+    #expect(history.entries.map(\.text) == ["b", "a", "e", "d"])
+    // Neither expiry nor clearing forgets a pinned copy.
+    _ = history.handle(.expire(start.addingTimeInterval(7200)))
+    #expect(history.entries.map(\.text) == ["b", "a"])
+    copy("f", into: &history, at: start.addingTimeInterval(7200))
+    _ = history.handle(.clear)
+    #expect(history.entries.map(\.text) == ["b", "a"])
+    // Unpinned, a copy goes back among the rest by its date, within the limit.
+    copy("g", into: &history, at: start.addingTimeInterval(7300))
+    copy("h", into: &history, at: start.addingTimeInterval(7400))
+    _ = history.handle(.unpin(history.entries[0].id))
+    #expect(history.entries.map(\.text) == ["a", "h", "g"])
+    _ = history.handle(.unpin(history.entries[0].id))
+    #expect(history.entries.map(\.text) == ["h", "g"])
+    _ = history.handle(.delete(history.entries[0].id))
+    #expect(history.entries.map(\.text) == ["g"])
+}
+
+@Test func theClipboardHistoryKeepsFormattingAndPastesWithoutIt() {
+    var history = watching()
+    let rtf = ClipboardRichText(data: Data("{\\rtf1 \\b bold}".utf8), type: "public.rtf")
+    _ = history.handle(.changed(.init(types: ["public.rtf", "public.utf8-plain-text"])))
+    _ = history.handle(.read("bold", rich: rtf, at: Date(timeIntervalSince1970: 1000)))
+    #expect(history.entries.map(\.content) == [.text("bold", rich: rtf)])
+    let id = history.entries[0].id
+    #expect(history.handle(.choose(id, at: .now)) == [.paste(.text("bold", rich: rtf))])
+    #expect(history.handle(.choose(id, plain: true, at: .now)) == [.paste(.text("bold"))])
+    #expect(history.handle(.copy(id, at: .now)) == [.copy(.text("bold", rich: rtf))])
+    // The same text copied without formatting replaces it, since copies are the same by their plain text.
+    copy("bold", into: &history)
+    #expect(history.entries.map(\.content) == [.text("bold")])
+    // Formatting past the size limit isn't kept, but its text is.
+    _ = history.handle(.changed(.init(types: ["public.html"])))
+    _ = history.handle(.read("big", rich: ClipboardRichText(data: Data(count: History.longest + 1), type: "public.html"), at: .now))
+    #expect(history.entries.first?.content == .text("big"))
+}
+
+@Test func aCopyOfFilesIsKeptAsFiles() {
+    var history = watching()
+    let files = [URL(filePath: "/Users/me/cat.png"), URL(filePath: "/Users/me/Notes")]
+    // Finder adds the name as text and the icon as an image, neither of which was copied.
+    #expect(copy("cat.png", .init(types: ["public.file-url", "public.utf8-plain-text", "public.tiff"]), into: &history) == [.readFiles])
+    _ = history.handle(.readFiles(files, at: .now))
+    #expect(history.entries.map(\.content) == [.files(files)] && history.entries[0].kind == .file)
+    #expect(history.handle(.choose(history.entries[0].id, plain: true, at: .now)) == [.paste(.files(files))])
+    // Without file URLs to read, the name is kept.
+    _ = copy("draft.txt", .init(types: ["NSFilenamesPboardType", "public.utf8-plain-text"]), into: &history)
+    _ = history.handle(.readFiles([], at: .now))
+    #expect(history.entries.first?.text == "draft.txt")
+}
+
+@Test func eachCopyHasAKind() {
+    let kinds: [(History.Content, History.Kind)] = [
+        (.text("hello world"), .text), (.text(" https://example.com/a?b=c\n"), .link), (.text("slack://channel?id=1"), .link),
+        (.text("Total:42"), .text), (.text("https://example.com and more"), .text), (.text("mailto:me@example.com"), .text),
+        (.image(image(1)), .image), (.files([URL(filePath: "/tmp/a")]), .file),
+    ]
+    for (content, kind) in kinds {
+        #expect(History.Entry(id: 1, content: content, app: nil, appName: nil, date: .now).kind == kind, "\(content)")
+    }
+}
+
+@Test func aPersistedHistoryLoadsBeforeWatchingAndSavesEachChange() {
+    var configuration = ClipboardHistoryConfiguration(enabled: true)
+    configuration.persist = true
+    var history = History()
+    #expect(history.handle(.configure(configuration)) == [.load])
+    #expect(history.mode == .loading)
+    let saved = History.Entry(id: 7, content: .text("saved"), app: nil, appName: nil, date: Date(timeIntervalSince1970: 500))
+    #expect(history.handle(.loaded([saved])) == [.watch(true), .save])
+    // A new copy gets an id of its own, and each change saves.
+    #expect(copy("new", into: &history) == [.save])
+    #expect(history.entries.map(\.id) == [8, 7])
+    #expect(history.handle(.pin(7, at: .now)) == [.save])
+    #expect(history.handle(.expire(Date(timeIntervalSince1970: 0))).isEmpty)
+    // Turning persist off deletes what was saved, and on again saves it.
+    configuration.persist = false
+    #expect(history.handle(.configure(configuration)) == [.deleteSaved])
+    #expect(copy("memory", into: &history).isEmpty)
+    configuration.persist = true
+    #expect(history.handle(.configure(configuration)) == [.save])
+    configuration.enabled = false
+    #expect(history.handle(.configure(configuration)) == [.watch(false), .deleteSaved])
+}
+
+@Test func aSavedClipboardHistoryReadsBack() throws {
+    let folder = ClipboardHistoryFolder(url: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).appending(path: "Clipboard"))
+    defer { try? FileManager.default.removeItem(at: folder.url.deletingLastPathComponent()) }
+    #expect(try folder.load().isEmpty)
+    let date = Date(timeIntervalSince1970: 1000)
+    var entries = [
+        History.Entry(id: 4, content: .text("bold", rich: ClipboardRichText(data: Data("{\\rtf1 bold}".utf8), type: "public.rtf")),
+                      app: "com.apple.TextEdit", appName: "TextEdit", date: date, pinned: date),
+        History.Entry(id: 3, content: .image(image(1)), app: nil, appName: nil, date: date),
+        History.Entry(id: 2, content: .files([URL(filePath: "/Users/me/cat.png")]), app: "com.apple.finder", appName: "Finder", date: date),
+        History.Entry(id: 1, content: .text("plain"), app: nil, appName: nil, date: date),
+    ]
+    try folder.save(entries)
+    #expect(try folder.load() == entries)
+    let attributes = { (path: String) in try FileManager.default.attributesOfItem(atPath: folder.url.appending(path: path).path)[.posixPermissions] as? Int }
+    #expect(try attributes("") == 0o700 && attributes("index.json") == 0o600 && attributes("3") == 0o600)
+    // The files of entries gone are removed.
+    entries.remove(at: 1)
+    try folder.save(entries)
+    #expect(try folder.load() == entries)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.path).sorted() == ["4", "index.json"])
+    try folder.delete()
+    #expect(!FileManager.default.fileExists(atPath: folder.url.path))
+}
+
+@MainActor @Test func theClipboardRowsOfferTheirActions() {
+    var machine = watching()
+    copy("hello", into: &machine, at: .now)
+    _ = machine.handle(.changed(.init(types: ["public.png"])))
+    _ = machine.handle(.read(nil, at: .now))
+    _ = machine.handle(.readImage(image(1), at: .now))
+    _ = machine.handle(.pin(1, at: .now))
+    let rows = PaletteSources.clipboard(ClipboardHistory(machine: machine), sharing: false).map(\.command)
+    #expect(rows.map(\.id) == ["clipboard:1", "clipboard:2", "stablebar:clearClipboard"])
+    #expect(rows[0].actions.map(\.id) == ["plainText", "copy", "unpin", "delete"] && rows[0].subtitle?.hasPrefix("Pinned · ") == true)
+    #expect(rows[1].actions.map(\.id) == ["copy", "pin", "delete"] && rows[1].actions.map(\.shortcut) == ["⇧⌘C", "⇧⌘P", "⌘⌫"])
 }
 
 @Test func aClipboardPreviewIsOneShortLine() {

@@ -44,7 +44,7 @@ struct CommandPaletteSettings: View {
         doublePressRow(.palette, palette, hint: "Press a modifier key twice on its own to open the palette.")
         palette.number("Results", "limit", default: 60, in: 5...500, step: 5, unit: "")
         clipboard.toggle("Clipboard history", "enabled", default: false,
-                         hint: "Keeps the text and images you copy, in memory only, and forgets it when the screen locks. Leaves out what password managers copy and what you copy while macOS’s secure input is on.")
+                         hint: "Keeps the text, images and files you copy, and forgets all but what you pin when the screen locks. Leaves out what password managers copy and what you copy while macOS’s secure input is on.")
         if (try? clipboard.values["enabled"]?.decoded(Bool.self)) == true {
             clipboardRows(clipboard)
         }
@@ -60,6 +60,8 @@ struct CommandPaletteSettings: View {
                        conflict: CommandPalette.shared.clipboardDoublePressConflict)
         clipboard.number("Copies", "limit", default: 50, in: 5...500, step: 5, unit: "")
         clipboard.number("Keep for", "hours", default: 24, in: 1...168, step: 1, unit: "h")
+        clipboard.toggle("Save on disk", "persist", default: false,
+                         hint: "Keeps the history after StableBar quits, the screen locks or the Mac sleeps. Turning it off deletes what was saved.")
         let ignored = clipboard.values["ignoreApps"].flatMap { try? $0.decoded([String].self) } ?? []
         SettingRow(title: "Ignored apps", hint: "What these apps copy isn’t kept, besides password managers, which are always left out.") {
             VStack(alignment: .trailing, spacing: 4) {
