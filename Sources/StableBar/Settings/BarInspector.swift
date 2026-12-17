@@ -482,6 +482,12 @@ struct BarInspector: View {
                 iconGroup(widget)
             case .workspaces:
                 SettingsGroup("Workspaces") {
+                    SettingRow(title: "Show empty workspaces", hint: "Also show workspaces with no windows") {
+                        Toggle("Show empty workspaces", isOn: Binding(get: { widget.workspace?.showEmpty == true }, set: {
+                            editor.set(["workspace": .object(["showEmpty": $0 ? .bool(true) : .null])], for: widget.id)
+                        }).animation(.snappy(duration: 0.2)))
+                        .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                    }
                     SettingRow(title: "Show each window") {
                         Toggle("Show each window", isOn: Binding(get: { widget.workspace?.windows == true }, set: {
                             editor.set(["workspace": .object(["windows": .bool($0)])], for: widget.id)
