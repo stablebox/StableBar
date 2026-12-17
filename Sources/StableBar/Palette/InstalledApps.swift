@@ -56,6 +56,9 @@ final class InstalledApps {
         URL(filePath: "/Applications"),
         FileManager.default.homeDirectoryForCurrentUser.appending(path: "Applications"),
         URL(filePath: "/System/Applications"),
+        URL(filePath: "/System/Library/CoreServices/Applications"),
+        // Safari is updated apart from macOS, so it lives here, and /Applications holds only a hidden link to it.
+        URL(filePath: "/System/Cryptexes/App/System/Applications"),
     ]
 
     private(set) var apps: [InstalledApp] = []
