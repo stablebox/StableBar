@@ -522,6 +522,19 @@ enum SceneRenderer {
                                               size: NSSize(width: CGFloat(scene.width ?? CommandPalettePanel.size.width + 48),
                                                            height: CGFloat(scene.height ?? palette.cardHeight + 48)),
                                               dark: dark, to: url)
+        case .notes:
+            let palette = CommandPalette()
+            palette.showSample([], query: "", look: PaletteLook(store.configuration, on: ScreenKind(Self.display),
+                                                                mode: store.barPresentation.modePresentation(on: ScreenKind(Self.display))))
+            let notes = FloatingNotes()
+            notes.showSample(scene.notes)
+            try await OffscreenSnapshot.write(FloatingNotesView(notes: notes, palette: palette, focusOnAppear: false)
+                                                .environment(\.colorScheme, palette.look.appearance?.colorScheme ?? (dark ? .dark : .light))
+                                                .frame(width: FloatingNotes.size.width, height: FloatingNotes.size.height)
+                                                .padding(24).background { backdrop(wallpaper, dark: dark) },
+                                              size: NSSize(width: CGFloat(scene.width ?? FloatingNotes.size.width + 48),
+                                                           height: CGFloat(scene.height ?? FloatingNotes.size.height + 48)),
+                                              dark: dark, to: url)
         case .dropZone, .shelf, .shelfTab:
             try await drawDropZone(scene, configuration: configuration.dropZone, wallpaper: wallpaper, dark: dark, to: url)
         case .setup:

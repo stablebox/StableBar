@@ -6,7 +6,7 @@ import Foundation
 struct SceneFile: Decodable {
     enum Draw: String, Decodable, CaseIterable {
         case bar, editBar, popup, settings, uninstall, update, setup, accessibilityGuide, share, shareLink, sharePost, shareDock, barLinkReview,
-             palette, dropZone, shelf, shelfTab
+             palette, notes, dropZone, shelf, shelfTab
 
         /// Share My Bar, alone or with its bar link or Share card open, and the dock it shows while a post is open.
         static let shares: [Draw] = [.share, .shareLink, .sharePost, .shareDock]
@@ -83,6 +83,8 @@ struct SceneFile: Decodable {
     var agents: [Agent] = []
     /// What the command palette lists and what's typed in it, for `palette`.
     var palette: Palette?
+    /// The texts of the floating notes, newest first, for `notes`, which shows the first.
+    var notes: [String] = []
     /// What a drag carries over the drop zone and what its shelf holds, for `dropZone`, `shelf` and `shelfTab`, or how far
     /// a drag is from the bar, for `bar`.
     var dropZone: DropZone?
@@ -134,7 +136,7 @@ struct SceneFile: Decodable {
     var height: Double?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, desktopShortcuts, activeApp, menu, mixer, dock, quickToggles, agents, palette, dropZone, draw, widget, group, view, section, tab, package, uninstall,
+        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, desktopShortcuts, activeApp, menu, mixer, dock, quickToggles, agents, palette, notes, dropZone, draw, widget, group, view, section, tab, package, uninstall,
              themeLink, barLink, untickedWidgets, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, shareScreen, sharePreset, macOSMajorVersion, appearances,
              accessibilityDisplay, wallpaper, width, height
     }
@@ -460,6 +462,10 @@ struct SceneFile: Decodable {
         draw = try values.decode(Draw.self, forKey: .draw)
         if palette != nil, draw != .palette {
             throw DecodingError.dataCorruptedError(forKey: .palette, in: values, debugDescription: "palette belongs to a palette scene.")
+        }
+        notes = try values.decodeIfPresent([String].self, forKey: .notes) ?? []
+        if !notes.isEmpty, draw != .notes {
+            throw DecodingError.dataCorruptedError(forKey: .notes, in: values, debugDescription: "notes belongs to a notes scene.")
         }
         if let dropZone, draw == .bar ? dropZone.approach == nil : !Draw.dropZones.contains(draw) || dropZone.approach != nil {
             throw DecodingError.dataCorruptedError(forKey: .dropZone, in: values, debugDescription:

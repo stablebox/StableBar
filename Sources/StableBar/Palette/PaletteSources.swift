@@ -183,7 +183,32 @@ enum PaletteSources {
                                                  symbol: "rectangle.and.pencil.and.ellipsis", keywords: ["edit bar", "arrange widgets"])) { [weak store] in
                 store?.barEditing.toggle()
             },
-        ] + bar(store) + shelf() + clipboardCommands() + [quit()]
+        ] + bar(store) + shelf() + clipboardCommands() + notes() + [quit()]
+    }
+
+    /// Showing the floating notes, making one, and each note with text, which opens it.
+    private static func notes() -> [PaletteEntry] {
+        let notes = FloatingNotes.shared
+        return [
+            PaletteEntry(command: PaletteCommand(id: "stablebar:notes", title: "Floating Notes", kind: .stableBar, symbol: "note.text",
+                                                 keywords: ["scratchpad", "notepad"])) { notes.toggle() },
+            PaletteEntry(command: PaletteCommand(id: "stablebar:newNote", title: "New Note", kind: .stableBar, symbol: "square.and.pencil",
+                                                 keywords: ["floating notes"])) { notes.newNote() },
+        ] + notes.machine.saved.map { note in
+            var command = PaletteCommand(id: "note:\(note.id)", title: note.title, kind: .stableBar, subtitle: note.preview,
+                                         symbol: "note.text", verb: "Open")
+            command.listedBeforeTyping = .whenRecent
+            command.actions = [
+                .init(id: "copy", title: "Copy", symbol: "doc.on.doc", shortcut: "⇧⌘C"),
+                .init(id: "delete", title: "Delete Note", symbol: "trash", shortcut: "⌘⌫"),
+            ]
+            return PaletteEntry(command: command, perform: { action in
+                guard action == "copy" else { return notes.delete(note.id) }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(note.text, forType: .string)
+                FeedbackToast.shared.show("Copied \(note.title)", symbol: "doc.on.clipboard", tone: .neutral)
+            }) { notes.show(note.id) }
+        }
     }
 
     private static func quit() -> PaletteEntry {

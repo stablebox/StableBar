@@ -134,6 +134,7 @@ final class CommandPalette {
         if let store {
             ClipboardHistory.shared.configure(configuration.enabled ? configuration.clipboard : ClipboardHistoryConfiguration(),
                                               folder: ClipboardHistoryFolder(configuration: store.configurationStore.sharedConfigurationURL))
+            FloatingNotes.shared.load()
         }
         SnippetExpander.shared.configure(configuration)
         registerShortcuts()

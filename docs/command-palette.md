@@ -14,7 +14,7 @@ Each app is listed once. With `dockedApps` on, a docked app is listed only as do
 
 With `apps` on, the palette also finds the apps that aren't running, in **/Applications**, **~/Applications** and **/System/Applications**, and one folder down, such as in **Utilities**. They're listed once you type, by the name Finder shows or by the app's other names, such as its English name, and choosing one opens it; when it can't open, a message says why. What you opened lately comes first before you type, whether it's running or not. An app added or removed shows the next time the palette opens, without restarting StableBar. Apps that run only in the background, such as helpers, aren't listed.
 
-StableBar's own commands open Settings, reload the configuration, edit the bar, hide or show the bar, open the shelf or the clipboard history, and quit StableBar; **Quit StableBar** is listed only once you type, so **Return** on an empty search never quits.
+StableBar's own commands open Settings, reload the configuration, edit the bar, hide or show the bar, open the shelf, the clipboard history or the [floating notes](#floating-notes), and quit StableBar; **Quit StableBar** is listed only once you type, so **Return** on an empty search never quits.
 
 ```json
 { "commandPalette": { "enabled": true, "hotkey": "cmd+shift+space", "doublePress": "right cmd", "limit": 60,
@@ -57,6 +57,7 @@ Type a keyboard shortcut to find the command it runs: `⌘⇧K`, `cmd shift k`, 
 - A file: **Show in Finder** (**⌘Return**), **Quick Look** (**⌘Y**) and **Copy Path** (**⇧⌘C**).
 - A copy in the [clipboard history](#clipboard-history): **Paste as Plain Text**, **Copy**, **Pin** and **Delete**.
 - A snippet: **Copy**, which copies it filled in, without pasting it.
+- A [floating note](#floating-notes): **Copy** (**⇧⌘C**) and **Delete Note** (**⌘Delete**).
 - A saved window layout: **Delete Layout**.
 
 Every row but windows, agents' sessions, files, copies, answers, emoji and the rows under **Use “…” with** also has **Add to Favorites** (**⇧⌘F**), **Set Alias…** and **Set Hotkey…**, or **Remove from Favorites** (**⇧⌘F**), **Remove Alias “…”** and **Remove Hotkey** once they're set, and a command you've run, unless it's a favorite, has **Remove from Suggestions**, which forgets how often you ran it. These, Quick Look, and pinning or deleting a copy keep the palette open; the other actions close it first.
@@ -180,6 +181,21 @@ Without `persist`, the history stays in memory: quitting StableBar forgets it, a
 On macOS 15.4 and later, macOS can ask before an app reads what another app copied; earlier versions don't ask. Until StableBar has a setting in **System Settings → Privacy & Security → Paste from Other Apps**, macOS may ask once, as the history first reads a copy. While that setting asks every time or denies StableBar, the history reads nothing and keeps no new copies; those it already kept stay until you clear them, they expire or it forgets them as above. StableBar tells you once, and Settings and the history show a button that opens that pane, where you choose **Always Allow** for StableBar. Once you do, the history keeps what's on the clipboard and what you copy next.
 
 Once the palette is on, turn the history on and set its shortcut, double press, limits, **Save on disk** and ignored apps in **Settings → Labs → Command palette**.
+
+### Floating notes
+
+**Floating Notes** in the palette shows a small window to jot things down in, and hides it again; **New Note** opens it on an empty note. The window stays above other windows, on every Space and over full-screen apps, and you type in it without leaving the app you're in. Drag its top or bottom strip to move it and its edges to resize it; it opens where you left it. It wears the palette's look. To open it from anywhere, give **Floating Notes** a hotkey with **Set Hotkey…** in its [actions](#actions).
+
+A note is plain text, so Markdown stays as you typed it, and its first line is its title. In the window:
+
+- **⌘N** starts a new note.
+- **⌘[** goes to the next newer note and **⌘]** to the next older one.
+- **⇧⌘Delete** deletes the note shown; deleting the last one leaves an empty note.
+- **Escape** hides the window.
+
+Each note with text is also a row in the palette, with its title and the start of its text. **Return** opens it, and its [actions](#actions) copy or delete it.
+
+Notes are saved once you pause typing and when the window hides, each as a Markdown file of its own in `~/Library/Application Support/StableBar/Notes`, which only your account can read; an empty note isn't saved. StableBar reads them when it starts, so a change made to one of those files elsewhere while StableBar runs is replaced the next time it saves. [Uninstall](getting-started.md#uninstall) keeps your notes.
 
 ## Contextual HUD
 

@@ -770,9 +770,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DropShelfStore.shared.clear()
         QuitLog.recordQuit(pauses: store.widgetScripts.pauses, history: quitHistory)
         let reply: @MainActor () -> Void = { sender.reply(toApplicationShouldTerminate: true) }
-        let saved: @MainActor () -> Void = { if !ClipboardHistory.shared.finishSaving(done: reply) { reply() } }
+        let notesSaved: @MainActor () -> Void = { if !FloatingNotes.shared.finishSaving(done: reply) { reply() } }
+        let saved: @MainActor () -> Void = { if !ClipboardHistory.shared.finishSaving(done: notesSaved) { notesSaved() } }
         if Autopilot.shared.stopBeforeQuitting(done: saved) { return .terminateLater }
-        if ClipboardHistory.shared.finishSaving(done: reply) { return .terminateLater }
+        if ClipboardHistory.shared.finishSaving(done: notesSaved) { return .terminateLater }
+        if FloatingNotes.shared.finishSaving(done: reply) { return .terminateLater }
         return .terminateNow
     }
 

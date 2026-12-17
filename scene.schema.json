@@ -185,6 +185,11 @@
         "reply": { "description": "What the agent answers, for an `agent` command with `input`, once it's sent.", "type": "string" }
       }
     },
+    "notes": {
+      "description": "For `notes`: the texts of the floating notes, newest first; the window shows the first.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
     "agents": {
       "description": "The coding agents' sessions the Agents widget shows, in the order they started: working on task unless done or stopped with an error, and waiting while they ask to run tools.",
       "type": "array",
@@ -364,8 +369,8 @@
       }
     },
     "draw": {
-      "description": "What to draw. `update` draws the update popup for a sample offer, with the request for a star on GitHub. `setup` draws a step of setup's tour, 1512 by 982 points by default, with the bar above it as the configuration has it: setup's choices show in the tour, not on the bar, since previewing them would start the commands of the widgets they add. `accessibilityGuide` draws the panel that asks people to drag StableBar into the Accessibility list in System Settings. `share` draws Share My Bar for a 1512 by 982 point screen with the setup tour's wallpaper, at Bar only, `shareLink` the same with What it shares open, `sharePost` the same with the Share card open, and `shareDock` the dock it shows while a post is open, over the wallpaper, 560 by 140 points by default. `barLinkReview` draws the Store's review of the packages that barLink's ticked widgets need, as Use this bar opens it. `palette` draws the command palette searching everything for `palette`'s query, with its commands and the answer it works out from the query. `dropZone` draws the drop zone's targets under the bar as a drag from another app shows them, `shelf` the shelf with `dropZone`'s items, and `shelfTab` the tab it rests on at the bar's edge, each over the wallpaper.",
-      "enum": ["bar", "editBar", "popup", "settings", "uninstall", "update", "setup", "accessibilityGuide", "share", "shareLink", "sharePost", "shareDock", "barLinkReview", "palette", "dropZone", "shelf", "shelfTab"]
+      "description": "What to draw. `update` draws the update popup for a sample offer, with the request for a star on GitHub. `setup` draws a step of setup's tour, 1512 by 982 points by default, with the bar above it as the configuration has it: setup's choices show in the tour, not on the bar, since previewing them would start the commands of the widgets they add. `accessibilityGuide` draws the panel that asks people to drag StableBar into the Accessibility list in System Settings. `share` draws Share My Bar for a 1512 by 982 point screen with the setup tour's wallpaper, at Bar only, `shareLink` the same with What it shares open, `sharePost` the same with the Share card open, and `shareDock` the dock it shows while a post is open, over the wallpaper, 560 by 140 points by default. `barLinkReview` draws the Store's review of the packages that barLink's ticked widgets need, as Use this bar opens it. `palette` draws the command palette searching everything for `palette`'s query, with its commands and the answer it works out from the query. `notes` draws the floating notes window showing the first of `notes`, in the palette's look. `dropZone` draws the drop zone's targets under the bar as a drag from another app shows them, `shelf` the shelf with `dropZone`'s items, and `shelfTab` the tab it rests on at the bar's edge, each over the wallpaper.",
+      "enum": ["bar", "editBar", "popup", "settings", "uninstall", "update", "setup", "accessibilityGuide", "share", "shareLink", "sharePost", "shareDock", "barLinkReview", "palette", "notes", "dropZone", "shelf", "shelfTab"]
     },
     "widget": { "description": "The widget whose popup or Settings page to draw. With `bar`, the bar is drawn with that widget's popup open, below the bar or above a bar at the bottom, or, for a widget without a popup that has hover controls, those controls in their tooltip.", "type": "string" },
     "group": { "description": "For `settings`, without `widget`: the group whose page Settings → Bar draws, with its widgets listed under it.", "type": "string" },

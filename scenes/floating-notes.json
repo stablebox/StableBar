@@ -1,0 +1,14 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      { "id": "time", "type": "clock", "format": "HH:mm", "position": "right" }
+    ]
+  },
+  "appearances": ["dark"],
+  "draw": "notes",
+  "notes": [
+    "# Release checklist\n\n- [x] Draw the scenes\n- [ ] Write the changelog\n- [ ] Tag **v0.24**\n\nAsk about the notch layout before Friday.",
+    "Groceries\nmilk, eggs, coffee"
+  ]
+}
