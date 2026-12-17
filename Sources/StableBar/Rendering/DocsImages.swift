@@ -163,7 +163,7 @@ enum DocsImages {
     /// `widget`'s popup. Sample commands stand in for the Calendar and System providers, so a widget showing their details
     /// gets the details popup its provider's name picks.
     private static func samplePopup(_ widget: WidgetConfiguration, store: BarStore) -> PopupConfiguration {
-        widgetPopup(widget, store: store) ?? EssentialsPopup(rawValue: widget.providerName!)!.popup(timeZone: widget.timeZone)
+        widgetPopup(widget, store: store) ?? EssentialsPopup(rawValue: widget.providerName!)!.popup(timeZone: widget.timeZone, weekNumbers: widget.weekNumbers)
     }
 
     @ViewBuilder private static func essentialsPopup(_ store: BarStore, _ id: String) -> some View {

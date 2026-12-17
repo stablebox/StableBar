@@ -8,9 +8,9 @@ enum EssentialsPopup: String, Sendable {
         return providerType.flatMap(Self.init(rawValue:))
     }
 
-    func popup(timeZone: String?) -> PopupConfiguration {
+    func popup(timeZone: String?, weekNumbers: Bool = false) -> PopupConfiguration {
         var popup = PopupConfiguration(style: WidgetStyle(fontSize: 13, width: self == .system ? 360 : self == .audio ? 340 : 320),
-                                       layout: PopupBlock(content: .essentials(self, timeZone: timeZone)))
+                                       layout: PopupBlock(content: .essentials(self, timeZone: timeZone, weekNumbers: weekNumbers)))
         // The Sound details' device lists open and close, and the popup grows and shrinks with them as a popup's views do.
         if self == .audio { popup.animation = WidgetAnimation() }
         return popup
@@ -20,6 +20,7 @@ enum EssentialsPopup: String, Sendable {
 struct EssentialsDetails: View {
     let kind: EssentialsPopup
     let timeZone: String?
+    let weekNumbers: Bool
     /// The popup's style, which the Sound details' sliders draw with.
     let style: WidgetStyle
     let fields: [String: String]
@@ -30,7 +31,7 @@ struct EssentialsDetails: View {
         VStack(alignment: .leading, spacing: 16) {
             switch kind {
             case .clock:
-                ClockCalendar(timeZone: timeZone, appearance: appearance) { context.open(OpenTarget("com.apple.iCal")!) }
+                ClockCalendar(timeZone: timeZone, weekNumbers: weekNumbers, appearance: appearance) { context.open(OpenTarget("com.apple.iCal")!) }
             case .battery: battery
             case .system: system
             case .network: network

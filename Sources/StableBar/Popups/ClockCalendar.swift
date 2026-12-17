@@ -4,23 +4,37 @@ struct ClockMonth {
     let calendar: Calendar
     let month: Date
     let days: [Date?]
+    /// Each row's week of the year, by the calendar's own rule, or nil for a row without days.
+    let weeks: [Int?]
+    /// The row holding the week of the `date` the month was made for, when the month shows it.
+    let currentWeekRow: Int?
 
     init(date: Date, offset: Int, timeZone: TimeZone) {
-        var calendar = Calendar.autoupdatingCurrent
+        self.init(date: date, offset: offset, calendar: .autoupdatingCurrent, timeZone: timeZone)
+    }
+
+    init(date: Date, offset: Int, calendar: Calendar, timeZone: TimeZone) {
+        var calendar = calendar
         calendar.timeZone = timeZone
         self.calendar = calendar
         let month = calendar.date(byAdding: .month, value: offset, to: calendar.dateInterval(of: .month, for: date)!.start)!
         self.month = month
         let leading = (calendar.component(.weekday, from: month) - calendar.firstWeekday + 7) % 7
         let count = calendar.range(of: .day, in: .month, for: month)!.count
-        days = (0..<42).map { index in
+        let days = (0..<42).map { index in
             (leading..<(leading + count)).contains(index) ? calendar.date(byAdding: .day, value: index - leading, to: month) : nil
         }
+        self.days = days
+        // Rows start on the calendar's first weekday, so each row is one week and any of its days names it.
+        let rows = (0..<6).map { row in days[(row * 7)..<(row * 7 + 7)].compactMap(\.self) }
+        weeks = rows.map { $0.first.map { calendar.component(.weekOfYear, from: $0) } }
+        currentWeekRow = rows.firstIndex { $0.contains { calendar.isDate($0, equalTo: date, toGranularity: .weekOfYear) } }
     }
 }
 
 struct ClockCalendar: View {
     let timeZone: String?
+    var weekNumbers = false
     let appearance: WidgetAppearance
     let openCalendar: () -> Void
     @State private var offset = 0
@@ -36,7 +50,8 @@ struct ClockCalendar: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(formatted(now, in: zone, pattern: nil))
                         .font(.system(size: 34, weight: .medium, design: .rounded)).monospacedDigit()
-                    Text(formatted(now, in: zone, pattern: "EEEE, d MMMM yyyy"))
+                    Text(formatted(now, in: zone, pattern: "EEEE, d MMMM yyyy")
+                         + (weekNumbers ? "  ·  Week \(month.calendar.component(.weekOfYear, from: now))" : ""))
                         .font(.system(size: 12)).opacity(0.6)
                     if timeZone != nil {
                         Text(zone.identifier.replacingOccurrences(of: "_", with: " "))
@@ -58,22 +73,23 @@ struct ClockCalendar: View {
                 }
                 VStack(spacing: 5) {
                     HStack(spacing: 0) {
+                        if weekNumbers { Color.clear.frame(width: Self.weekColumnWidth, height: 1) }
                         ForEach(0..<7) { index in
                             Text(month.calendar.veryShortStandaloneWeekdaySymbols[(month.calendar.firstWeekday - 1 + index) % 7])
                                 .font(.system(size: 10, weight: .medium)).opacity(0.45).frame(maxWidth: .infinity)
                         }
                     }
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 3) {
-                        ForEach(0..<42) { index in
-                            if let date = month.days[index] {
-                                let today = month.calendar.isDate(date, inSameDayAs: now)
-                                Text(String(month.calendar.component(.day, from: date)))
-                                    .font(.system(size: 12, weight: today ? .semibold : .regular)).monospacedDigit()
-                                    .foregroundStyle(today ? appearance.accentText : appearance.foreground)
-                                    .frame(width: 28, height: 28)
-                                    .background(today ? appearance.accent : .clear, in: Circle())
-                            } else {
-                                Color.clear.frame(height: 28)
+                    VStack(spacing: 3) {
+                        ForEach(0..<6) { row in
+                            let current = weekNumbers && month.currentWeekRow == row
+                            HStack(spacing: 0) {
+                                if weekNumbers { weekNumber(month.weeks[row], current: current) }
+                                ForEach(0..<7) { column in
+                                    day(month.days[row * 7 + column], in: month, now: now)
+                                }
+                            }
+                            .background {
+                                if current { Capsule().fill(appearance.foreground.opacity(0.07)) }
                             }
                         }
                     }
@@ -90,6 +106,32 @@ struct ClockCalendar: View {
                 }
                 .buttonStyle(.borderless).font(.system(size: 12, weight: .medium))
             }
+        }
+    }
+
+    private static let weekColumnWidth: CGFloat = 26
+
+    private func weekNumber(_ week: Int?, current: Bool) -> some View {
+        Text(week.map(String.init) ?? "")
+            .font(.system(size: 10, weight: current ? .semibold : .medium)).monospacedDigit()
+            .foregroundStyle(current ? appearance.accent : appearance.foreground)
+            .opacity(current ? 1 : 0.4)
+            .frame(width: Self.weekColumnWidth, height: 28)
+            .accessibilityLabel(week.map { "Week \($0)" } ?? "")
+            .accessibilityHidden(week == nil)
+    }
+
+    @ViewBuilder private func day(_ date: Date?, in month: ClockMonth, now: Date) -> some View {
+        if let date {
+            let today = month.calendar.isDate(date, inSameDayAs: now)
+            Text(String(month.calendar.component(.day, from: date)))
+                .font(.system(size: 12, weight: today ? .semibold : .regular)).monospacedDigit()
+                .foregroundStyle(today ? appearance.accentText : appearance.foreground)
+                .frame(width: 28, height: 28)
+                .background(today ? appearance.accent : .clear, in: Circle())
+                .frame(maxWidth: .infinity)
+        } else {
+            Color.clear.frame(height: 28).frame(maxWidth: .infinity)
         }
     }
 

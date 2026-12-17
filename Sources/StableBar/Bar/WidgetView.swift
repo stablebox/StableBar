@@ -25,7 +25,7 @@ func widgetPopup(_ widget: WidgetConfiguration, store: BarStore) -> PopupConfigu
     }
     if widget.details, widget.onClick == nil, widget.open == nil, store.widgetScripts.scripts[widget.id]?.chrome.onClick == nil,
        let kind = EssentialsPopup.kind(for: widget, providerType: store.configuration?.providerType(of: widget)) {
-        return kind.popup(timeZone: widget.timeZone)
+        return kind.popup(timeZone: widget.timeZone, weekNumbers: widget.weekNumbers)
     }
     return nil
 }

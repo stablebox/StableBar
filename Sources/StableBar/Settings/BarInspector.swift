@@ -466,6 +466,12 @@ struct BarInspector: View {
                         }
                         .labelsHidden().frame(width: 220)
                     }
+                    SettingRow(title: "Week numbers", hint: "In the details popup's calendar") {
+                        Toggle("Week numbers", isOn: Binding(get: { widget.weekNumbers }, set: {
+                            editor.set(["weekNumbers": .bool($0)], for: widget.id)
+                        }))
+                        .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                    }
                 }
                 iconGroup(widget)
             case let .provider(name):

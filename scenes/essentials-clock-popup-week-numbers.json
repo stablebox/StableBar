@@ -1,0 +1,12 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      { "id": "clock", "type": "clock", "position": "right", "format": "EEE d MMM  HH:mm", "details": true, "weekNumbers": true }
+    ]
+  },
+  "appearances": ["dark"],
+  "draw": "popup",
+  "widget": "clock",
+  "height": 460
+}

@@ -547,6 +547,8 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
     let details: Bool
     let hideWhenIdle: Bool
     let timeZone: String?
+    /// Whether a clock's details popup numbers the weeks of its month calendar.
+    let weekNumbers: Bool
     let onClick: String?
     let open: String?
     let menu: [WidgetMenuItem]?
@@ -578,7 +580,7 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
     enum CodingKeys: String, CodingKey, CaseIterable {
         case id, role, position, type, icon, tooltip, onClick, open, menu, popup, popupName, style, format, text, command, interval
         case display, layout, hoverLayout, overlay, animation, workspace, events, environment, timeout, actions, enabled, provider, group, priority, overflow, rules, transition
-        case expandOnHover, displayMode, openOnHover, rightClickInMenuBar, shown, hidden, tiles, details, hideWhenIdle, timeZone, click, background, popupBackground, tooltipBackground
+        case expandOnHover, displayMode, openOnHover, rightClickInMenuBar, shown, hidden, tiles, details, hideWhenIdle, timeZone, weekNumbers, click, background, popupBackground, tooltipBackground
         case dock, apps
     }
 
@@ -607,6 +609,7 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
         if let timeZone, TimeZone(identifier: timeZone) == nil {
             throw DecodingError.dataCorruptedError(forKey: .timeZone, in: values, debugDescription: "Use a time zone identifier such as Europe/Zurich or America/New_York.")
         }
+        weekNumbers = try values.decodeIfPresent(Bool.self, forKey: .weekNumbers) ?? false
         onClick = try values.decodeIfPresent(String.self, forKey: .onClick)
         open = try values.decodeIfPresent(String.self, forKey: .open)
         if let open, OpenTarget(open) == nil {

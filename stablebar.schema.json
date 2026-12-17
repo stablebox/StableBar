@@ -1665,6 +1665,11 @@
           "description": "Clock time zone identifier. Omit to follow the Mac.",
           "$ref": "#/definitions/string"
         },
+        "weekNumbers": {
+          "default": false,
+          "description": "For a clock, number the weeks of the month calendar in its details popup and show the current week after the date. Weeks follow the Mac's calendar: ISO 8601 weeks where the region uses them.",
+          "$ref": "#/definitions/boolean"
+        },
         "role": {"anyOf": [{"enum": ["time", "primary", "secondary", "key", "value", "heading", "button", "meter", "separator", "slider"]}, {"$ref": "#/definitions/reference"}, {"type": "null"}]},
         "id": {
           "$ref": "#/definitions/string",
