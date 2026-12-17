@@ -115,7 +115,9 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
     var emoji: String { String(id.dropFirst("emoji:".count)) }
 
     /// The menu path and title, as the palette shows a menu item: File › Export….
-    var pathTitle: String { (path + [title]).joined(separator: " › ") }
+    /// The path and the title, to match together. It's never shown, so it's joined with ASCII, which `FuzzyMatcher`
+    /// reads much faster than `›`, and scores the same.
+    var pathTitle: String { (path + [title]).joined(separator: " > ") }
 }
 
 /// A command the palette lists for a query, with where its title matched.

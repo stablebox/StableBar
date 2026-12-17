@@ -57,7 +57,7 @@ Type a keyboard shortcut to find the command it runs: `⌘⇧K`, `cmd shift k`, 
 - A file: **Show in Finder** (**⌘Return**), **Quick Look** (**⌘Y**) and **Copy Path** (**⇧⌘C**).
 - A copy in the [clipboard history](#clipboard-history): **Paste as Plain Text**, **Copy**, **Pin** and **Delete**.
 - A snippet: **Copy**, which copies it filled in, without pasting it.
-- A [floating note](#floating-notes): **Copy** (**⇧⌘C**) and **Delete Note** (**⌘Delete**).
+- A [floating note](#floating-notes): **Copy** (**⇧⌘C**) and **Delete Note** (**⌃X**).
 - A saved window layout: **Delete Layout**.
 
 Every row but windows, agents' sessions, files, copies, answers, emoji and the rows under **Use “…” with** also has **Add to Favorites** (**⇧⌘F**), **Set Alias…** and **Set Hotkey…**, or **Remove from Favorites** (**⇧⌘F**), **Remove Alias “…”** and **Remove Hotkey** once they're set, and a command you've run, unless it's a favorite, has **Remove from Suggestions**, which forgets how often you ran it. These, Quick Look, and pinning or deleting a copy keep the palette open; the other actions close it first.

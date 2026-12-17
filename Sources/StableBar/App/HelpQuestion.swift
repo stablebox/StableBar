@@ -179,7 +179,7 @@ struct HelpQuestion: Identifiable {
 
     ## How do I uninstall StableBar?
 
-    Use **Settings → General → Uninstall → Uninstall…**, which lists each step before it starts. It turns off the menu bar auto-hide that StableBar turned on, removes it from Open at login, resets its permissions, deletes its caches and preferences, and moves the app to the Trash.
+    Use **Settings → General → Uninstall → Uninstall…**, which lists each step before it starts. It turns off the menu bar auto-hide that StableBar turned on, removes it from Open at login, resets its permissions, deletes its caches, its preferences and the clipboard history it saved, and moves the app to the Trash.
 
     Your `~/.config/stablebar` folder, with your configuration, scripts and packages, stays unless you check **Also move ~/.config/stablebar to the Trash**.
 

@@ -200,13 +200,16 @@ enum PaletteSources {
             command.listedBeforeTyping = .whenRecent
             command.actions = [
                 .init(id: "copy", title: "Copy", symbol: "doc.on.doc", shortcut: "⇧⌘C"),
-                .init(id: "delete", title: "Delete Note", symbol: "trash", shortcut: "⌘⌫"),
+                .init(id: "delete", title: "Delete Note", symbol: "trash", shortcut: "⌃X"),
             ]
             return PaletteEntry(command: command, perform: { action in
-                guard action == "copy" else { return notes.delete(note.id) }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(note.text, forType: .string)
-                FeedbackToast.shared.show("Copied \(note.title)", symbol: "doc.on.clipboard", tone: .neutral)
+                switch action {
+                case "copy":
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(note.text, forType: .string)
+                    FeedbackToast.shared.show("Copied \(note.title)", symbol: "doc.on.clipboard", tone: .neutral)
+                default: notes.delete(note.id)
+                }
             }) { notes.show(note.id) }
         }
     }

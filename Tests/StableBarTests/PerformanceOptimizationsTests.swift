@@ -863,6 +863,7 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
         ("abc", "xab yabc", FuzzyMatcher.Match(score: 26, indices: [5, 6, 7])),
         ("ns", "nightShift", FuzzyMatcher.Match(score: 31, indices: [0, 5])),
         ("lb", "Line\r\nBreak", FuzzyMatcher.Match(score: 30, indices: [0, 5])),
+        ("b", "Line\r\nBreak", FuzzyMatcher.Match(score: 17, indices: [5])),
         ("cafe", "Café au lait", FuzzyMatcher.Match(score: 53, indices: [0, 1, 2, 3])),
         ("ecole", "e\u{301}cole", FuzzyMatcher.Match(score: 63, indices: [0, 1, 2, 3, 4])),
         ("k", "\u{212A}elvin", FuzzyMatcher.Match(score: 31, indices: [0])),
