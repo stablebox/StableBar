@@ -147,6 +147,13 @@ struct StableBarApp {
             case let .finishApplicationMove(plan, bar):
                 Task { exit(await ApplicationMoveRelaunch.finish(planURL: plan, parent: bar)) }
                 dispatchMain()
+            case let .relaunchAfterCrash(url):
+                guard CrashRelaunch.barEndedUnexpectedly() else { exit(0) }
+                Task {
+                    await CrashRelaunch.reopen(configuration: url)
+                    exit(0)
+                }
+                dispatchMain()
             case .version:
                 print("StableBar \(MacFacts.version)")
             case .help:
@@ -428,6 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             QuitLog.quit(.controlTaken)
             return
         }
+        CrashRelaunch.start(configuration: store.configurationStore.sharedConfigurationURL)
         if Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil {
             let update = AppUpdate()
             do {
@@ -779,6 +787,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        CrashRelaunch.quitting()
         store.update?.stop()
         editingKeyboard.stop()
         editingControls.close()

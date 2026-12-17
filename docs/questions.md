@@ -129,6 +129,8 @@ Builds you make yourself, and releases not signed with a Developer ID, don't upd
 
 Open **Settings → Help → Status**. It shows which widgets have a problem and what to do, such as allowing access or restarting a connection. **Crashes**, in its sidebar, lists the times StableBar quit unexpectedly in the last 30 days, and after a new crash the menu-bar icon's menu shows **StableBar Quit Unexpectedly…**.
 
+After a crash, or a force quit in Activity Monitor, StableBar opens again by itself, unless it had been open for less than a minute, so a crash at launch doesn't repeat. A small helper process, also named StableBar, waits for this. Quitting StableBar, or ending it with `kill`, leaves it closed.
+
 To report it, open **Settings → Help → Send feedback**, or choose **Send Feedback…** in the menu-bar icon's menu. Choose **Something's wrong** and answer its questions; StableBar adds a bug report with your versions, displays, configuration errors and recent crashes, without your configuration's values; widget errors show what your scripts printed, so read it first. Then send it:
 
 - **Open on GitHub…** fills in the issue form in your browser; nothing is sent until you submit it.

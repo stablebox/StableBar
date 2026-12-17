@@ -29,6 +29,8 @@ enum LaunchCommand {
     case finishHomebrewUninstall(brew: pid_t?, app: URL, showsMenuBar: Bool)
     /// A detached helper: wait for this bar to exit, then open the moved app with its original arguments.
     case finishApplicationMove(URL, pid_t)
+    /// Started by each bar, not by hand: opens the bar again once it ends without quitting, see `CrashRelaunch`.
+    case relaunchAfterCrash(URL)
     case version
     case help
 
@@ -249,6 +251,8 @@ enum LaunchCommand {
         case "--finish-application-move" where arguments.count == 3 && !targeted:
             guard let bar = pid_t(arguments[2]), bar > 0 else { throw CommandFailure(message: Self.usage) }
             self = .finishApplicationMove(URL(filePath: arguments[1]), bar)
+        case "--relaunch-after-crash" where arguments.count == 1:
+            self = .relaunchAfterCrash(url)
         case "--version" where arguments.count == 1:
             self = .version
         case "--help" where arguments.count == 1:

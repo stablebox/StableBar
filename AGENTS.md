@@ -15,7 +15,7 @@ The developer's own StableBar is usually running while you work.
    dist/StableBar.app/Contents/MacOS/StableBar --config "$scratch/config.json" --query
    ```
 
-2. **Their running bar.** Never `killall StableBar`, `pkill`, or kill a PID found by name: the developer's bar has the same name. Stop only a process you started, by the PID you captured.
+2. **Their running bar.** Never `killall StableBar`, `pkill`, or kill a PID found by name: the developer's bar has the same name. Stop only a process you started, by the PID you captured, with `kill`: a bar that ran for a minute takes `kill -9` for a crash and opens again.
 3. **Release files.** semantic-release writes `CHANGELOG.md`, the version and build number in `Resources/Info.plist`, and the download links and version in `site/index.html`. Don't edit those or bump versions by hand; the rest of `Info.plist` and `site/index.html` is ordinary code.
 
 ## Build and verify
