@@ -1,10 +1,10 @@
 import Foundation
 
 /// What the palette works out from the query itself, shown above the commands: a sum, a conversion, a number in other
-/// bases or a color in other notations.
+/// bases, a color in other notations, a time elsewhere, a date or an amount in another currency.
 struct PaletteAnswer: Equatable, Sendable {
     enum Kind: String, Equatable, Sendable {
-        case math, unit, base, color
+        case math, unit, base, color, time, date, currency
 
         var symbol: String {
             switch self {
@@ -12,6 +12,9 @@ struct PaletteAnswer: Equatable, Sendable {
             case .unit: "arrow.left.arrow.right"
             case .base: "number"
             case .color: "paintpalette"
+            case .time: "clock"
+            case .date: "calendar"
+            case .currency: "banknote"
             }
         }
     }
@@ -58,7 +61,7 @@ struct PaletteAnswer: Equatable, Sendable {
         case .color:
             if lower.hasPrefix("#") { return "HEX" }
             return lower.prefix { $0 != "(" }.uppercased()
-        case .math, .unit:
+        case .math, .unit, .time, .date, .currency:
             return choice
         }
     }
@@ -76,14 +79,18 @@ enum PaletteAnswers {
     static let maximumLength = 200
 
     /// The answer `query` asks for, or nil for a search, an unfinished expression or one that has no finite answer.
-    /// `ans` is the number of the answer last copied or pasted.
-    static func evaluate(_ query: String, ans: Double? = nil) -> PaletteAnswer? {
+    /// `ans` is the number of the answer last copied or pasted, and `rates` the exchange rates loaded, if any.
+    static func evaluate(_ query: String, ans: Double? = nil, rates: PaletteRates? = nil, now: Date = .now,
+                         here: TimeZone = .autoupdatingCurrent) -> PaletteAnswer? {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= maximumLength else { return nil }
         let conversion = PaletteConversion.split(trimmed)
         return PaletteColors.answer(trimmed, conversion: conversion)
             ?? PaletteBases.answer(trimmed, conversion: conversion)
             ?? PaletteUnits.answer(trimmed, conversion: conversion)
+            ?? rates.flatMap { PaletteCurrency.answer(trimmed, conversion: conversion, rates: $0) }
+            ?? PaletteTimeZones.answer(trimmed, conversion: conversion, now: now, here: here)
+            ?? PaletteDates.answer(trimmed, now: now, here: here)
             ?? PaletteMath.answer(trimmed, ans: ans)
     }
 }

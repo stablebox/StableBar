@@ -37,6 +37,13 @@ func aPercentageOfANumber(query: String) {
 }
 
 @Test(arguments: [
+    ("20% off 80", "64"), ("15 as % of 60", "25%"), ("15 is what % of 60", "25%"), ("64.50 + 18% tip", "76.11"),
+] as [(String, String)])
+func percentagesOffTipsAndShares(query: String, expected: String) {
+    #expect(value(query) == expected, "\(query)")
+}
+
+@Test(arguments: [
     "42", "-5", "3.14", "(42)", "50%", "150%", "pi", "e", "ans", "", "  ", "1 +", "* 2", "(1 + 2", "1 + 2)", "sqrt(", "sqrt", "2 3",
     "1 / 0", "5 % 0", "sqrt(-1)", "ln(0)", "10 ^ 400", "192.168.1.1", "1.2.3", "export", "log out", "save as",
     "2024", "x", "cmd shift k", "e mail", "#1040", "1e300 * 1e10", "0x1_", "0xｆｆ + 1",
@@ -338,4 +345,118 @@ private func openPalette(_ scope: CommandPaletteStateMachine.Scope = .everything
     var palette = openPalette()
     _ = palette.handle(.queryChanged("cmd shift e"))
     #expect(palette.selected?.id == "export")
+}
+
+// MARK: Time zones
+
+/// Thursday 17 December 2026, 11:00 in Zurich.
+private let thursday = Date(timeIntervalSince1970: 1_797_501_600)
+private let zurich = TimeZone(identifier: "Europe/Zurich")!
+
+private func time(_ query: String) -> PaletteAnswer? {
+    PaletteTimeZones.answer(query, conversion: PaletteConversion.split(query), now: thursday, here: zurich,
+                            locale: Locale(identifier: "en_GB"))
+}
+
+@Test(arguments: [
+    ("3pm tokyo in zurich", "7:00", "15:00 Tokyo = 7:00 Zurich"),
+    ("15:30 new york to london", "20:30", "15:30 New York = 20:30 London"),
+    ("9am pst in cet", "18:00", "9:00 PST = 18:00 CET"),
+    ("11pm zurich in tokyo", "Fri 07:00", "23:00 Zurich = Fri 07:00 Tokyo"),
+    ("5pm in tokyo", "Fri 01:00", "17:00 Zurich = Fri 01:00 Tokyo"),
+    ("12:00 Zürich in NYC", "6:00", "12:00 Zurich = 6:00 New York"),
+    ("12am sao paulo in utc", "3:00", "0:00 Sao Paulo = 3:00 UTC"),
+    ("time in tokyo", "19:00", "11:00 Zurich = 19:00 Tokyo"),
+    ("Tokyo time", "19:00", "11:00 Zurich = 19:00 Tokyo"),
+    ("now in sf", "2:00", "11:00 Zurich = 2:00 San Francisco"),
+] as [(String, String, String)])
+func timesConvertBetweenPlaces(query: String, expected: String, detail: String) {
+    #expect(time(query)?.value == expected, "\(query)")
+    #expect(time(query)?.detail == detail, "\(query)")
+    #expect(PaletteAnswers.evaluate(query, now: thursday, here: zurich)?.kind == .time, "\(query)")
+}
+
+@Test(arguments: ["3pm", "3pm tokyo", "25:00 tokyo in zurich", "13pm in tokyo", "10 in cet", "3:75 in tokyo",
+                  "3pm atlantis in zurich", "time in atlantis", "3pm in hex", "atlantis time"])
+func notATimeConversion(query: String) {
+    #expect(time(query) == nil, "\(query)")
+}
+
+// MARK: Dates
+
+private func date(_ query: String) -> PaletteAnswer? {
+    PaletteDates.answer(query, now: thursday, here: zurich, locale: Locale(identifier: "en_GB"))
+}
+
+@Test(arguments: [
+    ("in 10 days", "Sun, 27 Dec 2026"), ("In 1 day", "Fri, 18 Dec 2026"), ("3 weeks ago", "Thu, 26 Nov 2026"),
+    ("in 2 months", "Wed, 17 Feb 2027"), ("today + 3 weeks", "Thu, 7 Jan 2027"), ("today - 1 year", "Wed, 17 Dec 2025"),
+    ("dec 25 + 2 weeks", "Fri, 8 Jan 2027"), ("2027-03-01+1 day", "Tue, 2 Mar 2027"), ("jan 5 + 1 day", "Wed, 6 Jan 2027"),
+    ("days until dec 25", "8 days"), ("days until dec 17", "0 days"), ("days until dec 1", "349 days"),
+    ("weeks until 2027-03-01", "10.6 weeks"), ("weeks until dec 24", "1 week"),
+] as [(String, String)])
+func datesWorkOut(query: String, expected: String) {
+    #expect(date(query)?.value == expected, "\(query)")
+    #expect(PaletteAnswers.evaluate(query, now: thursday, here: zurich)?.kind == .date, "\(query)")
+}
+
+@Test func aDateSaysWhatItAdded() {
+    #expect(date("dec 25 + 2 weeks")?.detail == "Fri, 25 Dec 2026 + 2 weeks =")
+    #expect(date("3 weeks ago")?.detail == "Thu, 17 Dec 2026 − 3 weeks =")
+    #expect(date("days until dec 25")?.detail == "Until Fri, 25 Dec 2026")
+    #expect(date("days until dec 25")?.number == 8)
+}
+
+@Test(arguments: ["dec 25", "today", "in 10 parsecs", "days until 2027-02-30", "feb 30 + 1 day", "in days", "months until dec 25",
+                  "xyz 5 + 1 day"])
+func notADate(query: String) {
+    #expect(date(query) == nil, "\(query)")
+}
+
+// MARK: Currencies
+
+private let rates = PaletteRates(base: "USD", rates: ["USD": 1, "EUR": 0.9, "CHF": 0.8, "GBP": 0.75, "JPY": 150, "BTC": 0.00002,
+                                                      "ETH": 0.0005], fetched: thursday)
+
+@Test(arguments: [
+    ("100 usd in chf", "80.00 CHF"), ("100 USD to CHF", "80.00 CHF"), ("$100 to €", "90.00 EUR"),
+    ("100 dollars in euros", "90.00 EUR"), ("€50 in usd", "55.56 USD"), ("1 btc in usd", "50000.00 USD"),
+    ("0.5 eth to chf", "800.00 CHF"), ("100 usd in btc", "0.002 BTC"), ("1 ether in bitcoin", "0.04 BTC"),
+    ("Fr. 40 in pounds", "37.50 GBP"), ("1000 yen in francs", "5.33 CHF"), ("2 Bitcoins in $", "100000.00 USD"),
+] as [(String, String)])
+func currenciesConvert(query: String, expected: String) {
+    #expect(PaletteCurrency.isConversion(query), "\(query)")
+    let answer = PaletteAnswers.evaluate(query, rates: rates)
+    #expect(answer?.value == expected, "\(query)")
+    #expect(answer?.kind == .currency, "\(query)")
+}
+
+@Test func aCurrencyConversionSaysWhatItConverted() throws {
+    let answer = try #require(PaletteAnswers.evaluate("$100 to €", rates: rates))
+    #expect(answer.detail == "100 USD = 90.00 EUR")
+    #expect(answer.number == 90)
+}
+
+@Test(arguments: ["100 m in ft", "5 km in mi", "100 usd", "usd in chf", "100 usd in parsecs", "$100 usd in chf", "100 in chf",
+                  "3pm in cet"])
+func notACurrencyConversion(query: String) {
+    #expect(!PaletteCurrency.isConversion(query), "\(query)")
+}
+
+@Test func currenciesNeedRatesThatKnowBoth() {
+    #expect(PaletteAnswers.evaluate("100 usd in chf") == nil)
+    #expect(PaletteAnswers.evaluate("100 usd in sol", rates: rates) == nil)
+    #expect(PaletteAnswers.evaluate("100 m in ft", rates: rates)?.kind == .unit)
+}
+
+@Test func ratesDecodeFromCoinbase() throws {
+    let json = Data("""
+        {"data":{"currency":"USD","rates":{"EUR":"0.934633","CHF":"0.869263","BTC":"0.0000218782954182","USD":"1.0","00":"353.35"}}}
+        """.utf8)
+    let decoded = try PaletteRates(json: json, fetched: thursday)
+    #expect(decoded.base == "USD")
+    #expect(decoded.rates["EUR"] == 0.934633)
+    #expect(decoded.rates["BTC"] == 0.0000218782954182)
+    #expect(decoded.rates.count == 5)
+    #expect(decoded.fetched == thursday)
 }

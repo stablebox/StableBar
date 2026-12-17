@@ -13,6 +13,9 @@ enum PaletteMath {
     }
 
     static func answer(_ query: String, ans: Double?) -> PaletteAnswer? {
+        if let match = query.firstMatch(of: #/^(?<part>.+?)\s+(?:as|is\s+what)\s*%\s*of\s+(?<whole>.+)$/#.ignoresCase()) {
+            return percentage(of: String(match.part), in: String(match.whole), query: query, ans: ans)
+        }
         // A lone word of ASCII letters parses as one identifier and can never operate on a value.
         if query.utf8.allSatisfy({ ($0 >= 0x41 && $0 <= 0x5A) || ($0 >= 0x61 && $0 <= 0x7A) }) { return nil }
         guard let tokens = tokenize(query) else { return nil }
@@ -21,6 +24,15 @@ enum PaletteMath {
         // A lone number, constant or ans is a search, such as for a port or an issue number; a base literal isn't.
         guard parser.operated || tokens.contains(where: { if case .number(_, true) = $0 { true } else { false } }) else { return nil }
         return PaletteAnswer(kind: .math, value: PaletteNumberFormat.string(value), detail: display(query), number: value)
+    }
+
+    /// What percentage `part` is of `whole`, as in 15 as % of 60.
+    private static func percentage(of part: String, in whole: String, query: String, ans: Double?) -> PaletteAnswer? {
+        guard let partTokens = tokenize(part), let wholeTokens = tokenize(whole) else { return nil }
+        var partParser = Parser(tokens: partTokens, ans: ans), wholeParser = Parser(tokens: wholeTokens, ans: ans)
+        guard let part = partParser.parse(), let whole = wholeParser.parse(), whole != 0 else { return nil }
+        let percent = part / whole * 100
+        return PaletteAnswer(kind: .math, value: PaletteNumberFormat.string(percent) + "%", detail: display(query), number: percent)
     }
 
     /// The expression as typed, with × and ÷ for * and /, shown under its result.
@@ -201,6 +213,11 @@ enum PaletteMath {
                     guard let right = signed() else { return nil }
                     operated = true
                     left = Value(number: left.number * right.number)
+                } else if case .identifier("off")? = current, left.percent {
+                    index += 1
+                    guard let right = signed() else { return nil }
+                    operated = true
+                    left = Value(number: right.number * (1 - left.number))
                 } else if startsOperand(current), !isNumber(current) || !endsWithNumber() {
                     // Implicit multiplication, as in 2(3 + 4) or 2pi; two numbers in a row are no expression.
                     guard let right = power() else { return nil }
@@ -223,7 +240,7 @@ enum PaletteMath {
         private func startsOperand(_ token: Token?) -> Bool {
             switch token {
             case .number?, .open?: true
-            case let .identifier(name)?: name != "of"
+            case let .identifier(name)?: !["of", "off", "tip"].contains(name)
             default: false
             }
         }
@@ -253,6 +270,7 @@ enum PaletteMath {
             if case .op("%")? = current, index + 1 == tokens.count || !startsOperand(tokens[index + 1]) || tokens[index + 1] == .identifier("of") {
                 index += 1
                 value = Value(number: value.number / 100, percent: true)
+                if case .identifier("tip")? = current { index += 1 }
             }
             return value
         }

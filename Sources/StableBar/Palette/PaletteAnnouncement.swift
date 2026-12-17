@@ -11,6 +11,9 @@ enum PaletteAnnouncement {
         case .unit: "Convert"
         case .base: "Bases"
         case .color: "Color"
+        case .time: "Time"
+        case .date: "Date"
+        case .currency: "Currency"
         }
     }
 
