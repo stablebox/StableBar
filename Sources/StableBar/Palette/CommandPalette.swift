@@ -372,7 +372,8 @@ final class CommandPalette {
         Task {
             var entry = entries.first { $0.command.id == id }
             // Shortcuts and Settings panes are read when the palette first opens, which may not have happened yet.
-            if entry == nil, wanted.contains(.system), await PaletteSystemCommands.shared.refresh() {
+            if entry == nil, id.hasPrefix("settings:") || id.hasPrefix("shortcut:"), wanted.contains(.system),
+               await PaletteSystemCommands.shared.refresh() {
                 entry = PaletteSystemCommands.shared.entries.first { $0.command.id == id }
             }
             if entry == nil, id.hasPrefix("menu:"), wanted.contains(.menus), let front {

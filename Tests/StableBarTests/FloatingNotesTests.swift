@@ -39,15 +39,35 @@ private func temporaryFolder() -> FloatingNotesFolder {
     #expect(machine.handle(.edit("Two!")) == [.startSaveTimer(1)])
     #expect(machine.handle(.edit("Two!!")) == [.startSaveTimer(2)])
     #expect(machine.handle(.paused(1)).isEmpty)
-    #expect(machine.handle(.paused(2)) == [.save([Notes.Note(id: "2", text: "Two!!"), Notes.Note(id: "1", text: "One")])])
+    // Only the note typed in is written.
+    let typed = Notes.Changes(written: [Notes.Note(id: "2", text: "Two!!")])
+    #expect(machine.handle(.paused(2)) == [.save(typed)])
+    _ = machine.handle(.saved(typed))
     #expect(machine.handle(.flush).isEmpty)
     #expect(machine.handle(.hide) == [.hide])
     machine = showing([Notes.Note(id: "1", text: "One")])
     _ = machine.handle(.edit("One more"))
-    #expect(machine.handle(.flush) == [.save([Notes.Note(id: "1", text: "One more")])])
+    #expect(machine.handle(.flush) == [.save(Notes.Changes(written: [Notes.Note(id: "1", text: "One more")]))])
     _ = machine.handle(.edit("One"))
-    #expect(machine.handle(.hide) == [.hide, .save([Notes.Note(id: "1", text: "One")])])
+    #expect(machine.handle(.hide) == [.hide, .save(Notes.Changes(written: [Notes.Note(id: "1", text: "One")]))])
     #expect(machine.handle(.paused(4)).isEmpty)
+}
+
+@Test func aNoteNotSavedIsSavedAgainUntilItsTextIsWritten() {
+    var machine = showing([Notes.Note(id: "1", text: "One")])
+    _ = machine.handle(.edit("One!"))
+    let first = Notes.Changes(written: [Notes.Note(id: "1", text: "One!")])
+    #expect(machine.handle(.paused(1)) == [.save(first)])
+    // That save failed, so hiding saves again.
+    #expect(machine.handle(.hide) == [.hide, .save(first)])
+    _ = machine.handle(.show(nil, at: date))
+    _ = machine.handle(.edit("One!!"))
+    // Written, but typed in since.
+    _ = machine.handle(.saved(first))
+    let second = Notes.Changes(written: [Notes.Note(id: "1", text: "One!!")])
+    #expect(machine.handle(.flush) == [.save(second)])
+    _ = machine.handle(.saved(second))
+    #expect(machine.handle(.flush).isEmpty && machine.unsaved.isEmpty)
 }
 
 @Test func hidingForgetsEmptyNotesAndKeepsTheOneShown() {
@@ -78,11 +98,11 @@ private func temporaryFolder() -> FloatingNotesFolder {
     var machine = showing([Notes.Note(id: "3", text: "Three"), Notes.Note(id: "2", text: "Two"), Notes.Note(id: "1", text: "One")])
     _ = machine.handle(.step(2))
     _ = machine.handle(.edit("One!"))
-    #expect(machine.handle(.delete("3", at: date)) == [.save([Notes.Note(id: "2", text: "Two"), Notes.Note(id: "1", text: "One!")])])
+    #expect(machine.handle(.delete("3", at: date)) == [.save(Notes.Changes(written: [Notes.Note(id: "1", text: "One!")], removed: ["3"]))])
     #expect(machine.note?.id == "1" && machine.mode == .shown)
     _ = machine.handle(.delete("1", at: date))
     #expect(machine.note?.id == "2")
-    #expect(machine.handle(.delete("2", at: date)) == [.save([Notes.Note(id: "1000000")])])
+    #expect(machine.handle(.delete("2", at: date)) == [.save(Notes.Changes(removed: ["1", "2", "3"]))])
     #expect(machine.notes == [Notes.Note(id: "1000000")] && machine.saved.isEmpty)
     #expect(machine.handle(.delete("gone", at: date)).isEmpty)
 }
@@ -98,24 +118,23 @@ private func temporaryFolder() -> FloatingNotesFolder {
     let folder = temporaryFolder()
     defer { try? FileManager.default.removeItem(at: folder.url.deletingLastPathComponent()) }
     #expect(try folder.load().isEmpty)
-    var notes = [Notes.Note(id: "3", text: "# Three\n**bold** stays text"), Notes.Note(id: "2", text: "  \n"), Notes.Note(id: "1", text: "One")]
-    try folder.save(notes)
-    #expect(try folder.load() == [notes[0], notes[2]])
+    let three = Notes.Note(id: "3", text: "# Three\n**bold** stays text"), one = Notes.Note(id: "1", text: "One")
+    try folder.save(Notes.Changes(written: [three, one]))
+    #expect(try folder.load() == [three, one])
     let attributes = { (path: String) in try FileManager.default.attributesOfItem(atPath: folder.url.appending(path: path).path)[.posixPermissions] as? Int }
     #expect(try attributes("") == 0o700 && attributes("3.md") == 0o600)
-    // Other files in the folder stay.
+    // Files the changes don't name stay, such as a note another StableBar saved; a note never saved has no file to remove.
     try Data().write(to: folder.url.appending(path: ".DS_Store"))
-    notes.remove(at: 0)
-    notes[1].text = "One, changed"
-    try folder.save(notes)
-    #expect(try folder.load() == [notes[1]])
-    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.path).sorted() == [".DS_Store", "1.md"])
+    try Data("Four".utf8).write(to: folder.url.appending(path: "4.md"))
+    try folder.save(Notes.Changes(written: [Notes.Note(id: "1", text: "One, changed")], removed: ["3", "2"]))
+    #expect(try folder.load() == [Notes.Note(id: "4", text: "Four"), Notes.Note(id: "1", text: "One, changed")])
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.url.path).sorted() == [".DS_Store", "1.md", "4.md"])
 }
 
 @MainActor @Test func quittingWaitsForTheNotesToBeSaved() async throws {
     let folder = temporaryFolder()
     defer { try? FileManager.default.removeItem(at: folder.url.deletingLastPathComponent()) }
-    try folder.save([Notes.Note(id: "2", text: "Two"), Notes.Note(id: "1", text: "One")])
+    try folder.save(Notes.Changes(written: [Notes.Note(id: "2", text: "Two"), Notes.Note(id: "1", text: "One")]))
     let notes = FloatingNotes(folder: folder)
     notes.load()
     try await awaitCondition { notes.machine.mode == .hidden }

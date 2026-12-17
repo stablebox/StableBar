@@ -20,7 +20,7 @@ final class FloatingNotes {
     @ObservationIgnored private var panel: PopupPanel?
     @ObservationIgnored private var keys: Any?
     @ObservationIgnored private var saveTimer: Task<Void, Never>?
-    @ObservationIgnored private var saving = LatestWrite<[FloatingNotesStateMachine.Note]>()
+    @ObservationIgnored private var saving = LatestWrite<FloatingNotesStateMachine.Changes>()
     /// Called once the saves under way have finished, so StableBar can quit.
     @ObservationIgnored private var saved: (@MainActor () -> Void)?
 
@@ -86,10 +86,10 @@ final class FloatingNotes {
                     guard !Task.isCancelled else { return }
                     self?.send(.paused(timer))
                 }
-            case let .save(notes):
+            case let .save(changes):
                 saveTimer?.cancel()
                 saveTimer = nil
-                save(saving.handle(.set(notes)))
+                save(saving.handle(.set(changes)))
             case .edge:
                 NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
                 withAnimation(.snappy(duration: 0.12)) { edgePush = 1 } completion: {
@@ -99,13 +99,15 @@ final class FloatingNotes {
         }
     }
 
-    /// Writes the notes off the main thread; while one save runs, only the latest waits.
-    private func save(_ effects: [LatestWrite<[FloatingNotesStateMachine.Note]>.Effect]) {
-        for case let .write(notes) in effects {
+    /// Writes the notes off the main thread; while one save runs, only the latest waits, which holds every change not
+    /// saved yet.
+    private func save(_ effects: [LatestWrite<FloatingNotesStateMachine.Changes>.Effect]) {
+        for case let .write(changes) in effects {
             let folder = folder
             Task {
                 do {
-                    try await BlockingWork.run { try folder.save(notes) }
+                    try await BlockingWork.run { try folder.save(changes) }
+                    send(.saved(changes))
                 } catch {
                     FeedbackToast.shared.show("Couldn’t save your notes", detail: errorMessage(error), symbol: "note.text", tone: .warning)
                 }
@@ -182,7 +184,8 @@ final class FloatingNotes {
         case ([.command], "n"): newNote()
         case ([.command], "["): send(.step(-1))
         case ([.command], "]"): send(.step(1))
-        case ([.command, .shift], _) where event.keyCode == 51: delete(machine.note!.id)
+        // Held down, the keys would delete one note after another.
+        case ([.command, .shift], _) where event.keyCode == 51: if !event.isARepeat { delete(machine.note!.id) }
         default: return false
         }
         return true
@@ -204,20 +207,19 @@ struct FloatingNotesFolder: Sendable {
         }
     }
 
-    /// Writes the notes whose text changed, and removes the files of the notes that are gone or empty.
-    func save(_ notes: [FloatingNotesStateMachine.Note]) throws {
+    /// Writes the notes changed and removes the files of the notes deleted or emptied. Other files stay as they are, such
+    /// as notes another StableBar saved or ones that couldn't be read.
+    func save(_ changes: FloatingNotesStateMachine.Changes) throws {
         let manager = FileManager.default
         try manager.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let kept = notes.filter { !$0.isEmpty }
-        for note in kept {
+        for note in changes.written {
             let file = url.appending(path: "\(note.id).md")
-            guard (try? String(contentsOf: file, encoding: .utf8)) != note.text else { continue }
             try Data(note.text.utf8).write(to: file, options: .atomic)
             try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         }
-        let names = Set(kept.map { "\($0.id).md" })
-        for name in try manager.contentsOfDirectory(atPath: url.path) where name.hasSuffix(".md") && !names.contains(name) {
-            try manager.removeItem(at: url.appending(path: name))
+        // A note deleted or emptied before it was ever saved has no file.
+        for id in changes.removed where manager.fileExists(atPath: url.appending(path: "\(id).md").path) {
+            try manager.removeItem(at: url.appending(path: "\(id).md"))
         }
     }
 }

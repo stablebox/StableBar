@@ -807,7 +807,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     /// Ranks the command higher next time. A row offered for the search doesn't count, so a command run only that way
     /// isn't listed before typing.
     private mutating func remember(_ command: PaletteCommand) -> [Effect] {
-        guard command.kind != .clipboard, command.kind != .answer, command.kind != .emoji,
+        // A window or an agent's session keeps its id only while it's open, so it isn't suggested later either.
+        guard ![.clipboard, .answer, .emoji, .window].contains(command.kind), command.kind != .agent || command.argument != nil,
               !command.id.hasPrefix(Self.fallbackPrefix) else { return [] }
         recents = Array(([command.id] + recents.filter { $0 != command.id }).prefix(Self.recentLimit))
         return [.used(command.id)]

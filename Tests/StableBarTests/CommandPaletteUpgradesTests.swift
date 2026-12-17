@@ -312,7 +312,7 @@ private func opened(_ commands: [PaletteCommand] = sampleCommands, recents: [Str
     // With no favorite and nothing run yet, everything is listed.
     #expect(opened(commands).sections.map(\.section) == [.commands, .apps])
 
-    var palette = opened(commands, recents: ["stablebar:quit", "app:safari", "popup:clock", "menu:export", "window:1"])
+    var palette = opened(commands, recents: ["stablebar:quit", "app:safari", "popup:clock", "menu:export", "toggle:darkMode"])
     _ = palette.handle(.configure(limit: 50, enabled: true, favorites: ["popup:clock"], suggestions: 2))
     #expect(palette.sections.map(\.section) == [.favorites, .suggestions])
     #expect(palette.results.map(\.command.id) == ["popup:clock", "app:safari", "menu:export"])
@@ -320,10 +320,13 @@ private func opened(_ commands: [PaletteCommand] = sampleCommands, recents: [Str
     _ = palette.handle(.toggleActions)
     #expect(palette.actions.last?.id == "palette:forget")
     #expect(palette.handle(.chooseAction("palette:forget")) == [.forget("app:safari")])
-    #expect(palette.results.map(\.command.id) == ["popup:clock", "menu:export", "window:1"])
+    #expect(palette.results.map(\.command.id) == ["popup:clock", "menu:export", "toggle:darkMode"])
     // A favorite isn't among the suggestions, so ⌘K doesn't offer to take it out of them.
     _ = palette.handle(.select(0))
     #expect(!palette.actions.contains { $0.id == "palette:forget" })
+    // Nor is a window, whose id lasts only while it's open, so switching to one isn't counted.
+    _ = palette.handle(.queryChanged("inbox"))
+    #expect(palette.handle(.submit) == [.hide])
 }
 
 @Test func escapeGoesBackFromTheClipboardHistoryOpenedFromTheSearch() {

@@ -23,8 +23,9 @@ struct FloatingNotesStateMachine: StateMachine, Equatable {
         /// Its first line with text, without a Markdown heading's `#`.
         var title: String {
             let line = text.split(whereSeparator: \.isNewline).first { !$0.allSatisfy(\.isWhitespace) } ?? ""
-            let title = line.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces)
-            return title.isEmpty ? "New Note" : title
+            // The palette matches it on every key, and a text pasted in can be one long line.
+            let title = line.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces).prefix(100)
+            return title.isEmpty ? "New Note" : String(title)
         }
 
         /// The start of its text after the title, on one line.
@@ -32,6 +33,12 @@ struct FloatingNotesStateMachine: StateMachine, Equatable {
             let lines = text.split(whereSeparator: \.isNewline).drop { $0.allSatisfy(\.isWhitespace) }.dropFirst()
             return String(lines.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ").prefix(80))
         }
+    }
+
+    /// What a save does: write these notes' files and remove the files of these ids, leaving every other file as it is.
+    struct Changes: Equatable, Sendable {
+        var written: [Note] = []
+        var removed: [String] = []
     }
 
     enum Mode: Equatable {
@@ -60,8 +67,10 @@ struct FloatingNotesStateMachine: StateMachine, Equatable {
         case edit(String)
         case paused(Int)
         case delete(String, at: Date)
-        /// Saves changes that wait for typing to pause, as StableBar quits.
+        /// Saves changes that wait for typing to pause, or that failed to save, as StableBar quits.
         case flush
+        /// The changes a save asked for are written.
+        case saved(Changes)
     }
 
     enum Effect: Equatable {
@@ -69,8 +78,8 @@ struct FloatingNotesStateMachine: StateMachine, Equatable {
         case show
         case hide
         case startSaveTimer(Int)
-        /// Writes every note, and removes the files of notes that are gone or empty.
-        case save([Note])
+        /// Writes the notes changed since their files were, and removes the files of the notes deleted or emptied.
+        case save(Changes)
         /// The list ends there.
         case edge
     }
@@ -79,6 +88,8 @@ struct FloatingNotesStateMachine: StateMachine, Equatable {
     /// Newest first.
     private(set) var notes: [Note] = []
     private(set) var selected = 0
+    /// The ids of the notes changed, emptied or deleted since their files were last written.
+    private(set) var unsaved: Set<String> = []
     private var timers = 0
 
     var isShown: Bool {
@@ -115,7 +126,7 @@ struct FloatingNotesStateMachine: StateMachine, Equatable {
             return [.show]
         case .hide:
             guard isShown else { return [] }
-            let effects: [Effect] = mode == .shown ? [.hide] : [.hide, .save(notes)]
+            let effects: [Effect] = unsaved.isEmpty ? [.hide] : [.hide, .save(changes)]
             let id = note?.id
             notes.removeAll(where: \.isEmpty)
             selected = notes.firstIndex { $0.id == id } ?? 0
@@ -139,24 +150,36 @@ struct FloatingNotesStateMachine: StateMachine, Equatable {
         case let .edit(text):
             guard isShown, notes[selected].text != text else { return [] }
             notes[selected].text = text
+            unsaved.insert(notes[selected].id)
             timers += 1
             mode = .typing(timers)
             return [.startSaveTimer(timers)]
         case let .paused(timer):
             guard mode == .typing(timer) else { return [] }
             mode = .shown
-            return [.save(notes)]
+            return [.save(changes)]
         case let .delete(id, date):
             guard let index = notes.firstIndex(where: { $0.id == id }) else { return [] }
             notes.remove(at: index)
+            unsaved.insert(id)
             if notes.isEmpty { notes = [Note(at: date)] }
             if index < selected || selected == notes.count { selected -= 1 }
             if mode != .hidden { mode = .shown }
-            return [.save(notes)]
+            return [.save(changes)]
         case .flush:
-            guard case .typing = mode else { return [] }
-            mode = .shown
-            return [.save(notes)]
+            guard !unsaved.isEmpty else { return [] }
+            if case .typing = mode { mode = .shown }
+            return [.save(changes)]
+        case let .saved(changes):
+            // A note typed in again while it was saved still waits.
+            for note in changes.written where notes.first(where: { $0.id == note.id })?.text == note.text { unsaved.remove(note.id) }
+            for id in changes.removed where !notes.contains(where: { $0.id == id && !$0.isEmpty }) { unsaved.remove(id) }
+            return []
         }
+    }
+
+    private var changes: Changes {
+        let written = notes.filter { unsaved.contains($0.id) && !$0.isEmpty }
+        return Changes(written: written, removed: unsaved.subtracting(written.map(\.id)).sorted())
     }
 }
