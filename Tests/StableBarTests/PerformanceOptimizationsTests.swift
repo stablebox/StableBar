@@ -743,11 +743,6 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
         withObservationTracking { _ = view.body } onChange: { invalidated() }
         palette.motion.hoverLight(normalizedX: 0.85)
         clock.advance(1.0 / 60)
-        palette.motion.selection.move(to: 6, rowCount: 50, userDriven: true)
-        clock.advance(1.0 / 60)
-        palette.motion.keyPulse(.nav)
-        palette.motion.keyPulse(.submit)
-        palette.motion.keyPulse(.escape)
         palette.motion.lift.to(1)
         palette.motion.refuse()
         clock.advance(1.0 / 60)
@@ -775,23 +770,12 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     let frame = CGRect(x: 400, y: 400, width: PaletteCardLayout.width, height: PaletteCardLayout.maxHeight)
 
     motion.show(cardFrame: frame, visible: screen)
-    clock.advance(1.0)
-    motion.selection.move(to: 0, rowCount: 10, userDriven: false)
-    motion.selection.move(to: 6, rowCount: 10, userDriven: true)
+    motion.setPressed(true, rowID: "menu:export")
     motion.hoverLight(normalizedX: 0.9)
-    motion.keyPulse(.escape)
     motion.refuse()
     motion.springHome(to: CGPoint(x: 436, y: 400), visible: screen)
 
-    var hidden = false
-    motion.onHidden = { hidden = true }
-    motion.hide(forCommand: false, snapshot: nil)
-    var steps = 0
-    while !hidden && steps < 200 {
-        clock.advance(1.0 / 60)
-        steps += 1
-    }
-    #expect(hidden)
+    motion.settleAtRest()
     #expect(!clock.isRunning, "palette left springs or timers active on SpringClock after hiding")
 }
 
@@ -1007,7 +991,7 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     editor.insertText("safari", replacementRange: NSRange(location: NSNotFound, length: 0))
     try await awaitCondition { palette.machine.query == "safari" }
 
-    // Reopen mid-departure while the card is still mounted.
+    // Reopen right after closing.
     palette.close()
     clock.advance(0.02)
     palette.open()

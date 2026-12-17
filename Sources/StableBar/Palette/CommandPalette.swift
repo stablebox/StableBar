@@ -44,7 +44,6 @@ final class CommandPalette {
     @ObservationIgnored private var flips: [String: @MainActor (Bool) -> Task<String?, Never>?] = [:]
     @ObservationIgnored private var sources: [String: @MainActor () -> [PaletteEntry]] = [:]
     @ObservationIgnored private var panel: CommandPalettePanel?
-    @ObservationIgnored private var pendingSnapshot: PaletteDepartingSnapshot?
     @ObservationIgnored private var loading: Task<Void, Never>?
     /// The entries last listed, so the clipboard history's commands can change without reading the rest again.
     @ObservationIgnored private var published: [PaletteEntry] = []
@@ -96,7 +95,7 @@ final class CommandPalette {
         return query.isEmpty ? "Nothing copied yet" : "Nothing you copied matches “\(query)”"
     }
 
-    /// Whether the panel still has the keyboard, as it does until it has faded out.
+    /// Whether the panel is on screen, and so has the keyboard.
     var holdsKeyboard: Bool { panel?.isVisible == true }
 
     func configure(_ configuration: CommandPaletteConfiguration) {
@@ -213,8 +212,6 @@ final class CommandPalette {
         _ = machine.handle(.open(.everything))
         _ = machine.handle(.commandsLoaded(commands, finished: true))
         _ = machine.handle(.queryChanged(query))
-        motion.settleOpen()
-        syncSelection(userDriven: false)
     }
 
     func open(_ scope: CommandPaletteStateMachine.Scope = .everything) {
@@ -232,7 +229,6 @@ final class CommandPalette {
     func setQuery(_ query: String) {
         guard isOpen, query != machine.query else { return }
         send(.queryChanged(query))
-        syncSelection(userDriven: false)
     }
 
     func move(_ rows: Int) {
@@ -240,14 +236,10 @@ final class CommandPalette {
         let count = machine.results.count
         guard count > 0 else { return }
         if count == 1 && machine.selection == 0 {
-            motion.selection.bumpBoundary(down: rows > 0)
+            motion.bumpEdge()
             return
         }
-        let previous = machine.selection
         send(.move(rows))
-        let wrapped = (rows > 0 && previous == count - 1 && machine.selection == 0)
-            || (rows < 0 && previous == 0 && machine.selection == count - 1)
-        syncSelection(userDriven: true, wrapped: wrapped)
     }
 
     /// The rows Page Up and Page Down move: those that fit in the list, less one kept in view.
@@ -260,20 +252,13 @@ final class CommandPalette {
         guard isOpen, !machine.results.isEmpty else { return }
         let previous = machine.selection
         send(.page(rows))
-        guard machine.selection != previous else {
-            motion.selection.bumpBoundary(down: rows > 0)
-            return
-        }
-        syncSelection(userDriven: true)
+        if machine.selection == previous { motion.bumpEdge() }
     }
 
-    /// Moves the selection sled directly to `index` as the pointer presses or scrubs across rows.
+    /// Selects the row at `index` as the pointer presses or scrubs across rows.
     func selectFromPointer(_ index: Int) {
         guard isOpen, machine.results.indices.contains(index) else { return }
-        let previous = machine.selection
         send(.select(index))
-        guard machine.selection != previous else { return }
-        syncSelection(userDriven: true)
     }
 
     func cycleChip(_ steps: Int) {
@@ -323,16 +308,8 @@ final class CommandPalette {
     private func send(_ event: CommandPaletteStateMachine.Event) {
         let wasOpen = isOpen
         let previousScope = machine.scope
-        let needsBefore = NSWorkspace.shared.isVoiceOverEnabled || Self.mayHide(event)
-        let before = needsBefore ? machine : nil
+        let before = NSWorkspace.shared.isVoiceOverEnabled ? machine : nil
         let effects = machine.handle(event)
-        var chosen: String?
-        if case let .closing(command) = machine.mode { chosen = command.id }
-        if effects.contains(where: { if case .copy = $0 { true } else { false } }) { chosen = PaletteAnswer.commandID }
-        if effects.contains(.hide), let before {
-            pendingSnapshot = Self.snapshot(of: before, chosenID: chosen)
-            if chosen != nil { motion.selection.triggerCommit() }
-        }
         if wasOpen, isOpen, previousScope != machine.scope {
             motion.flipScope(toClipboard: machine.scope == .clipboard)
         }
@@ -341,24 +318,6 @@ final class CommandPalette {
         }
         if let before { announce(event, before: before) }
         perform(effects)
-    }
-
-    private static func mayHide(_ event: CommandPaletteStateMachine.Event) -> Bool {
-        switch event {
-        case .close, .toggle, .submit, .submitPasting, .choose, .copyAnswer, .copyClock, .configure: true
-        default: false
-        }
-    }
-
-    private func syncSelection(userDriven: Bool, wrapped: Bool = false) {
-        let layout = PaletteCardLayout.listLayout(for: machine)
-        let listIndex = machine.selection.flatMap { $0 >= machine.listStartIndex ? $0 - machine.listStartIndex : nil }
-        motion.selection.move(to: listIndex, frames: layout.frames, userDriven: userDriven, wrapped: wrapped)
-    }
-
-    private static func snapshot(of machine: CommandPaletteStateMachine, chosenID: String?) -> PaletteDepartingSnapshot {
-        PaletteDepartingSnapshot(scope: machine.scope, query: machine.query, results: machine.results,
-                                 selection: machine.selection, chosenID: chosenID, machine: machine)
     }
 
     private func announce(_ event: CommandPaletteStateMachine.Event, before: CommandPaletteStateMachine) {
@@ -437,7 +396,6 @@ final class CommandPalette {
     private func show() {
         launchDelay?.cancel()
         launchDelay = nil
-        pendingSnapshot = nil
         let front = NSWorkspace.shared.frontmostApplication
         target = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
             ? lastApp.flatMap { $0.isTerminated ? nil : $0 }
@@ -462,10 +420,6 @@ final class CommandPalette {
             let saved = PalettePlacement.saved(cardFrame, visible: visible)
             self.defaults.set([Double(saved.x), Double(saved.y)], forKey: PalettePlacement.key)
         }
-        motion.onHidden = { [weak self, weak panel] in
-            panel?.orderOut(nil)
-            self?.panelHidden()
-        }
 
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
@@ -473,10 +427,8 @@ final class CommandPalette {
         if let screen {
             let visible = screen.visibleFrame
             let targetFrame = PalettePlacement.frame(size: CommandPalettePanel.size, visible: visible, saved: savedPosition)
-            let barFrame = store?.barPanel(BarDisplay(screen: screen).id)?.frame
-            let fromBottom = barFrame.map { $0.midY < screen.frame.midY } ?? false
             panel.setFrame(PaletteCardLayout.windowFrame(for: targetFrame), display: true)
-            motion.show(cardFrame: targetFrame, visible: visible, fromBottom: fromBottom)
+            motion.show(cardFrame: targetFrame, visible: visible)
             panel.makeKeyAndOrderFront(nil)
         } else {
             panel.makeKeyAndOrderFront(nil)
@@ -516,22 +468,8 @@ final class CommandPalette {
         } else {
             actions = [:]
         }
-        let snapshot = pendingSnapshot
-        pendingSnapshot = nil
-        guard let panel, panel.isVisible else {
-            panelHidden()
-            return
-        }
-        let forCommand: Bool = if case .closing = machine.mode { true } else { false }
-        motion.hide(forCommand: forCommand, snapshot: snapshot)
-    }
-
-    private func panelHidden() {
-        if case .closing = machine.mode {
-            // Keep the closing command's action until launchDelayEnded fires.
-        } else {
-            actions = [:]
-        }
+        panel?.orderOut(nil)
+        motion.settleAtRest()
         send(.hidden)
     }
 
@@ -544,45 +482,33 @@ final class CommandPalette {
         let control = event.modifierFlags.contains(.control), command = event.modifierFlags.contains(.command)
         let option = event.modifierFlags.contains(.option), shift = event.modifierFlags.contains(.shift)
         if control, !command, !option, let letter = event.charactersIgnoringModifiers?.lowercased() {
-            if letter == "n" { motion.keyPulse(.nav); move(1); return true }
-            if letter == "p" { motion.keyPulse(.nav); move(-1); return true }
+            if letter == "n" { move(1); return true }
+            if letter == "p" { move(-1); return true }
         }
         switch event.keyCode {
         case 48 where !command && !control && !option && machine.canCycleChips:
-            motion.keyPulse(.nav)
             cycleChip(shift ? -1 : 1)
         case 123 where option && !command && !control && machine.canCycleChips:
-            motion.keyPulse(.nav)
             cycleChip(-1)
         case 124 where option && !command && !control && machine.canCycleChips:
-            motion.keyPulse(.nav)
             cycleChip(1)
         case 125 where command, 119:
-            motion.keyPulse(.nav)
             page(.max)
         case 126 where command, 115:
-            motion.keyPulse(.nav)
             page(.min)
         case 121:
-            motion.keyPulse(.nav)
             page(Self.pageRows)
         case 116:
-            motion.keyPulse(.nav)
             page(-Self.pageRows)
         case 125:
-            motion.keyPulse(.nav)
             move(1)
         case 126:
-            motion.keyPulse(.nav)
             move(-1)
         case 36 where command, 76 where command:
-            motion.keyPulse(.submit)
             submitPasting()
         case 36, 76:
-            motion.keyPulse(.submit)
             submit()
         case 53:
-            motion.keyPulse(.escape)
             close()
         default: return false
         }
@@ -674,7 +600,6 @@ final class CommandPalette {
         actions = nextActions
         flips = nextFlips
         send(.commandsLoaded(commands, finished: finished))
-        syncSelection(userDriven: false)
     }
 }
 

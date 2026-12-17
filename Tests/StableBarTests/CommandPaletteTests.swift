@@ -218,6 +218,14 @@ private let sample = [
     #expect(palette.recents.isEmpty)
     #expect(palette.handle(.launchDelayEnded) == [.run(quit)])
     #expect(palette.mode == .closed && palette.recents == ["quit"])
+
+    // Only a menu item or a paste waits for the app in front to get the keyboard back.
+    let safari = command("safari", "Safari", kind: .app)
+    _ = palette.handle(.open(.everything))
+    _ = palette.handle(.commandsLoaded([safari], finished: true))
+    #expect(palette.handle(.submit) == [.hide])
+    #expect(palette.handle(.hidden) == [.run(safari)])
+    #expect(palette.mode == .closed && palette.recents == ["safari", "quit"])
 }
 
 @Test func openingThePaletteAgainBeforeACommandRunsDropsIt() {
@@ -243,8 +251,7 @@ private let sample = [
     #expect(palette.mode == .open)
     #expect(palette.handle(.choose("missing")).isEmpty)
     #expect(palette.handle(.choose("dark")) == [.hide])
-    _ = palette.handle(.hidden)
-    #expect(palette.handle(.launchDelayEnded) == [.run(sample[2])])
+    #expect(palette.handle(.hidden) == [.run(sample[2])])
     #expect(palette.recents == ["dark", "export"])
 }
 

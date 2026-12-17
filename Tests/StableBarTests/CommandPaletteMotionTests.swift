@@ -6,11 +6,6 @@ import Testing
 
 private let testScreen = CGRect(x: 0, y: 0, width: 1512, height: 944)
 
-private func sampleCommand(_ id: String, _ title: String, enabled: Bool = true) -> RankedPaletteCommand {
-    RankedPaletteCommand(command: PaletteCommand(id: id, title: title, kind: .menu, isEnabled: enabled),
-                         score: 100, titleMatches: [])
-}
-
 // MARK: Card layout and hit testing
 
 @Test @MainActor func windowAndCardFramesRoundTripAcrossOvershootPadding() {
@@ -54,100 +49,24 @@ private func sampleCommand(_ id: String, _ title: String, enabled: Bool = true) 
     }
 }
 
-// MARK: Floating selection sled and Newton recoil
+// MARK: Opening, refusal and scope flip
 
-@Test @MainActor func selectionSledStretchesWithVolumePreservationAndRecoilsTheCard() {
-    let clock = SpringClock(manual: true)
-    let motion = PaletteMotion(clock: clock)
-    let sled = motion.selection
-
-    // First selection jumps into place without flying in from y = 0 or playing a detent.
-    sled.move(to: 0, rowCount: 6, userDriven: false)
-    let row0 = PaletteCardLayout.rowFrame(at: 0)
-    #expect(sled.top.value == Double(row0.top))
-    #expect(sled.bottom.value == Double(row0.bottom))
-    #expect(clock.played.isEmpty)
-
-    // User moves down three rows: bottom leads, top trails, stretching taller and narrowing subtly to preserve volume.
-    sled.move(to: 3, rowCount: 6, userDriven: true)
-    #expect(clock.played == [.alignment])
-    clock.advance(0.04)
-    #expect(sled.pillHeight > PaletteCardLayout.rowHeight + 4)
-    #expect(sled.pillScaleX < 1)
-    // Newton's third law: sled launching downward nudges card upward.
-    #expect(motion.recoilY.value < 0)
-
-    clock.advance(1.5)
-    let row3 = PaletteCardLayout.rowFrame(at: 3)
-    #expect(abs(sled.top.value - Double(row3.top)) < 0.2)
-    #expect(abs(sled.bottom.value - Double(row3.bottom)) < 0.2)
-    #expect(abs(motion.recoilY.value) < 0.05)
-}
-
-@Test @MainActor func wrappingAndSingleItemBoundariesThunkInsteadOfStreaking() {
-    let clock = SpringClock(manual: true)
-    let motion = PaletteMotion(clock: clock)
-    let sled = motion.selection
-
-    sled.move(to: 9, rowCount: 10, userDriven: false)
-    sled.move(to: 0, rowCount: 10, userDriven: true, wrapped: true)
-    // Wraps cleanly near row 0 instead of stretching across all 10 rows.
-    #expect(sled.top.value < Double(PaletteCardLayout.rowFrame(at: 0).top))
-    #expect(clock.played.last == .levelChange)
-    clock.advance(1.0)
-    #expect(abs(sled.top.value - Double(PaletteCardLayout.rowFrame(at: 0).top)) < 0.2)
-
-    clock.advance(0.1)
-    sled.bumpBoundary(down: true)
-    #expect(clock.played.last == .levelChange)
-    clock.advance(0.03)
-    #expect(sled.bump.value > 0)
-    clock.advance(1.0)
-    #expect(abs(sled.bump.value) < 0.05)
-}
-
-// MARK: Arrival, departure snapshot, refusal and scope flip
-
-@Test @MainActor func arrivalDropsFromTopOrBottomAndInterruptedHideNeverFiresStaleHidden() {
+@Test @MainActor func theCardOpensInPlaceAtRestWithNothingMoving() {
     let clock = SpringClock(manual: true)
     let motion = PaletteMotion(clock: clock)
     let home = PalettePlacement.frame(size: CommandPalettePanel.size, visible: testScreen, saved: nil)
-    var hiddenCount = 0
-    motion.onHidden = { hiddenCount += 1 }
+    var placed: CGPoint?
+    motion.onPositionUpdate = { placed = $0 }
 
-    motion.show(cardFrame: home, visible: testScreen, fromBottom: false)
-    clock.advance(0.02)
-    #expect(motion.cardPose.offsetY < 0)
-    #expect(motion.cardPose.scaleAnchor == .top)
-    clock.advance(1.0)
-    #expect(abs(motion.reveal.value - 1) < 0.01)
-    #expect(abs(motion.cardPose.offsetY) < 0.05)
-
-    // Hide with departing snapshot, then reopen mid-flight: stale hide must not fire onHidden.
-    let snapshot = PaletteDepartingSnapshot(scope: .everything, query: "exp",
-                                            results: [sampleCommand("export", "Export…")],
-                                            selection: 0, chosenID: "export")
-    motion.selection.move(to: 0, rowCount: 1, userDriven: false)
-    motion.hide(forCommand: true, snapshot: snapshot)
-    #expect(motion.departing == snapshot)
-    clock.advance(0.03)
-    motion.show(cardFrame: home, visible: testScreen, fromBottom: true)
-    #expect(motion.departing == nil)
-    #expect(motion.selection.visibleIndex == nil && motion.selection.opacity.target == 0)
-    clock.advance(0.02)
-    #expect(motion.cardPose.offsetY > 0)
-    #expect(motion.cardPose.scaleAnchor == .bottom)
-    clock.advance(1.0)
-    #expect(hiddenCount == 0)
-
-    // A full hide settles and invokes onHidden once, clearing departing snapshot.
-    motion.hide(forCommand: false, snapshot: snapshot)
-    clock.advance(1.0)
-    #expect(hiddenCount == 1)
-    #expect(motion.departing == nil)
+    motion.show(cardFrame: home, visible: testScreen)
+    let pose = motion.cardPose
+    #expect(placed == home.origin)
+    #expect(pose.scaleX == 1 && pose.scaleY == 1 && pose.offsetX == 0 && pose.offsetY == 0)
+    clock.advance(1.0 / 120)
+    #expect(!clock.isRunning)
 }
 
-@Test @MainActor func refusalShakesAndFlashesWhileScopeFlipSqueezesAndKeycapsPress() {
+@Test @MainActor func refusalShakesAndFlashesWhileScopeFlipSqueezes() {
     let clock = SpringClock(manual: true)
     let motion = PaletteMotion(clock: clock)
 
@@ -164,11 +83,6 @@ private func sampleCommand(_ id: String, _ title: String, enabled: Bool = true) 
     #expect(clock.played.last == .generic)
     clock.advance(0.03)
     #expect(motion.flipSqueeze.value > 0.5)
-
-    motion.keyPulse(.submit)
-    #expect(motion.keyReturn.value == 1)
-    clock.advance(0.8)
-    #expect(motion.keyReturn.value == 0)
 }
 
 // MARK: Drag, pendulum banking, center magnet, throw and wall impact
@@ -277,41 +191,17 @@ private func sampleCommand(_ id: String, _ title: String, enabled: Bool = true) 
     #expect(outerRight.x > bounds.maxX && outerRight.x < bounds.maxX + PaletteDragBounds.edgeResistanceLimit)
 }
 
-// MARK: Reduce Motion and still draws
+// MARK: Reduce Motion
 
 @Test @MainActor func reduceMotionSwapsSpatialMotionForCleanFadesAndGlows() {
     let clock = SpringClock(manual: true)
     clock.reduceMotion = true
     let motion = PaletteMotion(clock: clock)
-    let home = PalettePlacement.frame(size: CommandPalettePanel.size, visible: testScreen, saved: nil)
-
-    motion.show(cardFrame: home, visible: testScreen)
-    clock.advance(0.04)
-    let pose = motion.cardPose
-    #expect(pose.opacity > 0 && pose.opacity < 1)
-    #expect(pose.scaleX == 1 && pose.scaleY == 1)
-    #expect(pose.offsetX == 0 && pose.offsetY == 0)
-    #expect(pose.bankZ == 0)
 
     motion.refuse()
     #expect(motion.refusalGlow.value == 1)
     #expect(motion.shake.value == 0)
     #expect(clock.played.last == .levelChange)
-}
-
-@Test @MainActor func drawsStillsJumpsEveryPaletteSpringStraightToRest() {
-    let clock = SpringClock(manual: true)
-    clock.drawsStills = true
-    let motion = PaletteMotion(clock: clock)
-    let home = PalettePlacement.frame(size: CommandPalettePanel.size, visible: testScreen, saved: nil)
-
-    motion.show(cardFrame: home, visible: testScreen)
-    #expect(motion.reveal.value == 1)
-    #expect(!motion.reveal.isMoving)
-    motion.selection.move(to: 0, rowCount: 4, userDriven: false)
-    motion.selection.move(to: 2, rowCount: 4, userDriven: true)
-    #expect(!motion.selection.top.isMoving && !motion.selection.bottom.isMoving)
-    #expect(motion.selection.top.value == Double(PaletteCardLayout.rowFrame(at: 2).top))
 }
 
 // MARK: Press-and-slide scrubbing
@@ -355,21 +245,21 @@ private func sampleCommand(_ id: String, _ title: String, enabled: Bool = true) 
 
 @Test @MainActor func rowPressStaysBoundUntilReleaseSpringSettles() {
     let clock = SpringClock(manual: true)
-    let selection = PaletteSelectionMotion(clock: clock)
+    let motion = PaletteMotion(clock: clock)
 
-    selection.setPressed(true, rowID: "menu:export")
+    motion.setPressed(true, rowID: "menu:export")
     clock.advance(0.25)
-    #expect(selection.pressedRowID == "menu:export")
-    #expect(selection.rowPress.value > 0.9)
+    #expect(motion.pressedRowID == "menu:export")
+    #expect(motion.rowPress.value > 0.9)
 
     // Releasing starts the return spring; the row stays bound while it glides back.
-    selection.setPressed(false)
+    motion.setPressed(false)
     clock.advance(0.03)
-    #expect(selection.pressedRowID == "menu:export")
-    #expect(selection.rowPress.value > 0.05 && selection.rowPress.value < 0.95)
+    #expect(motion.pressedRowID == "menu:export")
+    #expect(motion.rowPress.value > 0.05 && motion.rowPress.value < 0.95)
 
     // Once the spring settles at zero, the row unbinds.
     clock.advance(0.8)
-    #expect(selection.rowPress.value == 0)
-    #expect(selection.pressedRowID == nil)
+    #expect(motion.rowPress.value == 0)
+    #expect(motion.pressedRowID == nil)
 }

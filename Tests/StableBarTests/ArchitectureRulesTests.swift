@@ -349,7 +349,6 @@ private func numericTextTransitions(_ code: String) -> Int {
         "StableBar/Popups/SoundDetails.swift": 1,
         "StableBar/DropZone/DropZone.swift": 3,
         "StableBar/Palette/ContextualHUD.swift": 2,
-        "StableBar/Palette/CommandPaletteView.swift": 2,
     ]
     for file in files {
         let count = numericTextTransitions(file.code), allowance = allowed[file.path] ?? 0

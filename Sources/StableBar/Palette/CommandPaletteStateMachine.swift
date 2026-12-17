@@ -6,9 +6,9 @@ import Foundation
 /// Return copies and ⌘Return pastes, with Tab cycling its notations when it offers several. Remaining results are
 /// grouped into sections ordered by their best match, so ↓ always steps straight down the list. A switch flips in
 /// place and keeps the palette open; one that fails reverts and says why on its row. A command chosen runs once the
-/// panel is gone and a moment has passed, so the app in front has the keyboard back; opening the palette again before
-/// then drops it. Its owner, `CommandPalette`, shows and hides the panel, gathers the commands, says when the panel is
-/// gone and runs the command.
+/// panel is gone; a menu item or a paste waits a moment more, so the app in front has the keyboard back, and opening
+/// the palette again before then drops it. Its owner, `CommandPalette`, shows and hides the panel, gathers the
+/// commands, says when the panel is gone and runs the command.
 struct CommandPaletteStateMachine: StateMachine, Equatable {
     enum Mode: Equatable, Sendable {
         /// Turned off in the configuration: nothing opens it.
@@ -297,20 +297,25 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
             return []
         case .hidden:
             guard case let .closing(command) = mode else { return [] }
+            guard command.kind == .menu || command.kind == .clipboard || command.answer != nil else { return launch(command) }
             mode = .launching(command)
             return [.startLaunchDelay]
         case .launchDelayEnded:
             guard case let .launching(command) = mode else { return [] }
-            mode = .closed
-            if let answer = command.answer {
-                if let number = answer.number { lastAnswer = number }
-                return [.paste(answer)]
-            }
-            if scope == .everything {
-                remember(command)
-            }
-            return [.run(command)]
+            return launch(command)
         }
+    }
+
+    private mutating func launch(_ command: PaletteCommand) -> [Effect] {
+        mode = .closed
+        if let answer = command.answer {
+            if let number = answer.number { lastAnswer = number }
+            return [.paste(answer)]
+        }
+        if scope == .everything {
+            remember(command)
+        }
+        return [.run(command)]
     }
 
     private mutating func rank() {
@@ -403,36 +408,6 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     private mutating func remember(_ command: PaletteCommand) {
         guard command.kind != .clipboard, command.kind != .answer else { return }
         recents = Array(([command.id] + recents.filter { $0 != command.id }).prefix(Self.recentLimit))
-    }
-
-    /// A copy with clipboard entries, thumbnails and copy counts removed, so a departing snapshot hides them if
-    /// screen sharing begins while the panel is closing.
-    func hidingClipboard() -> CommandPaletteStateMachine {
-        var copy = self
-        var map: [Int: Int] = [:]
-        var kept: [RankedPaletteCommand] = []
-        for (index, result) in results.enumerated() {
-            var command = result.command
-            if command.kind == .clipboard || command.id == "stablebar:clearClipboard" { continue }
-            if command.id == "stablebar:clipboard" { command.subtitle = nil }
-            map[index] = kept.count
-            kept.append(RankedPaletteCommand(command: command, score: result.score, titleMatches: result.titleMatches))
-        }
-        copy.commands = commands.compactMap { command in
-            if command.kind == .clipboard || command.id == "stablebar:clearClipboard" { return nil }
-            guard command.id == "stablebar:clipboard" else { return command }
-            var sanitized = command
-            sanitized.subtitle = nil
-            return sanitized
-        }
-        copy.results = kept
-        copy.sections = sections.compactMap { group in
-            let indices = group.range.compactMap { map[$0] }
-            guard let first = indices.first, let last = indices.last else { return nil }
-            return Group(section: group.section, range: first..<(last + 1))
-        }
-        copy.selection = selection.flatMap { map[$0] }
-        return copy
     }
 
     private mutating func close() -> [Effect] {

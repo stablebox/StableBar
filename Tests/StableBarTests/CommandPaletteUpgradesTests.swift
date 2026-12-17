@@ -160,26 +160,6 @@ private func opened(_ commands: [PaletteCommand] = sampleCommands, recents: [Str
 
 // MARK: Privacy, deduplication, permissions & VoiceOver
 
-@Test func hidingClipboardStripsCopiesThumbnailsAndCopyCountsWhileKeepingOtherCommands() {
-    var imageCopy = command("clipboard:2", "Image, 100 × 100", kind: .clipboard)
-    imageCopy.clipboardImage = 2
-    let list = [
-        command("menu:export", "Export…", kind: .menu),
-        command("app:safari", "Safari", kind: .app),
-        PaletteCommand(id: "stablebar:clipboard", title: "Clipboard History", kind: .stableBar, subtitle: "2 copies"),
-        command("stablebar:clearClipboard", "Clear Clipboard History", kind: .stableBar),
-        command("clipboard:1", "secret token", kind: .clipboard),
-        imageCopy,
-    ]
-    let palette = opened(list)
-    let hidden = palette.hidingClipboard()
-    #expect(!hidden.results.contains { $0.command.kind == .clipboard || $0.command.id == "stablebar:clearClipboard" })
-    #expect(hidden.results.first { $0.command.id == "stablebar:clipboard" }?.command.subtitle == nil)
-    #expect(hidden.results.contains { $0.command.id == "app:safari" })
-    #expect(hidden.results.contains { $0.command.id == "menu:export" })
-    #expect(hidden.selected?.id == "menu:export")
-}
-
 @Test @MainActor func togglesSkipMicrophoneWhenAudioAlreadyPublishesIt() {
     let sample = QuickToggles(sample: [.microphone: true, .darkMode: false],
                               displays: DisplayControls(sample: [], mirrored: false, expanded: nil),
