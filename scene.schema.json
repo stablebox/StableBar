@@ -162,6 +162,8 @@
               "enabled": { "description": "Whether it can run; true by default.", "type": "boolean" },
               "on": { "description": "Live switch state for an in-place toggle row.", "type": "boolean" },
               "fallback": { "description": "Whether it's offered below the results of any search; false by default.", "type": "boolean" },
+              "favorite": { "description": "Whether it's a favorite, listed first before anything's typed; false by default.", "type": "boolean" },
+              "suggested": { "description": "Whether it ran lately, so it's listed under Suggestions before anything's typed; false by default.", "type": "boolean" },
               "argument": { "description": "The name of the text it asks for before it runs, such as Query.", "type": "string" },
               "input": { "description": "What's typed for its argument, which starts asking for it. One command at most.", "type": "string" },
               "actions": {

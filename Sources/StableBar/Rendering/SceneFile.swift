@@ -365,6 +365,9 @@ struct SceneFile: Decodable {
             var enabled = true
             var on: Bool?
             var fallback = false
+            var favorite = false
+            /// Run lately, so it's listed under Suggestions before anything's typed.
+            var suggested = false
             var argument: String?
             /// What's typed for its argument, which starts asking for it.
             var input: String?
@@ -717,7 +720,7 @@ extension SceneFile.DropZone.Item: Decodable {
 }
 
 extension SceneFile.Palette.Command: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case title, kind, path, subtitle, shortcut, symbol, enabled, on, fallback, argument, input, actions }
+    enum CodingKeys: String, CodingKey, CaseIterable { case title, kind, path, subtitle, shortcut, symbol, enabled, on, fallback, favorite, suggested, argument, input, actions }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
@@ -737,6 +740,8 @@ extension SceneFile.Palette.Command: Decodable {
         enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         on = try values.decodeIfPresent(Bool.self, forKey: .on)
         fallback = try values.decodeIfPresent(Bool.self, forKey: .fallback) ?? false
+        favorite = try values.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
+        suggested = try values.decodeIfPresent(Bool.self, forKey: .suggested) ?? false
         argument = try values.decodeIfPresent(String.self, forKey: .argument)
         input = try values.decodeIfPresent(String.self, forKey: .input)
         actions = try values.decodeIfPresent([SceneFile.Palette.Action].self, forKey: .actions) ?? []

@@ -252,9 +252,11 @@ final class CommandPalette {
 
     /// Lists `commands` searched for `query` without opening the panel or running anything, for a scene drawn offscreen.
     func showSample(_ commands: [PaletteCommand], query: String, look: PaletteLook = PaletteLook(), clocks: Int = 0,
-                    input: (id: String, text: String)? = nil, reply: String? = nil, showsActions: Bool = false) {
+                    input: (id: String, text: String)? = nil, reply: String? = nil, showsActions: Bool = false,
+                    favorites: [String] = [], recents: [String] = []) {
         self.look = look
-        machine = CommandPaletteStateMachine(clocks: clocks)
+        machine = CommandPaletteStateMachine(recents: recents, clocks: clocks)
+        _ = machine.handle(.configure(limit: machine.limit, enabled: true, favorites: favorites))
         _ = machine.handle(.open(.everything))
         _ = machine.handle(.commandsLoaded(commands, finished: true))
         _ = machine.handle(.queryChanged(query))

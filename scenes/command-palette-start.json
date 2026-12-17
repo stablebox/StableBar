@@ -1,0 +1,18 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": "../Resources/config.json",
+  "appearances": ["dark"],
+  "draw": "palette",
+  "palette": {
+    "clocks": true,
+    "commands": [
+      {"title": "Safari", "kind": "app", "subtitle": "Switch to app", "symbol": "safari", "favorite": true},
+      {"title": "Clipboard History", "kind": "stableBar", "subtitle": "24 copies", "symbol": "doc.on.clipboard", "favorite": true},
+      {"title": "Floating Notes", "kind": "stableBar", "symbol": "note.text", "suggested": true},
+      {"title": "Almost Maximize", "kind": "system", "subtitle": "Xcode", "symbol": "rectangle.inset.filled", "suggested": true},
+      {"title": "New Tab", "path": ["File"], "subtitle": "Safari", "shortcut": "⌘T", "suggested": true},
+      {"title": "Mail", "kind": "app", "subtitle": "Open app", "symbol": "envelope"},
+      {"title": "Terminal", "kind": "app", "subtitle": "Open app", "symbol": "terminal"}
+    ]
+  }
+}

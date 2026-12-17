@@ -512,7 +512,9 @@ enum SceneRenderer {
                                                        mode: store.barPresentation.modePresentation(on: ScreenKind(Self.display))),
                                clocks: clockCount,
                                input: sample.commands.enumerated().lazy.compactMap { index, command in command.input.map { ("scene:\(index)", $0) } }.first,
-                               reply: sample.reply, showsActions: sample.showsActions)
+                               reply: sample.reply, showsActions: sample.showsActions,
+                               favorites: sample.commands.indices.filter { sample.commands[$0].favorite }.map { "scene:\($0)" },
+                               recents: sample.commands.indices.filter { sample.commands[$0].suggested }.map { "scene:\($0)" })
             // The palette wears the theme's own light or dark, as its panel does on screen; the wallpaper stays the scene's.
             let paletteScheme = palette.look.appearance?.colorScheme ?? (dark ? .dark : .light)
             try await OffscreenSnapshot.write(CommandPaletteView(palette: palette, focusOnAppear: false, insetsForMotion: false,
