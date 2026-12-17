@@ -67,17 +67,18 @@ struct CommandResult: Sendable {
     var cpuTime: Double = 0
 }
 
+/// Runs `executable` in `directory`, or in StableBar's own working folder when nil.
 func runCommand(_ executable: String, arguments: [String], timeout: Double = 10,
-                environment: [String: String] = [:]) async throws -> Data {
-    try await runCommandResult(executable, arguments: arguments, timeout: timeout, environment: environment).stdout
+                environment: [String: String] = [:], directory: String? = nil) async throws -> Data {
+    try await runCommandResult(executable, arguments: arguments, timeout: timeout, environment: environment, directory: directory).stdout
 }
 
 func runCommandResult(_ executable: String, arguments: [String], timeout: Double = 10,
-                      environment: [String: String] = [:]) async throws -> CommandResult {
+                      environment: [String: String] = [:], directory: String? = nil) async throws -> CommandResult {
     let command = CommandProcess()
     let result = try await withTaskCancellationHandler {
         try await withCheckedThrowingContinuation { continuation in
-            command.start(executable, arguments: arguments, timeout: timeout, environment: environment,
+            command.start(executable, arguments: arguments, timeout: timeout, environment: environment, directory: directory,
                           continuation: continuation)
         }
     } onCancel: {
@@ -125,7 +126,7 @@ private final class CommandProcess: @unchecked Sendable {
     private var exitStatus: Int32?
     private var failure: Error?
 
-    func start(_ executable: String, arguments: [String], timeout: Double?, environment: [String: String],
+    func start(_ executable: String, arguments: [String], timeout: Double?, environment: [String: String], directory: String? = nil,
                onLine: (@Sendable (CommandResult) -> Void)? = nil,
                continuation: CheckedContinuation<CommandResult, Error>) {
         queue.async { [self] in
@@ -158,6 +159,7 @@ private final class CommandProcess: @unchecked Sendable {
             posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
             posix_spawn_file_actions_adddup2(&actions, output.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
             posix_spawn_file_actions_adddup2(&actions, errors.fileHandleForWriting.fileDescriptor, STDERR_FILENO)
+            if let directory { posix_spawn_file_actions_addchdir_np(&actions, directory) }
             var variables = shellEnvironment.withLock { $0 }
             variables.merge(environment) { _, value in value }
             var argv = ([executable] + arguments).map { strdup($0) } + [nil]

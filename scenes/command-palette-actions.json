@@ -12,7 +12,7 @@
         {"title": "Copy Path", "symbol": "doc.on.doc", "shortcut": "⇧⌘C"},
         {"title": "Hide", "symbol": "eye.slash", "shortcut": "⌘H"},
         {"title": "Quit", "symbol": "xmark.circle", "shortcut": "⌘Q"},
-        {"title": "Force Quit", "symbol": "exclamationmark.octagon", "shortcut": "⌥⌘Q"}
+        {"title": "Force Quit", "symbol": "exclamationmark.octagon"}
       ]},
       {"title": "Safari Technology Preview", "kind": "app", "subtitle": "Open app", "symbol": "safari"},
       {"title": "StableBar — Releases", "kind": "window", "subtitle": "Safari · 1", "symbol": "macwindow"}

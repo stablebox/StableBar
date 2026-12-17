@@ -90,7 +90,7 @@ enum PaletteSources {
         PaletteCommand.Action(id: "copyPath", title: "Copy Path", symbol: "doc.on.doc", shortcut: "⇧⌘C"),
         PaletteCommand.Action(id: "hide", title: "Hide", symbol: "eye.slash", shortcut: "⌘H"),
         PaletteCommand.Action(id: "quit", title: "Quit", symbol: "xmark.circle", shortcut: "⌘Q"),
-        PaletteCommand.Action(id: "forceQuit", title: "Force Quit", symbol: "exclamationmark.octagon", shortcut: "⌥⌘Q"),
+        PaletteCommand.Action(id: "forceQuit", title: "Force Quit", symbol: "exclamationmark.octagon"),
     ]
 
     /// Only an app with a `url` offers to show it in Finder or copy its path.
@@ -275,7 +275,7 @@ enum PaletteSources {
                 .init(id: "copy", title: "Copy", symbol: "doc.on.doc", shortcut: "⇧⌘C"),
                 entry.pinned == nil ? .init(id: "pin", title: "Pin", symbol: "pin", shortcut: "⇧⌘P", keepsOpen: true)
                     : .init(id: "unpin", title: "Unpin", symbol: "pin.slash", shortcut: "⇧⌘P", keepsOpen: true),
-                .init(id: "delete", title: "Delete", symbol: "trash", shortcut: "⌘⌫", keepsOpen: true),
+                .init(id: "delete", title: "Delete", symbol: "trash", shortcut: "⌃X", keepsOpen: true),
             ]
             return PaletteEntry(command: command, perform: { action in
                 switch action {

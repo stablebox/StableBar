@@ -52,14 +52,14 @@ Type a keyboard shortcut to find the command it runs: `⌘⇧K`, `cmd shift k`, 
 
 **⌘K** lists what else the selected row can do. **↑** and **↓** move through the list, **Return** chooses an action, and **Escape** or **⌘K** closes the list. The shortcut beside an action works while its row is selected, without opening the list.
 
-- A running app: **Show in Finder** (**⌘Return**), **Copy Path** (**⇧⌘C**), **Hide** (**⌘H**), **Quit** (**⌘Q**) and **Force Quit** (**⌥⌘Q**), which quits it at once, losing unsaved changes. An app that isn't running has the first two.
+- A running app: **Show in Finder** (**⌘Return**), **Copy Path** (**⇧⌘C**), **Hide** (**⌘H**), **Quit** (**⌘Q**) and **Force Quit**, which quits it at once, losing unsaved changes. An app that isn't running has the first two.
 - A window: **Close Window** (**⌘W**) and **Minimize** (**⌘M**), which need **Accessibility** access.
 - A file: **Show in Finder** (**⌘Return**), **Quick Look** (**⌘Y**) and **Copy Path** (**⇧⌘C**).
 - A copy in the [clipboard history](#clipboard-history): **Paste as Plain Text**, **Copy**, **Pin** and **Delete**.
 - A snippet: **Copy**, which copies it filled in, without pasting it.
 - A saved window layout: **Delete Layout**.
 
-Every row but files, copies, answers, emoji and the rows under **Use “…” with** also has **Add to Favorites** (**⇧⌘F**), **Set Alias…** and **Set Hotkey…**, or **Remove from Favorites** (**⇧⌘F**), **Remove Alias “…”** and **Remove Hotkey** once they're set, and a command you've run, unless it's a favorite, has **Remove from Suggestions**, which forgets how often you ran it. These, Quick Look, and pinning or deleting a copy keep the palette open; the other actions close it first.
+Every row but windows, agents' sessions, files, copies, answers, emoji and the rows under **Use “…” with** also has **Add to Favorites** (**⇧⌘F**), **Set Alias…** and **Set Hotkey…**, or **Remove from Favorites** (**⇧⌘F**), **Remove Alias “…”** and **Remove Hotkey** once they're set, and a command you've run, unless it's a favorite, has **Remove from Suggestions**, which forgets how often you ran it. These, Quick Look, and pinning or deleting a copy keep the palette open; the other actions close it first.
 
 ### Favorites, aliases and hotkeys
 
@@ -160,7 +160,7 @@ The palette can keep the text, images and files you copy and paste them again. O
 - **Paste as Plain Text** (**⌥Return**) pastes text without its formatting.
 - **Copy** (**⇧⌘C**) puts it on the clipboard without pasting it.
 - **Pin** (**⇧⌘P**) keeps it at the top until you unpin it or delete it.
-- **Delete** (**⌘Delete**) forgets it.
+- **Delete** (**⌃X**) forgets it.
 
 **Clear Clipboard History** forgets every copy but the pinned ones.
 

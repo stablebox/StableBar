@@ -173,20 +173,23 @@ enum PaletteRanking {
                 let found = matching.prefix(limit).map { RankedPaletteCommand(command: $0, score: .max, titleMatches: []) }
                 if found.count >= limit { return Array(found) }
                 let ids = Set(matching.map(\.id))
-                return Array((found + fuzzyRank(commands.filter { !ids.contains($0.id) }, trimmed, recency)).prefix(limit))
+                return found + fuzzyRank(commands.filter { !ids.contains($0.id) }, trimmed, recency, limit: limit - found.count)
             }
         }
-        return Array(fuzzyRank(commands, trimmed, recency).prefix(limit))
+        return fuzzyRank(commands, trimmed, recency, limit: limit)
     }
 
-    private static func fuzzyRank(_ commands: [PaletteCommand], _ trimmed: String, _ recency: [String: Int]) -> [RankedPaletteCommand] {
+    private static func fuzzyRank(_ commands: [PaletteCommand], _ trimmed: String, _ recency: [String: Int],
+                                  limit: Int) -> [RankedPaletteCommand] {
         let query = FuzzyMatcher.Query(trimmed)
         let best = query.bestScore
         // Many commands share the same subtitle (every menu item of the front app, "Open app", "Switch to app"),
         // so memoize subtitle scores for this pass.
         var subtitleScores: [String: Int?] = [:]
-        // With the title's length, counted once rather than in every comparison of the sort.
-        var ranked: [(RankedPaletteCommand, order: Int, length: Int)] = []
+        // A match keeps its command's place rather than a copy of it, and only the first `limit` get theirs back, since
+        // the first letter typed matches most commands. With the title's length, counted once rather than in every
+        // comparison of the sort.
+        var ranked: [(score: Int, length: Int, order: Int, titleMatches: [Int])] = []
         ranked.reserveCapacity(min(commands.count, 64))
         for (order, command) in commands.enumerated() {
             let title = FuzzyMatcher.mayMatch(query, in: command.title) ? FuzzyMatcher.match(query, in: command.title) : nil
@@ -215,14 +218,14 @@ enum PaletteRanking {
             guard var total = score else { continue }
             if let recent = recency[command.id] { total += max(0, 24 - 3 * recent) }
             if !command.isEnabled { total -= 40 }
-            ranked.append((RankedPaletteCommand(command: command, score: total, titleMatches: title?.indices ?? []), order, command.title.count))
+            ranked.append((total, command.title.count, order, title?.indices ?? []))
         }
         ranked.sort { lhs, rhs in
-            if lhs.0.score != rhs.0.score { return lhs.0.score > rhs.0.score }
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
             if lhs.length != rhs.length { return lhs.length < rhs.length }
             return lhs.order < rhs.order
         }
-        return ranked.map(\.0)
+        return ranked.prefix(limit).map { RankedPaletteCommand(command: commands[$0.order], score: $0.score, titleMatches: $0.titleMatches) }
     }
 
     /// The commands whose title or keywords contain every word of `query`, in their own order, at most `limit`: the

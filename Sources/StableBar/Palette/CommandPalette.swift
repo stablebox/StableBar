@@ -368,6 +368,10 @@ final class CommandPalette {
         let entries = immediateEntries(wanted, target: front)
         Task {
             var entry = entries.first { $0.command.id == id }
+            // Shortcuts and Settings panes are read when the palette first opens, which may not have happened yet.
+            if entry == nil, wanted.contains(.system), await PaletteSystemCommands.shared.refresh() {
+                entry = PaletteSystemCommands.shared.entries.first { $0.command.id == id }
+            }
             if entry == nil, id.hasPrefix("menu:"), wanted.contains(.menus), let front {
                 entry = await PaletteSources.menus(of: front).first { $0.command.id == id }
             } else if entry == nil, id.hasPrefix("menubar:"), wanted.contains(.menuBarItems), let store {
@@ -531,6 +535,8 @@ final class CommandPalette {
                     do {
                         self?.send(.ratesLoaded(try await PaletteRates.load()))
                     } catch {
+                        guard let self, isOpen else { return }
+                        send(.ratesFailed)
                         PaletteSystemCommands.warn("Couldn’t get exchange rates", errorMessage(error))
                     }
                 }
@@ -575,10 +581,14 @@ final class CommandPalette {
         defaults.set(try? JSONEncoder().encode(usage), forKey: Self.usageKey)
     }
 
-    /// Writes `edits` to the configuration file, or says on screen why it couldn't.
+    /// Writes `edits` to the configuration file as Settings does, leaving the command line's unsaved edits unsaved, or
+    /// says on screen why it couldn't.
     private func save(_ edits: [ConfigurationEdit]) {
+        guard let configurationStore = store?.configurationStore else { return }
         do {
-            try store?.configurationStore.applyEdits(edits, persist: true)
+            _ = configurationStore.flushCustomization()
+            let before = try Data(contentsOf: configurationStore.configurationURL)
+            try configurationStore.writeCustomization(configurationStore.customizationData(edits, editing: before), replacing: before)
         } catch {
             PaletteSystemCommands.warn("Couldn’t save the change", errorMessage(error))
         }

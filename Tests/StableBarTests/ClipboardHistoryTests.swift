@@ -411,7 +411,7 @@ private func copyImage(_ image: ClipboardImage?, text: String? = nil, _ copy: Hi
     let rows = PaletteSources.clipboard(ClipboardHistory(machine: machine), sharing: false).map(\.command)
     #expect(rows.map(\.id) == ["clipboard:1", "clipboard:2", "stablebar:clearClipboard"])
     #expect(rows[0].actions.map(\.id) == ["plainText", "copy", "unpin", "delete"] && rows[0].subtitle?.hasPrefix("Pinned · ") == true)
-    #expect(rows[1].actions.map(\.id) == ["copy", "pin", "delete"] && rows[1].actions.map(\.shortcut) == ["⇧⌘C", "⇧⌘P", "⌘⌫"])
+    #expect(rows[1].actions.map(\.id) == ["copy", "pin", "delete"] && rows[1].actions.map(\.shortcut) == ["⇧⌘C", "⇧⌘P", "⌃X"])
 }
 
 @Test func aClipboardPreviewIsOneShortLine() {

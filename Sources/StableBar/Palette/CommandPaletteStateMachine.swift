@@ -149,6 +149,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case filesFound(String, [PaletteCommand])
         /// The exchange rates that currency conversions use.
         case ratesLoaded(PaletteRates)
+        /// The exchange rates couldn't be fetched, so conversions don't ask again until the palette next opens.
+        case ratesFailed
         /// Lists only the clipboard history's copies of the next kind, or of the one before, as Tab and ⇧Tab do, from
         /// every kind through each one and back.
         case filterClipboard(Int)
@@ -255,6 +257,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     private(set) var reply: Reply?
     /// Kept while StableBar runs.
     private(set) var rates: PaletteRates?
+    /// Whether fetching the rates failed since the palette opened.
+    private(set) var ratesFailed = false
     /// The kind of copies the clipboard scope lists, or nil for every kind.
     private(set) var clipboardKind: ClipboardHistoryStateMachine.Kind?
     /// Whether Escape goes back to the search, which the clipboard history was opened from.
@@ -295,7 +299,9 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     /// What ⌘K lists for `command`: its own actions, then, for one the person can keep, making it a favorite, giving it
     /// an alias or a hotkey, and taking it out of the suggestions.
     func actions(for command: PaletteCommand) -> [PaletteCommand.Action] {
-        guard ![.clipboard, .answer, .emoji, .file].contains(command.kind), !command.id.hasPrefix(Self.fallbackPrefix) else {
+        // A window or an agent's session keeps its id only while it's open, so it can't be kept.
+        guard ![.clipboard, .answer, .emoji, .file, .window].contains(command.kind), command.kind != .agent || command.argument != nil,
+              !command.id.hasPrefix(Self.fallbackPrefix) else {
             return command.actions
         }
         let alias = aliases.first { $0.value == command.id }?.key
@@ -516,6 +522,9 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
             filesQuery = query
             rankKeepingSelection()
             return []
+        case .ratesFailed:
+            ratesFailed = true
+            return []
         case let .ratesLoaded(rates):
             self.rates = rates
             guard mode == .open else { return [] }
@@ -580,7 +589,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
 
     /// Fetches the exchange rates when the search is a currency conversion and they're missing or old.
     private func loadRates() -> [Effect] {
-        guard scope == .everything, asking == nil, PaletteCurrency.isConversion(query),
+        guard scope == .everything, asking == nil, !ratesFailed, PaletteCurrency.isConversion(query),
               (rates?.fetched.timeIntervalSinceNow ?? -.infinity) < -Self.ratesLast else { return [] }
         return [.loadRates]
     }
@@ -719,7 +728,9 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     /// Lists the favorites, then the commands run often and lately, as the list before anything is typed; false while
     /// there are none, which leaves that list to every command listed before typing.
     private mutating func rankFavoritesAndSuggestions() -> Bool {
-        let byID = Dictionary(commands.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let wanted = Set(favorites + recents)
+        var byID: [String: PaletteCommand] = [:]
+        for command in commands where wanted.contains(command.id) && byID[command.id] == nil { byID[command.id] = command }
         let pinned = favorites.compactMap { byID[$0] }
         // Return on an empty search never runs a command that is never listed before typing, such as Quit StableBar.
         let suggested = recents.filter { !favorites.contains($0) }.compactMap { byID[$0] }
@@ -827,6 +838,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         reply = nil
         clipboardKind = nil
         returnsToSearch = false
+        ratesFailed = false
         isLoading = false
         return [.hide]
     }

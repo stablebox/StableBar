@@ -39,7 +39,9 @@ enum PaletteAgents {
         guard let tool = executableFile(named: asker.tool, path: shellEnvironment.withLock { $0["PATH"] } ?? "") else {
             throw CommandFailure(message: "\(kind.name) isn’t installed.")
         }
-        let output = try await runCommand(tool.path, arguments: asker.arguments(question), timeout: 300)
+        // From the home folder, as in a new terminal, rather than StableBar's working folder, the root of the disk.
+        let output = try await runCommand(tool.path, arguments: asker.arguments(question), timeout: 300,
+                                          directory: FileManager.default.homeDirectoryForCurrentUser.path)
         return String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

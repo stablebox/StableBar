@@ -363,6 +363,9 @@ private func opened(_ commands: [PaletteCommand] = sampleCommands, recents: [Str
     // A command without actions of its own still has the palette's.
     palette = opened([command("menu:export", "Export…")])
     #expect(palette.handle(.toggleActions) == [] && palette.actions.count == 3)
+    // A window keeps its id only while it's open, so it can't be a favorite or have an alias or a hotkey.
+    palette = opened([command("window:1", "Inbox", kind: .window)])
+    #expect(palette.handle(.toggleActions) == [.edge] && palette.actions.isEmpty)
 }
 
 @Test func equalsListsTheAnswersCopiedLately() throws {
@@ -438,6 +441,12 @@ private func opened(_ commands: [PaletteCommand] = sampleCommands, recents: [Str
     _ = palette.handle(.ratesLoaded(PaletteRates(base: "USD", rates: ["USD": 1, "EUR": 0.5], fetched: .now)))
     #expect(palette.answer?.kind == .currency && palette.selection == 0)
     #expect(palette.handle(.queryChanged("20 usd in eur")) == [])
+
+    // Offline, a failed fetch isn't tried again for every key typed.
+    var offline = opened()
+    #expect(offline.handle(.queryChanged("10 usd in eur")) == [.loadRates])
+    _ = offline.handle(.ratesFailed)
+    #expect(offline.handle(.queryChanged("10 usd in gbp")) == [])
 }
 
 @Test func commandsRunOftenAndLatelyRankFirstAndOldCountsFade() {

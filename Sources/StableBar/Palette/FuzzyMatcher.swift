@@ -138,6 +138,8 @@ enum FuzzyMatcher {
         // Titles and queries are mostly ASCII, whose bytes are its characters, apart from a CR LF pair, which is one.
         if let wanted = query.ascii, let typed = query.typedASCII {
             guard !wanted.isEmpty else { return Match(score: 0, indices: []) }
+            // The first letter typed matches most titles, so it's scored as the title is read, without its arrays.
+            if wanted.count == 1, let match = bestASCII(wanted[0], typed: typed[0], in: candidate) { return match }
             let utf8Count = candidate.utf8.count
             guard wanted.count <= utf8Count else { return nil }
             var characters: [UInt8] = []
@@ -179,32 +181,40 @@ enum FuzzyMatcher {
                     characters: characters, starts: wordStarts(characters))
     }
 
-    /// Concrete ASCII fast path avoiding generic witness dispatch and handling 1-character queries without array allocations.
+    /// The best place in `candidate` for the one character `target`, typed as `exact`: nil when it isn't there, or when
+    /// `candidate` isn't ASCII, which the general path reads.
+    private static func bestASCII(_ target: UInt8, typed exact: UInt8, in candidate: String) -> Match? {
+        var bestScore = Int.min
+        var bestIndex = -1
+        var previous: UInt8 = 0
+        var index = 0
+        for byte in candidate.utf8 {
+            if byte >= 0x80 || (previous == 13 && byte == 10) { return nil }
+            if lower(byte) == target {
+                let start = index == 0 || (isASCIIAlphanumeric(previous)
+                    ? (0x61...0x7A).contains(previous) && (0x41...0x5A).contains(byte) : isASCIIAlphanumeric(byte))
+                var score = 11 - min(index, 12) / 2
+                if start { score += 8 }
+                if byte == exact { score += 1 }
+                if index == 0 { score += 12 }
+                if score > bestScore {
+                    bestScore = score
+                    bestIndex = index
+                }
+            }
+            previous = byte
+            index += 1
+        }
+        guard bestIndex >= 0 else { return nil }
+        return Match(score: bestScore - index / 12, indices: [bestIndex])
+    }
+
+    /// Concrete ASCII fast path avoiding generic witness dispatch.
     private static func bestASCII(wanted: [UInt8], lower: [UInt8], typed: [UInt8],
                                   characters: [UInt8], starts: [Bool]) -> Match? {
         let wantedCount = wanted.count
         let lowerCount = lower.count
         guard wantedCount <= lowerCount else { return nil }
-        if wantedCount == 1 {
-            let target = wanted[0]
-            let exact = typed[0]
-            let lengthPenalty = lowerCount / 12
-            var bestScore = Int.min
-            var bestIndex = -1
-            for i in 0..<lowerCount where lower[i] == target {
-                var s = 11 - min(i, 12) / 2 - lengthPenalty
-                if starts[i] { s += 8 }
-                if characters[i] == exact { s += 1 }
-                if i == 0 { s += 12 }
-                if s > bestScore {
-                    bestScore = s
-                    bestIndex = i
-                }
-            }
-            guard bestIndex >= 0 else { return nil }
-            return Match(score: bestScore, indices: [bestIndex])
-        }
-
         guard let wordPlacement = indicesASCII(of: wanted, in: lower, starts: starts, jumpToWordStarts: true) else { return nil }
         var bestScore = scoreASCII(wordPlacement, typed: typed, characters: characters, starts: starts)
         var bestIndices = wordPlacement
