@@ -1000,3 +1000,39 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
         return panel.firstResponder is NSTextView
     }
 }
+
+@Test @MainActor func movingTheSelectionPastTheLastVisibleRowScrollsTheList() async throws {
+    _ = NSApplication.shared
+    let defaults = UserDefaults(suiteName: "palette-scroll-\(UUID().uuidString)")!
+    let palette = CommandPalette(defaults: defaults, clock: SpringClock(manual: true))
+    var config = CommandPaletteConfiguration(enabled: true)
+    config.sources = [.reflexes]
+    palette.configure(config)
+    palette.register(source: "rows") {
+        (0..<40).map { PaletteEntry(command: PaletteCommand(id: "row\($0)", title: "Row \($0)", kind: .stableBar)) {} }
+    }
+
+    let beforeWindows = Set(NSApp.windows.map(ObjectIdentifier.init))
+    palette.open()
+    let panel = try #require(NSApp.windows.compactMap { $0 as? CommandPalettePanel }
+        .first { !beforeWindows.contains(ObjectIdentifier($0)) })
+    defer {
+        palette.close()
+        panel.orderOut(nil)
+    }
+    func scrollViews(in view: NSView) -> [NSScrollView] {
+        ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
+    }
+    try await awaitCondition {
+        panel.contentView?.layoutSubtreeIfNeeded()
+        return palette.machine.results.count == 40 && panel.contentView.map(scrollViews)?.isEmpty == false
+    }
+    let list = try #require(panel.contentView.map(scrollViews)?.first)
+    let top = list.contentView.bounds.origin.y
+
+    for _ in 0..<20 { palette.move(1) }
+    try await awaitCondition {
+        panel.contentView?.layoutSubtreeIfNeeded()
+        return list.contentView.bounds.origin.y != top
+    }
+}

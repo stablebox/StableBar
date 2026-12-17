@@ -816,7 +816,8 @@ private struct PaletteResultsListView: View {
                 if selection <= machine.listStartIndex {
                     scroll.scrollTo("paletteTop", anchor: .top)
                 } else {
-                    scroll.scrollTo(machine.results[selection].command.id)
+                    // A lazy stack finds only the rows it has built by their own `id`, but any row by the ForEach's.
+                    scroll.scrollTo(ListElement.row(selection).id)
                 }
             }
         }
