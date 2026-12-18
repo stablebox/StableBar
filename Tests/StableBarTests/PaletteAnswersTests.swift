@@ -46,7 +46,8 @@ func percentagesOffTipsAndShares(query: String, expected: String) {
 @Test(arguments: [
     "42", "-5", "3.14", "(42)", "50%", "150%", "pi", "e", "ans", "", "  ", "1 +", "* 2", "(1 + 2", "1 + 2)", "sqrt(", "sqrt", "2 3",
     "1 / 0", "5 % 0", "sqrt(-1)", "ln(0)", "10 ^ 400", "192.168.1.1", "1.2.3", "export", "log out", "save as",
-    "2024", "x", "cmd shift k", "e mail", "#1040", "1e300 * 1e10", "0x1_", "0xｆｆ + 1",
+    "2024", "x", "cmd shift k", "e mail", "#1040", "1e300 * 1e10", "0x1_", "0xｆｆ + 1", "1e308 as % of 0.01",
+    "50 as % of (1e308 * 10)",
 ])
 func notAnExpression(query: String) {
     #expect(PaletteAnswers.evaluate(query) == nil, "\(query)")
@@ -393,7 +394,7 @@ private func date(_ query: String) -> PaletteAnswer? {
     ("in 2 months", "Wed, 17 Feb 2027"), ("today + 3 weeks", "Thu, 7 Jan 2027"), ("today - 1 year", "Wed, 17 Dec 2025"),
     ("dec 25 + 2 weeks", "Fri, 8 Jan 2027"), ("2027-03-01+1 day", "Tue, 2 Mar 2027"), ("jan 5 + 1 day", "Wed, 6 Jan 2027"),
     ("days until dec 25", "8 days"), ("days until dec 17", "0 days"), ("days until dec 1", "349 days"),
-    ("weeks until 2027-03-01", "10.6 weeks"), ("weeks until dec 24", "1 week"),
+    ("weeks until 2027-03-01", "10.6 weeks"), ("weeks until dec 24", "1 week"), ("days until feb 29", "439 days"),
 ] as [(String, String)])
 func datesWorkOut(query: String, expected: String) {
     #expect(date(query)?.value == expected, "\(query)")

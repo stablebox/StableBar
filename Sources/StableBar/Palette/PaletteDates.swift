@@ -59,8 +59,16 @@ enum PaletteDates {
               let month = months.firstIndex(where: { $0.hasPrefix(match.month) }) else { return nil }
         components.month = month + 1
         components.day = Int(match.day)
-        components.year = match.year.flatMap { Int($0) } ?? calendar.component(.year, from: today)
-        guard components.isValidDate, let date = components.date else { return nil }
-        return match.year == nil && date < today ? calendar.date(byAdding: .year, value: 1, to: date) : date
+        if let year = match.year {
+            components.year = Int(year)
+            return components.isValidDate ? components.date : nil
+        }
+        // Feb 29 can be eight years away, as from 2096 to 2104.
+        let thisYear = calendar.component(.year, from: today)
+        for year in thisYear...thisYear + 8 {
+            components.year = year
+            if components.isValidDate, let date = components.date, date >= today { return date }
+        }
+        return nil
     }
 }

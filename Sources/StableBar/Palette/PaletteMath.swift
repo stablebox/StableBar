@@ -30,8 +30,9 @@ enum PaletteMath {
     private static func percentage(of part: String, in whole: String, query: String, ans: Double?) -> PaletteAnswer? {
         guard let partTokens = tokenize(part), let wholeTokens = tokenize(whole) else { return nil }
         var partParser = Parser(tokens: partTokens, ans: ans), wholeParser = Parser(tokens: wholeTokens, ans: ans)
-        guard let part = partParser.parse(), let whole = wholeParser.parse(), whole != 0 else { return nil }
+        guard let part = partParser.parse(), let whole = wholeParser.parse(), whole.isFinite, whole != 0 else { return nil }
         let percent = part / whole * 100
+        guard percent.isFinite else { return nil }
         return PaletteAnswer(kind: .math, value: PaletteNumberFormat.string(percent) + "%", detail: display(query), number: percent)
     }
 
