@@ -107,7 +107,10 @@ struct CommandPaletteSettings: View {
 
     private func sourcesRow(_ palette: StyleFields) -> some View {
         let all = CommandPaletteConfiguration.Source.allCases
-        let chosen = palette.values["sources"].flatMap { try? $0.decoded([CommandPaletteConfiguration.Source].self) } ?? all
+        // Read from the layer being edited, as the switch is, so a profile's list doesn't hide this one's.
+        let property = palette.property("sources")
+        let chosen = property.editingValue.flatMap { try? $0.decoded([CommandPaletteConfiguration.Source].self) } ?? all
+        let inherited = property.sources.count > (property.saved == nil ? 0 : 1)
         return VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Search in")
@@ -117,7 +120,7 @@ struct CommandPaletteSettings: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: 3), alignment: .leading, spacing: 6) {
                 ForEach(all, id: \.self) { source in
                     Toggle(Self.title(source), isOn: Binding(get: { chosen.contains(source) }, set: { on in
-                        saveSources(all.filter { $0 == source ? on : chosen.contains($0) })
+                        saveSources(all.filter { $0 == source ? on : chosen.contains($0) }, inherited: inherited)
                     }))
                     .toggleStyle(.checkbox)
                 }
@@ -127,9 +130,10 @@ struct CommandPaletteSettings: View {
         .groupRow()
     }
 
-    /// Saves every source as no list at all, which also takes in the sources later versions add.
-    private func saveSources(_ sources: [CommandPaletteConfiguration.Source]) {
-        guard sources.count < CommandPaletteConfiguration.Source.allCases.count else {
+    /// Saves every source as no list at all, which also takes in the sources later versions add, unless an included file
+    /// or a profile has a list that only a complete one overrides.
+    private func saveSources(_ sources: [CommandPaletteConfiguration.Source], inherited: Bool) {
+        guard sources.count < CommandPaletteConfiguration.Source.allCases.count || inherited else {
             return editor.change(ConfigurationEdit(action: .unset, properties: ["commandPalette": .object(["sources": .null])]))
         }
         editor.change(ConfigurationEdit(action: .commandPalette, properties: ["sources": .array(sources.map { .string($0.rawValue) })]))
