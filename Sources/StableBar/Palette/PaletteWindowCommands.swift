@@ -233,12 +233,18 @@ enum PaletteWindowCommands {
         Task {
             let read = (try? await BlockingWork.run {
                 apps.map { app in
-                    appWindows(pid: app.pid)?.compactMap { window -> SavedWindow? in
-                        var minimized: CFTypeRef?, title: CFTypeRef?
-                        AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimized)
-                        guard minimized as? Bool != true, let frame = readFrame(of: window) else { return nil }
-                        AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &title)
-                        return SavedWindow(bundleID: app.bundleID, title: title as? String ?? "", frame: frame)
+                    appWindows(pid: app.pid).flatMap { windows -> [SavedWindow]? in
+                        var saved: [SavedWindow] = []
+                        for window in windows {
+                            var minimized: CFTypeRef?, title: CFTypeRef?
+                            AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimized)
+                            if minimized as? Bool == true { continue }
+                            // Standard windows always have a frame, so one that can't be read counts as the app not answering.
+                            guard let frame = readFrame(of: window) else { return nil }
+                            AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &title)
+                            saved.append(SavedWindow(bundleID: app.bundleID, title: title as? String ?? "", frame: frame))
+                        }
+                        return saved
                     }
                 }
             }) ?? []

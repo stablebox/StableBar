@@ -208,7 +208,7 @@ struct FloatingNotesFolder: Sendable {
             do {
                 notes.append(.init(id: String(name.dropLast(3)), text: try String(contentsOf: url.appending(path: name), encoding: .utf8)))
             } catch {
-                failures.append(errorMessage(error))
+                failures.append("\(name): \(errorMessage(error))")
             }
         }
         return (notes, failures)

@@ -148,7 +148,7 @@ private func temporaryFolder() -> FloatingNotesFolder {
     // A note that isn't UTF-8 is left out, and the others still show.
     try Data([0x41, 0xFF]).write(to: folder.url.appending(path: "5.md"))
     let loaded = folder.load()
-    #expect(loaded.notes.map(\.id) == ["4", "1"] && loaded.failures.count == 1)
+    #expect(loaded.notes.map(\.id) == ["4", "1"] && loaded.failures.count == 1 && loaded.failures[0].hasPrefix("5.md: "))
 }
 
 @MainActor @Test func quittingWaitsForTheNotesToBeSaved() async throws {
