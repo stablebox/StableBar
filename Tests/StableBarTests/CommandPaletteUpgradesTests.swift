@@ -376,6 +376,9 @@ private func opened(_ commands: [PaletteCommand] = sampleCommands, recents: [Str
     // A window keeps its id only while it's open, so it can't be a favorite or have an alias or a hotkey.
     palette = opened([command("window:1", "Inbox", kind: .window)])
     #expect(palette.handle(.toggleActions) == [.edge] && palette.actions.isEmpty)
+    // Nor can the clipboard history's rows, such as the one asking for access, which a hotkey wouldn't find.
+    palette = opened([command("clipboard:access", "Allow StableBar to Read What You Copy", kind: .stableBar)], scope: .clipboard)
+    #expect(palette.handle(.toggleActions) == [.edge] && palette.actions.isEmpty)
 }
 
 @Test func equalsListsTheAnswersCopiedLately() throws {

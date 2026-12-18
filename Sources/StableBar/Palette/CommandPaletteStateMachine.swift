@@ -301,9 +301,10 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     /// What ⌘K lists for `command`: its own actions, then, for one the person can keep, making it a favorite, giving it
     /// an alias or a hotkey, and taking it out of the suggestions.
     func actions(for command: PaletteCommand) -> [PaletteCommand.Action] {
-        // A window or an agent's session keeps its id only while it's open, so it can't be kept.
-        guard ![.clipboard, .answer, .emoji, .file, .window].contains(command.kind), command.kind != .agent || command.argument != nil,
-              !command.id.hasPrefix(Self.fallbackPrefix) else {
+        // A window or an agent's session keeps its id only while it's open, so it can't be kept; nor can the clipboard
+        // history's rows, which favorites, aliases and hotkeys don't find.
+        guard scope == .everything, ![.clipboard, .answer, .emoji, .file, .window].contains(command.kind),
+              command.kind != .agent || command.argument != nil, !command.id.hasPrefix(Self.fallbackPrefix) else {
             return command.actions
         }
         let alias = aliases.first { $0.value == command.id }?.key
