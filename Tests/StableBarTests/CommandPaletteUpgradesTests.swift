@@ -457,6 +457,20 @@ private func opened(_ commands: [PaletteCommand] = sampleCommands, recents: [Str
     #expect(palette.answer?.kind == .currency && palette.selection == 0)
     #expect(palette.handle(.queryChanged("20 usd in eur")) == [])
 
+    // Rates that arrive after the person moved the selection leave it on the row they chose.
+    var google = command("script:Search Google", "Search Google", kind: .script)
+    google.argument = "Query"
+    google.isFallback = true
+    var docs = command("script:Search Docs", "Search Docs", kind: .script)
+    docs.argument = "Query"
+    docs.isFallback = true
+    var moved = opened(sampleCommands + [google, docs])
+    _ = moved.handle(.queryChanged("10 usd in eur"))
+    _ = moved.handle(.move(1))
+    _ = moved.handle(.move(-1))
+    _ = moved.handle(.ratesLoaded(PaletteRates(base: "USD", rates: ["USD": 1, "EUR": 0.5], fetched: .now)))
+    #expect(moved.answer != nil && moved.selected?.id == "fallback:script:Search Google")
+
     // Offline, a failed fetch isn't tried again for every key typed.
     var offline = opened()
     #expect(offline.handle(.queryChanged("10 usd in eur")) == [.loadRates])

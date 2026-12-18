@@ -263,6 +263,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     private(set) var clipboardKind: ClipboardHistoryStateMachine.Kind?
     /// Whether Escape goes back to the search, which the clipboard history was opened from.
     private(set) var returnsToSearch = false
+    /// Whether the person moved the selection since the search changed, which arriving rates then leave alone.
+    private var selectionMoved = false
     private var nextFlip = 0
 
     init(recents: [String] = [], limit: Int = 50, enabled: Bool = true, clocks: Int = 0) {
@@ -379,6 +381,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
             chip = 0
             actionSelection = nil
             reply = nil
+            selectionMoved = false
             if asking == nil, let (command, rest) = aliasedInput(query) {
                 asking = .input(command)
                 self.query = rest
@@ -388,6 +391,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
             return searchFiles() + loadRates()
         case let .move(rows):
             guard mode == .open, actionSelection == nil, !results.isEmpty else { return [] }
+            selectionMoved = true
             guard let selection else {
                 self.selection = rows > 0 ? 0 : results.count - 1
                 return []
@@ -396,6 +400,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
             return []
         case let .page(rows):
             guard mode == .open, actionSelection == nil, !results.isEmpty else { return [] }
+            selectionMoved = true
             guard let selection else {
                 self.selection = rows == .min ? 0 : rows == .max ? results.count - 1 : (rows > 0 ? 0 : results.count - 1)
                 return []
@@ -406,6 +411,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case let .select(index):
             guard mode == .open, actionSelection == nil, results.indices.contains(index) else { return [] }
             selection = index
+            selectionMoved = true
             return []
         case let .cycleChip(steps):
             guard mode == .open, canCycleChips, let count = answer?.choices.count, count > 1 else { return [] }
@@ -528,7 +534,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case let .ratesLoaded(rates):
             self.rates = rates
             guard mode == .open else { return [] }
-            let first = selection == 0
+            let first = selection == 0 && !selectionMoved
             rankKeepingSelection()
             // The answer takes the first row only from a selection the person hasn't moved.
             if first, actionSelection == nil, answer != nil { selection = 0 }
