@@ -18,6 +18,9 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="images/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/shantell-sans-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/atkinson-hyperlegible-next.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/shantell-sans-hand.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="creator/preview.css">
 <script>
@@ -42,7 +45,7 @@ if (document.documentElement.dataset.mode === "dark") document.querySelector('me
 <a class="skip" href="#main">Skip to content</a>
 <div class="page">
   <header class="top">
-    <a class="brand" href="./"><img src="images/icon-64.png" alt="">StableBar</a>
+    <a class="brand" href="./"><img src="images/icon-64.png" alt="" width="30" height="30" decoding="async">StableBar</a>
     <nav class="nav">
       <a href="https://github.com/stablebox/StableBar/blob/main/docs/README.md">Guide</a>
       <a href="./#store">Store</a>
@@ -67,6 +70,14 @@ if (document.documentElement.dataset.mode === "dark") document.querySelector('me
     </div>
     <p id="incomplete" hidden>This page opens a bar someone shared with StableBar, but its link is incomplete. Ask them to send it again. To share your own bar, <a href="./#install">download StableBar</a>.</p>
   </main>
+  <script>
+  if (location.hash.startsWith("#v=")) {
+    document.querySelector("#open").href = "stablebar://bar?" + location.hash.slice(1);
+    document.querySelector("#opens").hidden = false;
+  } else {
+    document.querySelector("#incomplete").hidden = false;
+  }
+  </script>
   <footer>
     <a href="./">Home</a>
     <a href="privacy.html">Privacy Policy</a>
@@ -75,10 +86,6 @@ if (document.documentElement.dataset.mode === "dark") document.querySelector('me
   </footer>
 </div>
 <script type="module">
-import builtIn from "./creator/built-in.mjs";
-import { resolveTheme } from "./creator/theme.mjs";
-import { cssVariables, indicatorClass } from "./creator/preview.mjs";
-
 const e = value => String(value).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tile = (content, kind = "") => `<div class="preview-tile ${kind}">${content}</div>`;
 const icon = id => `<svg><use href="#${id}"/></svg>`;
@@ -129,7 +136,7 @@ async function decoded(data) {
   return new Response(new Blob(chunks)).json();
 }
 
-function draw(bar) {
+function draw(bar, builtIn, resolveTheme, cssVariables, indicatorClass) {
   const preview = document.querySelector(".theme-preview"), strip = preview.querySelector(".preview-strip");
   const look = resolveTheme(builtIn, JSON.parse(bar.config), document.documentElement.dataset.mode);
   preview.classList.add(indicatorClass(look));
@@ -173,8 +180,18 @@ if (location.hash.startsWith("#v=")) {
   setTimeout(() => { if (!opened) document.querySelector("#download").hidden = false; }, 2000);
   document.querySelector("#opens").hidden = false;
   // A link from a newer StableBar may not decode here; it still opens, without the preview.
-  const bar = await decoded(new URLSearchParams(location.hash.slice(1)).get("d")).catch(() => null);
-  if (bar) draw(bar);
+  const [bar, mods] = await Promise.all([
+    decoded(new URLSearchParams(location.hash.slice(1)).get("d")).catch(() => null),
+    Promise.all([
+      import("./creator/built-in.mjs"),
+      import("./creator/theme.mjs"),
+      import("./creator/preview.mjs"),
+    ]).catch(() => null),
+  ]);
+  if (bar && mods) {
+    const [{ default: builtIn }, { resolveTheme }, { cssVariables, indicatorClass }] = mods;
+    draw(bar, builtIn, resolveTheme, cssVariables, indicatorClass);
+  }
 } else {
   document.querySelector("#incomplete").hidden = false;
 }

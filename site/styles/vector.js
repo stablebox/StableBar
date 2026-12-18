@@ -10,20 +10,22 @@ let screen = '#0A0703';
 const glowAt = d => smooth(0.45, 0.9, d);
 
 /* The beam (or the pen) at one width all along, round at both ends: the outline, for the caller to fill */
+let _vCap = 0, _vAx, _vAy, _vBx, _vBy;
 function line(c, pts) {
   const n = pts.length, h = 0.62 * Hill.PW;
   if (n < 2) return;
-  const A = [], B = [];
+  if (n > _vCap) { _vCap = Math.max(n, _vCap * 2, 64); _vAx = new Float64Array(_vCap); _vAy = new Float64Array(_vCap); _vBx = new Float64Array(_vCap); _vBy = new Float64Array(_vCap); }
+  const ax = _vAx, ay = _vAy, bx = _vBx, by = _vBy;
   for (let i = 0; i < n; i++) {
     const a = pts[i > 0 ? i - 1 : 0], b = pts[i < n - 1 ? i + 1 : n - 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    const tx = (b[0] - a[0]) / l * h, ty = (b[1] - a[1]) / l * h, [x, y] = pts[i];
-    A.push([x + ty, y - tx]); B.push([x - ty, y + tx]);
+    const tx = (b[0] - a[0]) / l * h, ty = (b[1] - a[1]) / l * h, x = pts[i][0], y = pts[i][1];
+    ax[i] = x + ty; ay[i] = y - tx; bx[i] = x - ty; by[i] = y + tx;
   }
   const e0 = Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0]), e1 = Math.atan2(pts[n - 1][1] - pts[n - 2][1], pts[n - 1][0] - pts[n - 2][0]);
-  c.moveTo(A[0][0], A[0][1]);
-  for (let i = 1; i < n; i++) c.lineTo(A[i][0], A[i][1]);
+  c.moveTo(ax[0], ay[0]);
+  for (let i = 1; i < n; i++) c.lineTo(ax[i], ay[i]);
   c.arc(pts[n - 1][0], pts[n - 1][1], h, e1 - Math.PI / 2, e1 + Math.PI / 2);
-  for (let i = n - 1; i >= 0; i--) c.lineTo(B[i][0], B[i][1]);
+  for (let i = n - 1; i >= 0; i--) c.lineTo(bx[i], by[i]);
   c.arc(pts[0][0], pts[0][1], h, e0 + Math.PI / 2, e0 + Math.PI * 1.5);
   c.closePath();
 }

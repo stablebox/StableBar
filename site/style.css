@@ -613,7 +613,7 @@ main { position: relative; z-index: 1; overflow-x: clip; }
   .pen path { animation: boil .429s steps(1, end) infinite; }
   .pen .p1 { animation-delay: -.286s; }
   .pen .p2 { animation-delay: -.143s; }
-  .idle .pen path { animation-play-state: paused; }
+  .idle .pen path, .intro:not(.op-page-in) .pen path, .pen-off > .pen path { animation-play-state: paused; }
 }
 @keyframes boil { 0% { visibility: visible; } 33.333%, 100% { visibility: hidden; } }
 

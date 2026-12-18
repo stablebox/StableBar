@@ -14,7 +14,12 @@ const easeOut = t => t * (2 - t);
 const hash = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 const noise = x => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return lerp(hash(i), hash(i + 1), u) * 2 - 1; };
 const rng = seed => { let a = (seed >>> 0) || 1; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
-const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const HEX_CACHE = new Map();
+const hex = h => {
+  let c = HEX_CACHE.get(h);
+  if (!c) { c = [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; HEX_CACHE.set(h, c); }
+  return c;
+};
 const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 const mul = (a, b) => [a[0] * b[0] / 255, a[1] * b[1] / 255, a[2] * b[2] / 255];
 const rgba = (c, a = 1) => { if (TINT) c = TINT(c); return `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`; };
@@ -144,15 +149,23 @@ let HAND = '"Shantell Sans Hand", "Shantell Sans", "Chalkboard SE", sans-serif',
 let BOIL = 0, PW = 1, INK = '#111', REGX = 2.6, REGY = 1.9, NAP = false, TINT = null, ribbon = feltRibbon, print = feltPrint;
 const SIL = 3.2, DET = 2.1, TEX = 1.35;
 
+const CAP_COS = [1, 2, 3, 4].map(k => Math.cos(k / 5 * Math.PI));
+const CAP_SIN = [1, 2, 3, 4].map(k => Math.sin(k / 5 * Math.PI));
+let _fCap = 0, _fLen, _fLx, _fLy, _fRx, _fRy;
 function feltRibbon(c, pts, w, sd = 0, o = {}) {
   const n = pts.length;
   if (n < 2) return;
-  const len = new Float64Array(n);
+  if (n > _fCap) {
+    _fCap = Math.max(n, _fCap * 2, 128);
+    _fLen = new Float64Array(_fCap); _fLx = new Float64Array(_fCap); _fLy = new Float64Array(_fCap);
+    _fRx = new Float64Array(_fCap); _fRy = new Float64Array(_fCap);
+  }
+  const len = _fLen, lx = _fLx, ly = _fLy, rx = _fRx, ry = _fRy;
+  len[0] = 0;
   for (let i = 1; i < n; i++) len[i] = len[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
   const total = len[n - 1] || 1, bo = BOIL * 7.13 + sd * 3.71;
   const amp = (o.amp ?? 0.85) * PW, tin = Math.min(total * 0.4, (o.tin ?? 9) * PW), tout = Math.min(total * 0.5, (o.tout ?? 15) * PW);
   const w0 = o.w0 ?? 0.4, w1 = o.w1 ?? 0.22, hw0 = w * PW * 0.5;
-  const lx = new Float64Array(n), ly = new Float64Array(n), rx = new Float64Array(n), ry = new Float64Array(n);
   let ex = 0, ey = 0, etx = 0, ety = 0, ehw = 0, sx = 0, sy = 0, stx = 0, sty = 0, shw = 0;
   for (let i = 0; i < n; i++) {
     const a = pts[i > 0 ? i - 1 : 0], b = pts[i < n - 1 ? i + 1 : n - 1];
@@ -168,9 +181,9 @@ function feltRibbon(c, pts, w, sd = 0, o = {}) {
   }
   c.moveTo(lx[0], ly[0]);
   for (let i = 1; i < n; i++) c.lineTo(lx[i], ly[i]);
-  for (let k = 1; k < 5; k++) { const th = k / 5 * Math.PI, co = Math.cos(th), si = Math.sin(th); c.lineTo(ex + ehw * (-ety * co + etx * si), ey + ehw * (etx * co + ety * si)); }
+  for (let k = 0; k < 4; k++) { const co = CAP_COS[k], si = CAP_SIN[k]; c.lineTo(ex + ehw * (-ety * co + etx * si), ey + ehw * (etx * co + ety * si)); }
   for (let i = n - 1; i >= 0; i--) c.lineTo(rx[i], ry[i]);
-  for (let k = 1; k < 5; k++) { const th = k / 5 * Math.PI, co = Math.cos(th), si = Math.sin(th); c.lineTo(sx + shw * (sty * co - stx * si), sy + shw * (-stx * co - sty * si)); }
+  for (let k = 0; k < 4; k++) { const co = CAP_COS[k], si = CAP_SIN[k]; c.lineTo(sx + shw * (sty * co - stx * si), sy + shw * (-stx * co - sty * si)); }
   c.closePath();
 }
 /* A single stroke in ink */
@@ -319,8 +332,8 @@ function tower(g, x, base, h, er) {
 
 /* ---------- styles ----------
    Each theme draws the whole scene in its own medium: the same hill, animals, gags and hours, another hand. The felt
-   pen is the built-in theme's. Each of the others has a file in styles/ that registers its style, after this file and
-   before the page makes the scene:
+   pen is the built-in theme's. Each of the others has a file in styles/ listed in STYLE_FILES, loaded on demand by
+   loadStyle (see setTheme and setDive), which registers its style:
 
      Hill.style('nord', { pal, C, tint, ribbon, pen, boil, print, reg, hand, weight, caps, fps, before, after, cached, draw });
 
@@ -385,6 +398,38 @@ const FELT = {
   },
 };
 const STYLES = { 'built-in': FELT };
+const STYLE_FILES = {
+  catppuccin: 'styles/clay.js',
+  notch: 'styles/cartoon.js',
+  phosphor: 'styles/vector.js',
+  nord: 'styles/papercut.js',
+  gruvbox: 'styles/poster.js',
+  leman: 'styles/swiss.js',
+};
+const styleLoads = new Map();
+const PAL_CACHE = new Map();
+function palStep(st, pstep) {
+  const k = `${st.id}|${pstep}`;
+  let p = PAL_CACHE.get(k);
+  if (!p) { p = palAt(st.pal, pstep / STEPS); PAL_CACHE.set(k, p); }
+  return { ...p };
+}
+function loadStyle(id) {
+  if (STYLES[id] || !STYLE_FILES[id]) return Promise.resolve(STYLES[id] || FELT);
+  let p = styleLoads.get(id);
+  if (!p) {
+    p = new Promise(resolve => {
+      const el = document.createElement('script');
+      el.src = STYLE_FILES[id];
+      el.async = true;
+      el.onload = () => resolve(STYLES[id] || FELT);
+      el.onerror = () => { styleLoads.delete(id); resolve(FELT); };
+      document.head.appendChild(el);
+    });
+    styleLoads.set(id, p);
+  }
+  return p;
+}
 let DRAW = FELT.draw;
 function style(id, st) {
   const own = st.draw || {};
@@ -400,7 +445,7 @@ class Scene {
     cv.style.cssText = 'position:absolute;left:0;top:0;display:block;pointer-events:none';
     host.appendChild(cv);
     this.ctx = cv.getContext('2d');
-    this.fade = document.createElement('canvas').getContext('2d');
+    this.fade = null;
     this.top = Math.max(0, +this.o.topInset || 0);
     this.t = 0; this.d = this.dTarget = clamp(+this.o.dusk || 0); this.dTween = null; this.labelsAt = -9;
     // the visitor's theme, and the one the page's sky, sea and clouds are in: out at sea, the next island's (see update)
@@ -456,6 +501,7 @@ class Scene {
     if (!STATES.includes(name)) return;
     if (name !== this.state) {
       this.state = name; this.since[name] = this.t;
+      if (name === 'install') loadStyle(ISLANDS[0].theme);
       // a new little scene may stand where an animal rests: resting ones look around again shortly
       for (const o of this.objs) if (grazer(o) && o.act === 'idle') o.until = Math.min(o.until, this.t + 0.6 + Math.random() * 1.2);
     }
@@ -465,6 +511,14 @@ class Scene {
   // hasn't been yet (see swap); without motion, at once; out at sea, the page has it when you're back (see update)
   setTheme(id) {
     if (!THEMES[id]) return;
+    this.wantTheme = id;
+    if (!STYLES[id] && STYLE_FILES[id]) {
+      loadStyle(id).then(() => { if (!this.dead && this.wantTheme === id) this.applyTheme(id); });
+      return;
+    }
+    this.applyTheme(id);
+  }
+  applyTheme(id) {
     if (id !== this.theme && this.t > 0.5 && !this.reduced && !this.dive) {
       const x = this.was ||= document.createElement('canvas').getContext('2d');
       x.canvas.width = this.canvas.width; x.canvas.height = this.canvas.height;
@@ -475,8 +529,13 @@ class Scene {
     if (!this.dive && id !== this.shows) this.show(id);
     this.wake();
   }
-  // the page's sky, sea and clouds in another theme from now on; the band cached in the one before goes
-  show(id) { delete this.layers['back' + this.shows]; this.shows = id; }
+  // the page's sky, sea and clouds in another theme from now on; the band and sprites cached in the one before go
+  show(id) {
+    delete this.layers['back' + this.shows];
+    const suf = '|' + this.shows;
+    for (const k of this.sprites.keys()) if (k.endsWith(suf)) this.sprites.delete(k);
+    this.shows = id;
+  }
   setWorkspace(n) { this.ws = clamp(Math.round(+n || 1), 1, 4); this.wake(); }
   setTopInset(px) { const v = Math.max(0, +px || 0); if (v !== this.top) { this.top = v; this.layout(); } this.wake(); }
   // how far past the end of the page, in laps, one island a lap.
@@ -491,6 +550,12 @@ class Scene {
     }
     if (laps === this.dive) return;
     this.dive = laps;
+    if (laps > 0) {
+      for (let n = Math.max(1, Math.floor(laps)); n <= Math.floor(laps) + 2; n++) {
+        const th = ISLANDS[(n - 1 + this.turn) % ISLANDS.length].theme;
+        if (!STYLES[th] && STYLE_FILES[th]) loadStyle(th).then(() => { if (!this.dead) this.wake(); });
+      }
+    }
     this.wake();
   }
 
@@ -1073,7 +1138,9 @@ class Scene {
     this.W = W; this.H = H; this.diag = Math.hypot(W, H);
     const budget = 9.4e6; // device pixels for one full canvas
     this.dpr = Math.min(2, window.devicePixelRatio || 1, Math.sqrt(budget / (W * H)));
-    this.canvas.width = this.fade.canvas.width = Math.round(W * this.dpr); this.canvas.height = this.fade.canvas.height = Math.round(H * this.dpr);
+    const cw = Math.round(W * this.dpr), ch = Math.round(H * this.dpr);
+    this.canvas.width = cw; this.canvas.height = ch;
+    if (this.fade) { this.fade.canvas.width = cw; this.fade.canvas.height = ch; }
     this.canvas.style.width = W + 'px'; this.canvas.style.height = H + 'px';
     this.layout();
     return true;
@@ -1219,16 +1286,25 @@ class Scene {
     if (this.cur !== this.w0) return true;
     const els = document.elementsFromPoint?.(x + this.ox, y + this.oy);
     if (!els) return true;
+    const cache = this._opaque;
     for (const el of els) {
       if (el === this.canvas || el === this.host) return true;
       if (el === document.body || el === document.documentElement) return true;
-      if (/^(IMG|SVG|VIDEO|BUTTON|INPUT|TEXTAREA|SELECT|CANVAS|svg)$/.test(el.tagName)) return false;
-      for (const pseudo of [null, '::before', '::after']) {
-        const cs = getComputedStyle(el, pseudo);
-        if (pseudo && cs.content === 'none') continue;
-        const bg = cs.backgroundColor.match(/[\d.]+/g);
-        if ((bg && bg.length === 4 ? +bg[3] > 0.15 : bg && bg.length === 3) || (cs.backgroundImage && cs.backgroundImage !== 'none')) return false;
+      let op = cache?.get(el);
+      if (op === undefined) {
+        op = false;
+        if (/^(IMG|SVG|VIDEO|BUTTON|INPUT|TEXTAREA|SELECT|CANVAS|svg)$/.test(el.tagName)) op = true;
+        else {
+          for (const pseudo of [null, '::before', '::after']) {
+            const cs = getComputedStyle(el, pseudo);
+            if (pseudo && cs.content === 'none') continue;
+            const bg = cs.backgroundColor.match(/[\d.]+/g);
+            if ((bg && bg.length === 4 ? +bg[3] > 0.15 : bg && bg.length === 3) || (cs.backgroundImage && cs.backgroundImage !== 'none')) { op = true; break; }
+          }
+        }
+        cache?.set(el, op);
       }
+      if (op) return false;
     }
     return true;
   }
@@ -1462,8 +1538,13 @@ class Scene {
     if (!rm && this.t > this.blink.next) { this.blink.at = this.t; this.blink.next = this.t + 3 + Math.random() * 5; }
     // its lamp lit for good, after all that straining: the hat jumps
     if (this.waking && !this.popped && this.riseAt != null && this.t - this.riseAt >= WAKE.on) { this.popped = true; this.hatKick = this.t; }
-    for (const w of this.shown()) { this.enter(w); this.updateIsland(dt); }
-    this.enter(this.focus());
+    this._opaque = new Map();
+    try {
+      for (const w of this.shown()) { this.enter(w); this.updateIsland(dt); }
+      this.enter(this.focus());
+    } finally {
+      this._opaque = null;
+    }
   }
   // what moves on an island: its light, the ripples round it, its animals, grass and box, its games with the bar
   updateIsland(dt) {
@@ -2010,7 +2091,7 @@ class Scene {
     // now and then the sheep inside shifts
     if (!rm && t > b.nextWob) { if (b.out == null) b.wob = t; b.nextWob = t + 7 + Math.random() * 9; }
     // its label, in the first screen while it's in view: looked at a few times a second, faded in and out
-    if (t - b.seenAt > 0.3 || rm) { b.seenAt = t; b.side = this.pres.hero > 0.01 ? this.boxSide(this.boxAt(true)) : null; if (b.side) b.lastSide = b.side; }
+    if (!this.noLabels && (t - b.seenAt > 0.3 || rm)) { b.seenAt = t; b.side = this.pres.hero > 0.01 ? this.boxSide(this.boxAt(true)) : null; if (b.side) b.lastSide = b.side; }
     b.la = rm ? (b.side ? 1 : 0) : lerp(b.la, b.side ? 1 : 0, Math.min(1, dt * 3));
   }
   // the side of the box its label fits on right now (right, into the pasture, first; then left or below), or null:
@@ -2183,8 +2264,10 @@ class Scene {
   sunPos() { const g = this.g, k = smooth(0, 0.62, this.d); return { x: g.sun.x, y: lerp(g.sun.y0, g.horizon + 30 * g.u, k), a: 1 - smooth(0.56, 0.66, this.d) }; }
   moonPos() { const g = this.g, k = smooth(0.58, 1, this.d); return { x: g.moon.x, y: lerp(g.horizon + 24 * g.u, g.moon.y1, k), a: smooth(0.56, 0.7, this.d) }; }
   waveY(x, row) {
-    const g = this.g, t = this.t, u = g.u, ph = this.reduced ? 0 : t;
-    let y = row.y + Math.sin(x * 0.011 / (0.35 + row.f) + ph * 1.15 + row.seed) * (0.5 + row.f * 2.4) * Math.max(u, 0.66) * (0.8 + 0.5 * Math.abs(this.windTotal));
+    const g = this.g, t = this.t, u = g.u;
+    let y = row.y + (row.k !== undefined
+      ? Math.sin(x * row.k + row.ph) * row.amp
+      : Math.sin(x * 0.011 / (0.35 + row.f) + (this.reduced ? 0 : t) * 1.15 + row.seed) * (0.5 + row.f * 2.4) * Math.max(u, 0.66) * (0.8 + 0.5 * Math.abs(this.windTotal)));
     if (this.ptr.on && !this.reduced) {
       const dx = x - this.ptr.x, dy = (row.y - this.ptr.y) * 2.2, d2 = dx * dx + dy * dy, r = 150 * u;
       if (d2 < r * r) y += Math.sin(Math.sqrt(d2) * 0.085 / u - t * 6) * 5 * u * Math.exp(-d2 / (2 * 3600 * u * u));
@@ -2240,23 +2323,25 @@ class Scene {
   /* Draws from here on in a theme's style (see STYLES): its levers in the pen's place, its palette at this hour, and
      its time */
   dress(id) {
-    const st = this.style = STYLES[id], pw = this.g.pw;
+    const st = this.style = STYLES[id] || FELT, pw = this.g.pw;
     this.t = st.fps ? Math.floor(this.clock * st.fps) / st.fps : this.clock;
     this.boil = this.reduced || !st.boil ? 0 : Math.floor(this.t * st.boil) % 3;
     TINT = st.tint; C = st.C; HAND = st.hand; WEIGHT = st.weight; CAPS = st.caps; ribbon = st.ribbon; print = st.print; DRAW = st.draw;
-    this.P = palAt(st.pal, this.pstep / STEPS);
+    this.P = palStep(st, this.pstep);
     BOIL = this.boil; PW = pw * st.pen; INK = rgba(this.P.ink); REGX = st.reg[0] * pw; REGY = st.reg[1] * pw;
   }
   /* A cached layer: one per boil state, redrawn when the hour, the theme or the layout changes, or when it's
      wanted at another resolution (`res` times the screen's: islands far off are drawn small) */
   layer(c, name, rect, draw, res = 1) {
     const key = `${this.layoutV}|${this.pstep}|${this.style.id}|${this.fontsV}|${res}`;
-    const L = (this.layers[name] ||= [])[this.boil] ||= { cv: document.createElement('canvas'), key: '' };
+    const arr = this.layers[name] ||= [];
+    let L = arr[this.boil];
+    if (!L) { const cv = document.createElement('canvas'); L = arr[this.boil] = { cv, ctx: cv.getContext('2d'), key: '' }; }
     const k = this.dpr * res, x0 = Math.floor(rect.x * k), y0 = Math.floor(rect.y * k), w = Math.ceil(rect.w * k), h = Math.ceil(rect.h * k);
     if (L.key !== key) {
+      const x = L.ctx;
       if (L.cv.width !== w || L.cv.height !== h) { L.cv.width = w; L.cv.height = h; }
-      const x = L.cv.getContext('2d');
-      x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, w, h);
+      else { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, w, h); }
       x.setTransform(k, 0, 0, k, -x0, -y0);
       draw(x);
       this.style.cached?.(this, x);
@@ -2266,20 +2351,24 @@ class Scene {
     const m = c.getTransform();
     c.save(); c.setTransform(m.a / k, 0, 0, m.d / k, m.e, m.f); c.drawImage(L.cv, x0, y0); c.restore();
   }
-  /* A small cached drawing (a cloud, the sun), drawn around its own origin */
+  /* A small cached drawing (a cloud, the sun), drawn around its own origin; canvases are pooled per (name, style, boil)
+     so scrolling through dusk reuses existing canvases instead of allocating and evicting dozens of them. */
   sprite(name, w, h, x, y, draw) {
-    const key = `${name}|${this.style.id}|${this.layoutV}|${this.boil}|${this.pstep}|${this.fontsV}`, k = this.dpr;
-    let s = this.sprites.get(key);
-    if (!s) {
-      const cv = document.createElement('canvas');
-      cv.width = Math.ceil(w * k); cv.height = Math.ceil(h * k);
-      const c = cv.getContext('2d');
-      c.setTransform(k, 0, 0, k, w * k / 2, h * k / 2);
-      draw(c);
-      this.style.cached?.(this, c);
-      s = { cv, w, h };
-      this.sprites.set(key, s);
-      if (this.sprites.size > 60) this.sprites.delete(this.sprites.keys().next().value);
+    const slot = `${name}|${this.style.id}`, k = this.dpr;
+    const cw = Math.ceil(w * k), ch = Math.ceil(h * k);
+    const key = `${this.layoutV}|${this.pstep}|${this.fontsV}|${cw}|${ch}`;
+    let slots = this.sprites.get(slot);
+    if (!slots) { slots = []; this.sprites.set(slot, slots); }
+    let s = slots[this.boil];
+    if (!s) { const cv = document.createElement('canvas'); s = slots[this.boil] = { cv, ctx: cv.getContext('2d'), key: '' }; }
+    if (s.key !== key) {
+      const sc = s.ctx;
+      if (s.cv.width !== cw || s.cv.height !== ch) { s.cv.width = cw; s.cv.height = ch; }
+      else { sc.setTransform(1, 0, 0, 1, 0, 0); sc.clearRect(0, 0, cw, ch); }
+      sc.setTransform(k, 0, 0, k, w * k / 2, h * k / 2);
+      draw(sc);
+      this.style.cached?.(this, sc);
+      s.key = key;
     }
     const c = this.ctx;
     const m = c.getTransform();
@@ -2309,7 +2398,12 @@ function drawScene(s, c) {
     s.layer(c, 'back' + s.style.id, { x: 0, y: bandTop, w: W, h: g.horizon - bandTop + 6 * u }, x => DRAW.band(s, x, bandTop));
     DRAW.stars(s, c);
     DRAW.waves(s, c);
-    for (const w of shown) { s.enter(w); DRAW.ripples(s, c); }
+    let entered = false;
+    for (const w of shown) {
+      const rip = w === s.cur ? s.ripples : w.ripples;
+      if (rip?.length || DRAW.ripples !== drawRipples) { s.enter(w); DRAW.ripples(s, c); entered = true; }
+    }
+    if (entered && shown.length) s.enter(shown[shown.length - 1]);
     c.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
     DRAW.sun(s, c);
     DRAW.moon(s, c);
@@ -2328,8 +2422,14 @@ function drawScene(s, c) {
   };
   // an island in a style, laid over at `a`: when that's less than all of it, it's drawn whole on the side first
   const lay = (w, id, a) => {
-    const x = a < 0.99 ? s.fade : c;
-    if (x !== c) { x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, x.canvas.width, x.canvas.height); x.lineCap = 'round'; x.lineJoin = 'round'; }
+    let x = c;
+    if (a < 0.99) {
+      x = s.fade ||= document.createElement('canvas').getContext('2d');
+      if (x.canvas.width !== s.canvas.width || x.canvas.height !== s.canvas.height) {
+        x.canvas.width = s.canvas.width; x.canvas.height = s.canvas.height;
+      }
+      x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, x.canvas.width, x.canvas.height); x.lineCap = 'round'; x.lineJoin = 'round';
+    }
     s.enter(w); view(s, x, w.view);
     wear(w, id, () => DRAW.land(s, x, w));
     if (x !== c) { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = a; c.drawImage(x.canvas, 0, 0); c.restore(); }
@@ -2634,8 +2734,25 @@ function drawLeap(s, c, o) {
 const rank = n => n ? 31 - Math.clz32(n & -n) : 32;
 function waveScallops(s, c, lit) {
   const g = s.g, { W, H, u } = g, hz = g.horizon, sea = H - hz, mid = W / 2;
+  // when clipped to the beam, skip rows and scallops outside the beam's screen-space bounds
+  let bx0 = -8, bx1 = W + 8, by0 = hz, by1 = H + 60;
+  if (lit) {
+    const { L, len, a0, a1 } = beamPoly(s), v = s.cur.view, pad = 24 * u;
+    const sx = x => v.s * x + v.x, sy = y => v.s * y + v.y;
+    let x0 = sx(L.x), x1 = x0, y0 = sy(L.y), y1 = y0;
+    for (let i = 0; i <= 4; i++) {
+      const a = lerp(a0, a1, i / 4), px = sx(L.x + Math.cos(a) * len), py = sy(L.y + Math.sin(a) * len);
+      if (px < x0) x0 = px; if (px > x1) x1 = px;
+      if (py < y0) y0 = py; if (py > y1) y1 = py;
+    }
+    if (y1 + pad < hz) return;
+    bx0 = Math.max(-8, x0 - pad); bx1 = Math.min(W + 8, x1 + pad);
+    by0 = Math.max(hz, y0 - pad); by1 = Math.min(H + 60, y1 + pad);
+  }
   // depths in rows ROW apart from where you are, 1 at the bottom of the screen; across, scallops ACROSS apart there
   const ROW = 0.02, ACROSS = 4, go = s.dive * DIVE_GAP / SHORE, far = lit ? 0.004 : 0.0175, alpha = c.globalAlpha;
+  const phBase = (s.reduced ? 0 : s.t) * 1.15, ampScale = Math.max(u, 0.66) * (0.8 + 0.5 * Math.abs(s.windTotal));
+  const row = { y: 0, f: 0, seed: 0, k: 0, ph: 0, amp: 0 };
   for (let k = Math.ceil((1 + go) / ROW); ;) {
     const rel = 1 / (k * ROW - go);
     if (rel < far) break;
@@ -2645,22 +2762,33 @@ function waveScallops(s, c, lit) {
     const step = 2 ** Math.max(0, Math.ceil(Math.log2(gap / dy)));
     if (k % step) { k += step - k % step; continue; }
     const a = rank(k) > Math.log2(step) ? 1 : clamp(dy * step / gap - 1);
+    const q0 = k;
     k += step;
     if (a <= 0) continue;
-    const row = { y: hz + sea * rel, f, seed: (k - step) * 97 + s.o.seed }, q0 = k - step;
-    const size = (16 + 34 * f) * Math.max(u, 0.66), across = ACROSS * rel, room = size * 1.7;
-    const qs = 2 ** Math.max(0, Math.ceil(Math.log2(room / across))), qa = clamp(across * qs / room - 1);
-    const off = hash(q0 * 0.13) * 64 * across;
+    const ry = hz + sea * rel;
+    const size = (16 + 34 * f) * Math.max(u, 0.66);
+    if (lit && (ry + size < by0 || ry - size > by1)) continue;
+    row.y = ry; row.f = f; row.seed = q0 * 97 + s.o.seed;
+    row.k = 0.011 / (0.35 + f); row.ph = phBase + row.seed; row.amp = (0.5 + f * 2.4) * ampScale;
+    const across = ACROSS * rel, room = size * 1.7;
+    const qsLog = Math.max(0, Math.ceil(Math.log2(room / across))), qs = 2 ** qsLog, qa = clamp(across * qs / room - 1);
+    const off = hash(q0 * 0.13) * 64 * across, keep = 0.3 - f * 0.12;
+    const qStart = Math.floor(((lit ? bx0 - size : -8) - mid - off) / across / qs) * qs;
+    const xLimit = bx1 + size;
     c.lineWidth = (0.75 + 1.3 * f) * g.pw * (lit ? 1.15 : 1);
-    for (const fading of [false, true]) {
-      c.beginPath();
-      for (let q = Math.floor((-8 - mid - off) / across / qs) * qs; mid + off + q * across < W + 8 + size; q += qs) {
-        if ((rank(Math.abs(q)) === Math.log2(qs)) !== fading || hash(q * 0.37 + q0 * 3.1) < 0.3 - f * 0.12) continue;
-        const x = mid + off + q * across - size / 2, y = s.waveY(x, row), y2 = s.waveY(x + size, row);
-        c.moveTo(x, y); c.quadraticCurveTo(x + size / 2, (y + y2) / 2 - size * 0.34, x + size, y2);
-      }
-      c.globalAlpha = alpha * a * (fading ? qa : 1); c.stroke();
+    const solid = new Path2D(), fade = qa > 0 ? new Path2D() : null;
+    let hasSolid = false, hasFade = false;
+    for (let q = qStart; mid + off + q * across < xLimit; q += qs) {
+      if (hash(q * 0.37 + q0 * 3.1) < keep) continue;
+      const isFade = rank(Math.abs(q)) === qsLog;
+      if (isFade && !fade) continue;
+      const x = mid + off + q * across - size / 2, y = s.waveY(x, row), y2 = s.waveY(x + size, row);
+      const p = isFade ? fade : solid;
+      p.moveTo(x, y); p.quadraticCurveTo(x + size / 2, (y + y2) / 2 - size * 0.34, x + size, y2);
+      if (isFade) hasFade = true; else hasSolid = true;
     }
+    if (hasSolid) { c.globalAlpha = alpha * a; c.stroke(solid); }
+    if (hasFade) { c.globalAlpha = alpha * a * qa; c.stroke(fade); }
   }
   c.globalAlpha = alpha;
 }
@@ -3786,7 +3914,18 @@ function drawLabels(s, c) {
     c.fillStyle = rgba(P.paper, s.pres.hero); arrow(c, [[sea.x + wTxt * 0.62, sea.y + 11 * u], [sea.x + wTxt * 0.5, sea.y + 22 * u], [sea.x + wTxt * 0.3, sea.y + 30 * u]], TEX * 1.1, 10);
   }
 }
-function textW(s, text, size) { const c = s.ctx; c.save(); c.font = `${WEIGHT} ${size}px ${HAND}`; const w = c.measureText(CAPS ? text.toUpperCase() : text).width; c.restore(); return w; }
+const TEXTW_CACHE = new Map();
+function textW(s, text, size) {
+  const key = `${s.fontsV}|${WEIGHT}|${size}|${HAND}|${CAPS ? 1 : 0}|${text}`;
+  let w = TEXTW_CACHE.get(key);
+  if (w !== undefined) return w;
+  const c = s.ctx; c.save(); c.font = `${WEIGHT} ${size}px ${HAND}`;
+  w = c.measureText(CAPS ? text.toUpperCase() : text).width;
+  c.restore();
+  if (TEXTW_CACHE.size > 256) TEXTW_CACHE.clear();
+  TEXTW_CACHE.set(key, w);
+  return w;
+}
 // what "a lighthouse (stable)" and its arrow cover (as drawLabels places them), for keeping out of their way
 function lighthouseLabelRects(s, w, size) {
   const g = s.g, u = g.u, T = g.lh, h = size * 0.75;
@@ -4080,8 +4219,8 @@ function drawSplashes(s, c) {
 
 window.Hill = {
   Scene, themes: Object.keys(THEMES), states: STATES, islands: ISLANDS.length,
-  // for the styles (see STYLES): style registers one, felt is the felt pen's with every lever
-  style, felt: FELT, PAL, THEMES, BOX, STEPS, SIL, DET, TEX, DIVE_GAP, SHORE, FAR,
+  // for the styles (see STYLES): style registers one, loadStyle loads one on demand, felt is the felt pen's with every lever
+  style, loadStyle, felt: FELT, PAL, THEMES, BOX, STEPS, SIL, DET, TEX, DIVE_GAP, SHORE, FAR,
 
   TAU, clamp, lerp, smooth, easeOut, hash, noise, rng, hex, mix, mul, rgba, angDiff, stops, palAt,
   curve, dens, ellipse, poly, inPoly, cloudPts, ink, loop, edges, shape, dot, label, arrow, quaver, bobble, pop,

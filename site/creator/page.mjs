@@ -8,6 +8,7 @@ import { hsvFromHex, hexFromHSV, addRecentColor } from "./color-field.mjs";
 const TRY_LINK_MIN_VERSION = "0.16.0";
 const names = { palette: "Colors", bar: "Bar", widgets: "Widgets", workspaces: "Workspaces", popups: "Popups", about: "About" };
 const baseNames = new Map();
+const initialBaseNames = { "built-in": "Built-in", leman: "Léman", notch: "Notch", catppuccin: "Catppuccin", nord: "Nord", gruvbox: "Gruvbox", phosphor: "Phosphor" };
 const baseDescriptions = { "built-in": "Separate, rounded tiles", leman: "A quiet, floating strip", notch: "A dark, simple strip", catppuccin: "Soft colors and tiles", nord: "Cool colors and an underline", gruvbox: "Warm colors and stripes", phosphor: "Amber text with a glow" };
 const groupCopy = {
   palette: "Each color has a light and a dark value. Edit the appearance shown in the preview.",
@@ -243,14 +244,15 @@ function previewHTML() {
     </div>
     </div>
     <div class="preview-stage">
+    <svg class="preview-bg" viewBox="0 0 800 300" preserveAspectRatio="xMinYMin slice" aria-hidden="true"><g fill="none" stroke="#608ba1" stroke-width=".7" opacity=".25"><path d="M-60 300C120 270 56 55 250 76S430 200 620 138 834 80 870-60M-30 330C145 282 84 77 251 99S442 221 636 157 866 111 900-31M-10 356C177 306 100 103 267 123S457 246 654 182 889 140 926-5M-79 268C98 245 34 26 229 50S410 177 600 112 810 57 844-85"/><path d="M0 60h800M0 120h800M0 180h800M0 240h800M80 0v300M200 0v300M320 0v300M440 0v300M560 0v300M680 0v300" stroke-dasharray="2 6"/></g></svg>
     <div class="theme-preview">
     <div class="preview-bar" aria-hidden="true">
     <div class="preview-strip">
     <div class="preview-group">
     <div class="preview-tile preview-workspaces">
     <span class="preview-workspace">1</span>
-    <span class="preview-workspace is-focused">2<img class="preview-app-icon" src="images/apps/finder.svg" alt=""><span class="preview-underline"></span></span>
-    <span class="preview-workspace is-visible">3<img class="preview-app-icon" src="images/apps/ghostty.webp" alt=""><span class="preview-underline is-visible"></span></span>
+    <span class="preview-workspace is-focused">2<img class="preview-app-icon" src="images/apps/finder.svg" alt="" width="14" height="14" decoding="async"><span class="preview-underline"></span></span>
+    <span class="preview-workspace is-visible">3<img class="preview-app-icon" src="images/apps/ghostty.webp" alt="" width="14" height="14" decoding="async"><span class="preview-underline is-visible"></span></span>
     </div>
     <div class="preview-tile preview-app-menus">
     <span class="preview-app-name">Finder</span>${["File", "Edit", "View", "Go", "Window", "Help"].map(text => `<span class="preview-menu-entry">${text}</span>`).join("")}</div>
@@ -302,7 +304,7 @@ function render() {
     <div class="editor-column">
     <div class="base-block">
     <label class="base-label" for="base-theme">Base theme</label>
-    <select class="base-select" id="base-theme">${BASE_IDS.map(id => `<option value="${id}">${e(baseNames.get(id))}</option>`).join("")}</select>
+    <select class="base-select" id="base-theme">${BASE_IDS.map(id => `<option value="${id}"${bases.has(id) ? "" : " disabled"}>${e(baseNames.get(id))}</option>`).join("")}</select>
     <p class="base-help">Choose a starting point. Changing it replaces your color and shape edits.</p>
     <p class="base-meta"></p>
     </div>${Object.entries(names).map(([group, name], index) => `<details class="group" data-control-section="${group}" ${group === "palette" ? "open" : ""}>
@@ -824,19 +826,32 @@ function loadHash() {
 }
 
 async function start() {
-  await Promise.all(BASE_IDS.map(async id => {
-    const [config, manifest] = await Promise.all(["config.json", "package.json"].map(async file => {
-      const response = await fetch(`creator/themes/${id}/${file}`);
-      if (!response.ok) throw new Error(`Could not load ${id}. Reload the page to try again.`);
-      return response.json();
-    }));
-    bases.set(id, config);
-    baseNames.set(id, manifest.name);
-  }));
+  // Built-in is already bundled, so render right away and fetch the other base themes after first paint.
+  bases.set("built-in", structuredClone(builtIn));
+  for (const id of BASE_IDS) if (!baseNames.has(id)) baseNames.set(id, initialBaseNames[id] ?? id);
   state = { manifest: { id: "my-theme", name: "My theme", version: "1.0.0" }, config: structuredClone(builtIn) };
   render();
-  document.querySelector('[data-action="open"]').disabled = false;
-  loadHash();
+  try {
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await Promise.all(BASE_IDS.map(async id => {
+      const [config, manifest] = await Promise.all(["config.json", "package.json"].map(async file => {
+        const response = await fetch(`creator/themes/${id}/${file}`);
+        if (!response.ok) throw new Error(`Could not load ${id}. Reload the page to try again.`);
+        return response.json();
+      }));
+      bases.set(id, config);
+      baseNames.set(id, manifest.name);
+      const option = root.querySelector(`#base-theme option[value="${id}"]`);
+      if (option) {
+        if (option.textContent !== manifest.name) option.textContent = manifest.name;
+        option.disabled = false;
+      }
+    }));
+    document.querySelector('[data-action="open"]').disabled = false;
+    loadHash();
+  } catch {
+    document.querySelector("#page-message").textContent = "Other base themes could not be loaded. Reload the page to try again.";
+  }
 }
 
 let picker;

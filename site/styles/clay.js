@@ -8,8 +8,10 @@ const WHITE = hex('#FFFFFF'), DARK = hex('#302D41');
 const FLEECE = [[-6, -23.5], [0, -24.5], [6, -23.5], [-11, -18], [-5.5, -18.5], [0.5, -19], [6, -18.5], [11, -17.5], [-8.5, -12], [-3, -11.5], [2.5, -11.5], [8, -12]];
 
 /* the clay's skin, faint, the same all over: smears where a thumb slid, a few whorls of its print pressed in, and
-   crumbs; drawn round the tile's edges too, so it repeats without a seam */
-const PRINTS = (() => {
+   crumbs; drawn round the tile's edges too, so it repeats without a seam. Built lazily on first draw. */
+let _prints = null;
+function prints() {
+  if (_prints) return _prints;
   const cv = document.createElement('canvas'), x = cv.getContext('2d'), R = rng(41), S = 200;
   cv.width = cv.height = S;
   const wrap = draw => { for (const dx of [-S, 0, S]) for (const dy of [-S, 0, S]) { x.save(); x.translate(dx, dy); draw(); x.restore(); } };
@@ -24,17 +26,20 @@ const PRINTS = (() => {
     wrap(() => { for (const [r, a0, a1, al] of arcs) { x.beginPath(); x.ellipse(cx, cy, r, r * 0.75, rot, a0, a1); x.lineWidth = 0.7; x.strokeStyle = `rgba(48,45,65,${al})`; x.stroke(); } });
   }
   for (let i = 0; i < 260; i++) { x.fillStyle = R() < 0.5 ? 'rgba(48,45,65,0.1)' : 'rgba(255,255,255,0.14)'; x.beginPath(); x.arc(R() * S, R() * S, 0.3 + R() * 0.7, 0, TAU); x.fill(); }
-  return x.createPattern(cv, 'repeat');
-})();
+  return (_prints = x.createPattern(cv, 'repeat'));
+}
 /* a soft shadow on the ground, under what stands there */
-const BLOB = document.createElement('canvas');
-BLOB.width = BLOB.height = 64;
-{
-  const x = BLOB.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+let _blob = null;
+function blob() {
+  if (_blob) return _blob;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const x = cv.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
   gr.addColorStop(0, 'rgba(48,45,65,0.42)'); gr.addColorStop(0.55, 'rgba(48,45,65,0.2)'); gr.addColorStop(1, 'rgba(48,45,65,0)');
   x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+  return (_blob = cv);
 }
-const shadow = (c, x, y, rx, ry) => c.drawImage(BLOB, x - rx, y - ry, rx * 2, ry * 2);
+const shadow = (c, x, y, rx, ry) => c.drawImage(blob(), x - rx, y - ry, rx * 2, ry * 2);
 
 /* clay lit from (x, y): a soft highlight there, its own colour, then darker toward the far side */
 function lit(c, x, y, r, col) {
@@ -57,7 +62,7 @@ function lump(c, pts, col) {
   c.lineWidth = e * 2; c.lineJoin = 'round';
   c.translate(e, e); c.strokeStyle = 'rgba(255,255,255,0.28)'; c.stroke(p);
   c.translate(-e * 2, -e * 2); c.strokeStyle = rgba(DARK, 0.2); c.stroke(p);
-  c.globalAlpha *= 0.8; c.fillStyle = PRINTS; c.fill(p);
+  c.globalAlpha *= 0.8; c.fillStyle = prints(); c.fill(p);
   c.restore();
 }
 /* a ball of clay */
@@ -217,7 +222,7 @@ Hill.style('catppuccin', {
         for (const [cx, cy, r] of lumps) { x.moveTo(cx + r, cy); x.arc(cx, cy, r, 0, TAU); }
         x.moveTo(w * 0.53, w * 0.08); x.ellipse(0, w * 0.08, w * 0.53, w * 0.06, 0, 0, TAU);
         x.fillStyle = lit(x, -w * 0.2, -w * 0.18, w * 0.75, P.cloud); x.fill();
-        x.save(); x.globalAlpha = 0.55; x.fillStyle = PRINTS; x.fill(); x.restore();
+        x.save(); x.globalAlpha = 0.55; x.fillStyle = prints(); x.fill(); x.restore();
         for (const [cx, cy, r] of lumps) { x.beginPath(); x.arc(cx - r * 0.3, cy - r * 0.35, r * 0.55, 0, TAU); x.fillStyle = 'rgba(255,255,255,0.16)'; x.fill(); }
         // a tail: it might be a sheep
         if (legs) ball(x, (cl.dir < 0 ? 1 : -1) * w * 0.53, 0, w * 0.05, P.cloud);
@@ -333,7 +338,7 @@ Hill.style('catppuccin', {
       const sh = c.createLinearGradient(T.x - T.wB / 2, 0, T.x + T.wB / 2, 0);
       sh.addColorStop(0, 'rgba(255,255,255,0.32)'); sh.addColorStop(0.3, 'rgba(255,255,255,0)'); sh.addColorStop(0.58, rgba(DARK, 0)); sh.addColorStop(1, rgba(DARK, 0.4));
       c.fillStyle = sh; c.fillRect(...box);
-      c.globalAlpha = 0.55; c.fillStyle = PRINTS; c.fillRect(...box);
+      c.globalAlpha = 0.55; c.fillStyle = prints(); c.fillRect(...box);
       c.restore();
       const win = k => { const y = yAt(k), w = T.wB * 0.22, h = T.er * 0.75; return [[T.x - w / 2, y - h / 2], [T.x + w / 2, y - h / 2], [T.x + w / 2, y + h / 2], [T.x - w / 2, y + h / 2]]; };
       for (const k of [0.25, 0.58]) lump(c, win(k), smooth(0.45, 0.75, s.d) > 0.5 ? P.beam : H.C.roof);

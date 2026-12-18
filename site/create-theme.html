@@ -16,6 +16,15 @@ if (document.documentElement.dataset.mode === "dark") document.querySelector('me
 </script>
 <link rel="stylesheet" href="creator/preview.css">
 <link rel="stylesheet" href="creator/creator.css">
+<link rel="preload" href="fonts/shantell-sans-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/atkinson-hyperlegible-next.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="creator/page.mjs">
+<link rel="modulepreload" href="creator/built-in.mjs">
+<link rel="modulepreload" href="creator/theme.mjs">
+<link rel="modulepreload" href="creator/files.mjs">
+<link rel="modulepreload" href="creator/preview.mjs">
+<link rel="modulepreload" href="creator/number-field.mjs">
+<link rel="modulepreload" href="creator/color-field.mjs">
 <script type="module">
 import("./creator/page.mjs").catch(() => {
   document.querySelector("#creator").textContent = "The themes could not be loaded. Reload the page to try again.";
@@ -26,7 +35,7 @@ import("./creator/page.mjs").catch(() => {
 <a class="skip" href="#main">Skip to content</a>
 <div class="page">
   <header class="top">
-    <a class="brand" href="./"><img src="images/icon-64.png" alt="">StableBar</a>
+    <a class="brand" href="./"><img src="images/icon-64.png" alt="" width="30" height="30" decoding="async">StableBar</a>
     <nav class="nav">
       <a href="https://github.com/stablebox/StableBar/blob/main/docs/README.md">Guide</a>
       <a href="./#store">Store</a>

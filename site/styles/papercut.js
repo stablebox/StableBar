@@ -38,18 +38,27 @@ function soft(c, pts, col, deep = 1, holes = []) {
 }
 /* a strip of paper along the points, w wide (times PW), added to the path for the caller to fill; its shadow is laid
    down at once */
+let _sCap = 0, _sX, _sY;
 function strip(c, pts, w) {
-  const n = pts.length, hw = w * Hill.PW * 0.55, ring = new Array(n * 2);
+  const n = pts.length, m = n * 2, hw = w * Hill.PW * 0.55;
+  if (m > _sCap) { _sCap = Math.max(m, _sCap * 2, 128); _sX = new Float64Array(_sCap); _sY = new Float64Array(_sCap); }
+  const rx = _sX, ry = _sY;
   for (let i = 0; i < n; i++) {
     const a = pts[i > 0 ? i - 1 : 0], b = pts[i < n - 1 ? i + 1 : n - 1];
     let tx = b[0] - a[0], ty = b[1] - a[1];
     const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
-    ring[i] = [pts[i][0] - ty * hw, pts[i][1] + tx * hw]; ring[n * 2 - 1 - i] = [pts[i][0] + ty * hw, pts[i][1] - tx * hw];
+    const j = m - 1 - i;
+    rx[i] = pts[i][0] - ty * hw; ry[i] = pts[i][1] + tx * hw;
+    rx[j] = pts[i][0] + ty * hw; ry[j] = pts[i][1] - tx * hw;
   }
-  const sh = new Path2D(), k = Hill.PW, fill = c.fillStyle;
-  trace(sh, ring, k * 0.9, k * 1.4);
+  const sh = new Path2D(), k = Hill.PW, dx = k * 0.9, dy = k * 1.4, fill = c.fillStyle;
+  sh.moveTo(rx[0] + dx, ry[0] + dy);
+  for (let i = 1; i < m; i++) sh.lineTo(rx[i] + dx, ry[i] + dy);
+  sh.closePath();
   c.fillStyle = SHADOW; c.fill(sh); c.fillStyle = fill;
-  trace(c, ring, 0, 0);
+  c.moveTo(rx[0], ry[0]);
+  for (let i = 1; i < m; i++) c.lineTo(rx[i], ry[i]);
+  c.closePath();
 }
 /* The felt pen's lines, in paper: an outline is the cut itself, the others are strips */
 let bare = false;
@@ -64,8 +73,10 @@ function lift(s, c) { const k = s.dpr; c.shadowColor = 'rgba(14,18,28,0.4)'; c.s
 const lean = { x: 0, y: 0 }, STARS = 0.3, SEA = 0.45, CLOUDS = 0.6, LAND = 1;
 const shift = (c, s, depth) => { const a = 3.2 * s.g.u * depth; c.translate(a * (1 - lean.x), a * 0.6 * (1 - lean.y)); };
 
-/* The paper's fibre: a tile of short curled hairs, lighter and darker, laid over the whole diorama */
-const FIBRE = (() => {
+/* The paper's fibre: a tile of short curled hairs, lighter and darker, laid over the whole diorama. Built lazily on first draw. */
+let _fibre = null;
+function fibre() {
+  if (_fibre) return _fibre;
   const cv = document.createElement('canvas'), x = cv.getContext('2d'), n = 256, R = rng(19);
   cv.width = cv.height = n;
   x.lineWidth = 0.6;
@@ -74,8 +85,8 @@ const FIBRE = (() => {
     x.strokeStyle = R() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(20,24,36,0.06)';
     x.beginPath(); x.moveTo(px, py); x.quadraticCurveTo(px + Math.cos(a + 0.6) * l * 0.5, py + Math.sin(a + 0.6) * l * 0.5, px + Math.cos(a) * l, py + Math.sin(a) * l); x.stroke();
   }
-  return x.createPattern(cv, 'repeat');
-})();
+  return (_fibre = x.createPattern(cv, 'repeat'));
+}
 
 Hill.style('nord', {
   pal: Hill.stops([
@@ -101,7 +112,7 @@ Hill.style('nord', {
     lean.y = lerp(lean.y, on ? clamp(p.y / s.H * 2 - 1, -1, 1) : 0, 0.1);
   },
 
-  after(s, c) { c.fillStyle = FIBRE; c.fillRect(0, 0, s.W, s.H); },
+  after(s, c) { c.fillStyle = fibre(); c.fillRect(0, 0, s.W, s.H); },
   draw: {
     /* the sky, and at night an aurora: three long strips of paper, green, teal and violet, waving slowly */
     sky(base, s, c) {

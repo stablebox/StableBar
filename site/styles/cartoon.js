@@ -6,13 +6,19 @@ const { clamp, lerp, smooth, easeOut, noise, hash, rng, mix, rgba, poly, dens, S
 const PAPER = [251, 248, 241], INK = [24, 22, 20], paper = `rgb(${PAPER})`, ink = `rgb(${INK})`;
 const lum = c => (c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114) / 255;
 const CASLON = '"Libre Caslon Text", Georgia, serif';
-document.fonts.add(new FontFace('Libre Caslon Text', 'url(fonts/libre-caslon-text-italic.woff2)', { style: 'italic', weight: '400' }));
+let _fontAdded = false;
+function ensureFont() {
+  if (_fontAdded) return;
+  _fontAdded = true;
+  document.fonts.add(new FontFace('Libre Caslon Text', 'url(fonts/libre-caslon-text-italic.woff2)', { style: 'italic', weight: '400' }));
+}
 
-/* The wash: ink thinned with water, laid on unevenly, a little more of it here and less there. One tile, made once:
-   the ink's colour, more or less opaque in soft blots. The sea's is the same, drawn out sideways in streaks. */
-const tile = document.createElement('canvas');
-tile.width = tile.height = 512;
-{
+/* The wash: ink thinned with water, laid on unevenly, a little more of it here and less there. One tile, made once
+   on first draw: the ink's colour, more or less opaque in soft blots. The sea's is the same, drawn out sideways. */
+let _wash = null, _sea = null;
+function initWash() {
+  const tile = document.createElement('canvas');
+  tile.width = tile.height = 512;
   const x = tile.getContext('2d'), R = rng(5);
   x.fillStyle = `rgba(${INK},0.72)`; x.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 140; i++) {
@@ -24,51 +30,57 @@ tile.width = tile.height = 512;
       x.fillStyle = gr; x.fillRect(px + ox - r, py + oy - r, r * 2, r * 2);
     }
   }
+  _wash = x.createPattern(tile, 'repeat');
+  _sea = x.createPattern(tile, 'repeat');
+  _wash.setTransform(new DOMMatrix([1.5, 0, 0, 0.8, 0, 0]));
+  _sea.setTransform(new DOMMatrix([3.2, 0, 0, 0.45, 0, 0]));
 }
-const WASH = tile.getContext('2d').createPattern(tile, 'repeat'), SEA = tile.getContext('2d').createPattern(tile, 'repeat');
-WASH.setTransform(new DOMMatrix([1.5, 0, 0, 0.8, 0, 0])); SEA.setTransform(new DOMMatrix([3.2, 0, 0, 0.45, 0, 0]));
+const getWash = () => (_wash || initWash(), _wash);
+const getSea = () => (_sea || initWash(), _sea);
 
 /* A shape on the paper: white paper up to the line, so it hides what's behind it; then, unless it's white, a wash
    as dark as its colour, off the line, darker where it dried at its edges. The near-blacks are filled in solid. */
-function wash(c, pts, col, pat = WASH) {
+function wash(c, pts, col, pat) {
   const k = lum(col), ga = c.globalAlpha;
   poly(c, pts); c.fillStyle = paper; c.fill();
   if (k > 0.92) return;
   if (k < 0.2) { c.fillStyle = rgba(col); c.fill(); return; }
   c.save();
   poly(c, pts, true, Hill.REGX, Hill.REGY);
-  c.globalAlpha = ga * Math.min(1, (1 - k) / 0.72); c.fillStyle = pat; c.fill();
+  c.globalAlpha = ga * Math.min(1, (1 - k) / 0.72); c.fillStyle = pat || getWash(); c.fill();
   c.globalAlpha = ga * (1 - k) * 0.45; c.strokeStyle = ink; c.lineWidth = 1.5 * Hill.PW; c.stroke();
   c.restore();
 }
 
 /* The brush pen: thick where the stroke runs across the nib and thin along it, swelling from a fine start to a fine
    end, steady. The outlines come out heavier than the felt pen's, the hatching and small marks lighter. */
-const NIB = -0.7;
+const NIB = -0.7, COS_NIB = Math.cos(NIB), SIN_NIB = Math.sin(NIB);
+let _bCap = 0, _bLen, _bLx, _bLy, _bRx, _bRy;
 function brush(c, pts, w, sd = 0, o = {}) {
   const n = pts.length;
   if (n < 2) return;
-  const PW = Hill.PW, len = [0];
-  for (let i = 1; i < n; i++) len.push(len[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  if (n > _bCap) { _bCap = Math.max(n, _bCap * 2, 64); _bLen = new Float64Array(_bCap); _bLx = new Float64Array(_bCap); _bLy = new Float64Array(_bCap); _bRx = new Float64Array(_bCap); _bRy = new Float64Array(_bCap); }
+  const PW = Hill.PW, len = _bLen, lx = _bLx, ly = _bLy, rx = _bRx, ry = _bRy;
+  len[0] = 0;
+  for (let i = 1; i < n; i++) len[i] = len[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
   const total = len[n - 1] || 1, tin = Math.min(total * 0.45, (o.tin ?? 9) * PW * 1.6), tout = Math.min(total * 0.5, (o.tout ?? 15) * PW * 1.6);
   const w0 = (o.w0 ?? 0.4) * 0.5, w1 = (o.w1 ?? 0.22) * 0.5, hw0 = w * PW * 0.5 * (w >= SIL * 0.8 ? 1.2 : w <= TEX * 1.2 ? 0.6 : 1);
-  const L = [], R = [];
-  let sx, sy, ex, ey;
+  let sx = 0, sy = 0, ex = 0, ey = 0;
   for (let i = 0; i < n; i++) {
     const a = pts[i > 0 ? i - 1 : 0], b = pts[i < n - 1 ? i + 1 : n - 1];
     const tl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, tx = (b[0] - a[0]) / tl, ty = (b[1] - a[1]) / tl;
     const s = len[i], off = (o.amp ?? 0.85) * PW * 0.3 * noise(s / 110 + sd * 3.71);
     const x = pts[i][0] - ty * off, y = pts[i][1] + tx * off;
     const p = lerp(w0, 1, easeOut(clamp(s / tin))) * lerp(w1, 1, easeOut(clamp((total - s) / tout)));
-    const hw = hw0 * p * (0.4 + 0.8 * Math.abs(ty * Math.cos(NIB) - tx * Math.sin(NIB)));
-    L.push([x - ty * hw, y + tx * hw]); R.push([x + ty * hw, y - tx * hw]);
+    const hw = hw0 * p * (0.4 + 0.8 * Math.abs(ty * COS_NIB - tx * SIN_NIB));
+    lx[i] = x - ty * hw; ly[i] = y + tx * hw; rx[i] = x + ty * hw; ry[i] = y - tx * hw;
     if (i === 0) { sx = x - tx * hw; sy = y - ty * hw; }
     if (i === n - 1) { ex = x + tx * hw; ey = y + ty * hw; }
   }
   c.moveTo(sx, sy);
-  for (const [x, y] of L) c.lineTo(x, y);
+  for (let i = 0; i < n; i++) c.lineTo(lx[i], ly[i]);
   c.lineTo(ex, ey);
-  for (let i = n - 1; i >= 0; i--) c.lineTo(R[i][0], R[i][1]);
+  for (let i = n - 1; i >= 0; i--) c.lineTo(rx[i], ry[i]);
   c.closePath();
 }
 
@@ -110,6 +122,7 @@ Hill.style('notch', {
   ribbon: brush, print: wash, boil: 0, reg: [2.2, 1.7],
   // the section's caption, over everything; out at sea and under the page's title card there's none
   after(s, c) {
+    ensureFont();
     const g = s.back, z = captionAt(g), out = (1 - smooth(0, 0.15, s.dive)) * s.labelsK();
     if (out <= 0.01) return;
     c.font = `italic 400 ${z.size}px ${CASLON}`; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillStyle = ink;
@@ -132,7 +145,7 @@ Hill.style('notch', {
     sky(base, s, c) {
       const g = s.g, { W, H } = g;
       wash(c, [[-20, -20], [W + 20, -20], [W + 20, g.horizon + 2], [-20, g.horizon + 2]], s.P.sky);
-      wash(c, [[-20, g.horizon], [W + 20, g.horizon], [W + 20, H + 20], [-20, H + 20]], s.P.sea, SEA);
+      wash(c, [[-20, g.horizon], [W + 20, g.horizon], [W + 20, H + 20], [-20, H + 20]], s.P.sea, getSea());
     },
     // the lower sky, washed lighter, and the horizon in one stroke
     band(base, s, c, bandTop) {
@@ -141,7 +154,7 @@ Hill.style('notch', {
       band.push([W + 30, g.horizon + 4], [-30, g.horizon + 4]);
       // (on the line, with no white between it and the sky's)
       poly(c, band); c.fillStyle = paper; c.fill();
-      c.globalAlpha = Math.min(1, (1 - lum(s.P.sky2)) / 0.72); c.fillStyle = WASH; c.fill(); c.globalAlpha = 1;
+      c.globalAlpha = Math.min(1, (1 - lum(s.P.sky2)) / 0.72); c.fillStyle = getWash(); c.fill(); c.globalAlpha = 1;
       c.beginPath(); brush(c, dens([[-10, g.horizon], [W + 10, g.horizon]], 8), Hill.DET, 2, { tin: 40, tout: 40, w0: 1, w1: 1 }); c.fillStyle = Hill.INK; c.fill();
     },
     // a few stars, left white

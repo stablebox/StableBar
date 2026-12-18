@@ -51,6 +51,7 @@
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png">
 <link rel="preload" href="fonts/shantell-sans-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/atkinson-hyperlegible-next.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/shantell-sans-hand.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script>
 const root = document.documentElement;
@@ -66,12 +67,6 @@ try {
 } catch {}
 </script>
 <script src="scene.js" defer></script>
-<script src="styles/clay.js" defer></script>
-<script src="styles/cartoon.js" defer></script>
-<script src="styles/vector.js" defer></script>
-<script src="styles/papercut.js" defer></script>
-<script src="styles/poster.js" defer></script>
-<script src="styles/swiss.js" defer></script>
 <script src="springs.js" defer></script>
 <script src="main.js" defer></script>
 </head>
@@ -167,10 +162,10 @@ try {
       <div class="w apple" data-key="apple" data-pri="1" role="img" aria-label="Apple menu"><svg style="width:13px;height:15px;fill:currentColor"><use href="#i-apple"/></svg></div>
       <div class="w ws" data-key="ws" data-pri="never">
         <span class="ind"></span>
-        <button class="wsi" data-ws="1" aria-label="Workspace 1" aria-pressed="false">1 <img class="ai" src="images/apps/ghostty.webp" alt="" width="14" height="14"></button>
-        <button class="wsi on" data-ws="2" aria-label="Workspace 2" aria-pressed="true">2 <img class="ai" src="images/apps/t3-code.webp" alt="" width="14" height="14"><img class="ai" src="images/apps/finder.svg" alt="" width="14" height="14"></button>
-        <button class="wsi" data-ws="3" aria-label="Workspace 3" aria-pressed="false">3 <img class="ai" src="images/apps/vscodium.webp" alt="" width="14" height="14"><img class="ai" src="images/apps/chromium.webp" alt="" width="14" height="14"></button>
-        <button class="wsi" data-ws="4" aria-label="Workspace 4" aria-pressed="false">4 <img class="ai" src="images/apps/ollama.webp" alt="" width="14" height="14"></button>
+        <button class="wsi" data-ws="1" aria-label="Workspace 1" aria-pressed="false">1 <img class="ai" src="images/apps/ghostty.webp" alt="" width="14" height="14" decoding="async"></button>
+        <button class="wsi on" data-ws="2" aria-label="Workspace 2" aria-pressed="true">2 <img class="ai" src="images/apps/t3-code.webp" alt="" width="14" height="14" decoding="async"><img class="ai" src="images/apps/finder.svg" alt="" width="14" height="14" decoding="async"></button>
+        <button class="wsi" data-ws="3" aria-label="Workspace 3" aria-pressed="false">3 <img class="ai" src="images/apps/vscodium.webp" alt="" width="14" height="14" decoding="async"><img class="ai" src="images/apps/chromium.webp" alt="" width="14" height="14" decoding="async"></button>
+        <button class="wsi" data-ws="4" aria-label="Workspace 4" aria-pressed="false">4 <img class="ai" src="images/apps/ollama.webp" alt="" width="14" height="14" decoding="async"></button>
       </div>
       <div class="w app finder" data-key="app" data-pri="2"><span class="name">Finder</span><span class="menus"><span><span>File</span><span>Edit</span><span>View</span><span>Go</span><span>Window</span><span>Help</span></span></span></div>
       <div class="w app site" data-key="site" data-pri="8" data-pop="site"><button type="button" class="name" aria-expanded="false">StableBar</button><span class="menus"><span><a href="https://github.com/stablebox/StableBar/blob/main/docs/README.md">Guide</a><a href="#store">Store</a><a href="https://github.com/stablebox/StableBar/tree/main/examples">Examples</a><a href="https://github.com/stablebox/StableBar">GitHub</a></span></span></div>
@@ -254,9 +249,9 @@ try {
       <div class="sep"></div>
       <div class="apps">
         <p class="ah"><b>Apps</b><span>Memory</span><span>CPU</span><i></i></p>
-        <p><img class="ai" src="images/apps/ollama.webp" alt="" width="18" height="18"><span>Ollama</span><span>2.41 GB</span><span>3%</span><svg role="img" aria-label="Quit Ollama"><use href="#i-x-c"/></svg></p>
-        <p><img class="ai" src="images/apps/chromium.webp" alt="" width="18" height="18"><span>Chromium</span><span>1.62 GB</span><span>6%</span><svg role="img" aria-label="Quit Chromium"><use href="#i-x-c"/></svg></p>
-        <p><img class="ai" src="images/apps/t3-code.webp" alt="" width="18" height="18"><span>T3 Code</span><span>948 MB</span><span>4%</span><svg role="img" aria-label="Quit T3 Code"><use href="#i-x-c"/></svg></p>
+        <p><img class="ai" src="images/apps/ollama.webp" alt="" width="18" height="18" loading="lazy" decoding="async"><span>Ollama</span><span>2.41 GB</span><span>3%</span><svg role="img" aria-label="Quit Ollama"><use href="#i-x-c"/></svg></p>
+        <p><img class="ai" src="images/apps/chromium.webp" alt="" width="18" height="18" loading="lazy" decoding="async"><span>Chromium</span><span>1.62 GB</span><span>6%</span><svg role="img" aria-label="Quit Chromium"><use href="#i-x-c"/></svg></p>
+        <p><img class="ai" src="images/apps/t3-code.webp" alt="" width="18" height="18" loading="lazy" decoding="async"><span>T3 Code</span><span>948 MB</span><span>4%</span><svg role="img" aria-label="Quit T3 Code"><use href="#i-x-c"/></svg></p>
       </div>
       <div class="sep"></div>
       <p class="ft"><span>Up 3d 4h</span><span class="lnk"><svg><use href="#i-open"/></svg>Activity Monitor</span></p>
@@ -293,7 +288,7 @@ try {
           <div class="lv"><label class="lvl"><i></i><svg><use href="#i-snd-f"/></svg><input type="range" min="0" max="100" value="80" aria-label="Music volume"></label><button type="button" class="rb" aria-label="Mute Music" aria-pressed="false"><svg><use href="#i-mute"/></svg></button><button type="button" class="rb to" aria-haspopup="menu" aria-expanded="false" aria-label="Output for Music: Default Output"><svg><use href="#i-hifi"/></svg></button></div>
         </div>
         <div class="app" data-app="Chromium" data-out="Studio Display">
-          <p><img class="ai" src="images/apps/chromium.webp" alt="" width="18" height="18"><span>Chromium</span><span class="out">Studio Display</span></p>
+          <p><img class="ai" src="images/apps/chromium.webp" alt="" width="18" height="18" loading="lazy" decoding="async"><span>Chromium</span><span class="out">Studio Display</span></p>
           <div class="lv"><label class="lvl"><i></i><svg><use href="#i-snd-f"/></svg><input type="range" min="0" max="100" value="45" aria-label="Chromium volume"></label><button type="button" class="rb" aria-label="Mute Chromium" aria-pressed="false"><svg><use href="#i-mute"/></svg></button><button type="button" class="rb to on" aria-haspopup="menu" aria-expanded="false" aria-label="Output for Chromium: Studio Display"><svg><use href="#i-hifi"/></svg></button></div>
         </div>
       </div>
@@ -424,7 +419,7 @@ printf '{"text":"%s","icon":"internaldrive"}' "$used"</pre>
         <p>Workspaces come straight from AeroSpace, yabai, OmniWM, Rift or KiwiDesk, with app icons or one item per window, and update in place instead of recreating windows. Without a tiling manager, the bar shows macOS Spaces.</p>
       </div>
       <div class="pc-addr" aria-hidden="true">
-        <span class="stamp"><img src="images/logo.svg" width="40" height="48" alt=""></span>
+        <span class="stamp"><img src="images/logo.svg" width="40" height="48" alt="" loading="lazy" decoding="async"></span>
         <svg class="postmark" viewBox="0 0 74 50"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="22" cy="25" r="17"/><circle cx="22" cy="25" r="12.5" stroke-dasharray="2 3"/><path d="M42 13c5-3 9 3 14 0s9-3 14 0M42 25c5-3 9 3 14 0s9-3 14 0M42 37c5-3 9 3 14 0s9-3 14 0"/></g></svg>
         <span class="to">To</span>
         <span class="addr">AeroSpace</span>
@@ -435,10 +430,10 @@ printf '{"text":"%s","icon":"internaldrive"}' "$used"</pre>
       </div>
       <div class="pc-ws screen" data-theme="built-in">
         <div class="ws-big ws-fill" role="group" aria-label="Workspaces">
-          <button class="wsi" data-ws="1" aria-label="Workspace 1" aria-pressed="false">1 <img class="ai" src="images/apps/ghostty.webp" alt="" width="14" height="14"></button>
-          <button class="wsi on" data-ws="2" aria-label="Workspace 2" aria-pressed="true">2 <img class="ai" src="images/apps/t3-code.webp" alt="" width="14" height="14"><img class="ai" src="images/apps/finder.svg" alt="" width="14" height="14"></button>
-          <button class="wsi" data-ws="3" aria-label="Workspace 3" aria-pressed="false">3 <img class="ai" src="images/apps/vscodium.webp" alt="" width="14" height="14"><img class="ai" src="images/apps/chromium.webp" alt="" width="14" height="14"></button>
-          <button class="wsi" data-ws="4" aria-label="Workspace 4" aria-pressed="false">4 <img class="ai" src="images/apps/ollama.webp" alt="" width="14" height="14"></button>
+          <button class="wsi" data-ws="1" aria-label="Workspace 1" aria-pressed="false">1 <img class="ai" src="images/apps/ghostty.webp" alt="" width="14" height="14" loading="lazy" decoding="async"></button>
+          <button class="wsi on" data-ws="2" aria-label="Workspace 2" aria-pressed="true">2 <img class="ai" src="images/apps/t3-code.webp" alt="" width="14" height="14" loading="lazy" decoding="async"><img class="ai" src="images/apps/finder.svg" alt="" width="14" height="14" loading="lazy" decoding="async"></button>
+          <button class="wsi" data-ws="3" aria-label="Workspace 3" aria-pressed="false">3 <img class="ai" src="images/apps/vscodium.webp" alt="" width="14" height="14" loading="lazy" decoding="async"><img class="ai" src="images/apps/chromium.webp" alt="" width="14" height="14" loading="lazy" decoding="async"></button>
+          <button class="wsi" data-ws="4" aria-label="Workspace 4" aria-pressed="false">4 <img class="ai" src="images/apps/ollama.webp" alt="" width="14" height="14" loading="lazy" decoding="async"></button>
         </div>
       </div>
       <div class="pc-foot">

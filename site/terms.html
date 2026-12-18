@@ -9,6 +9,9 @@
 <meta name="theme-color" content="#86cbf2">
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="images/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/shantell-sans-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/atkinson-hyperlegible-next.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/shantell-sans-hand.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <script>
 document.documentElement.dataset.mode = localStorage.getItem("mode") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
@@ -19,7 +22,7 @@ if (document.documentElement.dataset.mode === "dark") document.querySelector('me
 <a class="skip" href="#main">Skip to content</a>
 <div class="page">
   <header class="top">
-    <a class="brand" href="./"><img src="images/icon-64.png" alt="">StableBar</a>
+    <a class="brand" href="./"><img src="images/icon-64.png" alt="" width="30" height="30" decoding="async">StableBar</a>
     <nav class="nav">
       <a href="https://github.com/stablebox/StableBar/blob/main/docs/README.md">Guide</a>
       <a href="./#store">Store</a>

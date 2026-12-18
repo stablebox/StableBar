@@ -7,8 +7,13 @@
 const { TAU, clamp, lerp, smooth, hash, rng, hex, mix, mul, rgba, stops, poly, ellipse, dens, dot, cloudPts, view, afloat, beamPoly, THEMES, TEX, DET, DIVE_GAP, SHORE, FAR } = Hill;
 const print = Hill.felt.print;
 
-// the letters: Helvetica's bold condensed where the system has it
-document.fonts.add(new FontFace('Leman Poster', 'local("HelveticaNeue-CondensedBold"), local("AvenirNextCondensed-Bold"), local("ArialNarrow-Bold")'));
+// the letters: Helvetica's bold condensed where the system has it (registered lazily on first draw)
+let _fontAdded = false;
+function ensureFont() {
+  if (_fontAdded) return;
+  _fontAdded = true;
+  document.fonts.add(new FontFace('Leman Poster', 'local("HelveticaNeue-CondensedBold"), local("AvenirNextCondensed-Bold"), local("ArialNarrow-Bold")'));
+}
 
 /* The hours: teal by day, a warm horizon at dusk, a deep teal-blue night with the snow pale under the moon */
 const pal = stops([
@@ -23,17 +28,20 @@ const pal = stops([
 const dim = (P, col, k = 0.3) => mix(col, P.ink, k);
 
 /* No outlines, and the lines that are features are thin flat shapes, one width all along */
+let _fCap = 0, _fLx, _fLy, _fRx, _fRy;
 function flat(c, pts, w, sd, o = {}) {
   if (o.outline) return;
-  const n = pts.length, hw = w * Hill.PW * 0.5, l = [], r = [];
+  const n = pts.length, hw = w * Hill.PW * 0.5;
+  if (n > _fCap) { _fCap = Math.max(n, _fCap * 2, 64); _fLx = new Float64Array(_fCap); _fLy = new Float64Array(_fCap); _fRx = new Float64Array(_fCap); _fRy = new Float64Array(_fCap); }
+  const lx = _fLx, ly = _fLy, rx = _fRx, ry = _fRy;
   for (let i = 0; i < n; i++) {
     const a = pts[i ? i - 1 : 0], b = pts[i < n - 1 ? i + 1 : i], tl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     const nx = -(b[1] - a[1]) / tl * hw, ny = (b[0] - a[0]) / tl * hw;
-    l.push([pts[i][0] + nx, pts[i][1] + ny]); r.push([pts[i][0] - nx, pts[i][1] - ny]);
+    lx[i] = pts[i][0] + nx; ly[i] = pts[i][1] + ny; rx[i] = pts[i][0] - nx; ry[i] = pts[i][1] - ny;
   }
-  c.moveTo(l[0][0], l[0][1]);
-  for (const p of l) c.lineTo(p[0], p[1]);
-  for (let i = n - 1; i >= 0; i--) c.lineTo(r[i][0], r[i][1]);
+  c.moveTo(lx[0], ly[0]);
+  for (let i = 0; i < n; i++) c.lineTo(lx[i], ly[i]);
+  for (let i = n - 1; i >= 0; i--) c.lineTo(rx[i], ry[i]);
   c.closePath();
 }
 
@@ -53,8 +61,11 @@ function plane(c, pts, col) {
 }
 
 /* The Alps across the lake: peaks of the range, the tallest by the lake's end, and none where the sun goes down into
-   the water */
+   the water. Cached per geometry object so sky, band, stars, sun and moon don't rebuild the range every frame. */
+const ALPS_CACHE = new WeakMap();
 function alps(g) {
+  let cached = ALPS_CACHE.get(g);
+  if (cached) return cached;
   const { W, u, horizon: hz, top } = g, R = rng(5), sky = hz - top, r = 38 * u, a = g.sun.x - r * 1.25, b = g.sun.x + r * 1.25, peaks = [];
   for (let x = -60 * u; x < W + 60 * u; x += (45 + R() * 80) * u) {
     const h = sky * (0.075 + R() * 0.09) * (1 + 0.6 * Math.exp(-(((x - a) / (160 * u)) ** 2)));
@@ -63,18 +74,21 @@ function alps(g) {
     if (x < a) wr = Math.min(wr, a - x); else wl = Math.min(wl, x - b);
     peaks.push({ x, h, wl, wr, sd: R() });
   }
-  return { peaks: peaks.sort((p, q) => q.h - p.h), a, b };
-}
-// the sky above them, for what rises and sets behind them
-function behindAlps(s, c) {
-  const g = s.g, hz = g.horizon, { peaks } = alps(g), line = [[g.W, 0], [0, 0]];
-  for (let x = 0; x < g.W + 3; x += 3) {
+  peaks.sort((p, q) => q.h - p.h);
+  const clip = new Path2D();
+  clip.moveTo(W, 0); clip.lineTo(0, 0);
+  for (let x = 0; x < W + 3; x += 3) {
     let y = hz;
     for (const p of peaks) y = Math.min(y, hz - p.h + (x < p.x ? (p.x - x) / p.wl : (x - p.x) / p.wr) * p.h);
-    line.push([x, y]);
+    clip.lineTo(x, y);
   }
-  poly(c, line); c.clip();
+  clip.closePath();
+  cached = { peaks, a, b, clip };
+  ALPS_CACHE.set(g, cached);
+  return cached;
 }
+// the sky above them, for what rises and sets behind them
+function behindAlps(s, c) { c.clip(alps(s.g).clip); }
 
 /* The lake's reflections: short flat strokes in rows to the horizon, the rows closer together and sparser the farther
    off, coming toward you as you dive (the rows are the felt pen's scallops': see waveScallops) */
@@ -110,6 +124,7 @@ Hill.style('leman', {
   ribbon: flat, print: plane, pen: 0.9, boil: 0, reg: [0, 0],
   // poster lettering is in capitals
   hand: '"Leman Poster", "Helvetica Neue", "Avenir Next Condensed", "Arial Narrow", sans-serif', caps: true,
+  before() { ensureFont(); },
   draw: {
     // an airbrushed sky down to the horizon, and the lake in flat bands, lightest far off where it takes the sky
     sky(base, s, c) {

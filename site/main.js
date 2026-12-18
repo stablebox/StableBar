@@ -102,13 +102,17 @@ function paintClock(c, lead, text) {
   owner.render();
   st.roll.to(1);
 }
+const fmtHM = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+const fmtHMS = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const fmtWeekday = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
+const fmtMonth = new Intl.DateTimeFormat("en-GB", { month: "short" });
 function tick() {
   const d = new Date();
-  const hm = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  const day = `${d.toLocaleDateString("en-GB", { weekday: "short" })} ${d.getDate()} ${d.toLocaleDateString("en-GB", { month: "short" })}`;
+  const hm = fmtHM.format(d);
+  const day = `${fmtWeekday.format(d)} ${d.getDate()} ${fmtMonth.format(d)}`;
   for (const c of document.querySelectorAll(".clock")) {
     if (c.dataset.format === "full") paintClock(c, `<span class="day">${day}&nbsp;&nbsp;</span>`, hm);
-    else if (c.dataset.format === "seconds") paintClock(c, "", d.toLocaleTimeString("en-GB"));
+    else if (c.dataset.format === "seconds") paintClock(c, "", fmtHMS.format(d));
     else paintClock(c, "", hm);
   }
   if (track.playing) track.at = (track.at + 1) % track.length;
@@ -120,13 +124,14 @@ setInterval(tick, 1000);
 
 /* Themes: the tags on the washing line restyle the bar, and the drawing: each theme draws the scene in its own style
    (styles/), which the lighthouse's light brings in as it turns once round, the lighthouse in the theme's pyjamas */
-function setTheme(id) {
+function setTheme(id, init = false) {
   barTheme(id);
   for (const b of document.querySelectorAll("[data-theme-pick]")) {
     b.classList.toggle("on", b.dataset.themePick === id);
     b.setAttribute("aria-pressed", b.dataset.themePick === id);
   }
   S("setTheme", id);
+  if (init) return;
   requestAnimationFrame(() => {
     fit();
     S("setTopInset", restHeight());
@@ -137,30 +142,63 @@ function barTheme(id) {
   dock.dataset.theme = id;
   bar.className = `bar ${THEMES.find(t => t[0] === id)[2]}`;
 }
-for (const b of document.querySelectorAll("[data-theme-pick]")) b.addEventListener("click", () => setTheme(b.dataset.themePick));
+for (const b of document.querySelectorAll("[data-theme-pick]")) {
+  const preload = () => window.Hill?.loadStyle?.(b.dataset.themePick);
+  b.addEventListener("pointerenter", preload, { passive: true });
+  b.addEventListener("focus", preload, { passive: true });
+  b.addEventListener("click", () => setTheme(b.dataset.themePick));
+}
 
 /* Overflow, as the real bar does it: lower priority first, equal priorities from the end */
 const needed = () => gl.scrollWidth + gc.scrollWidth + gr.scrollWidth + 36 + (gc.offsetWidth ? 12 : 0);
 function fit() {
   const widgets = [...bar.querySelectorAll("[data-pri]")].filter(w => w.dataset.pri !== "never");
-  widgets.forEach(w => w.classList.remove("over"));
-  more.hidden = true;
+  let hadOver = false;
+  for (const w of widgets) if (w.classList.contains("over")) { w.classList.remove("over"); hadOver = true; }
+  if (!more.hidden) more.hidden = true;
   if (editing) { fades(); sendBar(); return; }
-  const order = widgets.map((w, i) => ({ w, p: Number(w.dataset.pri), i })).sort((a, b) => a.p - b.p || b.i - a.i).map(o => o.w);
-  const shown = order.filter(w => w.offsetWidth > 0);
-  for (const w of shown) {
-    if (needed() <= bar.clientWidth) break;
-    w.classList.add("over");
+  const barW = bar.clientWidth;
+  let need = needed();
+  if (need > barW) {
+    const order = widgets.map((w, i) => ({ w, p: Number(w.dataset.pri), i })).sort((a, b) => a.p - b.p || b.i - a.i).map(o => o.w);
+    const widths = order.map(w => w.offsetWidth);
+    const shown = [];
+    for (let i = 0; i < order.length; i++) if (widths[i] > 0) shown.push({ w: order[i], sw: widths[i] + 6 });
     more.hidden = false;
+    need += (more.offsetWidth || 34) + 6;
+    const hidden = new Set();
+    for (const item of shown) {
+      if (need <= barW) break;
+      hidden.add(item.w);
+      need -= item.sw;
+    }
+    for (let i = shown.length - 1; i >= 0; i--) {
+      const item = shown[i];
+      if (!hidden.has(item.w)) continue;
+      if (need + item.sw <= barW) { hidden.delete(item.w); need += item.sw; }
+    }
+    for (const w of hidden) w.classList.add("over");
+    // exact pass against actual layout so rounding, theme fonts or an emptied #gc never over- or under-hide
+    for (const item of shown) {
+      if (hidden.has(item.w)) continue;
+      if (needed() <= barW) break;
+      item.w.classList.add("over");
+      hidden.add(item.w);
+    }
+    for (let i = shown.length - 1; i >= 0; i--) {
+      const w = shown[i].w;
+      if (!hidden.has(w)) continue;
+      w.classList.remove("over");
+      if (needed() > barW) w.classList.add("over");
+      else hidden.delete(w);
+    }
+    more.hidden = !hidden.size;
+    hadOver = true;
   }
-  for (const w of [...shown].reverse()) {
-    if (!w.classList.contains("over")) continue;
-    w.classList.remove("over");
-    if (needed() > bar.clientWidth) w.classList.add("over");
-  }
-  more.hidden = !bar.querySelector(".over");
-  for (const b of menu.querySelectorAll("[data-for]")) {
-    b.classList.toggle("over-off", !bar.querySelector(`[data-key="${b.dataset.for}"]`)?.classList.contains("over"));
+  if (hadOver || menu.querySelector(".over-off")) {
+    for (const b of menu.querySelectorAll("[data-for]")) {
+      b.classList.toggle("over-off", !bar.querySelector(`[data-key="${b.dataset.for}"]`)?.classList.contains("over"));
+    }
   }
   place();
   slide();
@@ -447,7 +485,7 @@ class Fill {
     const raw = this.pos.value, v = clamp(raw, 0, 1);
     this.lvl.style.setProperty("--f", v);
     // past an end the whole slider stretches, by little enough to stay clear of the mute button beside it
-    const w = this.lvl.offsetWidth || 1, st = SP.reduced() ? 0 : SP.rubber((raw - v) * w, 6);
+    const overs = raw - v, w = overs ? (this.lvl.offsetWidth || 1) : 1, st = !overs || SP.reduced() ? 0 : SP.rubber(overs * w, 6);
     const sx = 1 + Math.abs(st) / w;
     this.lvl.style.transformOrigin = st < 0 ? "100% 50%" : "0% 50%";
     this.lvl.style.transform = Math.abs(st) > 0.01 ? `scale(${sx}, ${1 / Math.sqrt(sx)})` : "";
@@ -1721,36 +1759,58 @@ function perimeter(W, H, shape, radii, seed) {
   return pts;
 }
 /* A felt-pen stroke: a ribbon that wobbles a little, swells and thins, and tapers where the pen lifts.
-   The three boil states share the shape and differ only in the fine jitter. */
-function outline(W, H, shape, radii, seed, boil, weight) {
-  const c = perimeter(W, H, shape, radii, seed), n = c.length, L = [], R = [], j = seed + boil * 9.1;
+   The three boil states share the perimeter, normals and base noise and differ only in the fine jitter. */
+function outlines(W, H, shape, radii, seed, weight) {
+  const c = perimeter(W, H, shape, radii, seed), n = c.length;
+  const nx = new Float64Array(n), ny = new Float64Array(n), baseOff = new Float64Array(n), baseW = new Float64Array(n), endScale = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     const [ax, ay] = c[Math.max(0, i - 1)], [bx, by] = c[Math.min(n - 1, i + 1)];
-    const len = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / len, ny = (bx - ax) / len;
-    const off = noise(i * .031 + seed * 7.7) * 1.4 + noise(i * .21 + j * 3.1) * .55;
-    const ends = Math.min(1, (i + 1) / 7, (n - i) / 6);
-    const w = weight * (.8 + .22 * noise(i * .07 + seed * 5.3 + 40) + .1 * noise(i * .3 + j * 2.3)) * (.3 + .7 * ends) / 2;
-    const [x, y] = c[i];
-    L.push([x + nx * (off + w), y + ny * (off + w)]);
-    R.push([x + nx * (off - w), y + ny * (off - w)]);
+    const len = Math.hypot(bx - ax, by - ay) || 1;
+    nx[i] = -(by - ay) / len; ny[i] = (bx - ax) / len;
+    baseOff[i] = noise(i * .031 + seed * 7.7) * 1.4;
+    baseW[i] = .8 + .22 * noise(i * .07 + seed * 5.3 + 40);
+    endScale[i] = weight * (.3 + .7 * Math.min(1, (i + 1) / 7, (n - i) / 6)) / 2;
   }
-  const ring = [...L, ...R.reverse()];
-  let d = `M${r1(ring[0][0])} ${r1(ring[0][1])}`;
-  for (let i = 1; i < ring.length; i++) {
-    const [x, y] = ring[i], [nx, ny] = ring[(i + 1) % ring.length];
-    d += `Q${r1(x)} ${r1(y)} ${r1((x + nx) / 2)} ${r1((y + ny) / 2)}`;
+  const m = n * 2, rx = new Float64Array(m), ry = new Float64Array(m);
+  const paths = new Array(3);
+  for (let boil = 0; boil < 3; boil++) {
+    const j = seed + boil * 9.1;
+    for (let i = 0; i < n; i++) {
+      const off = baseOff[i] + noise(i * .21 + j * 3.1) * .55;
+      const w = (baseW[i] + .1 * noise(i * .3 + j * 2.3)) * endScale[i];
+      const x = c[i][0], y = c[i][1], vx = nx[i], vy = ny[i];
+      rx[i] = x + vx * (off + w); ry[i] = y + vy * (off + w);
+      const rev = m - 1 - i;
+      rx[rev] = x + vx * (off - w); ry[rev] = y + vy * (off - w);
+    }
+    const parts = new Array(m + 1);
+    parts[0] = `M${r1(rx[0])} ${r1(ry[0])}`;
+    for (let i = 1; i < m; i++) {
+      const ni = i + 1 < m ? i + 1 : 0;
+      parts[i] = `Q${r1(rx[i])} ${r1(ry[i])} ${r1((rx[i] + rx[ni]) / 2)} ${r1((ry[i] + ry[ni]) / 2)}`;
+    }
+    parts[m] = "Z";
+    paths[boil] = parts.join("");
   }
-  return `${d}Z`;
+  return paths;
 }
-function ink(el, seed) {
-  const W = el.offsetWidth, H = el.offsetHeight;
-  if (!W || !H || el.dataset.inkSize === `${W}x${H}`) return;
-  el.dataset.inkSize = `${W}x${H}`;
+function readInk(el, seed, W = el.offsetWidth, H = el.offsetHeight) {
+  if (!W || !H || el.dataset.inkSize === `${W}x${H}`) return null;
   const shape = el.dataset.ink === "torn" ? "torn" : el.matches(".cta, .keys button, .w.dl") ? "pill" : "rect";
-  const cs = getComputedStyle(el);
-  const radii = shape === "pill" ? [H / 2, H / 2, H / 2, H / 2]
-    : [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].map(v => parseFloat(v) || 0);
+  let radii;
+  if (shape === "pill") radii = [H / 2, H / 2, H / 2, H / 2];
+  else {
+    const cs = getComputedStyle(el);
+    radii = [cs.borderTopLeftRadius, cs.borderTopRightRadius, cs.borderBottomRightRadius, cs.borderBottomLeftRadius].map(v => parseFloat(v) || 0);
+  }
   const weight = el.matches(".note") ? 2.9 : el.matches(".w.dl, .lt-p") ? 2.1 : 2.5;
+  return { el, seed, W, H, shape, radii, weight };
+}
+function applyInk(spec) {
+  const { el, seed, W, H, shape, radii, weight } = spec;
+  if (el.dataset.inkSize === `${W}x${H}`) return;
+  el.dataset.inkSize = `${W}x${H}`;
+  const paths = outlines(W, H, shape, radii, seed, weight);
   let svg = el.querySelector(":scope > .pen");
   if (!svg) {
     svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -1759,14 +1819,52 @@ function ink(el, seed) {
     el.append(svg);
   }
   svg.setAttribute("viewBox", `0 0 ${W + PAD * 2} ${H + PAD * 2}`);
-  svg.innerHTML = [0, 1, 2].map(k => `<path class="p${k}" d="${outline(W, H, shape, radii, seed, k, weight)}"/>`).join("");
+  svg.innerHTML = `<path class="p0" d="${paths[0]}"/><path class="p1" d="${paths[1]}"/><path class="p2" d="${paths[2]}"/>`;
   if (shape === "torn") el.style.setProperty("--torn", `polygon(${teeth(W, seed).map(([x, y]) => `${r1(x)}px ${r1(y)}px`).join(", ")}, 100% 100%, 0 100%)`);
   el.classList.add("inked");
 }
 const inked = [...document.querySelectorAll(INK)];
 const seeds = new Map(inked.map((el, i) => [el, 1 + i * 2.3]));
-const pen = new ResizeObserver(entries => { for (const e of entries) ink(e.target, seeds.get(e.target)); });
+const inkQueue = new Set();
+let inkRaf = 0;
+function flushInk() {
+  inkRaf = 0;
+  // read current sizes in one pass before mutating the DOM so queued elements never apply stale dimensions
+  const batch = [];
+  for (const el of inkQueue) {
+    inkQueue.delete(el);
+    const spec = readInk(el, seeds.get(el));
+    if (spec) batch.push(spec);
+    if (batch.length >= 3) break;
+  }
+  for (const spec of batch) applyInk(spec);
+  if (inkQueue.size) inkRaf = requestAnimationFrame(flushInk);
+}
+const pen = new ResizeObserver(entries => {
+  // batch all layout reads before any DOM writes so resizing doesn't thrash layout across elements
+  const now = [];
+  const intro = root.classList.contains("intro");
+  for (const e of entries) {
+    const el = e.target, W = el.offsetWidth, H = el.offsetHeight;
+    if (!W || !H || el.dataset.inkSize === `${W}x${H}`) { inkQueue.delete(el); continue; }
+    const r = intro ? null : el.getBoundingClientRect();
+    if (r && r.bottom > -100 && r.top < innerHeight + 100) {
+      inkQueue.delete(el);
+      const spec = readInk(el, seeds.get(el), W, H);
+      if (spec) now.push(spec);
+    } else inkQueue.add(el);
+  }
+  for (const spec of now) applyInk(spec);
+  if (inkQueue.size && !inkRaf) inkRaf = requestAnimationFrame(flushInk);
+});
 for (const el of inked) pen.observe(el);
+// pause the felt-pen boil on elements scrolled out of view so offscreen SVGs don't repaint every tick
+if (typeof IntersectionObserver === "function") {
+  const boilVis = new IntersectionObserver(entries => {
+    for (const e of entries) e.target.classList.toggle("pen-off", !e.isIntersecting);
+  }, { rootMargin: "120px 0px" });
+  for (const el of inked) boilVis.observe(el);
+}
 
 /* The boil rests after a few quiet seconds, like the drawing */
 let idleTimer = 0, lastWake = -1e9;
@@ -1811,7 +1909,7 @@ document.fonts.ready.then(() => {
   lumRects = null;
 });
 setMode(root.dataset.mode);
-setTheme("built-in");
+setTheme("built-in", true);
 focusWorkspace(2);
 fit();
 dockState();

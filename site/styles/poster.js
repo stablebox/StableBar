@@ -16,17 +16,22 @@ const screen = r => {
   p.setTransform(new DOMMatrix([1 / k, 0, 0, 1 / k, 0, 0]));
   return p;
 };
-const DOTS = { light: screen(0.8), mid: screen(1.3), deep: screen(1.8) };
+let _dots = null;
+function dots() {
+  return _dots || (_dots = { light: screen(0.8), mid: screen(1.3), deep: screen(1.8) });
+}
 // a dot screen printed over the polygon, off the line like the other inks
 function shade(c, pts, dots) { poly(c, pts, true, Hill.REGX, Hill.REGY); c.fillStyle = dots; c.fill(); }
 // an animal's shady underside: light dots in the lower part of an ellipse round its body
 function belly(c, cx, cy, rx, ry, y) {
   c.save(); poly(c, ellipse(cx, cy, rx, ry, 24), true, Hill.REGX, Hill.REGY); c.clip();
-  c.fillStyle = DOTS.light; c.fillRect(cx - rx, y, rx * 2, cy + ry - y + Hill.REGY); c.restore();
+  c.fillStyle = dots().light; c.fillRect(cx - rx, y, rx * 2, cy + ry - y + Hill.REGY); c.restore();
 }
 
-/* The paper: a tile of specks, lighter and darker, laid over the whole print */
-const GRAIN = (() => {
+/* The paper: a tile of specks, lighter and darker, laid over the whole print. Built lazily on first draw. */
+let _grain = null;
+function grain() {
+  if (_grain) return _grain;
   const cv = document.createElement('canvas'), x = cv.getContext('2d'), n = 256, R = rng(70);
   cv.width = cv.height = n;
   const im = x.createImageData(n, n), d = im.data;
@@ -36,15 +41,17 @@ const GRAIN = (() => {
     else if (r < 0.2) { d[j] = 251; d[j + 1] = 241; d[j + 2] = 199; d[j + 3] = 14 + R() * 20; }
   }
   x.putImageData(im, 0, 0);
-  return x.createPattern(cv, 'repeat');
-})();
+  return (_grain = x.createPattern(cv, 'repeat'));
+}
 
 /* The line: a fat round brush, the same width all along, with a little of the hand in it but no boil, and no
    hatching (the dots shade) */
+let _pCap = 0, _pLx, _pLy, _pRx, _pRy;
 function brush(c, pts, w, sd = 0, o = {}) {
   const n = pts.length;
   if (n < 2 || o.hatch) return;
-  const hw = w * Hill.PW * 0.5, l = [], r = [];
+  if (n > _pCap) { _pCap = Math.max(n, _pCap * 2, 64); _pLx = new Float64Array(_pCap); _pLy = new Float64Array(_pCap); _pRx = new Float64Array(_pCap); _pRy = new Float64Array(_pCap); }
+  const hw = w * Hill.PW * 0.5, lx = _pLx, ly = _pLy, rx = _pRx, ry = _pRy;
   let s = 0;
   for (let i = 0; i < n; i++) {
     const a = pts[i > 0 ? i - 1 : 0], b = pts[i < n - 1 ? i + 1 : n - 1];
@@ -52,18 +59,18 @@ function brush(c, pts, w, sd = 0, o = {}) {
     const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
     if (i) s += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
     const off = 0.3 * Hill.PW * noise(s / 80 + sd * 3.71), x = pts[i][0] - ty * off, y = pts[i][1] + tx * off;
-    l.push([x - ty * hw, y + tx * hw]); r.push([x + ty * hw, y - tx * hw]);
+    lx[i] = x - ty * hw; ly[i] = y + tx * hw; rx[i] = x + ty * hw; ry[i] = y - tx * hw;
   }
   // round ends: half a turn from one side to the other
-  const cap = (p, q) => {
-    const cx = (p[0] + q[0]) / 2, cy = (p[1] + q[1]) / 2, a0 = Math.atan2(p[1] - cy, p[0] - cx);
+  const cap = (px, py, qx, qy) => {
+    const cx = (px + qx) / 2, cy = (py + qy) / 2, a0 = Math.atan2(py - cy, px - cx);
     for (let k = 1; k < 6; k++) c.lineTo(cx + Math.cos(a0 - k / 6 * Math.PI) * hw, cy + Math.sin(a0 - k / 6 * Math.PI) * hw);
   };
-  c.moveTo(l[0][0], l[0][1]);
-  for (let i = 1; i < n; i++) c.lineTo(l[i][0], l[i][1]);
-  cap(l[n - 1], r[n - 1]);
-  for (let i = n - 1; i >= 0; i--) c.lineTo(r[i][0], r[i][1]);
-  cap(r[0], l[0]);
+  c.moveTo(lx[0], ly[0]);
+  for (let i = 1; i < n; i++) c.lineTo(lx[i], ly[i]);
+  cap(lx[n - 1], ly[n - 1], rx[n - 1], ry[n - 1]);
+  for (let i = n - 1; i >= 0; i--) c.lineTo(rx[i], ry[i]);
+  cap(rx[0], ry[0], lx[0], ly[0]);
   c.closePath();
 }
 
@@ -84,13 +91,13 @@ Hill.style('gruvbox', {
   },
   ribbon: brush, pen: 1.6, boil: 0, reg: [3.4, 2.6],
   hand: '"Rockwell", "Cooper Black", "Cooper", serif',
-  after(s, c) { c.fillStyle = GRAIN; c.fillRect(0, 0, s.g.W, s.g.H); },
+  after(s, c) { c.fillStyle = grain(); c.fillRect(0, 0, s.g.W, s.g.H); },
   draw: {
     // the sea goes darker in dots as it comes toward you
     sky(base, s, c) {
       base(s, c);
-      const g = s.g, sea = g.H - g.horizon;
-      [DOTS.light, DOTS.mid, DOTS.deep].forEach((d, i) => { c.fillStyle = d; c.fillRect(0, g.horizon + sea * (0.36 + i * 0.22), g.W, sea * 0.22); });
+      const g = s.g, sea = g.H - g.horizon, D = dots();
+      [D.light, D.mid, D.deep].forEach((d, i) => { c.fillStyle = d; c.fillRect(0, g.horizon + sea * (0.36 + i * 0.22), g.W, sea * 0.22); });
     },
     // the striped sunset: a disc in yellow, orange and red, cut by bands of sky that widen as it goes down
     sun(base, s, c) {
@@ -154,7 +161,7 @@ Hill.style('gruvbox', {
         const pts = dens([...top, [top.at(-1)[0], by], [top[0][0], by]], 4, true);
         Hill.print(x, pts, P.cloud);
         // dots along its underside
-        x.save(); poly(x, pts, true, Hill.REGX, Hill.REGY); x.clip(); x.fillStyle = DOTS.light; x.fillRect(-w, by - w * 0.09, w * 2, w * 0.1); x.restore();
+        x.save(); poly(x, pts, true, Hill.REGX, Hill.REGY); x.clip(); x.fillStyle = dots().light; x.fillRect(-w, by - w * 0.09, w * 2, w * 0.1); x.restore();
         x.beginPath(); Hill.loop(x, pts, DET, cl.seed % 13);
         // a curl inside each puff, where it catches the light
         puffs.forEach(([bx, r], i) => brush(x, ellipse(bx, by, r * 0.66, r * 0.66, 10, Math.PI * 1.18, Math.PI * 1.48), TEX, i));
@@ -171,16 +178,16 @@ Hill.style('gruvbox', {
         ? [...g.shore, ...g.shore.slice().reverse().map(([x, y]) => [x + 4 * u, y - (8 + (x - x0) / W * 26) * u * f])]
         : [...sh, ...sh.map(([x, y], i) => { const k = smooth(0, 0.35, (n - 1 - i) / n) * f; return [x + (34 + (H - y) * 0.12) * u * k, y + (16 + (H - y) * 0.05) * u * k]; }).reverse()];
       c.save(); poly(c, flank(1), true, Hill.REGX, Hill.REGY); c.rect(0, 0, W, H); c.clip('evenodd');
-      shade(c, flank(2.2), DOTS.light);
+      shade(c, flank(2.2), dots().light);
       c.restore();
-      shade(c, flank(1), DOTS.mid);
+      shade(c, flank(1), dots().mid);
     },
     // the tower's shady side in dots, in place of the felt pen's hatching
     tower(base, s, c) {
       base(s, c);
       const T = s.g.lh, half = k => lerp(T.wB, T.wT, k) / 2, Sp = [], Rp = [];
       for (let i = 0; i <= 20; i++) { const k = i / 20; Sp.push([T.x + half(k) * 0.3, T.base - T.h * k]); Rp.push([T.x + half(k), T.base - T.h * k]); }
-      shade(c, [...Sp, ...Rp.reverse()], DOTS.mid);
+      shade(c, [...Sp, ...Rp.reverse()], dots().mid);
     },
     // grass along the ridge in fat blades, leaning with the wind and away from the pointer
     tufts(base, s, c) {
@@ -205,7 +212,7 @@ Hill.style('gruvbox', {
     cottage(base, s, c) {
       base(s, c);
       const k = s.g.cot, x0 = k.x - k.w / 2, y0 = k.base - k.h;
-      shade(c, [[x0, y0], [x0 + k.w, y0], [x0 + k.w, y0 + k.h * 0.18], [x0, y0 + k.h * 0.18]], DOTS.mid);
+      shade(c, [[x0, y0], [x0 + k.w, y0], [x0 + k.w, y0 + k.h * 0.18], [x0, y0 + k.h * 0.18]], dots().mid);
     },
     sheep(base, c, u, wool, o, t) { base(c, u, wool, o, t); belly(c, 0, -16 * u, 14 * u, 9.5 * u, -14 * u); },
     cow(base, c, u, white, P, o, t) { base(c, u, white, P, o, t); belly(c, -0.75 * u, -18 * u, 17.5 * u, 8 * u, -15 * u); },
