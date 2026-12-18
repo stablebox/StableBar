@@ -67,8 +67,9 @@ final class PaletteFileSearch {
     private static func entries(_ query: NSMetadataQuery) -> [PaletteEntry] {
         var entries: [PaletteEntry] = []
         for index in 0..<query.resultCount where entries.count < 8 {
-            let path = (query.result(at: index) as! NSMetadataItem).value(forAttribute: kMDItemPath as String) as! String
-            if isListed(path) { entries.append(entry(path)) }
+            if let path = (query.result(at: index) as! NSMetadataItem).value(forAttribute: kMDItemPath as String) as? String, isListed(path) {
+                entries.append(entry(path))
+            }
         }
         return entries
     }
