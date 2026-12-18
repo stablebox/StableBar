@@ -678,7 +678,10 @@ final class PaletteMotion {
     }
 
     private func applyFlightBank(vx: Double, vy: Double, arm: Double) {
-        bankZ.to(clampValue(-vx * 0.0022 - arm * vy * 0.0014, -4.5, 4.5))
+        let bank = clampValue(-vx * 0.0022 - arm * vy * 0.0014, -4.5, 4.5)
+        // Sent again to a target it rests on, the spring would still wake the display link for a frame.
+        guard bankZ.isMoving || bank != bankZ.value else { return }
+        bankZ.to(bank)
     }
 
     private func triggerWallImpact(edge: PaletteImpactEdge, speed: Double) {

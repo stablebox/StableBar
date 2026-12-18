@@ -62,7 +62,6 @@ private let testScreen = CGRect(x: 0, y: 0, width: 1512, height: 944)
     let pose = motion.cardPose
     #expect(placed == home.origin)
     #expect(pose.scaleX == 1 && pose.scaleY == 1 && pose.offsetX == 0 && pose.offsetY == 0)
-    clock.advance(1.0 / 120)
     #expect(!clock.isRunning)
 }
 
