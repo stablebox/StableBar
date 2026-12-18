@@ -70,7 +70,7 @@ final class FloatingNotes {
             case .load:
                 let folder = folder
                 Task {
-                    let (notes, failures) = try await BlockingWork.run { folder.load() }
+                    let (notes, failures) = (try? await BlockingWork.run { folder.load() }) ?? ([], [])
                     if !failures.isEmpty {
                         FeedbackToast.shared.show("Couldn’t read some of your notes", detail: failures.joined(separator: "\n"), symbol: "note.text",
                                                   tone: .warning)
