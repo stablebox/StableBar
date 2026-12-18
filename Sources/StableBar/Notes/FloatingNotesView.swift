@@ -9,6 +9,7 @@ struct FloatingNotesView: View {
     var focusOnAppear = true
     @FocusState private var focused: Bool
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.undoManager) private var undoManager
 
     var body: some View {
         let look = palette.look
@@ -60,5 +61,7 @@ struct FloatingNotesView: View {
         .scaleEffect(x: scale - (reduced ? 0 : 0.02 * notes.edgePush), y: scale)
         .onAppear { focused = focusOnAppear }
         .onChange(of: notes.presented) { if notes.presented { focused = true } }
+        // The editor's undo would otherwise apply the typing of the note shown before to this one.
+        .onChange(of: machine.note?.id) { undoManager?.removeAllActions() }
     }
 }
