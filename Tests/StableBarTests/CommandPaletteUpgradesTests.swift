@@ -288,6 +288,12 @@ private func opened(_ commands: [PaletteCommand] = sampleCommands, recents: [Str
     typed.input = "stablebar"
     #expect(palette.handle(.submit) == [.hide] && palette.mode == .closing(typed))
     #expect(palette.handle(.hidden) == [.used("script:Search GitHub"), .run(typed)])
+
+    // The alias's command comes first within the limit, even when it doesn't match what's typed.
+    palette = opened(limit: 2)
+    _ = palette.handle(.configure(limit: 2, enabled: true, aliases: ["o": "app:safari"]))
+    _ = palette.handle(.queryChanged("o"))
+    #expect(palette.results.count == 2 && palette.selected?.id == "app:safari")
 }
 
 @Test func commandsThatTakeTheSearchFollowAnySearch() throws {

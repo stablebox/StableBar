@@ -698,6 +698,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         if let id = aliases[trimmed.lowercased()], let command = commands.first(where: { $0.id == id }) {
             ranked.removeAll { $0.command.id == id }
             ranked.insert(RankedPaletteCommand(command: command, score: .max, titleMatches: []), at: 0)
+            ranked = Array(ranked.prefix(commandLimit))
         }
         var groups: [Section: [RankedPaletteCommand]] = [:]
         var order: [Section] = []
