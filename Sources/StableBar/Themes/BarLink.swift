@@ -30,7 +30,7 @@ struct BarLink: Equatable, Sendable {
     /// How a built-in widget looks and where it sits. What it runs or opens, its screens and its named popup stay behind.
     private static let widgetProperties: Set<String> = [
         "id", "type", "role", "position", "icon", "tooltip", "style", "format", "text", "layout", "hoverLayout", "overlay",
-        "popup", "animation", "workspace", "group", "priority", "overflow", "transition", "expandOnHover", "openOnHover",
+        "popup", "animation", "workspace", "group", "autoGroup", "priority", "overflow", "transition", "expandOnHover", "openOnHover",
         "shown", "hidden", "tiles", "details", "hideWhenIdle", "timeZone", "weekNumbers", "background", "popupBackground", "tooltipBackground"
     ]
     private static let popupProperties: Set<String> = [
@@ -92,7 +92,7 @@ struct BarLink: Equatable, Sendable {
                 return Package(id: selection.id, version: version, settings: selection.settings)
             }
             widgetOverrides = try payload["widgetOverrides"]!.decoded([String: [String: ConfigurationValue]].self)
-                .mapValues { $0.filter { ["position", "group", "enabled"].contains($0.key) } }
+                .mapValues { $0.filter { ["position", "group", "enabled"].contains($0.key) || $0 == ("autoGroup", .bool(false)) } }
             widgetOrder = order
         } catch { throw .damaged }
     }
@@ -124,6 +124,8 @@ struct BarLink: Equatable, Sendable {
         guard case let .string(type)? = widget["type"], let name = WidgetConfiguration.typeName(type),
               name != "script", name != "provider" else { return nil }
         var carried = widget.filter { widgetProperties.contains($0.key) }
+        // Only a widget kept out of its theme's groups says so; joining them is the default.
+        if carried["autoGroup"] != .bool(false) { carried["autoGroup"] = nil }
         for key in ["layout", "hoverLayout", "overlay"] {
             carried[key] = carried[key].flatMap(carriedBlock)
         }
@@ -253,7 +255,7 @@ extension BarLink {
                 }
                 link.widgetOverrides[widget.id] = [
                     "position": .string(widget.position.rawValue), "group": widget.ownGroup.map(ConfigurationValue.string) ?? .null
-                ]
+                ].merging(widget.autoGroup ? [:] : ["autoGroup": .bool(false)]) { $1 }
             } else {
                 var definition = definitions.first { $0["id"] == .string(widget.id) }!
                 definition["position"] = .string(widget.position.rawValue)
@@ -266,6 +268,13 @@ extension BarLink {
             }
             widgets.append(shared)
             link.widgetOrder.append(widget.id)
+        }
+        // The look carries the theme's groups without their members while they're paused, so it can't carry a group that
+        // only pausing lets hold widgets in several positions.
+        let screenLook = configuration.onScreen(kind)
+        if screenLook.themeMembers == false,
+           let blocker = WidgetGroupConfiguration.bakingBlocker(screenLook.widgets, groups: screenLook.groups) {
+            throw CommandFailure(message: blocker)
         }
         // Refuse here what a recipient would: a look outside the theme link rules, or a link past its limits.
         let look = try ThemeLinkCandidate(link: link.theme, store: store)
@@ -292,8 +301,11 @@ extension BarLink {
             throw CommandFailure(message: "The theme \(key) isn’t installed.")
         }
         var loader = ConfigurationLoader()
-        let theme = try applyingProfiles(store.activeProfiles, to: loader.readPackage(
+        var theme = try applyingProfiles(store.activeProfiles, to: loader.readPackage(
             at: current.directory, manifest: current.manifest, settings: enabled?.settings ?? [:]).values)
+        if (store.screenDocuments[kind.rawValue] ?? store.effectiveDocument)["themeMembers"] == .bool(false) {
+            theme = removingGroupMembers(from: theme)
+        }
         var look = try savingLook(of: applyingProfiles(store.activeProfiles, to: main), into: theme).theme
         look["tokens"] = try sharedTokens(of: look, theme: theme)
         let configuration = try configurationData(look)

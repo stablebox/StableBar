@@ -280,3 +280,214 @@ func aThemeProfileNarrowsOrClearsTheThemesMembers(members: String, joined: [Stri
     let theme = try JSONDecoder().decode([String: ConfigurationValue].self, from: Data(pillTheme.utf8))
     #expect(ThemeEdits(main: main, themeID: "test-theme", theme: theme).everyTheme.map(\.title) == ["Pill group: members"])
 }
+
+// MARK: - autoGroup and themeMembers
+
+@Test func aWidgetWithAutoGroupOffJoinsNoGroupByItsMembersButKeepsItsOwn() throws {
+    let config = try configuration(#"""
+    {"groups":{"time":{"members":[{"type":"clock"}]},"named":{"members":[{"id":"x"}]},"more":{"members":[{"others":true}]},"mine":{}},
+     "widgets":[
+      {"id":"clock","type":"clock","position":"right","autoGroup":false},
+      {"id":"date","type":"clock","position":"right"},
+      {"id":"x","type":"text","text":"X","position":"right","autoGroup":false},
+      {"id":"note","type":"text","text":"Note","position":"right","autoGroup":false},
+      {"id":"task","type":"text","text":"Task","position":"right"},
+      {"id":"pinned","type":"text","text":"Pinned","position":"right","group":"mine","autoGroup":false}
+    ]}
+    """#)
+    #expect(config.widgets.map { $0.group ?? "-" } == ["-", "time", "-", "-", "more", "mine"])
+    #expect(config.widgets.map(\.autoGroup) == [false, true, false, false, true, false])
+    #expect(config.widgets.map(\.joinedRule) == [nil, WidgetGroupMember(type: "clock", role: nil, id: nil), nil, nil,
+                                                 WidgetGroupMember(type: nil, role: nil, id: nil, others: true), nil])
+    #expect(throws: (any Error).self) {
+        try configuration(#"{"widgets":[{"id":"a","type":"clock","position":"right","autoGroup":"no"}]}"#)
+    }
+}
+
+@Test func joiningRecordsTheRuleThatTookAWidgetInAndCanIgnoreAutoGroup() throws {
+    let config = try configuration(#"""
+    {"groups":{"time":{"members":[{"type":"clock"},{"type":"clock","role":"time"}]}},"widgets":[
+      {"id":"now","type":"clock","role":"time","position":"right","autoGroup":false},
+      {"id":"date","type":"clock","position":"right"}
+    ]}
+    """#)
+    #expect(config.widgets.map(\.joinedGroup) == [nil, "time"])
+    let everyone = WidgetGroupConfiguration.joining(config.widgets, groups: config.groups, joins: { _ in true })
+    #expect(everyone.map(\.joinedGroup) == ["time", "time"])
+    #expect(everyone.map(\.joinedRule) == [WidgetGroupMember(type: "clock", role: .time, id: nil), WidgetGroupMember(type: "clock", role: nil, id: nil)])
+}
+
+private let pausableTheme = #"""
+{"groups":{"pill":{"members":[{"type":"clock"}]},"texts":{"members":[{"type":"text"}]}},
+ "profiles":[{"name":"always","configuration":{"groups":{"power":{"members":[{"type":"battery"}]}}}}]}
+"""#
+
+private func pausable(_ pause: String, edits: String = "") -> String {
+    #"""
+    {"theme":{"id":"test-theme","version":"1"},\#(pause)"groups":{"mine":{"members":[{"id":"note"}]}},
+     "widgets":[{"id":"time","type":"clock","role":"time","position":"right"},
+                {"id":"date","type":"clock","position":"right"},
+                {"id":"note","type":"text","text":"Note","position":"right"},
+                {"id":"task","type":"text","text":"Task","position":"right"},
+                {"id":"battery","type":"battery","position":"right"}],
+     "profiles":[{"name":"Test theme edits","when":{"theme":"test-theme"},"configuration":{\#(edits)
+       "groups":{"pill":{"members":[{"type":"clock","role":"time"}]}}}}]}
+    """#
+}
+
+private func joined(_ configuration: Configuration?) -> [String: String] {
+    Dictionary(uniqueKeysWithValues: (configuration?.widgets ?? []).map { ($0.id, $0.group ?? "-") })
+}
+
+@Test(arguments: [("", ""), (#""themeMembers":false,"#, ""), ("", #""themeMembers":false,"#)])
+func pausingThemeMembersDropsTheThemesAndKeepsYoursAndItsEdits(main: String, edits: String) throws {
+    let fixture = try ThemeGalleryFixture()
+    defer { fixture.close() }
+    _ = try fixture.theme(pausableTheme)
+    try fixture.write(pausable(main, edits: edits), to: fixture.url)
+    let configuration = try loaded(fixture)
+    if main.isEmpty, edits.isEmpty {
+        #expect(configuration.themeMembers)
+        #expect(joined(configuration) == ["time": "pill", "date": "-", "note": "mine", "task": "texts", "battery": "power"])
+    } else {
+        #expect(!configuration.themeMembers)
+        // The theme's edits are yours, so their members stay; the theme's file and its profile's go.
+        #expect(joined(configuration) == ["time": "pill", "date": "-", "note": "mine", "task": "-", "battery": "-"])
+        #expect(configuration.groups["texts"]?.members == [])
+        #expect(configuration.groups["power"]?.members == [])
+    }
+}
+
+@MainActor @Test func pausingThemeMembersRecordsWhatItTookAndTheOriginsOfWhatStays() throws {
+    let fixture = try ThemeGalleryFixture()
+    defer { fixture.close() }
+    _ = try fixture.theme(pausableTheme)
+    try fixture.write(pausable(#""themeMembers":false,"#), to: fixture.url)
+    var loader = ConfigurationLoader()
+    loader.themesDirectory = fixture.themes
+    _ = try loader.load(fixture.url)
+    #expect(Set(loader.pausedThemeMembers.keys) == ["texts", "power"])
+    #expect(loader.pausedThemeMembers["texts"] == .array([.object(["type": .string("text")])]))
+    #expect(loader.origins["groups.texts.members"] == nil)
+    #expect(loader.origins["groups.pill.members"]?.profile == "Test theme edits")
+    #expect(loader.groupsKeepingPositions.isEmpty)
+}
+
+@MainActor @Test(arguments: [false, true])
+func aTriedThemesMembersPauseToo(paused: Bool) throws {
+    let fixture = try ThemeGalleryFixture()
+    defer { fixture.close() }
+    let pill = try fixture.theme(pillTheme)
+    try fixture.write(#"{\#(paused ? #""themeMembers":false,"# : "")\#(clocks)}"#, to: fixture.url)
+    let store = BarStore(configurationURL: fixture.url, themesDirectory: fixture.themes, customizationSaveDelay: .zero)
+    defer { store.stop() }
+    store.configurationStore.reloadConfiguration()
+    #expect(store.configurationError == nil)
+    try store.configurationStore.tryTheme(pill)
+    #expect(inPill(store.configuration) == (paused ? [] : ["time", "date"]))
+    store.configurationStore.endThemeTrial()
+}
+
+@Test func aScreensOwnThemePausesWithTheRest() throws {
+    let fixture = try ThemeGalleryFixture()
+    defer { fixture.close() }
+    _ = try fixture.theme(pillTheme)
+    try fixture.write(#"{"themeMembers":false,"screens":{"laptop":{"theme":{"id":"test-theme","version":"1"}}},\#(clocks)}"#,
+                      to: fixture.url)
+    let configuration = try loaded(fixture)
+    #expect(inPill(configuration.screenLooks["laptop"]) == [])
+    #expect(configuration.screenLooks["laptop"]?.groups["pill"] != nil)
+}
+
+private let dotWithOthersInTwoPositions = #"""
+{"theme":{"id":"dot"},THEME_MEMBERS"widgets":[
+  {"id":"note","type":"text","text":"Note","position":"left","group":"others"},
+  {"id":"task","type":"text","text":"Task","position":"right","group":"others"},
+  {"id":"song","type":"text","text":"Song","position":"right"}
+]}
+"""#
+
+@Test func aPausedOthersGroupKeepsAPillInEachPositionForTheWidgetsYouPutInIt() throws {
+    let fixture = try ThemeGalleryFixture(dotWithOthersInTwoPositions.replacingOccurrences(of: "THEME_MEMBERS", with: #""themeMembers":false,"#))
+    defer { fixture.close() }
+    var loader = ConfigurationLoader()
+    loader.themesDirectory = fixture.themes
+    let config = try loader.load(fixture.url)
+    #expect(loader.groupsKeepingPositions == ["others"])
+    let others = try #require(config.groups["others"])
+    #expect(!others.takesOthers && others.keepsPositions && others.hasPillPerPosition)
+    #expect(config.widgets.map { $0.group ?? "-" } == ["others", "others", "-"])
+    let units = BarUnit.make(widgets: config.widgets, groups: config.groups)
+    #expect(units.map(\.id) == ["group-left:others", "group-right:others", "widget:song"])
+    #expect(WidgetGroupConfiguration.bakingBlocker(config.widgets, groups: config.groups)
+            == "The group “Others” holds widgets in more than one position, which works only while the theme’s grouping is paused. "
+               + "Move them into one position, then try again.")
+    #expect(WidgetGroupConfiguration.bakingBlocker(config.widgets.filter { $0.id != "note" }, groups: config.groups) == nil)
+
+    try fixture.write(dotWithOthersInTwoPositions.replacingOccurrences(of: "THEME_MEMBERS", with: ""), to: fixture.url)
+    let running = try loader.load(fixture.url)
+    #expect(loader.groupsKeepingPositions.isEmpty)
+    #expect(running.groups["others"]?.keepsPositions == false)
+    #expect(running.widgets.map { $0.group ?? "-" } == ["others", "others", "others"])
+}
+
+@Test func aGroupOfYoursInTwoPositionsStillFailsToLoad() throws {
+    #expect(throws: (any Error).self) {
+        try configuration(#"""
+        {"groups":{"mine":{}},"widgets":[
+          {"id":"a","type":"text","text":"A","position":"left","group":"mine"},
+          {"id":"b","type":"text","text":"B","position":"right","group":"mine"}
+        ]}
+        """#)
+    }
+}
+
+@Test func theThemeMembersEditSetsAndClearsTheTopLevelValue() throws {
+    var ids: [String] = []
+    let paused = try ConfigurationEdit(action: .themeMembers, properties: ["themeMembers": .bool(false)]).applying(to: [:], widgetIDs: &ids)
+    #expect(paused == ["themeMembers": .bool(false)])
+    let cleared = try ConfigurationEdit(action: .themeMembers, properties: ["themeMembers": .null]).applying(to: paused, widgetIDs: &ids)
+    #expect(cleared == [:])
+    #expect(throws: CommandFailure.self) {
+        try ConfigurationEdit(action: .themeMembers, properties: ["themeMembers": .string("off")]).applying(to: [:], widgetIDs: &ids)
+    }
+}
+
+@Test func aRuleNamesItsWidgetTypeAsTheCatalogDoes() {
+    #expect(WidgetGroupMember(type: "wifi", role: nil, id: nil).title() == "Type: Wi-Fi")
+    #expect(WidgetGroupMember(type: "audio", role: nil, id: nil).title() == "Type: Sound")
+    #expect(WidgetGroupMember(type: "aerospace", role: nil, id: nil).title() == "Type: Workspaces")
+    #expect(WidgetGroupMember(type: "clock", role: nil, id: nil).title() == "Type: Clock & date")
+    #expect(memberText(.object(["type": .string("wifi")])) == "Wi-Fi widgets")
+}
+
+@Test func aPresetMatchesItsLookHoweverItsColorsAreWritten() throws {
+    let solid = try #require(GroupStylePreset.all.first { $0.id == "solid" })
+    var own = solid.properties
+    own["background"] = .object(["light": .string("#FFFFFFFF"), "dark": .string("#1c1c1eff")])
+    own["foreground"] = nil
+    own["flare"] = nil
+    #expect(solid.matches(own))
+    own["background"] = .string("#ffffff")
+    #expect(!solid.matches(own))
+
+    let flare = try #require(GroupStylePreset.all.first { $0.id == "flare" })
+    #expect(flare.matches(["background": .string("#000000ff"), "foreground": .string("#ffffffff"), "cornerRadius": .number(10),
+                           "flare": .number(8), "paddingHorizontal": .number(8)]))
+}
+
+@Test func theAccentPresetUsesTheThemesAccentOrAPlainColor() throws {
+    let accent = try #require(GroupStylePreset.all.first { $0.id == "accent" })
+    let tokens: [String: ConfigurationValue] = ["accent": .string("#ff375f"), "accentText": .string("#000000")]
+    #expect(accent.properties(tokens: tokens)["background"] == .string("@token.accent"))
+    #expect(accent.properties(tokens: tokens)["foreground"] == .string("@token.accentText"))
+    let plain = accent.properties(tokens: ["accent": .string("#ff375f")])
+    #expect(plain["background"] == .string("@token.accent"))
+    #expect(plain["foreground"] == .string("#ffffff"))
+    #expect(accent.matches(accent.properties(tokens: tokens), tokens: tokens))
+    // A theme color written out matches the preset under that theme.
+    var resolved = accent.properties(tokens: tokens)
+    resolved["background"] = .string("#ff375f")
+    #expect(accent.matches(resolved, tokens: tokens))
+    #expect(accent.style(over: WidgetStyle(), tokens: tokens).background == .color(HexColor(0xff375fff)))
+}

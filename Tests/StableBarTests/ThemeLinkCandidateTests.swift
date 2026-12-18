@@ -1643,6 +1643,29 @@ struct ThemeLinkCandidateTests {
         #expect(try fixture.document()["defaults"] == .object(["cornerRadius": .number(2)]))
     }
 
+    @Test(arguments: [true, false])
+    func aWidgetKeptOutOfTheLinksGroupsStaysOutOnlyWithTheLinksLook(appliesLook: Bool) async throws {
+        let fixture = try ThemeGalleryFixture(#"""
+            {"theme":{"id":"gruvbox"},"widgets":[{"id":"mine","type":"text","text":"Mine","position":"left"}]}
+            """#)
+        defer { fixture.close() }
+        let store = try loadedStore(fixture)
+        defer { store.stop() }
+        try DocsImages.offline(store, in: fixture.directory)
+        var link = try linkedBar()
+        let clock = try #require(link.widgets.firstIndex { $0["id"] == .string("clock") })
+        link.widgets[clock]["autoGroup"] = .bool(false)
+        let candidate = try BarLinkCandidate(link: link, store: store)
+        defer { candidate.discard() }
+        await candidate.loadStore()
+        candidate.appliesLook = appliesLook
+        await candidate.use()
+        #expect(candidate.state == .used)
+        let saved = try fixture.document()["widgets"]?.decoded([[String: ConfigurationValue]].self).first { $0["id"] == .string("clock") }
+        #expect(saved?["autoGroup"] == (appliesLook ? .bool(false) : nil))
+        #expect(store.configuration?.widgets.first { $0.id == "clock" }?.autoGroup == !appliesLook)
+    }
+
     enum Rejection: CaseIterable, Sendable {
         case bar, profileBar, hosts, permissions, tools, secrets, screenshot, includes, profileIncludes
         case widgets, missingKind, bundledID, legacyID, classicID, widgetID, doublingTokens, profileExpansion, nestedProfileExpansion
@@ -1715,6 +1738,73 @@ struct ThemeLinkCandidateTests {
         let overhead = try configuration(keyBytes: 0).count
         link.configuration = try configuration(keyBytes: ThemeLink.maximumFileBytes - link.manifest.count - overhead - 16)
         return link
+    }
+
+    private func sharedLink(_ store: BarStore) throws -> (link: BarLink, look: [String: ConfigurationValue]) {
+        let shared = try BarLink.sharing(store, on: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil))
+        let page = "https://stablebar.app/bar.html#"
+        let link = try #require(try BarLink(url: URL(string: "stablebar://bar?" + shared.link.absoluteString.dropFirst(page.count))!))
+        return (link, try JSONDecoder().decode([String: ConfigurationValue].self, from: link.theme.configuration))
+    }
+
+    private func members(in look: [String: ConfigurationValue]) throws -> [String: ConfigurationValue] {
+        try (look["groups"]?.decoded([String: [String: ConfigurationValue]].self) ?? [:]).compactMapValues { $0["members"] }
+    }
+
+    @Test func sharingABarCarriesAWidgetKeptOutOfTheThemesGroups() throws {
+        let fixture = try ThemeGalleryFixture(#"""
+            {"theme":{"id":"glass"},"widgets":[
+               {"id":"time","type":"clock","position":"right"},{"id":"date","type":"clock","position":"right","autoGroup":true}],
+             "profiles":[{"name":"Glass edits","when":{"theme":"glass"},"configuration":{"widgetOverrides":{"time":{"autoGroup":false}}}}]}
+            """#)
+        defer { fixture.close() }
+        let store = try loadedStore(fixture)
+        defer { store.stop() }
+        let (link, look) = try sharedLink(store)
+        #expect(link.widgets.map { $0["autoGroup"] } == [.bool(false), nil])
+        #expect(try members(in: look)["time"] == .array([.object(["type": .string("clock")])]))
+    }
+
+    @Test func sharingABarWhoseThemesGroupingIsPausedLeavesTheThemesMembersOut() throws {
+        let fixture = try ThemeGalleryFixture(#"""
+            {"theme":{"id":"glass"},"widgets":[{"id":"time","type":"clock","position":"right"}],
+             "profiles":[{"name":"Glass edits","when":{"theme":"glass"},"configuration":{"themeMembers":false}}]}
+            """#)
+        defer { fixture.close() }
+        let store = try loadedStore(fixture)
+        defer { store.stop() }
+        let (_, look) = try sharedLink(store)
+        #expect(look["themeMembers"] == nil)
+        #expect(try look["groups"]?.decoded([String: ConfigurationValue].self).keys.sorted() == ["spaces", "time"])
+        #expect(try members(in: look).isEmpty)
+    }
+
+    @Test func sharingRefusesAGroupThatOnlyPausingLetsHoldWidgetsInSeveralPositions() throws {
+        let fixture = try ThemeGalleryFixture(#"""
+            {"theme":{"id":"dot"},"themeMembers":false,"widgets":[
+               {"id":"note","type":"text","text":"Note","position":"left","group":"others"},
+               {"id":"task","type":"text","text":"Task","position":"right","group":"others"}]}
+            """#)
+        defer { fixture.close() }
+        let store = try loadedStore(fixture)
+        defer { store.stop() }
+        #expect(throws: CommandFailure.self) { try BarLink.sharing(store, on: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil)) }
+    }
+
+    @Test func aBarLinkKeepsOnlyAnOverrideThatKeepsAWidgetOutOfGroups() throws {
+        var link = BarLink(theme: ThemeLink(manifest: Data(#"{"id":"shared-x","name":"X","version":"1.0.0","kind":"theme","entry":"config.json"}"#.utf8),
+                                               configuration: Data("{}".utf8)))
+        link.widgets = [["id": .string("clock"), "type": .string("clock"), "position": .string("right")]]
+        link.widgetOrder = ["clock"]
+        link.widgetOverrides = ["clock": ["position": .string("left"), "autoGroup": .bool(false), "text": .string("x")],
+                                "other": ["autoGroup": .bool(true), "group": .string("status")]]
+        let opened = try #require(try BarLink(url: link.url()))
+        #expect(opened.widgetOverrides == ["clock": ["position": .string("left"), "autoGroup": .bool(false)],
+                                           "other": ["group": .string("status")]])
+        #expect(BarLink.carried(["id": .string("clock"), "type": .string("clock"), "position": .string("right"),
+                                 "autoGroup": .bool(true)]) == ["id": .string("clock"), "type": .string("clock"), "position": .string("right")])
+        #expect(BarLink.carried(["id": .string("clock"), "type": .string("clock"), "position": .string("right"),
+                                 "autoGroup": .bool(false)])?["autoGroup"] == .bool(false))
     }
 
     private func loadedStore(_ fixture: ThemeGalleryFixture) throws -> BarStore {

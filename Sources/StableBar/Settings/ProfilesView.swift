@@ -663,6 +663,7 @@ struct ProfilesView: View {
     }
 
     private func valueText(_ path: [String], _ value: ConfigurationValue) -> String {
+        if let grouping = groupingValueText(path: path, value: value) { return grouping }
         switch value {
         case let .number(number):
             let points = path.last!.range(of: "size|width|height|radius|padding|spacing|inset|margin|offset",

@@ -147,7 +147,9 @@ func sceneRejectsUnsupportedMacOSVersions(version: Int) throws {
     (#"{"configuration": {}, "draw": "bar", "group": "status"}"#, "group"),
     (#"{"configuration": {}, "draw": "settings", "widget": "clock", "group": "status"}"#, "group"),
     (#"{"configuration": {}, "draw": "settings", "section": "bar", "tab": "look", "group": "status"}"#, "group"),
-    (#"{"configuration": {}, "draw": "settings", "section": "packages", "package": "clock", "group": "status"}"#, "group")
+    (#"{"configuration": {}, "draw": "settings", "section": "packages", "package": "clock", "group": "status"}"#, "group"),
+    (#"{"configuration": {}, "draw": "bar", "xray": true}"#, "xray"),
+    (#"{"configuration": {}, "draw": "settings", "section": "theme", "xray": true}"#, "xray")
 ])
 func sceneNamesWhatItDraws(json: String, key: String) throws {
     let error = #expect(throws: (any Error).self) { try scene(json) }
@@ -156,6 +158,12 @@ func sceneNamesWhatItDraws(json: String, key: String) throws {
 
 @Test func sceneCanOpenAGroupsSettings() throws {
     #expect(try scene(#"{"configuration": {}, "draw": "settings", "group": "status"}"#).group == "status")
+}
+
+@Test func sceneCanShowTheBarStagesXRay() throws {
+    #expect(try scene(#"{"configuration": {}, "draw": "settings", "group": "status", "xray": true}"#).xray)
+    #expect(try scene(#"{"configuration": {}, "draw": "settings", "section": "bar", "xray": true}"#).xray)
+    #expect(try !scene(#"{"configuration": {}, "draw": "settings", "section": "bar"}"#).xray)
 }
 
 @Test func sceneCanOpenATabOfTheBarsSettings() throws {

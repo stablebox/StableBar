@@ -5,6 +5,8 @@ import Foundation
 let themeLookKeys = ["defaults", "popupDefaults", "groupDefaults", "roles", "workspaceDefaults", "groups"]
 /// What a widget's Style tab sets, also saved as an edit of the selected theme.
 let widgetLookKeys: Set<String> = ["style", "background", "popupBackground", "tooltipBackground"]
+/// How a widget takes part in the theme's groups, which Settings saves as an edit of the selected theme too.
+let widgetGroupingKeys: Set<String> = ["group", "autoGroup"]
 /// The style properties a widget's Style tab shows.
 let widgetStyleKeys = ["foreground", "background", "accent", "accentText", "shadowColor", "appIcons", "fontName", "fontWeight", "fontSize",
                        "paddingHorizontal", "paddingVertical", "paddingLeading", "paddingTrailing", "paddingTop", "paddingBottom",
@@ -67,6 +69,8 @@ struct ThemeEdit: Equatable, Identifiable {
     func setting(profile: String? = nil, themeID: String? = nil) -> ConfigurationEdit {
         var edit = if path[0] == "widgetOverrides" {
             ConfigurationEdit(action: .set, id: path[1], properties: nested(Array(path.dropFirst(2)), value))
+        } else if path == ["themeMembers"] {
+            ConfigurationEdit(action: .themeMembers, properties: ["themeMembers": value])
         } else {
             ConfigurationEdit(action: ConfigurationEdit.Action(rawValue: path[0])!, properties: nested(Array(path.dropFirst()), value))
         }
@@ -156,6 +160,14 @@ struct ThemeEdits {
                   !lookValues(in: configuration, tokens: { _ in true }, widgets: [:], theme: [:]).isEmpty else { return nil }
             return theme
         })
+    }
+
+    /// Grouping and group styles from the main file’s theme profile, without reading the file again for Settings.
+    static func groupChanges(in profile: [String: ConfigurationValue]) -> [ThemeEdit] {
+        let settings = profile.filter { ["themeMembers", "groups", "widgetOverrides"].contains($0.key) }
+        return lookValues(in: settings, tokens: { _ in false }, widgets: [:], theme: [:]).filter {
+            $0.path.first == "groups" || WidgetGrouping.changesGrouping($0.path)
+        }
     }
 
     /// The theme's changes to one widget's style.
@@ -255,6 +267,9 @@ private func lookValues(in document: [String: ConfigurationValue], tokens: (Stri
             }
         }
     }
+    if let value = document["themeMembers"] {
+        add(["themeMembers"], value, section: "Groups", title: "Theme auto-grouping")
+    }
     if case let .object(bar) = document["bar"] {
         for (name, value) in bar where savedThemeBarProperties.contains(name) {
             for (path, leaf) in lookLeaves(value, path: ["bar", name]) {
@@ -270,7 +285,7 @@ private func lookValues(in document: [String: ConfigurationValue], tokens: (Stri
     }
     if let names, case let .object(widgets) = document["widgetOverrides"] {
         for case let (id, .object(widget)) in widgets {
-            for (key, value) in widget where widgetLookKeys.contains(key) || key == "group" {
+            for (key, value) in widget where widgetLookKeys.contains(key) || widgetGroupingKeys.contains(key) {
                 for (path, leaf) in lookLeaves(value, path: ["widgetOverrides", id, key]) {
                     add(path, leaf, section: names[id] ?? friendly(id), title: styleTitle(path.dropFirst(2).filter { $0 != "style" }))
                 }
@@ -318,7 +333,8 @@ func styleTitle(_ path: [String]) -> String {
          "paddingBottom": "Bottom padding", "offsetX": "Horizontal offset", "offsetY": "Vertical offset",
          "minWidth": "Minimum width", "maxWidth": "Maximum width", "cornerRadius": "Corner radius",
          "offset": "Offset from top", "popupOffset": "Popup gap below the bar", "surface": "Surface", "surfaceRaised": "Raised surface", "text": "Text",
-         "textMuted": "Muted text", "hairline": "Hairline", "accentText": "Accent text color"][key] ?? friendly(key)
+         "textMuted": "Muted text", "hairline": "Hairline", "accentText": "Accent text color",
+         "autoGroup": "Theme grouping"][key] ?? friendly(key)
     }.joined(separator: ": ")
     return appearanceTitle(title, appearance: appearance)
 }
@@ -326,6 +342,30 @@ func styleTitle(_ path: [String]) -> String {
 private func appearanceTitle(_ title: String, appearance: String?) -> String {
     guard let appearance, ["light", "dark"].contains(appearance) else { return title }
     return "\(title) in \(appearance) mode"
+}
+
+/// How Settings shows a value of how widgets group, in words, or nil for any other value: a widget's `autoGroup`,
+/// `themeMembers` and a group's `members`.
+func groupingValueText(path: [String], value: ConfigurationValue) -> String? {
+    switch (path.last, value) {
+    case ("autoGroup"?, .bool(let joins)): joins ? "Joins theme groups" : "Stays out of theme groups"
+    case ("themeMembers"?, .bool(let on)) where path.count == 1: on ? "On" : "Paused"
+    case ("members"?, .array(let selectors)) where path.first == "groups":
+        selectors.isEmpty ? "No widgets" : selectors.map(memberText).joined(separator: ", ")
+    case ("members"?, .null) where path.first == "groups": "No widgets"
+    default: nil
+    }
+}
+
+/// A selector of a group's `members` in words, such as “Clock widgets” or “Every other widget”.
+func memberText(_ selector: ConfigurationValue) -> String {
+    guard case let .object(keys) = selector else { return selector.sourceDescription }
+    if keys["others"] == .bool(true) { return "Every other widget" }
+    var parts: [String] = []
+    if case let .string(type)? = keys["type"] { parts.append("\(WidgetAddCatalog.title(ofType: type)) widgets") }
+    if case let .string(role)? = keys["role"] { parts.append("role \(friendly(role))") }
+    if case let .string(id)? = keys["id"] { parts.append("“\(id)”") }
+    return parts.isEmpty ? selector.sourceDescription : parts.joined(separator: " with ")
 }
 
 func friendly(_ value: String) -> String {
@@ -403,14 +443,14 @@ extension ConfigurationEditor {
         }
         func isThemeColor(_ name: String) -> Bool { themeTokens.contains { $0.name == name } }
         switch edit.action {
-        case .defaults, .popupDefaults, .groupDefaults, .roles, .workspaceDefaults, .groups: return (edit, nil)
+        case .defaults, .popupDefaults, .groupDefaults, .roles, .workspaceDefaults, .groups, .themeMembers: return (edit, nil)
         case .tokens: return split { name, value in isThemeColor(name) ? value : nil }
         case .bar: return split { name, value in savedThemeBarProperties.contains(name) ? value : nil }
         case .set: return split { name, value in widgetLookKeys.contains(name) ? value : nil }
         case .unset where edit.id != nil: return split { name, value in widgetLookKeys.contains(name) ? value : nil }
         case .unset:
             return split { key, value in
-                if themeLookKeys.contains(key) { return value }
+                if themeLookKeys.contains(key) || key == "themeMembers" { return value }
                 guard ["bar", "tokens"].contains(key), case let .object(values) = value else { return nil }
                 let look = values.filter { key == "bar" ? savedThemeBarProperties.contains($0.key) : isThemeColor($0.key) }
                 return look.isEmpty ? nil : .object(look)

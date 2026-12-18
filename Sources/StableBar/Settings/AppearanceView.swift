@@ -79,6 +79,12 @@ struct AppearanceView: View {
             await gallery.loadStore()
         }
         .sheet(item: $advanced) { ThemeAdvancedSheet(editor: editor, sheet: $0, screen: screen) }
+        // A group's page asks to edit the look of one kind of screen, such as a group only that screen's theme has.
+        .onChange(of: editor.appearanceScreen, initial: true) { _, requested in
+            guard let requested else { return }
+            screen = requested
+            editor.appearanceScreen = nil
+        }
         .onChange(of: store.effectiveDocument) { _, _ in gallery.configurationChanged() }
         // Moving a value between the main file and the theme's edits changes no value the bar draws.
         .onChange(of: store.profiles) { _, _ in gallery.configurationChanged() }

@@ -3,6 +3,8 @@ import Foundation
 struct ConfigurationEdit: Codable, Equatable, Sendable {
     enum Action: String, Codable { case set, add, remove, reorder, screens, bar, defaults, popupDefaults, groupDefaults, roles, workspaceDefaults, tokens, providers, modeAliases, groups, workspaceSource, unset, profile, profiles, package, packageSource, theme
         case audio, commandPalette, contextualHUD, dropZone, autopilot, agents
+        /// Sets the top-level `themeMembers`, from `properties["themeMembers"]`; `null` removes it.
+        case themeMembers
     }
     let action: Action
     var id: String?
@@ -103,6 +105,10 @@ struct ConfigurationEdit: Codable, Equatable, Sendable {
             root["profile"] = name.map(ConfigurationValue.string) ?? .null
         case .workspaceSource:
             root["workspaceSource"] = name.map(ConfigurationValue.string) ?? .null
+        case .themeMembers:
+            let value = try requiredProperties()["themeMembers"] ?? .null
+            guard value == .null || value.isBool else { throw CommandFailure(message: "themeMembers must be true or false.") }
+            root["themeMembers"] = value == .null ? nil : value
         case .profiles:
             guard let profiles else { throw CommandFailure(message: "Profiles requires profile definitions.") }
             root["profiles"] = .array(try mergeProfiles(root["profiles"], with: .array(profiles.map(ConfigurationValue.object)))

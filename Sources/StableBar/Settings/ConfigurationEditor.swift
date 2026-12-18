@@ -32,7 +32,12 @@ final class ConfigurationEditor {
     /// Set by Rename…: the group's Name field takes focus once it shows, and clears it.
     var renameGroupRequested = false
     var appearanceTab = AppearanceTab.themes
+    /// The kind of screen whose own look Appearance opens on, as Open in Appearance asks; Appearance clears it.
+    var appearanceScreen: ScreenKind?
     var widgetTab = WidgetTab.content
+    var groupTab = GroupTab.members
+    /// Whether the bar stage shows X-Ray: whose each pill is and why each widget is in it.
+    var xray = false
     var barScreen = ScreenKind.laptop
     var themeChangesEveryBar = true
     var selectedPackageID: String?
@@ -86,10 +91,12 @@ final class ConfigurationEditor {
         section = .widgets
     }
 
-    func showGroup(_ group: String) {
-        guard store.configuration?.widgets.contains(where: { $0.group == group }) == true else { return }
+    /// Shows `group`, which may be one that only the own theme of `kind`'s screens has.
+    func showGroup(_ group: String, on kind: ScreenKind? = nil) {
+        guard hasMembers(group, on: kind) else { return }
         finishEditing()
         searchTarget = nil
+        if selectedGroup != group || barItem != .group { groupTab = .members }
         selectedGroup = group
         barItem = .group
         section = .widgets
@@ -105,6 +112,14 @@ final class ConfigurationEditor {
         if error == nil, case .groupWith = choice { showGroup(group) }
     }
 
+    /// Whether a widget of the shared bar, or of `kind`'s screens, is in `group`.
+    private func hasMembers(_ group: String?, on kind: ScreenKind? = nil) -> Bool {
+        guard let group, let configuration = store.configuration else { return false }
+        let kinds = kind.map { [$0] } ?? ScreenKind.allCases
+        return configuration.widgets.contains { $0.group == group }
+            || kinds.contains { configuration.onScreen($0).widgets.contains { $0.group == group } }
+    }
+
     func leaveGroup(_ id: String) {
         do { change(try WidgetGrouping(store: store).leaving(id)) }
         catch { self.error = errorMessage(error) }
@@ -113,6 +128,124 @@ final class ConfigurationEditor {
     func ungroup(_ group: String) {
         do { change(try WidgetGrouping(store: store).dissolving(group)) }
         catch { self.error = errorMessage(error) }
+    }
+
+    /// Keeps a widget out of the group whose members took it in.
+    func breakOut(_ id: String) { changeGrouping { try $0.breakingOut(id) } }
+
+    /// Lets a widget kept out of groups join the one whose members match it again.
+    func rejoin(_ id: String) { changeGrouping { try $0.rejoining(id) } }
+
+    func add(_ id: String, to group: String) { changeGrouping { try $0.adding(id, to: group) } }
+
+    /// Pauses or resumes the members of the selected theme's groups, as an edit of that theme.
+    func setThemeGrouping(_ enabled: Bool) { changeGrouping { try $0.settingThemeMembers(enabled) } }
+
+    /// Makes one of the selected theme's groups yours, under every theme, and shows the group it becomes.
+    func adopt(_ group: String) {
+        let member = store.configuration?.widgets.first { $0.group == group }?.id
+        if changeGrouping({ try $0.adopting(group: group) }) { showGroup(of: member) }
+    }
+
+    /// Takes back how the selected theme's edits change its grouping, or only who is in `group`, keeping its other edits.
+    func resetThemeGrouping(group: String? = nil) { changeGrouping { try $0.resettingThemeGrouping(group: group) } }
+
+    /// Makes every group of the selected theme that holds widgets yours, and pauses the theme's grouping.
+    func adoptAllThemeGroups() { changeGrouping { try $0.adoptingAllThemeGroups() } }
+
+    func updateMembers(of group: String, to selectors: [WidgetGroupMember]) {
+        changeGrouping { try $0.updatingMembers(of: group, to: selectors) }
+    }
+
+    /// Starts a group of `ids`, as Group Selected does, and shows it so its look can be chosen.
+    func createGroup(with ids: [String], at position: WidgetPosition? = nil) {
+        let grouping = WidgetGrouping(store: store)
+        let group = grouping.group(of: .groupWith(ids.first ?? ""))
+        if changeGrouping(using: grouping, { try $0.creatingGroup(with: ids, at: position) }) { showGroup(group) }
+    }
+
+    /// Starts a group of `other` and `id`, as dropping `id` on `other` does, and shows it so its look can be chosen.
+    func fuse(_ id: String, with other: String) {
+        if changeGrouping({ try $0.fusing(id, with: other) }) { showGroup(of: other) }
+    }
+
+    func merge(_ source: String, into target: String) {
+        if changeGrouping({ try $0.merging(source, into: target) }) { showGroup(target) }
+    }
+
+    /// Takes `id` out of its group and puts it before `anchor` in `position`, in one Undo step, as dropping it outside its
+    /// pill does.
+    func breakOutAndMove(_ id: String, to position: WidgetPosition, before anchor: String?, on kind: ScreenKind? = nil) {
+        changeGrouping { grouping in
+            try WidgetSetup(store: store).editsPlacing(id, inGroup: nil, at: position, before: anchor, on: kind, after: try grouping.leaving(id))
+        }
+    }
+
+    /// Puts `id` in `group` before `anchor`, or after its last member, in one Undo step, as dropping it in the pill does.
+    /// `position` names the pill of a group with one in each position; else the group's own position counts.
+    func joinAndPlace(_ id: String, group: String, at position: WidgetPosition? = nil, before anchor: String?, on kind: ScreenKind? = nil) {
+        let shown = (kind.flatMap { store.configuration?.onScreen($0) } ?? store.configuration)?.widgets ?? []
+        guard let target = position ?? shown.first(where: { $0.group == group && $0.id != id })?.position
+                ?? shown.first(where: { $0.id == id })?.position else { return }
+        changeGrouping { grouping in
+            try WidgetSetup(store: store).editsPlacing(id, inGroup: group, at: target, before: anchor, on: kind,
+                                                       after: try grouping.adding(id, to: group))
+        }
+    }
+
+    /// Does what dropping `subject` does, on `kind`'s bar.
+    func perform(_ action: GroupDragStateMachine.DropAction, subject: GroupDragStateMachine.Subject, on kind: ScreenKind) {
+        switch action {
+        case let .reorderInside(id, group, before): reorder(id, inGroup: group, before: before, on: kind)
+        case let .joinGroup(id, group, position, before): joinAndPlace(id, group: group, at: position, before: before, on: kind)
+        case let .fuseNewGroup(id, other): fuse(id, with: other)
+        case let .breakOut(id, _, position, before): breakOutAndMove(id, to: position, before: before, on: kind)
+        case let .moveStandalone(id, position, before): move(id, to: position, before: before, on: kind)
+        case let .moveGroup(group, position, before):
+            // Moving a member moves its pill: for a group with one in each position, the pill that was dragged.
+            let from: WidgetPosition? = if case let .group(_, from) = subject { from } else { nil }
+            let members = store.configuration?.onScreen(kind).widgets.filter { $0.group == group } ?? []
+            if let first = members.first(where: { $0.position == from }) ?? members.first {
+                move(first.id, to: position, before: before, on: kind)
+            }
+        case let .mergeGroups(source, target): merge(source, into: target)
+        }
+    }
+
+    private func move(_ id: String, to position: WidgetPosition, before anchor: String?, on kind: ScreenKind) {
+        error = nil
+        do { try WidgetSetup(store: store).move(id, to: position, before: anchor, on: kind) }
+        catch { self.error = errorMessage(error) }
+        keepSelection()
+    }
+
+    private func showGroup(of member: String?) {
+        if let group = store.configuration?.widgets.first(where: { $0.id == member })?.group { showGroup(group) }
+    }
+
+    /// Moves `id` before `anchor` among its group's members, on `kind`'s own layout when it has one.
+    func reorder(_ id: String, inGroup group: String, before anchor: String?, on kind: ScreenKind? = nil) {
+        do { change(try WidgetSetup(store: store).editsReordering(id, inGroup: group, before: anchor, on: kind)) }
+        catch { self.error = errorMessage(error) }
+    }
+
+    func moveInGroup(_ id: String, by delta: Int, on kind: ScreenKind? = nil) {
+        do { change(try WidgetSetup(store: store).editsMovingInGroup(id, by: delta, on: kind)) }
+        catch { self.error = errorMessage(error) }
+    }
+
+    @discardableResult
+    private func changeGrouping(_ edits: (WidgetGrouping) throws -> [ConfigurationEdit]) -> Bool {
+        changeGrouping(using: WidgetGrouping(store: store), edits)
+    }
+
+    /// Saves what `edits` returns as one Undo step, and shows why it can't.
+    @discardableResult
+    private func changeGrouping(using grouping: WidgetGrouping, _ edits: (WidgetGrouping) throws -> [ConfigurationEdit]) -> Bool {
+        error = nil
+        do { change(try edits(grouping)) }
+        catch { self.error = errorMessage(error) }
+        return error == nil
     }
 
     func startRenaming(_ group: String) {
@@ -151,7 +284,7 @@ final class ConfigurationEditor {
     func reset(_ widget: WidgetConfiguration) {
         let keys = definedInMainFile(widget)
             ? ["style", "background", "popupBackground", "tooltipBackground", "role", "rules", "transition", "animation", "tooltip", "onClick", "open", "actions", "expandOnHover", "displayMode", "openOnHover", "rightClickInMenuBar", "shown", "hidden", "tiles", "format", "timeZone", "weekNumbers", "workspace", "click"]
-            : WidgetConfiguration.CodingKeys.allCases.map(\.stringValue).filter { !["id", "position", "display", "enabled", "group"].contains($0) }
+            : WidgetConfiguration.CodingKeys.allCases.map(\.stringValue).filter { !["id", "position", "display", "enabled", "group", "autoGroup"].contains($0) }
         let main = (try? store.configurationStore.editedMainDocument(replaying: store.configurationStore.customizationEdits)) ?? [:]
         let themed = ThemeEdits.editedThemes(in: main).sorted().compactMap { theme in
             let edits = ThemeEdits(main: main, themeID: theme)
@@ -445,7 +578,7 @@ final class ConfigurationEditor {
         if store.configuration?.widgets.contains(where: { $0.id == selectedID }) != true {
             selectedID = store.configuration?.widgets.first?.id
         }
-        if barItem == .group, store.configuration?.widgets.contains(where: { $0.group == selectedGroup }) != true {
+        if barItem == .group, !hasMembers(selectedGroup) {
             barItem = .widget
         }
     }

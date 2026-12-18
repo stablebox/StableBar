@@ -126,11 +126,11 @@ private struct ThemeEditList<Actions: View>: View {
                     GridRow {
                         Text(change.title).lineLimit(1).truncationMode(.middle).help(change.title)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        ThemeEditValue(value: change.value, tokens: tokens).frame(width: 170, alignment: .leading)
+                        ThemeEditValue(path: change.path, value: change.value, tokens: tokens).frame(width: 170, alignment: .leading)
                         HStack(spacing: 4) {
                             if let value = change.themeValue {
                                 Text("\(theme):")
-                                ThemeEditValue(value: value, tokens: tokens).layoutPriority(1)
+                                ThemeEditValue(path: change.path, value: value, tokens: tokens).layoutPriority(1)
                             }
                         }
                         .font(.system(size: 11.5))
@@ -171,7 +171,8 @@ private struct ThemeEditList<Actions: View>: View {
 
 /// A value in one line: a theme color as its swatches and name, another color as each side's swatch and hex, anything
 /// else as short text. The whole value is in its help.
-private struct ThemeEditValue: View {
+struct ThemeEditValue: View {
+    let path: [String]
     let value: ConfigurationValue
     let tokens: [ThemeTokenColor]
 
@@ -215,7 +216,8 @@ private struct ThemeEditValue: View {
     }
 
     private var text: String {
-        switch value {
+        if let grouping = groupingValueText(path: path, value: value) { return grouping }
+        return switch value {
         case .null: "None"
         case .object where value.isGradient: "Gradient"
         case .object, .array: "Custom"

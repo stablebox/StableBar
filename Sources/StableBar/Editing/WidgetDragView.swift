@@ -45,6 +45,8 @@ class WidgetDragSourceView: WidgetHostingView, NSDraggingSource {
     static let pasteboardType = NSPasteboard.PasteboardType(WidgetDragSession.typeIdentifier)
     var dragSession: WidgetDragSession? { nil }
     var dragWidgetID: String? { nil }
+    /// The group a drag carries as a whole, with `dragWidgetID` its first member.
+    var dragGroupID: String? { nil }
     var name = ""
     private(set) var mouseDownPoint: NSPoint?
     private var drag: (session: WidgetDragSession, payload: WidgetDragSession.Payload)?
@@ -56,7 +58,7 @@ class WidgetDragSourceView: WidgetHostingView, NSDraggingSource {
         guard let start = mouseDownPoint, let widgetID = dragWidgetID, let session = dragSession,
               hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) >= 4 else { return }
         mouseDownPoint = nil
-        let payload = session.begin(widgetID)
+        let payload = session.begin(widgetID, group: dragGroupID)
         guard let data = try? JSONEncoder().encode(payload) else { session.end(payload); return }
         drag = (session, payload)
         let item = NSPasteboardItem()

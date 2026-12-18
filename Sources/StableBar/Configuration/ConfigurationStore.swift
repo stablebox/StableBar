@@ -408,6 +408,14 @@ final class ConfigurationStore {
         configurationWatcher.watch(loader.dependencies)
     }
 
+    /// The configuration `edits` would make over Settings' changes, without saving it, so an edit that wouldn't load
+    /// is refused with the reason before it's made.
+    func configurationTrying(_ edits: [ConfigurationEdit]) throws -> Configuration {
+        let root = try editedDocument(edits)
+        var loader = configurationLoader
+        return try loader.load(configurationURL, data: configurationData(root), context: context)
+    }
+
     func validateCustomization(_ data: Data) throws {
         var loader = configurationLoader
         _ = try loader.load(configurationURL, data: data, context: context)

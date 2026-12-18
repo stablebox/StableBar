@@ -344,4 +344,178 @@ struct ThemeEditsTests {
              "configuration": .object(["widgetOverrides": .object(["clock": .object(["background": .string("#000000")])])])]
         ])
     }
+
+    @Test func groupingValuesAreEditsOfTheThemeWithTheirOwnTitles() throws {
+        let main = try JSONDecoder().decode([String: ConfigurationValue].self, from: Data(#"""
+        {"themeMembers":false,"profiles":[{"name":"Glass edits","when":{"theme":"glass"},"configuration":{
+          "themeMembers":true,"bar":{"height":30},
+          "groups":{"time":{"members":[{"type":"clock","role":"time"}]}},
+          "widgetOverrides":{"clock":{"autoGroup":false,"group":"time"}}}}]}
+        """#.utf8))
+        let edits = ThemeEdits(main: main, themeID: "glass", names: ["clock": "Clock"])
+        let byPath = Dictionary(uniqueKeysWithValues: edits.changes.map { ($0.path, $0) })
+        let pause = try #require(byPath[["themeMembers"]])
+        let autoGroup = try #require(byPath[["widgetOverrides", "clock", "autoGroup"]])
+        #expect((pause.section, pause.title) == ("Groups", "Theme auto-grouping"))
+        #expect((autoGroup.section, autoGroup.title) == ("Clock", "Theme grouping"))
+        #expect(byPath[["widgetOverrides", "clock", "group"]] != nil)
+        #expect(byPath[["groups", "time", "members"]] != nil)
+        #expect(edits.everyTheme.map(\.path) == [["themeMembers"]])
+        #expect(ThemeEdits.editedThemes(in: main) == ["glass"])
+        // A theme's profile that pauses its grouping and nothing else still counts as edits of it.
+        let onlyPause = try JSONDecoder().decode([String: ConfigurationValue].self, from: Data(#"""
+        {"profiles":[{"name":"Dot edits","when":{"theme":"dot"},"configuration":{"themeMembers":false}},
+                     {"name":"Nord edits","when":{"theme":"nord"},"configuration":{"widgetOverrides":{"clock":{"autoGroup":false}}}}]}
+        """#.utf8))
+        #expect(ThemeEdits.editedThemes(in: onlyPause) == ["dot", "nord"])
+
+        let setting = pause.setting(profile: "Glass edits", themeID: "glass")
+        #expect(setting.action == .themeMembers)
+        #expect(setting.properties == ["themeMembers": .bool(true)])
+        var ids: [String] = []
+        let everyTheme = try edits.everyTheme[0].setting().applying(to: [:], widgetIDs: &ids)
+        #expect(everyTheme == ["themeMembers": .bool(false)])
+        #expect(try edits.everyTheme[0].removal.applying(to: everyTheme, widgetIDs: &ids) == [:])
+
+        let removal = try #require(edits.removal(of: [pause, autoGroup]))
+        let removed = try removal.applying(to: main, widgetIDs: &ids)
+        #expect(try removed["profiles"]?.decoded([[String: ConfigurationValue]].self).first?["configuration"] == .object([
+            "bar": .object(["height": .number(30)]),
+            "groups": .object(["time": .object(["members": .array([.object(["type": .string("clock"), "role": .string("time")])])])]),
+            "widgetOverrides": .object(["clock": .object(["group": .string("time")])])
+        ]))
+        #expect(removed["themeMembers"] == .bool(false))
+    }
+
+    @Test func pausingTheThemesGroupingInSettingsIsAnEditOfTheTheme() async throws {
+        let (fixture, store, editor) = try await editor(#"""
+        {"theme":{"id":"test-theme","version":"1"},"widgets":[{"id":"clock","type":"clock","position":"right"}]}
+        """#, theme: #"{"groups":{"pill":{"members":[{"type":"clock"}]}}}"#)
+        defer { fixture.close(); store.stop() }
+        #expect(store.configuration?.widgets.first?.group == "pill")
+
+        editor.changeLook(ConfigurationEdit(action: .themeMembers, properties: ["themeMembers": .bool(false)]))
+        try editor.history.flush()
+        #expect(store.configuration?.widgets.first?.group == nil)
+        #expect(try fixture.document()["themeMembers"] == nil)
+        #expect(try profiles(fixture) == [[
+            "name": .string("Test theme edits"), "when": .object(["theme": .string("test-theme")]),
+            "configuration": .object(["themeMembers": .bool(false)])
+        ]])
+        editor.gallery.configurationChanged()
+        #expect(editor.gallery.edits.changes.map(\.title) == ["Theme auto-grouping"])
+
+        editor.changeLook(ConfigurationEdit(action: .unset, properties: ["themeMembers": .null]))
+        try editor.history.flush()
+        #expect(store.configuration?.widgets.first?.group == "pill")
+        #expect(try fixture.document()["themeMembers"] == nil)
+        #expect(try profiles(fixture).first?["configuration"] ?? .object([:]) == .object([:]))
+    }
+
+    @Test func thePauseMovesBetweenTheThemeAndEveryTheme() async throws {
+        let (fixture, store, editor) = try await editor(#"""
+        {"theme":{"id":"test-theme","version":"1"},"themeMembers":false,"widgets":[{"id":"clock","type":"clock","position":"right"}]}
+        """#, theme: #"{"groups":{"pill":{"members":[{"type":"clock"}]}}}"#)
+        defer { fixture.close(); store.stop() }
+        let everyTheme = editor.gallery.edits.everyTheme
+        #expect(everyTheme.map(\.path) == [["themeMembers"]])
+
+        editor.change(editor.gallery.edits.keepingWithTheme(everyTheme, theme: "Test theme"))
+        #expect(try fixture.document()["themeMembers"] == nil)
+        #expect(try profiles(fixture).first?["configuration"] == .object(["themeMembers": .bool(false)]))
+        #expect(store.configuration?.themeMembers == false)
+
+        editor.gallery.configurationChanged()
+        let edits = editor.gallery.edits
+        editor.change(try edits.applyingToEveryTheme(try #require(edits.changes.first), themes: editor.gallery.choices,
+                                                     store: store.configurationStore))
+        #expect(try fixture.document()["themeMembers"] == .bool(false))
+        #expect(try profiles(fixture).isEmpty)
+        #expect(store.configuration?.themeMembers == false)
+    }
+
+    @Test func groupingValuesReadAsWords() {
+        #expect(groupingValueText(path: ["widgetOverrides", "clock", "autoGroup"], value: .bool(false)) == "Stays out of theme groups")
+        #expect(groupingValueText(path: ["widgetOverrides", "clock", "autoGroup"], value: .bool(true)) == "Joins theme groups")
+        #expect(groupingValueText(path: ["themeMembers"], value: .bool(false)) == "Paused")
+        #expect(groupingValueText(path: ["themeMembers"], value: .bool(true)) == "On")
+        #expect(groupingValueText(path: ["groups", "pill", "members"], value: .array([])) == "No widgets")
+        #expect(groupingValueText(path: ["groups", "pill", "members"], value: .null) == "No widgets")
+        #expect(groupingValueText(path: ["groups", "pill", "members"], value: .array([
+            .object(["type": .string("aerospace")]), .object(["type": .string("clock"), "role": .string("time")]),
+            .object(["id": .string("now-playing")]), .object(["others": .bool(true)])
+        ])) == "Workspaces widgets, Clock & date widgets with role Time, “now-playing”, Every other widget")
+        #expect(groupingValueText(path: ["bar", "height"], value: .number(30)) == nil)
+        #expect(groupingValueText(path: ["widgetOverrides", "clock", "members"], value: .array([])) == nil)
+    }
+
+    @Test func resetKeepsWhetherAWidgetJoinsTheThemesGroups() async throws {
+        let fixture = try ThemeGalleryFixture(#"""
+        {"theme":{"id":"test-theme","version":"1"},"includes":["included.json"],
+         "widgets":[{"id":"own","type":"clock","position":"right","autoGroup":false,"style":{"fontSize":20}}],
+         "widgetOverrides":{"imported":{"autoGroup":false,"text":"Changed"}},
+         "profiles":[{"name":"Test theme edits","when":{"theme":"test-theme"},
+                      "configuration":{"widgetOverrides":{"own":{"autoGroup":true,"background":"#000000"}}}}]}
+        """#)
+        _ = try fixture.theme(#"{"groups":{"pill":{"members":[{"type":"clock"}]}}}"#)
+        try fixture.write(#"{"widgets":[{"id":"imported","type":"text","position":"left","text":"Original"}]}"#,
+                          to: fixture.directory.appending(path: "included.json"))
+        let store = try fixture.store()
+        defer { fixture.close(); store.stop() }
+        store.configurationStore.reloadConfiguration()
+        #expect(store.configurationError == nil)
+        let editor = ConfigurationEditor(store: store)
+        for widget in try #require(store.configuration?.widgets) { editor.reset(widget) }
+        #expect(try fixture.document()["widgets"]?.decoded([[String: ConfigurationValue]].self) == [[
+            "id": .string("own"), "type": .string("clock"), "position": .string("right"), "autoGroup": .bool(false)
+        ]])
+        // The theme's edit still decides it under this theme.
+        #expect(editor.properties(for: "own")["autoGroup"] == .bool(true))
+        #expect(try fixture.document()["widgetOverrides"] == .object(["imported": .object(["autoGroup": .bool(false)])]))
+        #expect(try profiles(fixture).first?["configuration"] == .object(["widgetOverrides": .object(["own": .object(["autoGroup": .bool(true)])])]))
+    }
+
+    @Test func savingAThemeWhoseGroupingIsPausedLeavesItsMembersOutAndKeepsYours() async throws {
+        let (fixture, store, editor) = try await editor(#"""
+        {"theme":{"id":"test-theme","version":"1"},"themeMembers":false,"widgets":[
+           {"id":"time","type":"clock","role":"time","position":"right"},{"id":"date","type":"clock","position":"right"},
+           {"id":"note","type":"text","text":"Note","position":"right"}],
+         "profiles":[{"name":"Test theme edits","when":{"theme":"test-theme"},
+                      "configuration":{"groups":{"pill":{"members":[{"type":"clock","role":"time"}]}}}}]}
+        """#, theme: #"{"groups":{"pill":{"style":{"cornerRadius":12},"members":[{"type":"clock"}]},"texts":{"members":[{"type":"text"}]}}}"#)
+        defer { fixture.close(); store.stop() }
+        let before = store.configuration?.widgets.map { $0.group ?? "-" }
+        #expect(before == ["pill", "-", "-"])
+
+        await editor.gallery.save(try #require(editor.gallery.selectedChoice), as: "Paused")
+        #expect(editor.gallery.error(for: "test-theme/1") == nil)
+        #expect(editor.gallery.selectedKey == "paused/1.0.0")
+        let saved = try JSONDecoder().decode([String: ConfigurationValue].self, from: Data(contentsOf:
+            fixture.packages.directory.appending(path: "paused/1.0.0/config.json")))
+        #expect(saved["groups"] == .object(["pill": .object(["style": .object(["cornerRadius": .number(12)])]), "texts": .object([:])]))
+        #expect(try profiles(fixture) == [[
+            "name": .string("Paused edits"), "when": .object(["theme": .string("paused")]),
+            "configuration": .object(["groups": .object(["pill": .object(["members": .array([
+                .object(["type": .string("clock"), "role": .string("time")])
+            ])])])])
+        ]])
+        #expect(store.configuration?.widgets.map { $0.group ?? "-" } == before)
+    }
+
+    @Test func savingAThemeRefusesAGroupThatOnlyPausingLetsHoldWidgetsInSeveralPositions() async throws {
+        let (fixture, store, editor) = try await editor(#"""
+        {"theme":{"id":"test-theme","version":"1"},"themeMembers":false,"widgets":[
+           {"id":"note","type":"text","text":"Note","position":"left","group":"more"},
+           {"id":"task","type":"text","text":"Task","position":"right","group":"more"}]}
+        """#, theme: #"{"groups":{"more":{"members":[{"others":true}]}}}"#)
+        defer { fixture.close(); store.stop() }
+        #expect(store.configurationError == nil)
+        let before = try Data(contentsOf: fixture.url)
+        await editor.gallery.save(try #require(editor.gallery.selectedChoice), as: "Paused")
+        #expect(editor.gallery.error(for: "test-theme/1") == "The group “More” holds widgets in more than one position, which works only "
+                + "while the theme’s grouping is paused. Move them into one position, then try again.")
+        #expect(try Data(contentsOf: fixture.url) == before)
+        #expect(!FileManager.default.fileExists(atPath: fixture.packages.directory.appending(path: "paused").path))
+    }
 }
+

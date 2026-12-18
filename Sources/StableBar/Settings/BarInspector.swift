@@ -35,6 +35,7 @@ struct BarInspector: View {
     @Environment(\.fixedDate) private var fixedDate
     let kinds: [ScreenKind]
     let names: [String: String]
+    let provenance: GroupProvenance
     let source: (WidgetConfiguration) -> PackageOrigin
     let useSharedBar: (ScreenSetup) -> Void
     let remove: (String) -> Void
@@ -54,19 +55,16 @@ struct BarInspector: View {
 
     var body: some View {
         let widget = editor.barItem == .widget ? store.configuration?.onScreen(screen).widgets.first { $0.id == editor.selectedID } : nil
-        let group = editor.barItem == .group ? editor.selectedGroup.flatMap { store.configuration?.groups[$0] != nil ? $0 : nil } : nil
-        let key = widget.map { "widget/\($0.id)/\(editor.widgetTab)" } ?? group.map { "group/\($0)" }
+        let group = editor.barItem == .group ? editor.selectedGroup.flatMap { store.configuration?.onScreen(screen).groups[$0] != nil ? $0 : nil } : nil
+        let studio = group.map { GroupStudio(editor: editor, group: $0, screen: screen, names: names, provenance: provenance) }
+        let key = widget.map { "widget/\($0.id)/\(editor.widgetTab)" } ?? group.map { "group/\($0)/\(editor.groupTab)" }
             ?? "bar"
         VStack(spacing: 0) {
             Group {
                 if let widget {
                     widgetHeader(widget)
-                } else if let group {
-                    header(Image(systemName: WidgetGrouping.symbol).font(.system(size: 18)),
-                           title: WidgetGroupConfiguration.title(of: group, in: store.configuration?.onScreen(screen).groups ?? [:])) {
-                        Text(groupMembers(group).isEmpty ? "Group"
-                             : "Group of \(groupMembers(group).map { names[$0.id] ?? $0.id }.formatted(.list(type: .and)))")
-                    }
+                } else if let studio {
+                    GroupInspectorHeader(editor: editor, studio: studio)
                 } else {
                     header(Image(systemName: "display.2").font(.system(size: 18)), title: "Screens") { Text("Shared or per-screen bar") }
                 }
@@ -78,14 +76,18 @@ struct BarInspector: View {
                 SettingsSegments(selection: $editor.widgetTab, options: WidgetTab.allCases.map { ($0, $0.title) })
                     .frame(maxWidth: 330)
                     .padding(.horizontal, 20).padding(.bottom, 8)
+            } else if group != nil {
+                SettingsSegments(selection: $editor.groupTab, options: GroupTab.allCases.map { ($0, $0.title) })
+                    .frame(maxWidth: 330)
+                    .padding(.horizontal, 20).padding(.bottom, 8)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Color.clear.frame(height: 0).id("top")
                     if let widget {
                         widgetPanel(widget)
-                    } else if let group {
-                        groupPanel(group)
+                    } else if let studio {
+                        GroupInspectorPanel(editor: editor, studio: studio)
                     } else {
                         barPanel
                     }
@@ -146,6 +148,7 @@ struct BarInspector: View {
             header(Image(systemName: widget.content.symbol).font(.system(size: 18)), title: names[widget.id] ?? widget.id) {
                 Text(typeName(widget))
                 PackageOriginBadge(source: source(widget))
+                groupChip(widget)
             }
             Text("Shows on").font(.system(size: 12)).foregroundStyle(.secondary)
             Menu {
@@ -156,6 +159,39 @@ struct BarInspector: View {
             .fixedSize()
             .help("Choose the screens this widget shows on")
             moreMenu(widget)
+        }
+    }
+
+    /// The group the widget is in, as a chip that opens it, or that it broke out of one.
+    @ViewBuilder private func groupChip(_ widget: WidgetConfiguration) -> some View {
+        let groups = store.configuration?.onScreen(screen).groups ?? [:]
+        if let group = widget.group {
+            let origin = GroupOrigin(provenance.groups[group])
+            Button { editor.showGroup(group, on: screen) } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: WidgetGrouping.symbol).font(.system(size: 8.5, weight: .semibold))
+                    Text(WidgetGroupConfiguration.title(of: group, in: groups))
+                    if origin.isTheme, let theme = origin.themeName { Text("· \(theme)").foregroundStyle(origin.tint.opacity(0.8)) }
+                    Image(systemName: "arrow.up.forward").font(.system(size: 7.5, weight: .bold))
+                }
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(origin.tint)
+                .padding(.horizontal, 6)
+                .frame(height: 17)
+                .background(origin.tint.opacity(0.13), in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .fixedSize()
+            .help("Open the group “\(WidgetGroupConfiguration.title(of: group, in: groups))”")
+        } else if case let .brokenOut(from, _)? = provenance.memberships[widget.id] {
+            Text("Broken out of \(WidgetGroupConfiguration.title(of: from, in: groups))")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .frame(height: 17)
+                .overlay(Capsule().pixelBorder(SettingsPalette.groupBorder, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+                .fixedSize()
         }
     }
 
@@ -233,49 +269,6 @@ struct BarInspector: View {
         }
     }
 
-
-    /// The group's widgets on this screen, in bar order.
-    private func groupMembers(_ group: String) -> [WidgetConfiguration] {
-        let displays = NSScreen.screens.map(BarDisplay.init)
-        return (store.configuration?.onScreen(screen).widgets ?? []).filter {
-            $0.enabled && $0.group == group && screen.shows($0.display, among: displays, activeID: store.appWatcher.activeDisplayID)
-        }
-    }
-
-    @ViewBuilder private func groupPanel(_ group: String) -> some View {
-        let values = store.configuration?.groups[group].flatMap { group -> [String: ConfigurationValue]? in
-            if case let .object(properties) = group.style.configurationValue { return properties }
-            return nil
-        } ?? [:]
-        let style = StyleFields(store: store, path: "groups.\(group).style", defaultsPath: "groupDefaults", values: values,
-                                set: { editor.changeLook(ConfigurationEdit(action: .groups, properties: [group: .object(["style": .object($0)])])) },
-                                unset: { unset(["groups": .object([group: .object(["style": .object($0)])])]) })
-        let grouping = WidgetGrouping(store: store)
-        SettingsGroup("Group") {
-            SettingRow(title: "Name", hint: "Shown in Settings only, under every theme.") {
-                GroupNameField(placeholder: friendly(group), name: store.configuration?.groups[group]?.name ?? "",
-                               focusRequested: $editor.renameGroupRequested) { editor.renameGroup(group, to: $0) }
-            }
-        }
-        GroupsLookSection(editor: editor, style: style, flared: store.configuration?.groups[group]?.style.flare != nil,
-                          spacing: store.configuration?.onScreen(screen).bar.spacing ?? 0, title: "Style")
-        SettingsGroup("Widgets") {
-            ForEach(groupMembers(group)) { member in
-                SettingRow(title: names[member.id] ?? member.id) {
-                    Button("Leave Group") { editor.leaveGroup(member.id) }
-                        .controlSize(.small)
-                        .disabled(!grouping.canLeave(member.id))
-                        .help(grouping.leaveBlocker(member.id) ?? "Take this widget out of the group")
-                }
-            }
-        }
-        Button("Ungroup") { editor.ungroup(group) }
-            .controlSize(.small)
-            .disabled(grouping.ungroupBlocker(group) != nil)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 12)
-            .help(grouping.ungroupBlocker(group) ?? "Take every widget out of this group")
-    }
 
     @ViewBuilder private func stylePanel(_ style: StyleFields, widget: WidgetConfiguration) -> some View {
         if editor.editingProfile == nil {
@@ -821,12 +814,82 @@ struct BarInspector: View {
                 }
             }
         }
+        groupSection(widget)
         SettingsGroup("Position") {
-            SettingRow(title: "Group on the bar", hint: "Or drag it in the list") {
+            SettingRow(title: "Bar position", hint: "Or drag it in the list") {
                 SettingsSegments(selection: Binding(get: { widget.position }, set: { if $0 != widget.position { move(widget.id, to: $0) } }),
                                  options: WidgetPlacement.destinations.map { ($0, $0.title) }, stretches: false)
                     .fixedSize()
             }
+        }
+    }
+
+    /// Which group the widget is in and why, with a picker to move it to another.
+    @ViewBuilder private func groupSection(_ widget: WidgetConfiguration) -> some View {
+        let look = store.configuration?.onScreen(screen)
+        let groups = look?.groups ?? [:]
+        let grouping = WidgetGrouping(store: store)
+        let membership = provenance.memberships[widget.id] ?? .standalone
+        let title = { (group: String) in WidgetGroupConfiguration.title(of: group, in: groups) }
+        // Groups the widget can join: yours and the theme's on the shared bar, beside it or not.
+        let joinable = groups.keys.filter { grouping.groups[$0] != nil && $0 != widget.group }
+            .sorted { title($0).localizedStandardCompare(title($1)) == .orderedAscending }
+        if widget.content != .spacer {
+            SettingsGroup("Group") {
+                SettingRow(title: "Pill", hint: groupSentence(widget, membership: membership, title: title)) {
+                    Menu {
+                        Button("Standalone") { editor.leaveGroup(widget.id) }
+                            .disabled(widget.group == nil || !grouping.canLeave(widget.id))
+                        if !joinable.isEmpty {
+                            Divider()
+                            ForEach(joinable, id: \.self) { group in
+                                let origin = GroupOrigin(provenance.groups[group])
+                                Button(origin.isTheme ? "\(title(group)) · \(origin.label)" : title(group)) {
+                                    editor.joinAndPlace(widget.id, group: group, before: nil, on: screen)
+                                }
+                            }
+                        }
+                        Divider()
+                        Button("New group with \(names[widget.id] ?? widget.id)…") { editor.createGroup(with: [widget.id]) }
+                            .disabled(widget.group != nil)
+                    } label: {
+                        Text(widget.group.map(title) ?? "Standalone")
+                    }
+                    .fixedSize()
+                    .help("Choose the pill this widget is in")
+                }
+                if let group = widget.group {
+                    LabeledContent {
+                        HStack(spacing: 8) {
+                            Button(widget.ownGroup == nil ? "Break Out" : "Leave Group") { editor.leaveGroup(widget.id) }
+                                .disabled(!grouping.canLeave(widget.id))
+                                .help(grouping.leaveBlocker(widget.id) ?? "Take this widget out of \(title(group))")
+                            Button("Open Group…") { editor.showGroup(group, on: screen) }
+                        }
+                        .controlSize(.small)
+                    } label: {
+                        Text("Its look, rules and place are the group’s").font(.caption).foregroundStyle(.secondary)
+                    }
+                } else if case let .brokenOut(from, _) = membership {
+                    LabeledContent {
+                        Button("Rejoin \(title(from))") { editor.rejoin(widget.id) }.controlSize(.small)
+                    } label: {
+                        Text("Let its rule take it in again").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    private func groupSentence(_ widget: WidgetConfiguration, membership: GroupProvenance.Membership, title: (String) -> String) -> String {
+        switch membership {
+        case .standalone: "Not in a group. Drop it on another widget, on the bar or in the list, to group them."
+        case let .userGroup(group): "In your group \(title(group))."
+        case let .themeRule(group, rule):
+            "\(GroupOrigin(provenance.groups[group]).themeName ?? "The theme") puts it in \(title(group))\(rule.map { " by its rule \($0.title(names: names))" } ?? "")."
+        case let .themeCatchAll(group): "In \(title(group)), which takes every widget no other group does."
+        case let .themePinned(group): "Pinned to \(title(group)), a group of the theme."
+        case let .brokenOut(group, _): "Kept out of \(title(group)), whose rule would take it in."
         }
     }
 

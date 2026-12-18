@@ -5,6 +5,9 @@ struct WidgetGroupConfiguration: Decodable, Sendable {
     let name: String?
     var style: WidgetStyle
     let members: [WidgetGroupMember]
+    /// Whether the group keeps a pill in each position after `themeMembers: false` took away the theme's `others`
+    /// selector, so the widgets people put in it in several positions still load. The loader decides it, never a file.
+    var keepsPositions = false
 
     enum CodingKeys: String, CodingKey, CaseIterable { case name, style, members }
 
@@ -17,6 +20,8 @@ struct WidgetGroupConfiguration: Decodable, Sendable {
     }
 
     var takesOthers: Bool { members.contains(where: \.others) }
+    /// Whether the group draws a pill in each position its widgets sit in, rather than keeping them in one position.
+    var hasPillPerPosition: Bool { takesOthers || keepsPositions }
 
     /// What Settings calls `group`: its name, or its ID made readable when it has none.
     static func title(of group: String, in groups: [String: WidgetGroupConfiguration]) -> String {
@@ -24,29 +29,49 @@ struct WidgetGroupConfiguration: Decodable, Sendable {
         return name.isEmpty ? friendly(group) : name
     }
 
-    /// `widgets`, each enabled one without a `group` in the group whose `members` match it best, unless that group's
-    /// widgets sit in another position and it doesn't take others. Widgets with their own `group` settle a group's
-    /// position first. `ownGroup` can stand in for a widget's own `group`, to see where a widget would go without it.
+    /// `widgets`, each enabled one without a `group` whose `autoGroup` isn't `false` in the group whose `members` match
+    /// it best, unless that group's widgets sit in another position and it doesn't take others. Widgets with their own
+    /// `group` settle a group's position first. `ownGroup` and `joins` can stand in for a widget's own `group` and its
+    /// `autoGroup`, to see where a widget would go without them.
     static func joining(_ widgets: [WidgetConfiguration], groups: [String: WidgetGroupConfiguration],
-                        ownGroup: (WidgetConfiguration) -> String? = \.ownGroup) -> [WidgetConfiguration] {
+                        ownGroup: (WidgetConfiguration) -> String? = \.ownGroup,
+                        joins: (WidgetConfiguration) -> Bool = \.autoGroup) -> [WidgetConfiguration] {
         var positions: [String: WidgetPosition] = [:]
         for widget in widgets {
             if let group = ownGroup(widget), positions[group] == nil { positions[group] = widget.position }
         }
+        let sortedGroups = groups.sorted { $0.key < $1.key }
         var joined = widgets
         for index in joined.indices {
             joined[index].joinedGroup = nil
+            joined[index].joinedRule = nil
             let widget = joined[index]
-            guard ownGroup(widget) == nil, widget.enabled else { continue }
-            let matches = groups.sorted { $0.key < $1.key }.flatMap { id, group in
-                group.members.filter { $0.matches(widget) }.map { (group: id, rank: ($0.others ? -1 : $0.id == nil ? 0 : 1, $0.keyCount)) }
+            guard ownGroup(widget) == nil, widget.enabled, joins(widget) else { continue }
+            let matches = sortedGroups.flatMap { id, group in
+                group.members.filter { $0.matches(widget) }
+                    .map { (group: id, member: $0, rank: ($0.others ? -1 : $0.id == nil ? 0 : 1, $0.keyCount)) }
             }
             guard let best = matches.first(where: { match in !matches.contains { $0.rank > match.rank } }),
-                  groups[best.group]!.takesOthers || (positions[best.group] ?? widget.position) == widget.position else { continue }
+                  groups[best.group]!.hasPillPerPosition || (positions[best.group] ?? widget.position) == widget.position else { continue }
             positions[best.group] = widget.position
             joined[index].joinedGroup = best.group
+            joined[index].joinedRule = best.member
         }
         return joined
+    }
+}
+
+extension WidgetGroupConfiguration {
+    /// Why the look can't be saved with the theme's `members` left out, as Save as Theme and bar links save a theme whose
+    /// grouping is paused: a group that keeps a pill in each position only while `themeMembers` is `false` holds
+    /// `widgets` in more than one.
+    static func bakingBlocker(_ widgets: [WidgetConfiguration], groups: [String: WidgetGroupConfiguration]) -> String? {
+        for (id, group) in groups.sorted(by: { $0.key < $1.key }) where group.keepsPositions && !group.takesOthers {
+            guard Set(widgets.filter { $0.group == id }.map(\.position)).count > 1 else { continue }
+            return "The group “\(title(of: id, in: groups))” holds widgets in more than one position, which works only while "
+                + "the theme’s grouping is paused. Move them into one position, then try again."
+        }
+        return nil
     }
 }
 
@@ -60,10 +85,11 @@ struct WidgetGroupMember: Decodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey, CaseIterable { case type, role, id, others }
 
-    init(type: String?, role: PresentationRole?, id: String?) {
+    init(type: String?, role: PresentationRole?, id: String?, others: Bool = false) {
         self.type = type
         self.role = role
         self.id = id
+        self.others = others
     }
 
     init(from decoder: Decoder) throws {
@@ -119,7 +145,7 @@ struct BarUnit: Identifiable {
         var units: [BarUnit] = []
         for widget in widgets {
             if let group = widget.group {
-                let id = groups[group]!.takesOthers ? "group-\(widget.position.rawValue):\(group)" : "group:\(group)"
+                let id = groups[group]!.hasPillPerPosition ? "group-\(widget.position.rawValue):\(group)" : "group:\(group)"
                 if let index = units.firstIndex(where: { $0.id == id }) {
                     units[index].widgets.append(widget)
                 } else {

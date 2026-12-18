@@ -30,6 +30,30 @@ func savingLook(of main: [String: ConfigurationValue], into theme: [String: Conf
     return (theme.merging(moved) { $1.overriding($0) }, removal)
 }
 
+/// `theme` without the `members` of its groups, in its file and in its profiles: how a theme whose grouping is paused
+/// with `themeMembers: false` saves, since a theme can't hold `themeMembers`.
+func removingGroupMembers(from theme: [String: ConfigurationValue]) -> [String: ConfigurationValue] {
+    func removing(_ document: [String: ConfigurationValue]) -> [String: ConfigurationValue] {
+        var document = document
+        if case let .object(groups)? = document["groups"] {
+            document["groups"] = .object(groups.mapValues { group in
+                guard case var .object(definition) = group else { return group }
+                definition["members"] = nil
+                return .object(definition)
+            })
+        }
+        if case let .array(profiles)? = document["profiles"] {
+            document["profiles"] = .array(profiles.map { profile in
+                guard case var .object(definition) = profile, case let .object(configuration)? = definition["configuration"] else { return profile }
+                definition["configuration"] = .object(removing(configuration))
+                return .object(definition)
+            })
+        }
+        return document
+    }
+    return removing(theme)
+}
+
 @MainActor @Observable
 final class ThemeGallery {
     private let store: BarStore
@@ -276,12 +300,28 @@ final class ThemeGallery {
         defer { configurationChanged() }
         do {
             var loader = ConfigurationLoader()
-            let theme = try loader.readPackage(at: current.directory, manifest: current.manifest,
+            var theme = try loader.readPackage(at: current.directory, manifest: current.manifest,
                                                settings: store.configurationStore.themeSettings(for: current)).values
             let main = try store.configurationStore.editedMainDocument(replaying: store.configurationStore.customizationEdits)
             let edits = ThemeEdits(main: main, themeID: current.manifest.id)
-            let saved = try savingLook(of: ThemeEdits.profile(for: current.manifest.id, in: main)?["configuration"]?
-                .decoded([String: ConfigurationValue].self) ?? [:], into: theme)
+            var themeEdits = try ThemeEdits.profile(for: current.manifest.id, in: main)?["configuration"]?
+                .decoded([String: ConfigurationValue].self) ?? [:]
+            // A theme can't hold `themeMembers`, so a theme saved while its grouping is paused leaves its members out.
+            let paused = current.key == selectedKey ? store.configuration?.themeMembers == false
+                : (themeEdits["themeMembers"] ?? main["themeMembers"]) == .bool(false)
+            if paused {
+                if let configuration = store.configuration, let blocker = ([configuration] + ScreenKind.allCases.map(configuration.onScreen))
+                    .lazy.compactMap({ WidgetGroupConfiguration.bakingBlocker($0.widgets, groups: $0.groups) }).first {
+                    throw CommandFailure(message: blocker)
+                }
+                theme = removingGroupMembers(from: theme)
+                // Your own members stay edits of the new theme: in it, a pause under every theme would take them away too.
+                themeEdits = removingGroupMembers(from: themeEdits)
+            }
+            let ownMembers = !paused ? [] : edits.changes.filter { change in
+                change.path.count == 3 && change.path[0] == "groups" && change.path[2] == "members"
+            }
+            let saved = try savingLook(of: themeEdits, into: theme)
             let id = packageSlug(name)
             if isReservedThemeID(id, themesDirectory: store.configurationStore.themesDirectory) {
                 throw CommandFailure(message: "\(name) belongs to a theme that comes with StableBar. Choose another name.")
@@ -304,7 +344,7 @@ final class ThemeGallery {
             // theme under its own name keeps the same profile.
             let profile = ThemeEdits(main: main, themeID: choice.manifest.id).profileName(theme: name)
             var changes = [edits.revertEdit].compactMap { $0 }
-            changes += edits.changes.filter { $0.path.first == "widgetOverrides" }
+            changes += (edits.changes.filter { $0.path.first == "widgetOverrides" } + ownMembers)
                 .map { $0.setting(profile: profile, themeID: choice.manifest.id) }
             if selecting { changes.append(try store.configurationStore.themeEdit(for: choice)) }
             perform(on: key) { try store.customizationHistory.change(changes, everyBar: everyBar) }

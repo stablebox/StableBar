@@ -1,0 +1,15 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      { "id": "Local time", "type": "clock", "position": "left" },
+      { "id": "Status ring", "type": "text", "text": "◉", "position": "left", "display": ["builtIn", "vertical"] },
+      { "id": "Network connection status", "type": "text", "text": "Online", "position": "left", "display": ["monitor", "vertical"] },
+      { "id": "Date and time in Tokyo", "type": "clock", "position": "left", "display": ["builtIn", "monitor"], "timeZone": "Asia/Tokyo" }
+    ]
+  },
+  "appearances": ["dark"],
+  "draw": "settings",
+  "widget": "Local time",
+  "height": 1010
+}

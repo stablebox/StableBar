@@ -302,6 +302,10 @@
         "$ref": "#/definitions/group"
       }
     },
+    "themeMembers": {
+      "$ref": "#/definitions/boolean",
+      "description": "Whether the members of the theme's groups take widgets in. False pauses them: widgets stay in the groups you put them in, and the members your own files give a group still apply. True by default."
+    },
     "audio": {
       "$ref": "#/definitions/audio"
     },
@@ -1970,6 +1974,10 @@
         "group": {
           "$ref": "#/definitions/string",
           "description": "Key in groups."
+        },
+        "autoGroup": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether the widget joins a group whose members match it. False keeps it out of those groups; a group set with group still applies. True by default."
         },
         "priority": {
           "$ref": "#/definitions/number"

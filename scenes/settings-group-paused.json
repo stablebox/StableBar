@@ -1,0 +1,25 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "theme": { "id": "dot" },
+    "widgets": [
+      { "id": "date", "type": "clock", "position": "right", "format": "EEE d MMM" },
+      { "id": "time", "type": "clock", "position": "right", "format": "HH:mm" }
+    ],
+    "profiles": [
+      {
+        "name": "Dot edits",
+        "when": { "theme": "dot" },
+        "configuration": {
+          "themeMembers": false,
+          "widgetOverrides": { "time": { "group": "clock" } }
+        }
+      }
+    ]
+  },
+  "appearances": ["dark"],
+  "draw": "settings",
+  "group": "clock",
+  "tab": "style",
+  "height": 900
+}

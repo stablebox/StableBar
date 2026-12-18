@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import StableBar
 
-@MainActor private struct GroupingFixture {
+@MainActor struct GroupingFixture {
     let fixture: ThemeGalleryFixture
     let store: BarStore
 
@@ -168,7 +168,7 @@ private let row = #"""
     #expect(profiles?.first?["configuration"] == .object(["widgetOverrides": .object(["a": .object(["group": .null])])]))
 }
 
-@MainActor @Test func aWidgetTakenInByMembersCanNotLeave() throws {
+@MainActor @Test func aWidgetTakenInByMembersLeavesWithAutoGroupOff() throws {
     let bar = try GroupingFixture(#"""
     {"groups":{"time":{"members":[{"type":"clock"}]},"status":{}},"widgets":[
       {"id":"clock","type":"clock","position":"right"},
@@ -178,9 +178,16 @@ private let row = #"""
     """#)
     defer { bar.close() }
     #expect(bar.groups() == ["clock": "time", "date": "status", "text": "status"])
-    #expect(!bar.grouping.canLeave("clock"))
-    #expect(!bar.grouping.canLeave("date"))
+    #expect(bar.grouping.canLeave("clock"))
+    #expect(bar.grouping.canLeave("date"))
     #expect(bar.grouping.canLeave("text"))
+    try bar.apply(try bar.grouping.leaving("date"))
+    #expect(bar.groups() == ["clock": "time", "date": "-", "text": "status"])
+    try bar.apply(try bar.grouping.leaving("clock"))
+    #expect(bar.groups() == ["clock": "-", "date": "-", "text": "status"])
+    let widgets = try bar.fixture.document()["widgets"]?.decoded([[String: ConfigurationValue]].self) ?? []
+    #expect(widgets.map { $0["autoGroup"] } == [.bool(false), .bool(false), nil])
+    #expect(widgets.map { $0["group"] } == [nil, nil, .string("status")])
 }
 
 @MainActor @Test func ungroupingRemovesTheGroupOnlyTheMainFileNames() throws {
@@ -478,7 +485,15 @@ private let row = #"""
     """#)
     defer { bar.close() }
     #expect(bar.grouping.canLeave("date"))
-    #expect(!bar.grouping.canLeave("left"))
+    #expect(bar.grouping.canLeave("left"))
+    try bar.apply(try bar.grouping.leaving("date"))
+    #expect(bar.groups() == ["left": "time", "date": "-"])
+    let widgets = try bar.fixture.document()["widgets"]?.decoded([[String: ConfigurationValue]].self) ?? []
+    #expect(widgets.last?["autoGroup"] == nil)
+    try bar.apply(try bar.grouping.leaving("left"))
+    // With no widget of its own left, the group's members take the other clock where it is.
+    #expect(bar.groups() == ["left": "-", "date": "time"])
+    #expect(try bar.fixture.document()["widgets"]?.decoded([[String: ConfigurationValue]].self).first?["autoGroup"] == .bool(false))
 }
 
 @MainActor @Test func aNewGroupSkipsTheIDsProfilesDefine() throws {
@@ -716,4 +731,398 @@ private let row = #"""
     editor.renameGroup("status", to: "Status")
     #expect(editor.undoSteps.count == steps)
     #expect(try bar.fixture.document()["groups"] == .object(["status": .object([:])]))
+}
+
+// MARK: - Breaking out, rejoining and pausing the theme's grouping
+
+private func themeEdits(_ bar: GroupingFixture, _ name: String) throws -> ConfigurationValue? {
+    try bar.fixture.document()["profiles"]?.decoded([[String: ConfigurationValue]].self).first { $0["name"] == .string(name) }?["configuration"]
+}
+
+private func order(_ bar: GroupingFixture) throws -> [String] {
+    try bar.fixture.document()["widgets"]?.decoded([[String: ConfigurationValue]].self).compactMap { try $0["id"]?.decoded(String.self) } ?? []
+}
+
+private let glassClocks = #"""
+{"theme":{"id":"glass"},"widgets":[
+  {"id":"time","type":"clock","position":"right"},
+  {"id":"note","type":"text","text":"Note","position":"right"},
+  {"id":"date","type":"clock","position":"right"}
+]}
+"""#
+
+@MainActor @Test func breakingOutOfAThemesRuleIsAnEditOfTheThemeAndThePillKeepsItsPlace() throws {
+    let bar = try GroupingFixture(glassClocks)
+    defer { bar.close() }
+    #expect(bar.groups() == ["time": "time", "note": "-", "date": "time"])
+    #expect(bar.grouping.canLeave("time"))
+    #expect(bar.grouping.leaveBlocker("time") == nil)
+    try bar.apply(try bar.grouping.leaving("time"))
+    #expect(bar.groups() == ["time": "-", "note": "-", "date": "time"])
+    #expect(try themeEdits(bar, "Glass edits") == .object(["widgetOverrides": .object(["time": .object(["autoGroup": .bool(false)])])]))
+    // The pill was drawn where `time` was, so `date` comes up beside it.
+    #expect(try order(bar) == ["time", "date", "note"])
+    #expect(bar.store.customizationHistory.undoSteps.count == 1)
+
+    // Another theme has its own groups, so the edit stays with Glass.
+    try bar.apply([ConfigurationEdit(action: .theme, properties: ["id": .string("dot")])])
+    #expect(bar.groups()["time"] == "clock")
+    try bar.apply([ConfigurationEdit(action: .theme, properties: ["id": .string("glass")])])
+    #expect(bar.groups()["time"] == "-")
+
+    // Adding it back to the group it left lets the theme's rule take it again rather than pinning it.
+    #expect(bar.grouping.choices(for: "time", among: bar.widgets, groups: bar.store.configuration!.groups) == [.join("time")])
+    try bar.apply(try bar.grouping.adding("time", to: "time"))
+    #expect(bar.groups() == ["time": "time", "note": "-", "date": "time"])
+    #expect(try bar.fixture.document()["profiles"] == nil)
+    #expect(bar.widgets.first { $0.id == "time" }?.ownGroup == nil)
+}
+
+@MainActor @Test func breakingOutOfYourOwnMembersWritesTheMainFileAndRejoiningRemovesIt() throws {
+    let bar = try GroupingFixture(#"""
+    {"groups":{"time":{"members":[{"type":"clock"}]}},"widgets":[
+      {"id":"a","type":"clock","position":"right"},
+      {"id":"b","type":"clock","position":"right"}
+    ]}
+    """#)
+    defer { bar.close() }
+    try bar.apply(try bar.grouping.breakingOut("a"))
+    #expect(bar.groups() == ["a": "-", "b": "time"])
+    let widgets = try bar.fixture.document()["widgets"]?.decoded([[String: ConfigurationValue]].self)
+    #expect(widgets?.first?["autoGroup"] == .bool(false))
+    #expect(try bar.fixture.document()["profiles"] == nil)
+    #expect(try bar.grouping.breakingOut("a").isEmpty)
+
+    try bar.apply(try bar.grouping.rejoining("a"))
+    #expect(bar.groups() == ["a": "time", "b": "time"])
+    #expect(try bar.fixture.document()["widgets"]?.decoded([[String: ConfigurationValue]].self).first?["autoGroup"] == nil)
+    #expect(try bar.grouping.rejoining("a").isEmpty)
+}
+
+@MainActor @Test func rejoiningSetsTrueOverAnIncludedFilesFalse() throws {
+    let bar = try GroupingFixture(#"""
+    {"includes":["included.json"],"groups":{"time":{"members":[{"type":"clock"}]}},"widgets":[]}
+    """#, includes: #"{"widgets":[{"id":"a","type":"clock","position":"right","autoGroup":false}]}"#)
+    defer { bar.close() }
+    #expect(bar.groups() == ["a": "-"])
+    try bar.apply(try bar.grouping.rejoining("a"))
+    #expect(bar.groups() == ["a": "time"])
+    #expect(try bar.fixture.document()["widgetOverrides"] == .object(["a": .object(["autoGroup": .bool(true)])]))
+}
+
+@MainActor @Test func rejoiningRemovesTheMainFilesProfileValueAndTheThemesEdit() throws {
+    let bar = try GroupingFixture(#"""
+    {"theme":{"id":"glass"},"widgets":[{"id":"time","type":"clock","position":"right","autoGroup":false}],
+     "profiles":[
+      {"name":"desk","configuration":{"widgetOverrides":{"time":{"autoGroup":false}}}},
+      {"name":"Glass edits","when":{"theme":"glass"},"configuration":{"bar":{"height":30},"widgetOverrides":{"time":{"autoGroup":false}}}}
+     ]}
+    """#)
+    defer { bar.close() }
+    #expect(bar.groups() == ["time": "-"])
+    try bar.apply(try bar.grouping.rejoining("time"))
+    #expect(bar.groups() == ["time": "time"])
+    let document = try bar.fixture.document()
+    #expect(try document["widgets"]?.decoded([[String: ConfigurationValue]].self).first?["autoGroup"] == nil)
+    let profiles = try document["profiles"]?.decoded([[String: ConfigurationValue]].self)
+    #expect(profiles?.map { $0["configuration"] } == [.object([:]), .object(["bar": .object(["height": .number(30)])])])
+    #expect(bar.store.customizationHistory.undoSteps.count == 1)
+}
+
+@MainActor @Test func aProfileOfAnotherFileThatSetsAutoGroupBlocksBreakingOutAndRejoining() throws {
+    let bar = try GroupingFixture(#"""
+    {"includes":["included.json"],"groups":{"time":{"members":[{"type":"clock"}]}},"widgets":[
+      {"id":"a","type":"clock","position":"right"},
+      {"id":"b","type":"clock","position":"right"}
+    ]}
+    """#, includes: #"""
+    {"profiles":[{"name":"desk","configuration":{"widgetOverrides":{"a":{"autoGroup":true},"b":{"autoGroup":false}}}}]}
+    """#)
+    defer { bar.close() }
+    #expect(bar.groups() == ["a": "time", "b": "-"])
+    let message = "The profile “desk” in included.json decides whether this widget joins groups by their members. Change it there."
+    #expect(bar.grouping.leaveBlocker("a") == message)
+    #expect(!bar.grouping.canLeave("a"))
+    #expect(throws: CommandFailure.self) { try bar.grouping.breakingOut("a") }
+    #expect(throws: CommandFailure.self) { try bar.grouping.rejoining("b") }
+}
+
+@MainActor @Test func leavingYourGroupWhereAThemesRuleWouldTakeTheWidgetKeepsItOut() throws {
+    let bar = try GroupingFixture(#"""
+    {"theme":{"id":"glass"},"groups":{"mine":{}},"widgets":[
+      {"id":"time","type":"clock","position":"right","group":"mine"},
+      {"id":"note","type":"text","text":"Note","position":"right","group":"mine"}
+    ]}
+    """#)
+    defer { bar.close() }
+    #expect(bar.grouping.canLeave("time"))
+    try bar.apply(try bar.grouping.leaving("time"))
+    #expect(bar.groups() == ["time": "-", "note": "mine"])
+    let widgets = try bar.fixture.document()["widgets"]?.decoded([[String: ConfigurationValue]].self)
+    #expect(widgets?.first == ["id": .string("time"), "type": .string("clock"), "position": .string("right")])
+    #expect(try themeEdits(bar, "Glass edits") == .object(["widgetOverrides": .object(["time": .object(["autoGroup": .bool(false)])])]))
+    #expect(bar.store.customizationHistory.undoSteps.count == 1)
+}
+
+@MainActor @Test func ungroupingDotsClockKeepsTheClockOutOfOthers() throws {
+    let bar = try GroupingFixture(#"""
+    {"theme":{"id":"dot"},"widgets":[
+      {"id":"time","type":"clock","position":"right"},
+      {"id":"note","type":"text","text":"Note","position":"right"}
+    ]}
+    """#)
+    defer { bar.close() }
+    #expect(bar.groups() == ["time": "clock", "note": "others"])
+    try bar.apply(try bar.grouping.dissolving("clock"))
+    #expect(bar.groups() == ["time": "-", "note": "others"])
+    #expect(try themeEdits(bar, "Dot edits") == .object([
+        "groups": .object(["clock": .object(["members": .array([])])]),
+        "widgetOverrides": .object(["time": .object(["autoGroup": .bool(false)])])
+    ]))
+    #expect(bar.store.customizationHistory.undoSteps.count == 1)
+}
+
+@MainActor @Test func pausingTheThemesGroupingKeepsItsOtherEditsAndResumingRemovesOnlyThePause() throws {
+    let bar = try GroupingFixture(#"""
+    {"theme":{"id":"glass"},"widgets":[{"id":"time","type":"clock","position":"right"}],
+     "profiles":[{"name":"Glass edits","when":{"theme":"glass"},"configuration":{"bar":{"height":30}}}]}
+    """#)
+    defer { bar.close() }
+    #expect(bar.groups() == ["time": "time"])
+    try bar.apply(try bar.grouping.settingThemeMembers(false))
+    #expect(bar.groups() == ["time": "-"])
+    #expect(bar.store.configuration?.themeMembers == false)
+    #expect(try themeEdits(bar, "Glass edits") == .object(["bar": .object(["height": .number(30)]), "themeMembers": .bool(false)]))
+    #expect(try bar.fixture.document()["themeMembers"] == nil)
+
+    try bar.apply(try bar.grouping.settingThemeMembers(true))
+    #expect(bar.groups() == ["time": "time"])
+    #expect(bar.store.configuration?.themeMembers == true)
+    #expect(try themeEdits(bar, "Glass edits") == .object(["bar": .object(["height": .number(30)])]))
+    #expect(bar.store.customizationHistory.undoSteps.count == 2)
+}
+
+@MainActor @Test func resumingWhenYourConfigurationPausesEveryThemeSetsTrueForThisOne() throws {
+    let bar = try GroupingFixture(#"""
+    {"theme":{"id":"glass"},"themeMembers":false,"widgets":[{"id":"time","type":"clock","position":"right"}]}
+    """#)
+    defer { bar.close() }
+    #expect(bar.groups() == ["time": "-"])
+    try bar.apply(try bar.grouping.settingThemeMembers(true))
+    #expect(bar.groups() == ["time": "time"])
+    #expect(try bar.fixture.document()["themeMembers"] == .bool(false))
+    #expect(try themeEdits(bar, "Glass edits") == .object(["themeMembers": .bool(true)]))
+    try bar.apply([ConfigurationEdit(action: .theme, properties: ["id": .string("dot")])])
+    #expect(bar.groups() == ["time": "-"])
+}
+
+// MARK: - Making a theme's groups your own
+
+@MainActor @Test func makingAThemesGroupYoursKeepsItsLookAsAnEditOfTheTheme() throws {
+    let bar = try GroupingFixture(#"""
+    {"theme":{"id":"tonal"},"widgets":[{"id":"time","type":"clock","position":"right"},{"id":"note","type":"text","text":"Note","position":"left"}]}
+    """#)
+    defer { bar.close() }
+    #expect(bar.groups() == ["time": "clock", "note": "others"])
+    let style = bar.store.configuration?.groups["clock"]?.style
+    try bar.apply(try bar.grouping.adopting(group: "clock"))
+    #expect(bar.groups() == ["time": "group", "note": "others"])
+    #expect(bar.store.configuration?.groups["group"]?.style == style)
+    let document = try bar.fixture.document()
+    #expect(document["groups"] == .object(["group": .object(["name": .string("Clock")])]))
+    #expect(try document["widgets"]?.decoded([[String: ConfigurationValue]].self).first?["group"] == .string("group"))
+    let edits = try #require(try themeEdits(bar, "Tonal edits")?.decoded([String: [String: ConfigurationValue]].self))
+    #expect(edits["groups"]?["clock"] == .object(["members": .array([])]))
+    #expect(edits["groups"]?["group"] == .object(["style": .object([
+        "background": .string("@token.accentContainer"), "cornerRadius": .number(15), "paddingHorizontal": .number(4),
+        "paddingVertical": .number(4)
+    ])]))
+    #expect(bar.store.customizationHistory.undoSteps.count == 1)
+
+    // The group is yours now, so it stays under another theme.
+    try bar.apply([ConfigurationEdit(action: .theme, properties: ["id": .string("clear")])])
+    #expect(bar.groups()["time"] == "group")
+}
+
+@MainActor @Test func makingEveryThemeGroupYoursSplitsOthersByPositionAndPausesTheTheme() throws {
+    let bar = try GroupingFixture(#"""
+    {"theme":{"id":"dot"},"widgets":[
+      {"id":"time","type":"clock","position":"right"},
+      {"id":"note","type":"text","text":"Note","position":"left"},
+      {"id":"task","type":"text","text":"Task","position":"right"}
+    ]}
+    """#)
+    defer { bar.close() }
+    #expect(bar.groups() == ["time": "clock", "note": "others", "task": "others"])
+    try bar.apply(try bar.grouping.adoptingAllThemeGroups())
+    #expect(bar.groups() == ["time": "group", "note": "group-2", "task": "group-3"])
+    #expect(bar.store.configuration?.themeMembers == false)
+    #expect(try bar.fixture.document()["groups"] == .object([
+        "group": .object(["name": .string("Clock")]),
+        "group-2": .object(["name": .string("Others (Left)")]),
+        "group-3": .object(["name": .string("Others (Right)")])
+    ]))
+    #expect(try themeEdits(bar, "Dot edits") == .object(["themeMembers": .bool(false)]))
+    #expect(bar.store.customizationHistory.undoSteps.count == 1)
+}
+
+@MainActor @Test func onlyTheSelectedThemesGroupsCanBeMadeYoursAndNotWhileEditingAProfile() throws {
+    let bar = try GroupingFixture(#"""
+    {"theme":{"id":"glass"},"groups":{"mine":{}},"profiles":[{"name":"night","configuration":{}}],
+     "widgets":[{"id":"time","type":"clock","position":"right"},{"id":"note","type":"text","text":"Note","position":"right","group":"mine"}]}
+    """#)
+    defer { bar.close() }
+    #expect(throws: CommandFailure.self) { try bar.grouping.adopting(group: "mine") }
+    ConfigurationEditor(store: bar.store).editBar(for: "night")
+    #expect(bar.store.customizationHistory.editingProfile == "night")
+    #expect(throws: CommandFailure.self) { try bar.grouping.adopting(group: "time") }
+}
+
+// MARK: - Members, creating, fusing, merging and reordering
+
+@MainActor @Test func editingMembersCanonicalizesTypesAndKeepsOthersAlone() throws {
+    let bar = try GroupingFixture(#"""
+    {"theme":{"id":"glass"},"groups":{"mine":{}},"widgets":[{"id":"a","type":"clock","role":"time","position":"right"}]}
+    """#)
+    defer { bar.close() }
+    try bar.apply(try bar.grouping.updatingMembers(of: "mine", to: [
+        WidgetGroupMember(type: "aerospace", role: nil, id: nil), WidgetGroupMember(type: nil, role: nil, id: "  "),
+        WidgetGroupMember(type: "workspaces", role: nil, id: nil), WidgetGroupMember(type: "clock", role: .time, id: " a ")
+    ]))
+    #expect(try bar.fixture.document()["groups"] == .object(["mine": .object(["members": .array([
+        .object(["type": .string("workspaces")]), .object(["type": .string("clock"), "role": .string("time"), "id": .string("a")])
+    ])])]))
+    #expect(bar.groups() == ["a": "mine"])
+
+    try bar.apply(try bar.grouping.updatingMembers(of: "mine", to: [WidgetGroupMember(type: "clock", role: nil, id: "a", others: true)]))
+    #expect(bar.store.configuration?.groups["mine"]?.members == [WidgetGroupMember(type: nil, role: nil, id: nil, others: true)])
+
+    try bar.apply(try bar.grouping.updatingMembers(of: "mine", to: []))
+    #expect(try bar.fixture.document()["groups"] == .object(["mine": .object(["members": .array([])])]))
+
+    #expect(throws: CommandFailure.self) {
+        try bar.grouping.updatingMembers(of: "mine", to: [WidgetGroupMember(type: "sundial", role: nil, id: nil)])
+    }
+    #expect(throws: CommandFailure.self) { try bar.grouping.updatingMembers(of: "missing", to: []) }
+
+    try bar.apply(try bar.grouping.updatingMembers(of: "time", to: [WidgetGroupMember(type: "clock", role: .time, id: nil)]))
+    #expect(try themeEdits(bar, "Glass edits") == .object(["groups": .object(["time": .object(["members": .array([
+        .object(["type": .string("clock"), "role": .string("time")])
+    ])])])]))
+}
+
+@MainActor @Test func creatingFusingAndMergingGroupsAreOneUndoStepEach() throws {
+    let bar = try GroupingFixture(row)
+    defer { bar.close() }
+    try bar.apply(try bar.grouping.creatingGroup(with: ["a", "d"]))
+    #expect(bar.groups() == ["a": "group", "b": "-", "c": "-", "gap": "-", "d": "group", "e": "-"])
+    #expect(bar.widgets.map(\.id) == ["a", "d", "b", "c", "gap", "e"])
+
+    try bar.apply(try bar.grouping.fusing("e", with: "c"))
+    #expect(bar.groups() == ["a": "group", "b": "-", "c": "group-2", "gap": "-", "d": "group", "e": "group-2"])
+    #expect(bar.widgets.first { $0.id == "e" }?.position == .right)
+    #expect(bar.widgets.map(\.id) == ["a", "d", "b", "c", "e", "gap"])
+
+    try bar.apply(try bar.grouping.merging("group-2", into: "group"))
+    #expect(bar.groups() == ["a": "group", "b": "-", "c": "group", "gap": "-", "d": "group", "e": "group"])
+    #expect(bar.widgets.map(\.id) == ["a", "d", "c", "e", "b", "gap"])
+    #expect(try bar.fixture.document()["groups"]?.decoded([String: ConfigurationValue].self).keys.sorted() == ["group"])
+    #expect(bar.store.customizationHistory.undoSteps.count == 3)
+
+    try bar.store.customizationHistory.undo()
+    #expect(bar.groups()["c"] == "group-2")
+    #expect(throws: CommandFailure.self) { try bar.grouping.fusing("a", with: "a") }
+    #expect(throws: CommandFailure.self) { try bar.grouping.merging("group", into: "group") }
+    #expect(throws: CommandFailure.self) { try bar.grouping.creatingGroup(with: ["gap"]) }
+}
+
+@MainActor @Test func joiningAThemesGroupFromAnotherPositionMovesTheWidgetInTheMainFile() throws {
+    let bar = try GroupingFixture(#"""
+    {"theme":{"id":"glass"},"widgets":[
+      {"id":"time","type":"clock","position":"right"},
+      {"id":"note","type":"text","text":"Note","position":"left"}
+    ]}
+    """#)
+    defer { bar.close() }
+    try bar.apply(try bar.grouping.adding("note", to: "time"))
+    #expect(bar.groups() == ["time": "time", "note": "time"])
+    #expect(bar.widgets.first { $0.id == "note" }?.position == .right)
+    #expect(try bar.fixture.document()["widgets"]?.decoded([[String: ConfigurationValue]].self).last?["position"] == .string("right"))
+    #expect(try themeEdits(bar, "Glass edits") == .object(["widgetOverrides": .object(["note": .object(["group": .string("time")])])]))
+}
+
+@MainActor @Test func reorderingInsideAGroupTradesOnlyTheMembersPlaces() throws {
+    let widgets = try JSONDecoder().decode(Configuration.self, from: Data(#"""
+    {"groups":{"mine":{}},"widgets":[
+      {"id":"a","type":"text","text":"A","position":"right","group":"mine"},
+      {"id":"x","type":"text","text":"X","position":"right"},
+      {"id":"b","type":"text","text":"B","position":"right","group":"mine"},
+      {"id":"c","type":"text","text":"C","position":"right","group":"mine"}
+    ]}
+    """#.utf8))
+    let groups = widgets.groups
+    #expect(try WidgetPlacement.reordering("c", inGroup: "mine", before: "a", widgets: widgets.widgets, groups: groups)
+            == [ConfigurationEdit(action: .reorder, ids: ["c", "x", "a", "b"])])
+    #expect(try WidgetPlacement.reordering("a", inGroup: "mine", before: nil, widgets: widgets.widgets, groups: groups)
+            == [ConfigurationEdit(action: .reorder, ids: ["b", "x", "c", "a"])])
+    #expect(try WidgetPlacement.movingInGroup("c", by: -1, widgets: widgets.widgets, groups: groups)
+            == [ConfigurationEdit(action: .reorder, ids: ["a", "x", "c", "b"])])
+    #expect(try WidgetPlacement.movingInGroup("a", by: -5, widgets: widgets.widgets, groups: groups).isEmpty)
+    #expect(throws: CommandFailure.self) {
+        try WidgetPlacement.reordering("x", inGroup: "mine", before: nil, widgets: widgets.widgets, groups: groups)
+    }
+    #expect(throws: CommandFailure.self) { try WidgetPlacement.movingInGroup("x", by: 1, widgets: widgets.widgets, groups: groups) }
+}
+
+@Test func reorderingInsideAGroupWithAPillInEachPositionStaysInThatPill() throws {
+    let config = try JSONDecoder().decode(Configuration.self, from: Data(#"""
+    {"groups":{"more":{"members":[{"others":true}]}},"widgets":[
+      {"id":"note","type":"text","text":"Note","position":"left"},
+      {"id":"song","type":"text","text":"Song","position":"right"},
+      {"id":"task","type":"text","text":"Task","position":"left"},
+      {"id":"far","type":"text","text":"Far","position":"right"}
+    ]}
+    """#.utf8))
+    #expect(try WidgetPlacement.reordering("task", inGroup: "more", before: "note", widgets: config.widgets, groups: config.groups)
+            == [ConfigurationEdit(action: .reorder, ids: ["task", "song", "note", "far"])])
+    #expect(try WidgetPlacement.movingInGroup("far", by: -1, widgets: config.widgets, groups: config.groups)
+            == [ConfigurationEdit(action: .reorder, ids: ["note", "far", "task", "song"])])
+}
+
+@MainActor @Test func reorderingInsideAGroupOnAScreenWithItsOwnLayoutChangesOnlyThatLayout() throws {
+    let bar = try GroupingFixture(#"""
+    {"groups":{"mine":{}},"screens":{"monitor":{"layout":{"right":["a","b","c"]}}},"widgets":[
+      {"id":"a","type":"text","text":"A","position":"right","group":"mine"},
+      {"id":"b","type":"text","text":"B","position":"right","group":"mine"},
+      {"id":"c","type":"text","text":"C","position":"right","group":"mine"}
+    ]}
+    """#)
+    defer { bar.close() }
+    let setup = WidgetSetup(store: bar.store)
+    try bar.apply(try setup.editsReordering("c", inGroup: "mine", before: "a", on: .monitor))
+    #expect(bar.store.configuration?.onScreen(.monitor).widgets.map(\.id) == ["c", "a", "b"])
+    #expect(bar.widgets.map(\.id) == ["a", "b", "c"])
+    try bar.apply(try setup.editsMovingInGroup("c", by: 1, on: .monitor))
+    #expect(bar.store.configuration?.onScreen(.monitor).widgets.map(\.id) == ["a", "c", "b"])
+    try bar.apply(try setup.editsReordering("a", inGroup: "mine", before: nil))
+    #expect(bar.widgets.map(\.id) == ["b", "c", "a"])
+}
+
+@MainActor @Test func whenTheFirstMemberLeavesThePillKeepsItsPlace() throws {
+    let bar = try GroupingFixture(#"""
+    {"groups":{"mine":{}},"widgets":[
+      {"id":"a","type":"text","text":"A","position":"right","group":"mine"},
+      {"id":"x","type":"text","text":"X","position":"right"},
+      {"id":"b","type":"text","text":"B","position":"right","group":"mine"},
+      {"id":"c","type":"text","text":"C","position":"right","group":"mine"}
+    ]}
+    """#)
+    defer { bar.close() }
+    try bar.apply(try bar.grouping.leaving("a"))
+    #expect(bar.widgets.map(\.id) == ["a", "b", "x", "c"])
+    #expect(BarUnit.make(widgets: bar.widgets, groups: bar.store.configuration!.groups).map(\.id)
+            == ["widget:a", "group:mine", "widget:x"])
+    // A member that isn't the first leaves the order alone.
+    try bar.apply(try bar.grouping.leaving("c"))
+    #expect(bar.widgets.map(\.id) == ["a", "b", "x", "c"])
 }

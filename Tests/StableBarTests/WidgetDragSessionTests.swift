@@ -10,32 +10,43 @@ final class WidgetDragSessionTests: XCTestCase {
         let store = try fixture.store()
         defer { store.stop() }
         let session = WidgetDragSession()
-        let layout = BarPreviewLayout(configuration: try XCTUnwrap(store.configuration),
-                                      display: BarDisplay(id: 1, isBuiltIn: true, isMain: true, notch: nil),
-                                      frames: ["a": CGRect(x: 0, y: 0, width: 40, height: 28),
-                                               "b": CGRect(x: 42, y: 0, width: 40, height: 28)],
-                                      size: CGSize(width: 600, height: 82))
-        let view = BarPreviewInteractionView(rootView: AnyView(Color.clear.frame(width: 600, height: 82)))
+        let layout = BarStageLayout(look: try XCTUnwrap(store.configuration), hasNotch: false,
+                                    frames: ["a": CGRect(x: 0, y: 30, width: 40, height: 28),
+                                             "b": CGRect(x: 42, y: 30, width: 40, height: 28)],
+                                    size: CGSize(width: 600, height: 112))
+        let view = BarPreviewInteractionView(rootView: AnyView(Color.clear.frame(width: 600, height: 112)))
         view.session = session
         view.layout = layout
         view.frame = CGRect(origin: .zero, size: layout.size)
-        let location = view.convert(CGPoint(x: 20, y: 10), to: nil)
-        var selected: String?
-        view.select = { selected = $0 }
-        view.mouseDown(with: try mouse(.leftMouseDown, x: location.x, y: location.y))
-        XCTAssertEqual(selected, "a")
+        var clicks: [BarStageClick] = []
+        view.click = { clicks.append($0) }
+        let widget = view.convert(CGPoint(x: 20, y: 40), to: nil)
+        view.mouseDown(with: try mouse(.leftMouseDown, x: widget.x, y: widget.y))
+        XCTAssertEqual(clicks, [.widget("a", extending: false)])
         XCTAssertEqual(view.dragWidgetID, "a")
-        view.mouseUp(with: try mouse(.leftMouseUp, x: location.x, y: location.y))
+        XCTAssertNil(view.dragGroupID)
+        view.mouseUp(with: try mouse(.leftMouseUp, x: widget.x, y: widget.y))
+        // The handle above the pill selects the group and drags all of it.
+        let handle = view.convert(CGPoint(x: 20, y: 15), to: nil)
+        view.mouseDown(with: try mouse(.leftMouseDown, x: handle.x, y: handle.y))
+        XCTAssertEqual(clicks.last, .group("pair"))
+        XCTAssertEqual(view.dragGroupID, "pair")
+        view.mouseUp(with: try mouse(.leftMouseUp, x: handle.x, y: handle.y))
         XCTAssertFalse(store.barEditing.isActive)
-        let payload = session.begin("b")
-        let target = try XCTUnwrap(layout.target("b", at: CGPoint(x: 500, y: 72)))
-        XCTAssertEqual(target.position, .right)
-        XCTAssertNil(target.before)
-        let setup = WidgetSetup(store: store)
-        XCTAssertTrue(session.drop(payload) { id in
-            do { try setup.move(id, to: target.position, before: target.before) }
-            catch { XCTFail("Preview drop failed: \(error)") }
-        })
+
+        let payload = session.begin("a", group: "pair")
+        let subject = try XCTUnwrap(GroupDragStateMachine.Subject(payload, widgets: try XCTUnwrap(store.configuration).widgets))
+        XCTAssertEqual(subject, .group(id: "pair", position: .left))
+        let target = layout.target(for: subject, at: CGPoint(x: 500, y: 106))
+        XCTAssertEqual(target, .positionSlot(position: .right, before: nil))
+        let drag = GroupDragController()
+        drag.hovered(target, payload: payload, subject: { subject })
+        let drop = try XCTUnwrap(drag.drop(payload))
+        XCTAssertEqual(drop.action, .moveGroup(id: "pair", position: .right, before: nil))
+        session.end(payload)
+        let editor = ConfigurationEditor(store: store)
+        editor.perform(drop.action, subject: drop.subject, on: .laptop)
+        XCTAssertNil(editor.error)
         XCTAssertEqual(store.configuration?.widgets.map(\.id), ["c", "a", "b"])
         XCTAssertEqual(store.configuration?.widgets.filter { $0.group == "pair" }.map(\.position), [.right, .right])
         XCTAssertEqual(store.configuration?.widgets.filter { $0.group == "pair" }.map(\.display), [.builtIn, .builtIn])
@@ -50,18 +61,27 @@ final class WidgetDragSessionTests: XCTestCase {
         defer { fixture.close() }
         let store = try fixture.store()
         defer { store.stop() }
-        let layout = BarPreviewLayout(configuration: try XCTUnwrap(store.configuration),
-                                      display: BarDisplay(id: 1, isBuiltIn: true, isMain: true, notch: nil),
-                                      frames: ["a": CGRect(x: 0, y: 0, width: 40, height: 28),
-                                               "b": CGRect(x: 44, y: 0, width: 40, height: 28),
-                                               "c": CGRect(x: 100, y: 0, width: 40, height: 28),
-                                               "d": CGRect(x: 560, y: 0, width: 40, height: 28)],
-                                      size: CGSize(width: 600, height: 82))
-        XCTAssertEqual(layout.target("d", at: CGPoint(x: 20, y: 10))?.before, "a")
-        XCTAssertEqual(layout.target("d", at: CGPoint(x: 60, y: 10))?.before, "c")
-        XCTAssertEqual(layout.target("a", at: CGPoint(x: 20, y: 10))?.before, "c")
-        XCTAssertEqual(layout.target("a", at: CGPoint(x: 300, y: 72))?.position, .center)
-        XCTAssertNil(layout.target("a", at: CGPoint(x: 300, y: 72))?.before)
+        let layout = BarStageLayout(look: try XCTUnwrap(store.configuration), hasNotch: false,
+                                    frames: ["a": CGRect(x: 0, y: 30, width: 40, height: 28),
+                                             "b": CGRect(x: 44, y: 30, width: 40, height: 28),
+                                             "c": CGRect(x: 100, y: 30, width: 40, height: 28),
+                                             "d": CGRect(x: 560, y: 30, width: 40, height: 28)],
+                                    size: CGSize(width: 600, height: 112))
+        let d = GroupDragStateMachine.Subject.widget(id: "d", sourceGroup: nil, position: .right)
+        // Over a pill, a widget joins it, before the member to the right of the pointer.
+        XCTAssertEqual(layout.target(for: d, at: CGPoint(x: 30, y: 40)), .groupSlot(groupID: "pair", position: .left, before: "b"))
+        // Over the middle of a widget outside any group, it would start a group with it.
+        XCTAssertEqual(layout.target(for: d, at: CGPoint(x: 120, y: 40)), .widgetCenter(id: "c", standalone: true, group: nil))
+        XCTAssertEqual(layout.target(for: d, at: CGPoint(x: 92, y: 40)), .positionSlot(position: .left, before: "c"))
+        // A member dragged over its own pill reorders it rather than joining.
+        let a = GroupDragStateMachine.Subject.widget(id: "a", sourceGroup: "pair", position: .left)
+        XCTAssertEqual(layout.target(for: a, at: CGPoint(x: 70, y: 40)), .groupSlot(groupID: "pair", position: .left, before: nil))
+        // The labels along the bottom take a drop into a position, even an empty one.
+        XCTAssertEqual(layout.target(for: a, at: CGPoint(x: 300, y: 106)), .positionSlot(position: .center, before: nil))
+        // A pill dragged over itself doesn't merge with itself.
+        let pair = GroupDragStateMachine.Subject.group(id: "pair", position: .left)
+        XCTAssertEqual(layout.target(for: pair, at: CGPoint(x: 20, y: 40)), .positionSlot(position: .left, before: "c"))
+        XCTAssertEqual(layout.target(for: pair, at: CGPoint(x: 700, y: 40)), .outside)
     }
 
     @MainActor func testSharedDragSourceAuthenticatesOneNativeGestureAndCreatesOneUndoStep() throws {

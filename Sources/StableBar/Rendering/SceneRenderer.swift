@@ -390,13 +390,14 @@ enum SceneRenderer {
                                 dark: dark, accessibilityDisplay: [], wallpaper: nil, to: url)
         case .settings:
             let editor = ConfigurationEditor(store: store)
+            editor.xray = scene.xray
             if let id = scene.widget {
                 guard configuration.widgets.contains(where: { $0.id == id }) else {
                     throw CommandFailure(message: "widget: The configuration has no widget \(id).")
                 }
                 editor.showWidget(id)
                 switch scene.tab ?? .content {
-                case .content: editor.widgetTab = .content
+                case .content, .members: editor.widgetTab = .content
                 case .style: editor.widgetTab = .style
                 case .behavior: editor.widgetTab = .behavior
                 case .look, .placement: break
@@ -406,6 +407,11 @@ enum SceneRenderer {
                     throw CommandFailure(message: "group: No widget in the configuration is in group \(group).")
                 }
                 editor.showGroup(group)
+                switch scene.tab ?? .members {
+                case .style: editor.groupTab = .style
+                case .behavior: editor.groupTab = .behavior
+                default: editor.groupTab = .members
+                }
             } else if let tab = scene.tab, tab.isBarTab {
                 editor.section = .appearance
                 editor.appearanceTab = .bar

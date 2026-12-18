@@ -19,7 +19,7 @@ struct SceneFile: Decodable {
     /// A tab of a widget's Settings page (content, style, behavior), or, without a widget in the Bar or Theme section, Appearance's
     /// Bar page, which holds what the bar's look and placement tabs held (look, placement).
     enum Tab: String, Decodable, CaseIterable {
-        case content, style, behavior, look, placement
+        case content, members, style, behavior, look, placement
 
         var isBarTab: Bool { [.look, .placement].contains(self) }
     }
@@ -107,6 +107,8 @@ struct SceneFile: Decodable {
     var barLink: String?
     /// The bar link's widgets that its card shows unticked.
     var untickedWidgets: [String] = []
+    /// Whether the bar stage of Settings → Bar shows X-Ray.
+    var xray = false
     /// What the Uninstall sheet shows, for `uninstall`.
     var uninstall: Uninstall?
     /// The star request the update popup shows, for `update`.
@@ -137,7 +139,7 @@ struct SceneFile: Decodable {
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, desktopShortcuts, activeApp, menu, mixer, dock, quickToggles, agents, palette, notes, dropZone, draw, widget, group, view, section, tab, package, uninstall,
-             themeLink, barLink, untickedWidgets, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, shareScreen, sharePreset, macOSMajorVersion, appearances,
+             themeLink, barLink, untickedWidgets, xray, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, shareScreen, sharePreset, macOSMajorVersion, appearances,
              accessibilityDisplay, wallpaper, width, height
     }
 
@@ -487,6 +489,7 @@ struct SceneFile: Decodable {
         themeLink = try values.decodeIfPresent(String.self, forKey: .themeLink)
         barLink = try values.decodeIfPresent(String.self, forKey: .barLink)
         untickedWidgets = try values.decodeIfPresent([String].self, forKey: .untickedWidgets) ?? []
+        xray = try values.decodeIfPresent(Bool.self, forKey: .xray) ?? false
         uninstall = try values.decodeIfPresent(Uninstall.self, forKey: .uninstall)
         starRequest = try values.decodeIfPresent(StarRequestLine.self, forKey: .starRequest)
         setup = try values.decodeIfPresent(Setup.self, forKey: .setup)
@@ -551,9 +554,9 @@ struct SceneFile: Decodable {
             throw DecodingError.dataCorruptedError(forKey: .section, in: values,
                                                    debugDescription: "A settings scene names a widget, a group or a section.")
         }
-        if group != nil, draw != .settings || widget != nil || section != nil || tab != nil {
+        if group != nil, draw != .settings || widget != nil || section != nil || tab?.isBarTab == true || tab == .content {
             throw DecodingError.dataCorruptedError(forKey: .group, in: values,
-                                                   debugDescription: "group belongs to a settings scene without a widget, a section or a tab.")
+                                                   debugDescription: "group belongs to a settings scene without a widget or a section, on its members, style or behavior tab.")
         }
         if package != nil, draw != .settings || widget != nil || section != .packages {
             throw DecodingError.dataCorruptedError(forKey: .package, in: values, debugDescription: "package belongs to the packages section of Settings.")
@@ -568,6 +571,9 @@ struct SceneFile: Decodable {
         }
         if draw == .barLinkReview, barLink == nil {
             throw DecodingError.dataCorruptedError(forKey: .barLink, in: values, debugDescription: "A barLinkReview scene names its barLink.")
+        }
+        if xray, draw != .settings || (widget == nil && group == nil && section != .bar) {
+            throw DecodingError.dataCorruptedError(forKey: .xray, in: values, debugDescription: "xray belongs to a settings scene of the Bar section.")
         }
         if !untickedWidgets.isEmpty, barLink == nil {
             throw DecodingError.dataCorruptedError(forKey: .untickedWidgets, in: values, debugDescription: "untickedWidgets belongs to a barLink.")
@@ -600,8 +606,11 @@ struct SceneFile: Decodable {
             throw DecodingError.dataCorruptedError(forKey: .tab, in: values,
                                                    debugDescription: "\(tab.rawValue) draws Appearance's Bar page, in the bar or theme section without a widget.")
         }
-        if let tab, !tab.isBarTab, widget == nil {
-            throw DecodingError.dataCorruptedError(forKey: .tab, in: values, debugDescription: "\(tab.rawValue) is a tab of a widget's Settings page.")
+        if let tab, !tab.isBarTab, widget == nil, group == nil {
+            throw DecodingError.dataCorruptedError(forKey: .tab, in: values, debugDescription: "\(tab.rawValue) is a tab of a widget's or a group's Settings page.")
+        }
+        if tab == .members, widget != nil {
+            throw DecodingError.dataCorruptedError(forKey: .tab, in: values, debugDescription: "members is a tab of a group's Settings page.")
         }
     }
 

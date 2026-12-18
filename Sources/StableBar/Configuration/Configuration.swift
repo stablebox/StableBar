@@ -570,8 +570,12 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
     let actions: WidgetActions?
     let enabled: Bool
     var ownGroup: String?
+    /// Whether the widget joins a group whose `members` match it; `false` keeps it out of every such group.
+    let autoGroup: Bool
     /// The group whose `members` the widget joined. A screen's own layout settles it again.
     var joinedGroup: String?
+    /// The selector of `joinedGroup` that took the widget in.
+    var joinedRule: WidgetGroupMember?
     let priority: Int
     let overflow: WidgetOverflow
     let rules: [StyleRule]
@@ -579,7 +583,7 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case id, role, position, type, icon, tooltip, onClick, open, menu, popup, popupName, style, format, text, command, interval
-        case display, layout, hoverLayout, overlay, animation, workspace, events, environment, timeout, actions, enabled, provider, group, priority, overflow, rules, transition
+        case display, layout, hoverLayout, overlay, animation, workspace, events, environment, timeout, actions, enabled, provider, group, autoGroup, priority, overflow, rules, transition
         case expandOnHover, displayMode, openOnHover, rightClickInMenuBar, shown, hidden, tiles, details, hideWhenIdle, timeZone, weekNumbers, click, background, popupBackground, tooltipBackground
         case dock, apps
     }
@@ -640,6 +644,7 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
         actions = try values.decodeIfPresent(WidgetActions.self, forKey: .actions)
         enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         ownGroup = try values.decodeIfPresent(String.self, forKey: .group)
+        autoGroup = try values.decodeIfPresent(Bool.self, forKey: .autoGroup) ?? true
         priority = try values.decodeIfPresent(Int.self, forKey: .priority) ?? 0
         overflow = try values.decodeIfPresent(WidgetOverflow.self, forKey: .overflow) ?? .automatic
         rules = try values.decodeIfPresent([StyleRule].self, forKey: .rules) ?? []
@@ -989,6 +994,8 @@ struct Configuration: Decodable, Sendable {
 
     var providers: [String: ProviderConfiguration]
     let groups: [String: WidgetGroupConfiguration]
+    /// Whether the `members` of the selected theme's groups take widgets in; `false` pauses them and keeps people's own.
+    let themeMembers: Bool
     let audio: AudioConfiguration
     let commandPalette: CommandPaletteConfiguration
     let contextualHUD: ContextualHUDConfiguration
@@ -1007,7 +1014,7 @@ struct Configuration: Decodable, Sendable {
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case workspaceSource, modeAliases, bar, defaults, popupDefaults, groupDefaults, roles, workspaceDefaults, widgets, screens, popups, templates
-        case widgetOverrides, environment, providers, groups, audio, commandPalette, contextualHUD, dropZone
+        case widgetOverrides, environment, providers, groups, themeMembers, audio, commandPalette, contextualHUD, dropZone
         case autopilot, agents
     }
 
@@ -1130,11 +1137,15 @@ struct Configuration: Decodable, Sendable {
         subscribedEvents = subscribed
         activeProviders = active
         panelOnlyProviders = panelOnly
-        groups = (try values.decodeIfPresent([String: WidgetGroupConfiguration].self, forKey: .groups) ?? [:]).mapValues { group in
-            var group = group
-            group.style = group.style.inheriting(groupDefaults)
-            return group
-        }
+        themeMembers = try values.decodeIfPresent(Bool.self, forKey: .themeMembers) ?? true
+        let keepingPositions = PausedThemeMembers.groupsKeepingPositions
+        groups = Dictionary(uniqueKeysWithValues: (try values.decodeIfPresent([String: WidgetGroupConfiguration].self, forKey: .groups) ?? [:])
+            .map { id, group in
+                var group = group
+                group.style = group.style.inheriting(groupDefaults)
+                group.keepsPositions = keepingPositions.contains(id)
+                return (id, group)
+            })
         widgets = WidgetGroupConfiguration.joining(widgets, groups: groups)
         var groupPositions: [String: WidgetPosition] = [:]
         var ids = Set<String>()
@@ -1150,7 +1161,7 @@ struct Configuration: Decodable, Sendable {
             }
             if let group = widget.group {
                 guard groups[group] != nil else { throw CommandFailure(message: "Unknown group: \(group).") }
-                if let position = groupPositions[group], position != widget.position, !groups[group]!.takesOthers {
+                if let position = groupPositions[group], position != widget.position, !groups[group]!.hasPillPerPosition {
                     throw CommandFailure(message: "Widgets in group \(group) must share a position.")
                 }
                 groupPositions[group] = widget.position

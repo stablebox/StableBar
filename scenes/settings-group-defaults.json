@@ -66,5 +66,6 @@
   },
   "draw": "settings",
   "group": "status",
+  "tab": "style",
   "height": 900
 }

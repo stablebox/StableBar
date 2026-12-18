@@ -206,6 +206,59 @@ final class WidgetSetup {
         return try WidgetPlacement.move(id, by: offset, widgets: widgets, listed: listed)
     }
 
+    /// Moves `id` before `anchor` among the members of `group`, in the places they take: on a screen with a layout of its
+    /// own, in that layout, else in the shared order. Never an edit of the theme.
+    func editsReordering(_ id: String, inGroup group: String, before anchor: String?, on kind: ScreenKind? = nil) throws -> [ConfigurationEdit] {
+        guard let configuration = store.configuration else { return [] }
+        if let kind, hasOwnLayout(kind, in: configuration) {
+            let screen = configuration.onScreen(kind)
+            return [layoutEdit(try WidgetPlacement.arrangement(reordering: id, inGroup: group, before: anchor, widgets: screen.widgets,
+                                                               groups: screen.groups), shownOn: kind, on: kind)]
+        }
+        let shown = kind.map(configuration.onScreen) ?? configuration
+        return try WidgetPlacement.reordering(id, inGroup: group, before: anchor, widgets: shown.widgets, groups: shown.groups)
+    }
+
+    /// Moves `id` `delta` places among the members of its group, as `editsReordering` places them.
+    func editsMovingInGroup(_ id: String, by delta: Int, on kind: ScreenKind? = nil) throws -> [ConfigurationEdit] {
+        guard let configuration = store.configuration else { return [] }
+        if let kind, hasOwnLayout(kind, in: configuration) {
+            let screen = configuration.onScreen(kind)
+            return [layoutEdit(try WidgetPlacement.arrangement(movingInGroup: id, by: delta, widgets: screen.widgets, groups: screen.groups),
+                               shownOn: kind, on: kind)]
+        }
+        let shown = kind.map(configuration.onScreen) ?? configuration
+        return try WidgetPlacement.movingInGroup(id, by: delta, widgets: shown.widgets, groups: shown.groups)
+    }
+
+    /// `grouping`'s edits, which take `id` into `group` or out of every group, with those that place it before `anchor` in
+    /// `position`, for one Undo step. A screen with its own layout gets that layout; the shared order starts from the one
+    /// `grouping` leaves, such as a pill that keeps its place.
+    func editsPlacing(_ id: String, inGroup group: String?, at position: WidgetPosition, before anchor: String?, on kind: ScreenKind? = nil,
+                      after grouping: [ConfigurationEdit]) throws -> [ConfigurationEdit] {
+        guard let configuration = store.configuration, !grouping.isEmpty else { return grouping }
+        try store.configurationStore.requireSavedWidget(id)
+        if let kind, hasOwnLayout(kind, in: configuration) {
+            let screen = configuration.onScreen(kind)
+            let arranged = try WidgetPlacement.arrangement(placing: id, inGroup: group, at: position, before: anchor,
+                                                           widgets: screen.widgets, groups: screen.groups)
+            return grouping + [layoutEdit(arranged, shownOn: kind, on: kind)]
+        }
+        let shown = kind.map(configuration.onScreen) ?? configuration
+        var widgets = shown.widgets
+        if let order = grouping.last(where: { $0.action == .reorder })?.ids {
+            let byID = Dictionary(widgets.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            widgets = order.compactMap { byID[$0] } + widgets.filter { !order.contains($0.id) }
+        }
+        let arranged = try WidgetPlacement.arrangement(placing: id, inGroup: group, at: position, before: anchor, widgets: widgets,
+                                                       groups: shown.groups)
+        var placing = WidgetPlacement.edits(from: shown.widgets, to: arranged)
+        if store.customizationHistory.editingProfile != nil, anchor == nil, placing.contains(where: { $0.action == .set }) {
+            placing.removeAll { $0.action == .reorder }
+        }
+        return grouping.filter { $0.action != .reorder } + placing
+    }
+
     private func hasOwnLayout(_ kind: ScreenKind, in configuration: Configuration) -> Bool {
         configuration.screenLayouts[kind.rawValue] != nil || Set(store.configurationStore.screenSetup?.kinds ?? []).count > 1
     }

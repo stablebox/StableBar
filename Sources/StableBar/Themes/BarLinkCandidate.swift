@@ -303,6 +303,8 @@ final class BarLinkCandidate {
         // each group a widget keeps, so the widget stays valid once another theme is chosen.
         var named: [String: ConfigurationValue] = [:]
         func grouped(_ properties: [String: ConfigurationValue]) -> [String: ConfigurationValue] {
+            // Keeping a widget out of the link's theme groups means nothing under this bar's own theme.
+            let properties = appliesLook ? properties : properties.filter { $0.key != "autoGroup" }
             guard case let .string(group)? = properties["group"] else { return properties }
             guard appliesLook || store.configuration?.groups[group] != nil else { return properties.filter { $0.key != "group" } }
             named[group] = .object([:])

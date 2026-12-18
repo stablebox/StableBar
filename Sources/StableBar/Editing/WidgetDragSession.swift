@@ -6,16 +6,19 @@ import Observation
 @MainActor @Observable
 final class WidgetDragSession {
     struct Payload: Codable, Equatable {
+        /// The widget dragged, or the first member of the group dragged.
         let widgetID: String
         let token: UUID
+        /// The group dragged as a whole, when it's a group.
+        var groupID: String?
     }
 
     static let typeIdentifier = "com.stablebar.widget-move"
     private(set) var active: Payload?
     var insertion: String?
 
-    func begin(_ widgetID: String) -> Payload {
-        let payload = Payload(widgetID: widgetID, token: UUID())
+    func begin(_ widgetID: String, group: String? = nil) -> Payload {
+        let payload = Payload(widgetID: widgetID, token: UUID(), groupID: group)
         active = payload
         insertion = nil
         return payload

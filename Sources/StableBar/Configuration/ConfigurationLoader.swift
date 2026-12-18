@@ -79,6 +79,10 @@ indirect enum ConfigurationValue: Codable, Sendable, Equatable {
         return self
     }
 
+    var isBool: Bool {
+        if case .bool = self { true } else { false }
+    }
+
     var isGradient: Bool {
         if case let .object(object) = self, case let .object(gradient)? = object["gradient"] { return gradient["colors"] != nil }
         return false
@@ -169,6 +173,12 @@ final class NewerConfiguration: Sendable {
             return true
         }
     }
+}
+
+/// While a configuration decodes: the groups that keep a pill in each position because `themeMembers: false` took away
+/// the theme's `others` selector (`WidgetGroupConfiguration.keepsPositions`). The loader sets it, so no file can.
+enum PausedThemeMembers {
+    @TaskLocal static var groupsKeepingPositions: Set<String> = []
 }
 
 func errorMessage(_ error: Error) -> String {
@@ -561,6 +571,13 @@ struct ConfigurationLoader: Sendable {
     private(set) var profileContext = ConfigurationContext()
     private(set) var templates: [String: [String: ConfigurationValue]] = [:]
     private(set) var screenDocuments: [String: [String: ConfigurationValue]] = [:]
+    /// The files of the themes the last composition read: Built-in's and the selected or tried theme's.
+    private(set) var themeFiles: Set<String> = []
+    /// The groups that keep a pill in each position because `themeMembers: false` took away their `others` selector.
+    private(set) var groupsKeepingPositions: Set<String> = []
+    /// The `members` that `themeMembers: false` took from each group: the final document no longer has them, so this is
+    /// how Settings still knows what the theme's grouping would do.
+    private(set) var pausedThemeMembers: [String: ConfigurationValue] = [:]
     /// The profiles of each screen with its own look, whose theme can bring profiles of its own.
     private var screenProfiles: [(pinned: String?, profiles: [ConfigurationProfile])] = []
     private var packageBoundaries: [String: URL] = [:]
@@ -601,8 +618,8 @@ struct ConfigurationLoader: Sendable {
                        context: ConfigurationContext = ConfigurationContext(),
                        previewTheme: PreviewTheme? = nil) throws -> Configuration {
         try readingNewerFiles { loader in
-            var configuration = try ConfigurationValue.object(loader.compose(url, data: data, context: context, previewTheme: previewTheme))
-                .decoded(Configuration.self)
+            let document = try loader.compose(url, data: data, context: context, previewTheme: previewTheme)
+            var configuration = try loader.decoded(document)
             for name in configuration.providers.keys {
                 configuration.providers[name]!.hosts = loader.origins["providers.\(name).url"].flatMap { loader.packageHosts[$0.file] }
             }
@@ -611,13 +628,20 @@ struct ConfigurationLoader: Sendable {
             for kind in configuration.screensWithOwnLook {
                 var screenLoader = loader
                 let document = try screenLoader.compose(url, data: data, context: context, previewTheme: previewTheme, screen: kind)
-                do { configuration.screenLooks[kind.rawValue] = try ConfigurationValue.object(document).decoded(Configuration.self) }
+                do { configuration.screenLooks[kind.rawValue] = try screenLoader.decoded(document) }
                 catch { throw CommandFailure(message: "screens.\(kind.rawValue): \(errorMessage(error))") }
                 loader.screenDocuments[kind.rawValue] = document
                 loader.screenProfiles.append((screenLoader.pinnedProfile, screenLoader.profiles))
                 loader.dependencies.formUnion(screenLoader.dependencies)
             }
             return configuration
+        }
+    }
+
+    /// `document` as a configuration, with the groups `themeMembers: false` left a pill in each position.
+    func decoded(_ document: [String: ConfigurationValue]) throws -> Configuration {
+        try PausedThemeMembers.$groupsKeepingPositions.withValue(groupsKeepingPositions) {
+            try ConfigurationValue.object(document).decoded(Configuration.self)
         }
     }
 
@@ -659,6 +683,7 @@ struct ConfigurationLoader: Sendable {
         widgetPackageIDs = [:]
         builtInWidgetIDs = []
         essentialsPopupNames = [:]
+        themeFiles = []
         var base = try read(url.standardizedFileURL, data: data, path: [])
         var theme = base.values["theme"]
         if let screen, let look = try base.values["screens"]?.decoded([String: [String: ConfigurationValue]].self)[screen.rawValue] {
@@ -677,15 +702,20 @@ struct ConfigurationLoader: Sendable {
             try layer.merge(readSelectedPackage(selection, from: packageStore, theme: false))
         }
         if themesDirectory != nil {
-            try layer.merge(readBundledTheme(WidgetPackageSelection(id: "built-in")))
+            let builtIn = try readBundledTheme(WidgetPackageSelection(id: "built-in"))
+            themeFiles.formUnion(builtIn.origins.values.map(\.file))
+            try layer.merge(builtIn)
         }
         var context = context
         context.theme = "built-in"
         if let previewTheme {
+            themeFiles.formUnion(previewTheme.layer.origins.values.map(\.file))
             try layer.merge(previewTheme.layer)
             context.theme = previewTheme.id
         } else if let theme = try theme?.decoded(WidgetPackageSelection.self, at: "theme"), theme.enabled {
-            try layer.merge(theme.version == nil ? readBundledTheme(theme) : readSelectedPackage(theme, from: packageStore, theme: true))
+            let themeLayer = try theme.version == nil ? readBundledTheme(theme) : readSelectedPackage(theme, from: packageStore, theme: true)
+            themeFiles.formUnion(themeLayer.origins.values.map(\.file))
+            try layer.merge(themeLayer)
             context.theme = theme.id
         }
         try layer.merge(base)
@@ -774,6 +804,9 @@ struct ConfigurationLoader: Sendable {
             try layer.merge(profileLayer)
             activeProfiles.append(profile.name)
         }
+        groupsKeepingPositions = []
+        pausedThemeMembers = [:]
+        if layer.values["themeMembers"] == .bool(false) { pauseThemeMembers(in: &layer, theme: context.theme) }
         for key in ["profiles", "profile"] { layer.values.removeValue(forKey: key) }
         let tokens = try layer.values["tokens"]?.decoded([String: ConfigurationValue].self) ?? [:]
         let beforeTokens = layer.values
@@ -905,6 +938,38 @@ struct ConfigurationLoader: Sendable {
             return (id, package)
         })
         return document
+    }
+
+    /// For `themeMembers: false`: each group whose `members` come from the theme, in its file or its profiles, gets the
+    /// `members` your own files give it instead, or none. A group whose `others` selector goes keeps a pill in each
+    /// position, so the widgets you put in it in several positions still load.
+    private mutating func pauseThemeMembers(in layer: inout ConfigurationLayer, theme: String?) {
+        guard case var .object(groups) = layer.values["groups"] else { return }
+        func fromTheme(_ file: String) -> Bool {
+            themeFiles.contains(file) || packageIDs[file].map { $0 == theme || $0 == "built-in" } == true
+        }
+        func takesOthers(_ members: ConfigurationValue?) -> Bool {
+            guard case let .array(selectors)? = members else { return false }
+            return selectors.contains { selector in
+                if case let .object(keys) = selector { keys["others"] == .bool(true) } else { false }
+            }
+        }
+        for (id, value) in groups {
+            let path = "groups.\(id).members"
+            guard case var .object(group) = value, let entries = layer.contributions[path], let last = entries.last,
+                  fromTheme(last.origin.file) else { continue }
+            let tookOthers = takesOthers(group["members"])
+            pausedThemeMembers[id] = last.settingValue ?? last.value
+            let own = entries.last { !fromTheme($0.origin.file) }
+            group["members"] = own.map { $0.settingValue ?? $0.value }
+            layer.origins = layer.origins.filter { $0.key != path && !$0.key.hasPrefix(path + ".") }
+            if let own {
+                layer.origins.merge(configurationOrigins(own.settingValue ?? own.value, source: own.origin, path: path)) { $1 }
+            }
+            if tookOthers, !takesOthers(group["members"]) { groupsKeepingPositions.insert(id) }
+            groups[id] = .object(group)
+        }
+        layer.values["groups"] = .object(groups)
     }
 
     private func tokenOrigins(_ value: ConfigurationValue, path: String = "", inheritedSource: ConfigurationOrigin = ConfigurationOrigin(file: ""),

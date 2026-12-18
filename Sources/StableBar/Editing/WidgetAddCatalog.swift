@@ -94,6 +94,15 @@ enum WidgetAddCatalog {
         .init(id: "script", name: "Script", symbol: "terminal", description: "Run a shell command on a schedule.", properties: ["type": .string("script"), "command": .string("date +%H:%M"), "interval": .number(30)], isScript: true, category: .custom)
     ]
 
+    /// The name of a widget `type`, as the catalog shows it, such as “Clock & date” or “Sound”; `aerospace` is “Workspaces”.
+    static func title(ofType type: String) -> String {
+        let name = WidgetConfiguration.typeName(type) ?? type
+        return builtIns.first { $0.properties?["type"] == .string(name) }?.name ?? uncataloguedTypeTitles[name] ?? friendly(name)
+    }
+
+    /// Native types a widget can name that the catalog doesn't offer on their own.
+    private static let uncataloguedTypeTitles = ["wifi": "Wi-Fi", "bluetooth": "Bluetooth", "microphone": "Microphone", "nowPlaying": "Now playing"]
+
     static func includes(_ entry: PackageIndex.Entry) -> Bool {
         entry.sourceID == PackageSource.storeID && entry.kind != .theme && builtIns.contains { $0.replacesPackage == entry.id }
     }
