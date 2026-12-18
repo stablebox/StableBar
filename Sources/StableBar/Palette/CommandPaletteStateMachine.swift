@@ -647,6 +647,12 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     }
 
     private mutating func rank() {
+        // An agent's answer takes the list's place, so no hidden row answers the keys.
+        guard reply == nil else {
+            results = []
+            sections = []
+            return
+        }
         guard scope == .everything else {
             let listed = clipboardKind.map { kind in commands.filter { $0.clipboardKind == kind } } ?? commands
             results = PaletteRanking.filter(listed, query: query, limit: limit)
@@ -758,6 +764,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         if command.kind == .agent, let question = command.input {
             asking = nil
             reply = Reply(agent: command.title, question: question)
+            rank()
+            selection = nil
             return remember(command) + [.ask(command)]
         }
         if let answer = command.answer {

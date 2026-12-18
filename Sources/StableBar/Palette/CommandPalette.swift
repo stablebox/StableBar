@@ -415,7 +415,10 @@ final class CommandPalette {
         let previousScope = machine.scope
         let before = NSWorkspace.shared.isVoiceOverEnabled ? machine : nil
         let selected = machine.selected?.id
+        let asked = machine.reply != nil
         let effects = machine.handle(event)
+        // An agent's answer the palette no longer shows isn't waited for.
+        if asked, machine.reply == nil { answering?.cancel() }
         if machine.selected?.id != selected, PaletteQuickLook.shared.isShown {
             if let file = machine.selected, file.kind == .file {
                 PaletteQuickLook.shared.show(PaletteFileSearch.url(of: file))
@@ -774,7 +777,6 @@ final class CommandPalette {
         case 51 where machine.asking != nil && machine.query.isEmpty:
             send(.stopInput)
         case 53 where machine.asking != nil || machine.reply != nil:
-            answering?.cancel()
             send(.stopInput)
         case 53:
             send(.back)

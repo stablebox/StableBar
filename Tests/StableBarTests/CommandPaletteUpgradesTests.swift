@@ -411,6 +411,18 @@ private func opened(_ commands: [PaletteCommand] = sampleCommands, recents: [Str
     #expect(palette.handle(.submit) == [])
     _ = palette.handle(.replied("Because."))
     #expect(palette.handle(.submit) == [.hide, .put("Because.", pasting: false)])
+
+    // Asked from a search, the answer takes the list's place, so no hidden row takes ⌘K or the arrows.
+    var fallback = ask
+    fallback.isFallback = true
+    palette = opened([command("app:safari", "Safari", kind: .app), fallback])
+    _ = palette.handle(.queryChanged("safari"))
+    _ = palette.handle(.select(palette.results.count - 1))
+    _ = palette.handle(.submit)
+    #expect(palette.reply != nil && palette.results.isEmpty && palette.selected == nil)
+    #expect(palette.handle(.toggleActions) == [.edge])
+    _ = palette.handle(.page(.min))
+    #expect(palette.selected == nil)
 }
 
 @Test func aColonFindsEmojiAndPastesOneLikeACopy() throws {

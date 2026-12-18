@@ -19,7 +19,7 @@ enum PaletteAnnouncement {
 
     /// What changed between `before` and `after` that VoiceOver should say, or nil when nothing it follows did.
     static func change(from before: Machine, to after: Machine) -> String? {
-        guard after.mode == .open else { return nil }
+        guard after.mode == .open, after.reply == nil else { return nil }
         if let (id, message) = after.errors.first(where: { before.errors[$0.key] != $0.value }) {
             let title = after.commands.first { $0.id == id }?.title ?? "Switch"
             return "\(title), \(message)"
