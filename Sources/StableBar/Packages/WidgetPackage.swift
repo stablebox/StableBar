@@ -760,8 +760,12 @@ func validateCommandPackagePresentation(_ document: [String: ConfigurationValue]
     for key in ["groupDefaults", "roles", "workspaceDefaults", "modeAliases"] where document[key] != nil {
         throw WidgetPackageError.widgetPresentationProperty(key)
     }
-    if case let .object(palette)? = document["commandPalette"], let key = palette.keys.sorted().first(where: { $0 != "commands" }) {
-        throw WidgetPackageError.widgetPresentationProperty("commandPalette.\(key)")
+    if let palette = document["commandPalette"] {
+        // Anything but an object, null included, would replace the person's own palette.
+        guard case let .object(palette) = palette else { throw WidgetPackageError.widgetPresentationProperty("commandPalette") }
+        if let key = palette.keys.sorted().first(where: { $0 != "commands" }) {
+            throw WidgetPackageError.widgetPresentationProperty("commandPalette.\(key)")
+        }
     }
     for profile in try document["profiles"]?.decoded([ConfigurationProfile].self) ?? [] {
         try validateCommandPackagePresentation(profile.configuration)

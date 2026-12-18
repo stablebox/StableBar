@@ -188,6 +188,11 @@ private func presentationConfiguration(_ json: String) throws -> Configuration {
         #expect(throws: (any Error).self) { try validateWidgetsDocument(profile) }
         #expect(throws: (any Error).self) { try validateCommandPackagePresentation(profile) }
     }
+    // Of the palette, a package brings only its commands; null would replace the person's palette.
+    try validateCommandPackagePresentation(["commandPalette": .object(["commands": .array([])])])
+    for palette: ConfigurationValue in [.object(["snippets": .array([])]), .null] {
+        #expect(throws: (any Error).self) { try validateCommandPackagePresentation(["commandPalette": palette]) }
+    }
 }
 
 @Test @MainActor func popupKeepsItsBackgroundDuringCriticalDataAndCanOptIntoModeStyling() throws {
