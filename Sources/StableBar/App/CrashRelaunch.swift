@@ -12,7 +12,8 @@ enum CrashRelaunch {
     /// the bar on purpose; a crash and a force quit don't.
     static func start(configuration: URL) {
         var ends: [Int32] = [0, 0]
-        guard let executable = Bundle.main.executablePath, pipe(&ends) == 0 else { return }
+        // Run outside an app, as from a build folder, it has no app to open again.
+        guard Bundle.main.bundleURL.pathExtension == "app", let executable = Bundle.main.executablePath, pipe(&ends) == 0 else { return }
         // A script the bar runs mustn't keep the pipe open once the bar is gone, and writing to a helper that's gone
         // mustn't end the bar.
         _ = fcntl(ends[1], F_SETFD, FD_CLOEXEC)
