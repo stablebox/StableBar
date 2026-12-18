@@ -1315,7 +1315,14 @@ private final class ReaderProbe {
         {"workspaceSource":"\#(source)","widgets":[{"id":"spaces","type":"workspaces","position":"left",
                                                    "workspace":{"badges":"dot","showApps":false}}]}
         """#)).isEmpty)
+        // Window previews capture through Screen Recording, except Rift's, which capture nothing.
+        #expect(registry.permissions(for: try configuration(#"""
+        {"workspaceSource":"\#(source)","widgets":[{"id":"spaces","type":"workspaces","position":"left","workspace":{"previews":true}}]}
+        """#)) == (source == "rift" ? [] : [.screenRecording]))
     }
+    #expect(registry.permissions(for: try configuration(#"""
+    {"workspaceSource":"spaces","widgets":[{"id":"spaces","type":"workspaces","position":"left","workspace":{"previews":true}}]}
+    """#)) == [.accessibility, .screenRecording])
     #expect(registry.permissions(for: nil).isEmpty)
     #expect(DataSourceRegistry.builtIn.permissions(for: try configuration(#"""
     {"providers":{"meetings":{"type":"calendar","calendars":["Work"]}},

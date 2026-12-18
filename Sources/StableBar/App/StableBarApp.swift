@@ -645,6 +645,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if panel.focusesWidgets { panel.hover?.hold(.keyboard, true) }
                     if store.popup.bar === panel { panel.hover?.hold(.popup, true) }
                     if themeTrial.bar === panel { panel.hover?.hold(.themeTrial, true) }
+                    if WorkspacePreviews.shown?.bar === panel { panel.hover?.hold(.preview, true) }
                 }
                 panel.hover?.update(target)
                 if bar.position == .top && !bar.hideMenuBar { pushBars[index] = panel.hover }

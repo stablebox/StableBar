@@ -33,6 +33,22 @@
       "type": "object",
       "additionalProperties": { "type": "array", "items": { "type": "number" } }
     },
+    "workspacePreview": {
+      "description": "With `bar` and `widget` naming a Workspaces widget: the workspace whose window preview the bar shows open under the widget. A scene captures nothing, so the windows in captured show a stand-in window of their size; the others show their app's icon, as a window StableBar can't capture does.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workspace"],
+      "properties": {
+        "workspace": {"type": "string", "description": "The workspace's name, as in workspaces."},
+        "captured": {
+          "type": "object",
+          "description": "The windows that show a stand-in capture, by window-id, each with its width and height in points.",
+          "propertyNames": {"pattern": "^[0-9]+$"},
+          "additionalProperties": {"type": "array", "items": {"type": "number", "exclusiveMinimum": 0}, "minItems": 2, "maxItems": 2}
+        },
+        "hovered": {"type": "integer", "description": "The window-id of the tile under the pointer, which lifts and shows its title and buttons."}
+      }
+    },
     "dock": {
       "description": "The docked apps that are open and whose window is out or coming out, by bundle ID, a window dragged toward them, and an icon dragged out.",
       "type": "object",
@@ -374,7 +390,7 @@
       "description": "What to draw. `update` draws the update popup for a sample offer, with the request for a star on GitHub. `setup` draws a step of setup's tour, 1512 by 982 points by default, with the bar above it as the configuration has it: setup's choices show in the tour, not on the bar, since previewing them would start the commands of the widgets they add. `accessibilityGuide` draws the panel that asks people to drag StableBar into the Accessibility list in System Settings. `share` draws Share My Bar for a 1512 by 982 point screen with the setup tour's wallpaper, at Bar only, `shareLink` the same with What it shares open, `sharePost` the same with the Share card open, and `shareDock` the dock it shows while a post is open, over the wallpaper, 560 by 140 points by default. `barLinkReview` draws the Store's review of the packages that barLink's ticked widgets need, as Use this bar opens it. `palette` draws the command palette searching everything for `palette`'s query, with its commands and the answer it works out from the query. `notes` draws the floating notes window showing the first of `notes`, in the palette's look. `dropZone` draws the drop zone's targets under the bar as a drag from another app shows them, `shelf` the shelf with `dropZone`'s items, and `shelfTab` the tab it rests on at the bar's edge, each over the wallpaper.",
       "enum": ["bar", "editBar", "popup", "settings", "uninstall", "update", "setup", "accessibilityGuide", "share", "shareLink", "sharePost", "shareDock", "barLinkReview", "palette", "notes", "dropZone", "shelf", "shelfTab"]
     },
-    "widget": { "description": "The widget whose popup or Settings page to draw. With `bar`, the bar is drawn with that widget's popup open, below the bar or above a bar at the bottom, or, for a widget without a popup that has hover controls, those controls in their tooltip.", "type": "string" },
+    "widget": { "description": "The widget whose popup or Settings page to draw. With `bar`, the bar is drawn with that widget's popup open, below the bar or above a bar at the bottom, or, for a widget without a popup that has hover controls, those controls in their tooltip, or, for a Workspaces widget with workspacePreview, its window preview.", "type": "string" },
     "group": { "description": "For `settings`, without `widget`: the group whose page Settings → Bar draws, with its widgets listed under it.", "type": "string" },
     "view": { "description": "For `popup`: the view of the widget's popup to draw in place of its layout, under its back arrow.", "type": "string" },
     "section": {

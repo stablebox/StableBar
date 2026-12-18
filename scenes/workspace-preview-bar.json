@@ -1,0 +1,31 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "workspaceSource": "aerospace",
+    "widgets": [
+      { "id": "spaces", "type": "workspaces", "position": "center", "workspace": { "previews": true } },
+      { "id": "clock", "type": "clock", "position": "right", "format": "HH:mm" }
+    ]
+  },
+  "workspaces": [
+    { "workspace": "1", "workspace-is-focused": false, "workspace-is-visible": false, "monitor-appkit-nsscreen-screens-id": 1 },
+    { "workspace": "2", "workspace-is-focused": true, "workspace-is-visible": true, "monitor-appkit-nsscreen-screens-id": 1 },
+    { "workspace": "3", "workspace-is-focused": false, "workspace-is-visible": false, "monitor-appkit-nsscreen-screens-id": 1 }
+  ],
+  "windows": [
+    { "window-id": 1, "window-title": "Inbox", "workspace": "1", "app-name": "Mail", "app-bundle-id": "com.apple.mail" },
+    { "window-id": 2, "window-title": "Notes", "workspace": "1", "app-name": "Notes", "app-bundle-id": "com.apple.Notes" },
+    { "window-id": 3, "window-title": "StableBar on GitHub", "workspace": "2", "app-name": "Safari", "app-bundle-id": "com.apple.Safari" },
+    { "window-id": 4, "window-title": "zsh — 80×24", "workspace": "2", "app-name": "Terminal", "app-bundle-id": "com.apple.Terminal" },
+    { "window-id": 5, "window-title": "Messages", "workspace": "2", "app-name": "Messages", "app-bundle-id": "com.apple.MobileSMS" },
+    { "window-id": 6, "window-title": "Music", "workspace": "3", "app-name": "Music", "app-bundle-id": "com.apple.Music" },
+    { "window-id": 7, "window-title": "Calendar", "workspace": "3", "app-name": "Calendar", "app-bundle-id": "com.apple.iCal" }
+  ],
+  "focusedWindow": 4,
+  "workspacePreview": { "workspace": "2", "captured": { "3": [1920, 900], "4": [700, 860] }, "hovered": 3 },
+  "appearances": ["dark"],
+  "draw": "bar",
+  "widget": "spaces",
+  "width": 900,
+  "height": 230
+}

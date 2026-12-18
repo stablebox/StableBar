@@ -12,6 +12,8 @@ struct WorkspaceView: View {
     var modeAliases: [String: String] = [:]
     var widgetID = ""
     var allowsWindowDragging = true
+    /// How the window previews look and open, on a bar; without it, they don't.
+    var previewLook: WorkspacePreviewLook?
     var appNameTooltip: (Bool, String, NSView) -> Void = { _, _, _ in }
     @Environment(\.measuringBarWidths) private var measuring
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -20,6 +22,7 @@ struct WorkspaceView: View {
     @State private var hoveredWorkspace: String?
     @State private var appIcons = WorkspaceAppIcons()
     @State private var magnifier = WorkspaceMagnifier()
+    @State private var previews = WorkspacePreviews()
 
     var body: some View {
         let workspaces = workspaceStore.workspaces(on: monitor,
@@ -79,7 +82,7 @@ struct WorkspaceView: View {
                                     }
                                     .contentShape(Rectangle())
                                 }
-                                .help(magnification == nil ? window.title : "")
+                                .help(showsHelp ? window.title : "")
                                 .accessibilityLabel("\(window.app.name): \(window.title)\(window.stackIndex > 0 ? ", stack position \(window.stackIndex)" : "")\(window.isFocused ? ", focused" : "")")
                                 .accessibilityAddTraits(window.isFocused ? .isSelected : [])
                                 .modifier(LiveWorkspaceBadgeAccessibility(badges: workspaceStore.dockBadges, enabled: configuration?.badges != nil, bundleID: window.app.bundleID))
@@ -100,7 +103,7 @@ struct WorkspaceView: View {
                                             .allowsHitTesting(false)
                                     }
                                 }
-                                .help(magnification == nil ? app.name : "")
+                                .help(showsHelp ? app.name : "")
                                 .modifier(LiveWorkspaceBadgeAccessibility(badges: workspaceStore.dockBadges, enabled: configuration?.badges != nil, bundleID: app.bundleID))
                                 .accessibilityLabel("\(app.name)\(focused ? ", focused" : "")")
                                 .accessibilityAddTraits(focused ? .isSelected : [])
@@ -199,6 +202,10 @@ struct WorkspaceView: View {
                         animation: animation)])
                 }
                 .onHover { hoveredWorkspace = $0 ? workspace.name : nil }
+                .modifier(WorkspacePreviewHover(enabled: showsPreviews && !measuring, workspace: workspace, previews: previews) { inside, workspace, anchor in
+                    previews.hover(inside && !workspace.windows.isEmpty, over: workspace, anchor: anchor, store: workspaceStore,
+                                   look: previewLook!)
+                })
                 .animation(measuring ? nil : hoverAnimation(hovered, reduceMotion: reduceMotion), value: hovered)
             }
             if let error = workspaceStore.error {
@@ -212,6 +219,8 @@ struct WorkspaceView: View {
         .onChange(of: workspaceStore.windowDrag.active != nil) { _, dragging in
             if dragging, magnification != nil { magnifier.track(.ended) }
         }
+        .modifier(WorkspacePreviewFollow(enabled: showsPreviews && !measuring, previews: previews, drag: workspaceStore.windowDrag,
+                                         workspaces: workspaces))
         .fixedSize(horizontal: true, vertical: false)
         .animation(reduceMotion || measuring ? nil : animation.value, value: workspaces)
     }
@@ -219,6 +228,11 @@ struct WorkspaceView: View {
     private var magnification: CGFloat? { configuration?.magnification.map { CGFloat($0) } }
 
     private var magnifying: Bool { magnification != nil && magnifier.isActive }
+
+    private var showsPreviews: Bool { configuration?.previews == true && previewLook != nil }
+
+    /// An app's name or window's title under the pointer, which the magnifier's tooltip or the preview shows instead.
+    private var showsHelp: Bool { magnification == nil && !showsPreviews }
 
     private var canDragWindows: Bool {
         allowsWindowDragging && !measuring && workspaceStore.source.supportsWindowMoves
@@ -237,7 +251,7 @@ struct WorkspaceView: View {
     /// The room a dropped icon's windows leave in the cell they moved from, kept until the icon has landed, so the
     /// cells after it don't slide under the icon while it glides into its slot.
     private func leftWidth(in workspace: Workspace, spacing: CGFloat) -> CGFloat {
-        guard canDragWindows, let lifted = workspaceStore.windowDrag.lifted, lifted.workspace == workspace.name,
+        guard canDragWindows, let lifted = workspaceStore.windowDrag.lifted, !lifted.fromPreview, lifted.workspace == workspace.name,
               !workspace.windows.contains(where: { lifted.windows.contains($0.id) }) else { return 0 }
         return lifted.width + spacing
     }
@@ -249,7 +263,7 @@ struct WorkspaceView: View {
             let lifted = workspaceStore.windowDrag.lifted
             // The lift window carries the icon; its slot stays, holding its place until it comes back or lands, and the
             // icon of windows already moved shows only once the carried one has settled over it.
-            let away = windows.contains { lifted?.windows.contains($0.id) == true }
+            let away = lifted?.fromPreview == false && windows.contains { lifted?.windows.contains($0.id) == true }
             let glyph = configuration?.appGlyphs.flatMap { glyphs in windows.first.flatMap { appGlyph(for: $0.app, in: glyphs) } }
             WorkspaceWindowDragSource(store: workspaceStore, windows: windows, showsAppIcon: glyph == nil, action: action) {
                 Button(action: action) { label().padding(.bottom, below).contentShape(Rectangle()) }.buttonStyle(.plain)
@@ -297,7 +311,9 @@ struct WorkspaceView: View {
         if let magnification {
             icon
                 .modifier(WorkspaceMagnification(magnifier: magnifier, part: .icon, maximum: magnification))
-                .modifier(AppNameTooltip(name: app.name, magnifier: magnifier, spacing: spacing, hover: appNameTooltip))
+                // The preview names each window's app, and both would take the one popup.
+                .modifier(AppNameTooltip(name: app.name, magnifier: magnifier, spacing: spacing,
+                                         hover: showsPreviews ? { _, _, _ in } : appNameTooltip))
         } else {
             icon
         }
@@ -351,6 +367,66 @@ private struct OptionalContinuousHover: ViewModifier {
         }
         .onChange(of: enabled) { _, isEnabled in
             if !isEnabled { action(.ended) }
+        }
+    }
+}
+
+/// Tells the widget's previews when the pointer reaches, crosses or leaves a cell, with the view a preview opens under.
+private struct WorkspacePreviewHover: ViewModifier {
+    let enabled: Bool
+    let workspace: Workspace
+    let previews: WorkspacePreviews
+    let hover: (Bool, Workspace, NSView) -> Void
+    @State private var anchor = NSView()
+    @State private var inside = false
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .background(MenuAnchor(view: anchor))
+                // Each move, so the previews know which way the pointer heads as it reaches the next cell.
+                .onContinuousHover { phase in
+                    let now = phase != .ended
+                    if now != inside {
+                        inside = now
+                        hover(now, workspace, anchor)
+                    }
+                    if now { previews.moved() }
+                }
+                // A cell that goes away under the pointer, such as a workspace whose last window closed, hears no exit.
+                .onDisappear { hover(false, workspace, anchor) }
+                // A cell shown empty previews only while it has windows, so gaining or losing them under the pointer counts.
+                .onChange(of: workspace.windows.isEmpty) {
+                    if inside { hover(true, workspace, anchor) }
+                }
+        } else {
+            content
+        }
+    }
+}
+
+/// Keeps the widget's previews up with its workspaces and with window drags, and closes them when the widget leaves.
+private struct WorkspacePreviewFollow: ViewModifier {
+    let enabled: Bool
+    let previews: WorkspacePreviews
+    let drag: WorkspaceWindowDragSession
+    let workspaces: [Workspace]
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .onChange(of: workspaces, initial: true) { _, workspaces in previews.update(workspaces) }
+                .onChange(of: drag.active) { _, payload in
+                    if let payload { previews.dragBegan(fromPreview: payload.fromPreview) }
+                }
+                .onChange(of: drag.active != nil || drag.lifted != nil) { _, dragging in
+                    if !dragging { previews.dragSettled() }
+                }
+                .onDisappear { previews.removed() }
+        } else {
+            content
         }
     }
 }

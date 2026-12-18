@@ -65,6 +65,8 @@ struct SceneFile: Decodable {
     var yabaiApps: [Int: String] = [:]
     /// Dock badge labels by bundle identifier.
     var dockBadges: [String: String] = [:]
+    /// The workspace whose window preview the bar shows open under `widget`, and its windows that show a capture.
+    var workspacePreview: WorkspacePreviewSample?
     /// The `window-id` of the window the stand-in window manager reports as focused.
     var focusedWindow: Int?
     /// Switch to Desktop shortcuts enabled on the stand-in Mac, for setup and Settings. All are off by default.
@@ -138,7 +140,7 @@ struct SceneFile: Decodable {
     var height: Double?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, desktopShortcuts, activeApp, menu, mixer, dock, quickToggles, agents, palette, notes, dropZone, draw, widget, group, view, section, tab, package, uninstall,
+        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, menu, mixer, dock, quickToggles, agents, palette, notes, dropZone, draw, widget, group, view, section, tab, package, uninstall,
              themeLink, barLink, untickedWidgets, xray, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, shareScreen, sharePreset, macOSMajorVersion, appearances,
              accessibilityDisplay, wallpaper, width, height
     }
@@ -253,6 +255,15 @@ struct SceneFile: Decodable {
                 torn = try values.decodeIfPresent(Bool.self, forKey: .torn) ?? false
             }
         }
+    }
+
+    /// A workspace's window preview: the windows, by `window-id`, that show a stand-in capture of their size, since a
+    /// scene captures nothing, and the tile under the pointer. The others show their app's icon, as a window that can't
+    /// be captured does.
+    struct WorkspacePreviewSample: Equatable {
+        var workspace: String
+        var captured: [Int: CGSize] = [:]
+        var hovered: Int?
     }
 
     /// Regular apps that talk to CoreAudio, each with its own choice and whether it plays, and the output devices, the
@@ -450,6 +461,7 @@ struct SceneFile: Decodable {
         yabaiWindows = try values.decodeIfPresent([ConfigurationValue].self, forKey: .yabaiWindows)
         yabaiApps = try values.decodeIfPresent([Int: String].self, forKey: .yabaiApps) ?? [:]
         dockBadges = try values.decodeIfPresent([String: String].self, forKey: .dockBadges) ?? [:]
+        workspacePreview = try values.decodeIfPresent(WorkspacePreviewSample.self, forKey: .workspacePreview)
         desktopShortcuts = try values.decodeIfPresent([Int].self, forKey: .desktopShortcuts) ?? []
         if desktopShortcuts.contains(where: { !DesktopShortcuts.desktops.contains($0) }) || Set(desktopShortcuts).count != desktopShortcuts.count {
             throw DecodingError.dataCorruptedError(forKey: .desktopShortcuts, in: values,
@@ -754,6 +766,18 @@ extension SceneFile.Palette.Command: Decodable {
         argument = try values.decodeIfPresent(String.self, forKey: .argument)
         input = try values.decodeIfPresent(String.self, forKey: .input)
         actions = try values.decodeIfPresent([SceneFile.Palette.Action].self, forKey: .actions) ?? []
+    }
+}
+
+extension SceneFile.WorkspacePreviewSample: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case workspace, captured, hovered }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        workspace = try values.decode(String.self, forKey: .workspace)
+        captured = try values.decodeIfPresent([Int: CGSize].self, forKey: .captured) ?? [:]
+        hovered = try values.decodeIfPresent(Int.self, forKey: .hovered)
     }
 }
 

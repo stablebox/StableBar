@@ -443,13 +443,23 @@ struct WidgetView: View {
     private func content(_ resolution: ResolvedWidgetStyle, open: Bool, padding: EdgeInsets) -> some View {
         switch widget.content {
         case .workspaces where widget.layout == nil:
-            WorkspaceView(workspaceStore: store.workspaceStore, monitor: monitor,
-                          appearance: WidgetAppearance(resolution.style(hovered: false, open: open), defaults: WidgetStyle()),
+            let appearance = WidgetAppearance(resolution.style(hovered: false, open: open), defaults: WidgetStyle())
+            let bar = store.configuration!.bar(on: screenKind)
+            WorkspaceView(workspaceStore: store.workspaceStore, monitor: monitor, appearance: appearance,
                           padding: padding, configuration: widget.workspace, animation: widget.animation ?? defaultAnimation,
                           agentColors: AgentStatusColors(popupStateAccents(resolution.base, mode: resolution.mode)),
                           defaults: resolution.base,
                           modeAliases: store.configuration?.look(on: screenKind).modeAliases ?? [:], widgetID: widget.id,
-                          allowsWindowDragging: store.barEditing.allowsWidgetActions) { inside, name, anchor in
+                          allowsWindowDragging: store.barEditing.allowsWidgetActions,
+                          previewLook: WorkspacePreviewLook(
+                              style: tooltipStyle(defaults: popupDefaults.popupStyle(over: defaults), widget: widget.tooltipStyle,
+                                                  states: StyleStates(mode: store.barPresentation.modePresentation(on: screenKind))),
+                              glass: bar.glass, gap: bar.popupGap(inPopup: false), position: bar.position, accent: appearance.accent,
+                              delay: .milliseconds(bar.hoverDelay), opens: {
+                                  guard !store.popup.pinned, store.barEditing.allowsWidgetActions else { return false }
+                                  store.popup.close()
+                                  return true
+                              })) { inside, name, anchor in
                 store.popup.hover(inside, store: store, anchor: anchor) {
                     store.popup.showTooltip(name, widget: widget, defaults: popupDefaults.popupStyle(over: defaults), store: store, anchor: anchor)
                 }

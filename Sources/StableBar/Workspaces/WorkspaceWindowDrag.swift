@@ -9,13 +9,16 @@ final class WorkspaceWindowDragSession {
         let source: WorkspaceSource
         let workspace: String
         let windows: [WorkspaceWindow]
+        /// Taken from a workspace's window preview rather than the bar.
+        let fromPreview: Bool
     }
 
     static let typeIdentifier = "com.stablebar.workspace-window-move"
     private(set) var active: Payload?
     var target: String?
-    /// The windows whose icon is off the bar, in the lift window, the workspace it left a gap in, and the gap's width.
-    private(set) var lifted: (workspace: String, app: WorkspaceApp, windows: Set<Int>, width: CGFloat)?
+    /// The windows whose icon or preview tile is in the lift window, the workspace it left a gap in, and the gap's
+    /// width. A tile leaves the bar's icons in place.
+    private(set) var lifted: (workspace: String, app: WorkspaceApp, windows: Set<Int>, width: CGFloat, fromPreview: Bool)?
     /// How near the pointer is to each cell that takes the dragged windows, from 0 to 1.
     private(set) var nearness: [String: Double] = [:]
     /// The cell that opens a gap for the icon, and how far, from 0 to 1.
@@ -30,10 +33,10 @@ final class WorkspaceWindowDragSession {
     /// Counts drops, so a move that finishes after the next drop began leaves that one alone.
     @ObservationIgnored private var drops = 0
 
-    func begin(source: WorkspaceSource, windows: [WorkspaceWindow]) -> Payload? {
+    func begin(source: WorkspaceSource, windows: [WorkspaceWindow], fromPreview: Bool = false) -> Payload? {
         guard source.supportsWindowMoves, let workspace = windows.first?.app.workspace,
               windows.allSatisfy({ $0.app.workspace == workspace }) else { return nil }
-        let payload = Payload(source: source, workspace: workspace, windows: windows)
+        let payload = Payload(source: source, workspace: workspace, windows: windows, fromPreview: fromPreview)
         active = payload
         target = nil
         return payload
@@ -69,7 +72,7 @@ final class WorkspaceWindowDragSession {
         let width = source.bounds.width
         DispatchQueue.main.async { [weak self] in
             guard let self, self.motion.hidesHome, self.active == payload else { return }
-            self.lifted = (payload.workspace, app, windows, width)
+            self.lifted = (payload.workspace, app, windows, width, payload.fromPreview)
         }
     }
 
@@ -160,6 +163,8 @@ struct WorkspaceWindowDragSource<Content: View>: NSViewRepresentable {
     let windows: [WorkspaceWindow]
     /// Whether the cell draws the app's own icon, which a drag lifts sharp and large, rather than a text glyph.
     var showsAppIcon = true
+    /// A tile of a workspace's window preview, which a drag lifts whole.
+    var inPreview = false
     let action: () -> Void
     @ViewBuilder let content: () -> Content
 
@@ -172,6 +177,7 @@ struct WorkspaceWindowDragSource<Content: View>: NSViewRepresentable {
         view.store = store
         view.windows = windows
         view.showsAppIcon = showsAppIcon
+        view.inPreview = inPreview
         view.action = action
     }
 
@@ -185,6 +191,7 @@ class WorkspaceWindowDragSourceView: WidgetHostingView, NSDraggingSource {
     weak var store: WorkspaceStore?
     var windows: [WorkspaceWindow] = []
     var showsAppIcon = true
+    var inPreview = false
     var action: () -> Void = {}
     private var mouseDownPoint: NSPoint?
     private var drag: (session: WorkspaceWindowDragSession, payload: WorkspaceWindowDragSession.Payload)?
@@ -211,7 +218,7 @@ class WorkspaceWindowDragSourceView: WidgetHostingView, NSDraggingSource {
         guard let start = mouseDownPoint, let store,
               hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) >= 4 else { return }
         mouseDownPoint = nil
-        guard let payload = store.windowDrag.begin(source: store.source, windows: windows) else { return }
+        guard let payload = store.windowDrag.begin(source: store.source, windows: windows, fromPreview: inPreview) else { return }
         drag = (store.windowDrag, payload)
         let item = NSPasteboardItem()
         item.setString(payload.token.uuidString, forType: Self.pasteboardType)
@@ -228,8 +235,10 @@ class WorkspaceWindowDragSourceView: WidgetHostingView, NSDraggingSource {
         beginWindowDrag(with: draggingItem, event: event)
     }
 
-    /// The icon's square: the whole view for an app's icon, the leading end of a window's icon and title.
+    /// The icon's square: the whole view for an app's icon, the leading end of a window's icon and title. A preview's
+    /// tile is all icon.
     private var iconBounds: NSRect {
+        if inPreview { return bounds }
         let side = min(bounds.width, bounds.height)
         return NSRect(x: 0, y: isFlipped ? 0 : bounds.height - side, width: side, height: side)
     }

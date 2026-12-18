@@ -164,7 +164,7 @@ final class WidgetScripts {
             if let error = providers[input]?.error { return .failed("\(input): \(error)") }
         }
         if widget.content == .workspaces, let error = store.workspaceStore.error { return .failed(error) }
-        if !widget.permissions(source: store.configuration?.workspaceSource ?? .aerospace).isEmpty, !store.appMenu.isTrusted {
+        if widget.permissions(source: store.configuration?.workspaceSource ?? .aerospace).contains(.accessibility), !store.appMenu.isTrusted {
             return .accessNeeded(.accessibility)
         }
         if let name = widget.providerName, let provider = store.configuration?.providers[name] {

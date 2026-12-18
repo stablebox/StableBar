@@ -353,7 +353,7 @@ enum SceneRenderer {
             let approach = scene.dropZone?.approach
             let height = CGFloat(scene.height ?? configuration.barGeometry(for: display).panelHeight + (approach == nil ? 0 : DropZoneBulgePanel.height))
             let view = if let id = scene.widget {
-                AnyView(try barWithPopup(of: id, store: store))
+                AnyView(try barWithPopup(of: id, store: store, preview: scene.workspacePreview, width: width))
             } else if let approach {
                 AnyView(barWithBulge(store: store, approach: approach, width: width))
             } else {
@@ -676,8 +676,10 @@ enum SceneRenderer {
     }
 
     /// The bar on the edge it sits on, with the popup of the widget `id` open under it, or above it at the bottom. A
-    /// widget without a popup shows its hover controls in their tooltip instead.
-    private static func barWithPopup(of id: String, store: BarStore) throws -> some View {
+    /// widget without a popup shows its hover controls in their tooltip instead, and a Workspaces widget given `preview`
+    /// that workspace's window preview, wrapped as on a screen `width` wide.
+    private static func barWithPopup(of id: String, store: BarStore, preview: SceneFile.WorkspacePreviewSample?,
+                                     width: CGFloat) throws -> some View {
         let configuration = store.configuration!
         let look = configuration.look(on: .monitor)
         guard let widget = look.widgets.first(where: { $0.id == id }) else {
@@ -686,7 +688,24 @@ enum SceneRenderer {
         let defaults = look.popupDefaults.popupStyle(over: look.defaults)
         let open: AnyView
         let gap: Double
-        if let popup = widgetPopup(widget, store: store) {
+        if let preview {
+            guard let workspace = store.workspaceStore.workspaces.first(where: { $0.name == preview.workspace }) else {
+                throw CommandFailure(message: "workspacePreview: The scene has no workspace \(preview.workspace).")
+            }
+            let windows = workspace.windows.filter { preview.captured[$0.id] != nil }
+            let sample = WorkspacePreview(workspace: workspace,
+                                          thumbnails: Dictionary(uniqueKeysWithValues: windows.map { ($0.id, standInCapture(of: $0, size: preview.captured[$0.id]!)) }),
+                                          sizes: preview.captured)
+            sample.hovered = preview.hovered
+            let style = tooltipStyle(defaults: defaults, widget: widget.tooltipStyle,
+                                     states: StyleStates(mode: store.barPresentation.modePresentation(on: .monitor)))
+            let accent = WidgetAppearance(store.barPresentation.presentations[id]!.style(on: .monitor).style(hovered: false),
+                                          defaults: WidgetStyle()).accent
+            open = AnyView(WorkspacePreviewCard(preview: sample, style: style, glass: look.bar.glass, accent: accent,
+                                                store: store.workspaceStore, maxWidth: WorkspacePreviewLayout.maxWidth(onScreen: width))
+                .fixedSize())
+            gap = look.bar.popupGap(inPopup: false)
+        } else if let popup = widgetPopup(widget, store: store) {
             open = AnyView(PopupView(popup: popup, style: popup.baseStyle(widget: widget, defaults: defaults), store: store, widget: widget)
                 .frame(width: CGFloat(popup.style.width ?? 360))
                 .fixedSize(horizontal: false, vertical: true))
@@ -731,6 +750,26 @@ enum SceneRenderer {
                 }
             }
             .frame(maxHeight: .infinity, alignment: upward ? .bottom : .top)
+    }
+
+    /// What a scene shows in place of a window's capture, which it doesn't take: a window of `size`, scaled to its tile,
+    /// holding its app's icon.
+    private static func standInCapture(of window: WorkspaceWindow, size: CGSize) -> NSImage {
+        let size = CGSize(width: WorkspacePreviewLayout.width(of: size), height: WorkspacePreviewLayout.tileHeight)
+        let icon = WorkspaceAppIcons().image(for: window.app.bundleID, size: NSSize(width: 36, height: 36), scale: 2)
+        let renderer = ImageRenderer(content: VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                ForEach([Color.red, .yellow, .green], id: \.self) { Circle().fill($0).frame(width: 6, height: 6) }
+            }
+            .frame(maxWidth: .infinity, minHeight: 16, alignment: .leading)
+            .padding(.horizontal, 7)
+            .background(Color(white: 0.86))
+            Color(white: 0.97).overlay { icon.map { Image(nsImage: $0) } }
+        }
+        .frame(width: size.width, height: size.height)
+        .clipShape(RoundedRectangle(cornerRadius: 8)))
+        renderer.scale = 2
+        return renderer.nsImage!
     }
 
     /// `widget`'s popup over the backdrop, with its shadow, as the bar opens it.

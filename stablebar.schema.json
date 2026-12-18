@@ -1632,6 +1632,10 @@
         "magnification": {
           "anyOf": [{"type": "number", "minimum": 1}, {"$ref": "#/definitions/reference"}, {"type": "null"}]
         },
+        "previews": {
+          "$ref": "#/definitions/boolean",
+          "description": "Shows thumbnails of a workspace's windows below the bar when the pointer rests on its cell. Captures need Screen Recording."
+        },
         "badges": {
           "anyOf": [{"enum": ["dot", "count"]}, {"$ref": "#/definitions/reference"}, {"type": "null"}],
           "description": "Marks each app icon whose app has a Dock badge: a dot, or the badge's count or text. Off when omitted."

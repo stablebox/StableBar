@@ -60,7 +60,7 @@ extension SourcePermission {
                                                 detail: "App menus and the Apple menu read the frontmost app's menus and open them. Control Center and Menu bar items open items in the macOS menu bar. Workspaces switches macOS desktops and reads Dock badges.",
                                                 symbol: "accessibility", privacyPane: "Privacy_Accessibility")
     static let screenRecording = SourcePermission(title: "Screen Recording",
-                                                  detail: "Menu bar items shown as in the menu bar are copied from it. StableBar records nothing else.",
+                                                  detail: "Menu bar items shown as in the menu bar are copied from it, and Workspaces previews copy the windows of the workspace under the pointer. StableBar records nothing else.",
                                                   symbol: "rectangle.dashed.badge.record", privacyPane: "Privacy_ScreenCapture")
     static let location = SourcePermission(title: "Location",
                                            detail: "Wi-Fi widgets and the Quick toggles' Wi-Fi list show your network's name, which macOS shares only with apps allowed to use Location Services. macOS asks for access the first time one shows a network.",
@@ -79,9 +79,12 @@ extension WidgetContent {
 
 extension WidgetConfiguration {
     /// The access the widget needs: its content's, or Accessibility for Workspaces that shows Dock badges, or on
-    /// macOS Spaces, which switches desktops by pressing their shortcuts. Window managers switch workspaces themselves.
+    /// macOS Spaces, which switches desktops by pressing their shortcuts, and Screen Recording for Workspaces that
+    /// previews windows it can capture. Window managers switch workspaces themselves.
     func permissions(source: WorkspaceSource) -> [SourcePermission] {
-        content == .workspaces && (source == .spaces || showsDockBadges) ? [.accessibility] : content.permissions
+        guard content == .workspaces else { return content.permissions }
+        return (source == .spaces || showsDockBadges ? [.accessibility] : [])
+            + (workspace?.previews == true && source.capturesWindows ? [.screenRecording] : [])
     }
 
     /// Whether the widget draws its apps' Dock badges.

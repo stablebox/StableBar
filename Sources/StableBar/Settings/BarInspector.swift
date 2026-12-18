@@ -515,6 +515,14 @@ struct BarInspector: View {
                             }
                         }
                     }
+                    SettingRow(title: "Preview windows on hover", hint: "Show a workspace’s windows when the pointer rests on it, and click one to focus it"
+                               + (store.workspaceStore.source.capturesWindows ? ". Without Screen Recording, they show as app icons" : "")) {
+                        Toggle("Preview windows on hover", isOn: Binding(get: { widget.workspace?.previews == true }, set: {
+                            editor.set(["workspace": .object(["previews": $0 ? .bool(true) : .null])], for: widget.id)
+                            if $0, store.workspaceStore.source.capturesWindows, !CGPreflightScreenCaptureAccess() { requestScreenRecording() }
+                        }).animation(.snappy(duration: 0.2)))
+                        .toggleStyle(.switch).labelsHidden().controlSize(.small)
+                    }
                     SettingRow(title: "Dock badges", hint: "Mark the apps whose Dock icon has a badge, such as unread messages") {
                         Picker("Dock badges", selection: Binding(get: { widget.workspace?.badges?.rawValue ?? "" }, set: {
                             editor.set(["workspace": .object(["badges": $0.isEmpty ? .null : .string($0)])], for: widget.id)

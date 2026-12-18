@@ -16,7 +16,7 @@ struct BarHoverStateMachine: StateMachine {
     }
 
     enum Mode { case hidden, waiting, shown, leaving }
-    enum Hold { case keyboard, popup, menu, themeTrial }
+    enum Hold { case keyboard, popup, menu, themeTrial, preview }
     enum Event {
         case moved(CGPoint)
         case hold(Hold, Bool, at: CGPoint)

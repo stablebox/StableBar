@@ -83,6 +83,9 @@ enum WorkspaceSource: String, Codable, Sendable {
     case aerospace, yabai, omniwm, rift, kiwidesk, spaces
 
     var supportsWindowMoves: Bool { self == .aerospace || self == .yabai || self == .rift || self == .kiwidesk }
+    var closesWindows: Bool { self == .aerospace || self == .yabai }
+    /// Rift's window IDs are its own, not the window server's, so a preview can't capture its windows.
+    var capturesWindows: Bool { self != .rift }
 
     var title: String {
         switch self {
@@ -563,10 +566,22 @@ final class WorkspaceStore {
         }
     }
 
-    /// yabai sends no events of its own, so its workspaces refresh after each click. A failed command about a
-    /// window refreshes them too, since the window may have left every workspace.
+    /// Closes `window`, or puts it in the Dock when `minimizing`.
+    func close(_ window: WorkspaceWindow, minimizing: Bool) {
+        let arguments: [String]
+        switch source {
+        case .aerospace: arguments = [minimizing ? "macos-native-minimize" : "close", "--window-id", String(window.id)]
+        case .yabai: arguments = ["-m", "window", minimizing ? "--minimize" : "--close", String(window.id)]
+        default: return
+        }
+        // AeroSpace announces neither a window closing nor one going to the Dock.
+        run([arguments], about: window, refreshes: source == .aerospace)
+    }
+
+    /// yabai sends no events of its own, so its workspaces refresh after each click, as they do after a command that
+    /// `refreshes`. A failed command about a window refreshes them too, since the window may have left every workspace.
     @discardableResult
-    private func run(_ commands: [[String]], about window: WorkspaceWindow? = nil,
+    private func run(_ commands: [[String]], about window: WorkspaceWindow? = nil, refreshes: Bool = false,
                      otherwise: (@MainActor () -> Void)? = nil) -> Task<Void, Never> {
         let source = source
         return Task {
@@ -592,7 +607,7 @@ final class WorkspaceStore {
                 if lists(window) { self.error = failure }
                 return
             }
-            if source == .yabai {
+            if source == .yabai || refreshes {
                 do { try await refresh() } catch { self.error = error.localizedDescription }
             }
         }
