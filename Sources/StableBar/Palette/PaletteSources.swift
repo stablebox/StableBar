@@ -411,6 +411,10 @@ enum PaletteSources {
 
     /// Closes or minimizes `window` through Accessibility, as its title bar's buttons do.
     private static func press(_ action: String, window: WorkspaceWindow) {
+        guard AXIsProcessTrusted() else {
+            return PaletteSystemCommands.warn(action == "minimize" ? "Minimize" : "Close Window",
+                                              "Allow StableBar under Privacy & Security › Accessibility.")
+        }
         let pids = NSRunningApplication.runningApplications(withBundleIdentifier: window.app.bundleID).map(\.processIdentifier)
         let id = window.id
         Task {

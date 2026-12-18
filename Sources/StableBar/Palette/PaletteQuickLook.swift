@@ -22,8 +22,10 @@ final class PaletteQuickLook: NSObject, @preconcurrency QLPreviewPanelDataSource
     func show(_ url: URL) {
         self.url = url
         let panel = QLPreviewPanel.shared()!
-        // The palette floats at the pop-up menu level, above Quick Look's own.
+        // The palette floats at the pop-up menu level, above Quick Look's own, and over full-screen apps, where Quick
+        // Look's panel doesn't go on its own.
         panel.level = NSWindow.Level(NSWindow.Level.popUpMenu.rawValue + 1)
+        panel.collectionBehavior.insert(.fullScreenAuxiliary)
         if panel.isVisible {
             panel.reloadData()
         } else {
