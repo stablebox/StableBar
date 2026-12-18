@@ -324,6 +324,9 @@ final class ThemeGallery {
             let ownMembers = !paused ? [] : edits.changes.filter { change in
                 change.path.count == 3 && change.path[0] == "groups" && change.path[2] == "members"
             }
+            // Your file's pause would take the new theme's members away too, unless its edits resume them as these do.
+            let resumed = paused || !pausesThemeMembers(main["themeMembers"], tokens: tokens) ? []
+                : edits.changes.filter { $0.path == ["themeMembers"] }
             let saved = try savingLook(of: themeEdits, into: theme)
             let id = packageSlug(name)
             if isReservedThemeID(id, themesDirectory: store.configurationStore.themesDirectory) {
@@ -347,7 +350,7 @@ final class ThemeGallery {
             // theme under its own name keeps the same profile.
             let profile = ThemeEdits(main: main, themeID: choice.manifest.id).profileName(theme: name)
             var changes = [edits.revertEdit].compactMap { $0 }
-            changes += (edits.changes.filter { $0.path.first == "widgetOverrides" } + ownMembers)
+            changes += (edits.changes.filter { $0.path.first == "widgetOverrides" } + ownMembers + resumed)
                 .map { $0.setting(profile: profile, themeID: choice.manifest.id) }
             if selecting { changes.append(try store.configurationStore.themeEdit(for: choice)) }
             perform(on: key) { try store.customizationHistory.change(changes, everyBar: everyBar) }

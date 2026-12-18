@@ -80,6 +80,12 @@ private func dragging(_ subject: Machine.Subject, over targets: [Machine.Target]
     #expect(machine.pendingAction == .moveStandalone(id: "note", position: .right, before: "note"))
 }
 
+@Test func aMemberOverItsGroupsPillInAnotherPositionMovesThere() {
+    var machine = dragging(member, over: [.groupSlot(groupID: "clock", position: .left, before: "date")])
+    #expect(machine.pendingAction == .moveStandalone(id: "time", position: .left, before: "date"))
+    #expect(machine.handle(.dropped) == [.commit(.moveStandalone(id: "time", position: .left, before: "date"))])
+}
+
 @Test func aMemberOverItsGroupReordersInsideAndOverAnotherGroupJoinsIt() {
     var machine = dragging(member, over: [.groupSlot(groupID: "clock", position: .right, before: "date")])
     #expect(machine.pendingAction == .reorderInside(id: "time", group: "clock", before: "date"))

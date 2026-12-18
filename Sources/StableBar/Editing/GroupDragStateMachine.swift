@@ -37,6 +37,7 @@ struct GroupDragStateMachine: StateMachine, Equatable {
         case fuseNewGroup(id: String, with: String)
         /// Takes a widget out of its group, to the gap it's dropped in.
         case breakOut(id: String, fromGroup: String, position: WidgetPosition, before: String?)
+        /// Moves a widget outside any group, or a member to its group's pill in another position, keeping how it's grouped.
         case moveStandalone(id: String, position: WidgetPosition, before: String?)
         case moveGroup(id: String, position: WidgetPosition, before: String?)
         /// Puts the members of `source`'s pill in `from` in `into`'s pill in `position`.
@@ -165,9 +166,10 @@ struct GroupDragStateMachine: StateMachine, Equatable {
 
     private static func place(_ subject: Subject, in slot: Target) -> DropAction? {
         switch (subject, slot) {
-        case let (.widget(id, source, _), .groupSlot(group, position, before)):
-            return group == source ? .reorderInside(id: id, group: group, before: before)
-                : .joinGroup(id: id, group: group, position: position, before: before)
+        case let (.widget(id, source, from), .groupSlot(group, position, before)):
+            guard group == source else { return .joinGroup(id: id, group: group, position: position, before: before) }
+            return position == from ? .reorderInside(id: id, group: group, before: before)
+                : .moveStandalone(id: id, position: position, before: before)
         case let (.widget(id, source?, _), .positionSlot(position, before)):
             return .breakOut(id: id, fromGroup: source, position: position, before: before)
         case let (.widget(id, nil, _), .positionSlot(position, before)):

@@ -282,23 +282,19 @@ struct WidgetGrouping {
     }
 
     /// Replaces the `members` of `group`: an edit of the selected theme for one of its groups, else the main file's.
-    /// Types take their current names, a selector that takes others names nothing else, and a selector with no keys is
-    /// left out.
+    /// Types take their current names, and a selector with no keys is left out.
     func updatingMembers(of group: String, to selectors: [WidgetGroupMember]) throws -> [ConfigurationEdit] {
         guard groups[group] != nil else { throw CommandFailure(message: "This group is no longer available.") }
         var members: [ConfigurationValue] = []
         for selector in selectors {
-            var keys: [String: ConfigurationValue] = [:]
-            if selector.others {
-                keys["others"] = .bool(true)
-            } else {
-                if let type = selector.type {
-                    guard let name = WidgetConfiguration.typeName(type) else { throw CommandFailure(message: "Unknown widget type: \(type).") }
-                    keys["type"] = .string(name)
-                }
-                if let role = selector.role { keys["role"] = .string(role.rawValue) }
-                if let id = selector.id?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty { keys["id"] = .string(id) }
+            // A selector that takes others still matches only the widgets its other keys name.
+            var keys: [String: ConfigurationValue] = selector.others ? ["others": .bool(true)] : [:]
+            if let type = selector.type {
+                guard let name = WidgetConfiguration.typeName(type) else { throw CommandFailure(message: "Unknown widget type: \(type).") }
+                keys["type"] = .string(name)
             }
+            if let role = selector.role { keys["role"] = .string(role.rawValue) }
+            if let id = selector.id?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty { keys["id"] = .string(id) }
             if !keys.isEmpty, !members.contains(.object(keys)) { members.append(.object(keys)) }
         }
         let edit = ConfigurationEdit(action: .groups, properties: [group: .object(["members": .array(members)])])
@@ -322,12 +318,15 @@ struct WidgetGrouping {
 
     /// Puts the widgets of `source` in `target`, just after its last member in their position, and removes `source`'s
     /// definition when only the main file has it. Of a group with a pill in each position, only the pill in `from` moves,
-    /// and into one, the pill in `position`.
-    func merging(_ source: String, from: WidgetPosition? = nil, into target: String, at position: WidgetPosition? = nil) throws -> [ConfigurationEdit] {
+    /// and into one, the pill in `position`. `members` names the widgets of the pill dragged on a screen with its own
+    /// layout, where they can stand elsewhere than in the shared one.
+    func merging(_ source: String, from: WidgetPosition? = nil, into target: String, at position: WidgetPosition? = nil,
+                 members: [String]? = nil) throws -> [ConfigurationEdit] {
         guard source != target, let origin = groups[source], let destination = groups[target] else {
             throw CommandFailure(message: "This group is no longer available.")
         }
-        let moving = widgets.filter { $0.group == source && (!origin.hasPillPerPosition || from == nil || $0.position == from) }
+        let moving = members.map { ids in widgets.filter { ids.contains($0.id) } }
+            ?? widgets.filter { $0.group == source && (!origin.hasPillPerPosition || from == nil || $0.position == from) }
         guard let first = moving.first else { return [] }
         if let blocked = moving.lazy.compactMap({ leaveBlockerOfOwnGroup($0.id) }).first { throw CommandFailure(message: blocked) }
         let position = destination.hasPillPerPosition ? position ?? first.position : self.position(ofGroup: target) ?? position ?? first.position

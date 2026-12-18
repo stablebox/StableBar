@@ -31,10 +31,11 @@ enum ListDrop {
         case let (.widget(id, source, _), .group(group, position, first)):
             guard onto else { return place(subject, in: position, before: first) }
             return source == group ? nil : .joinGroup(id: id, group: group, position: position, before: nil)
-        case let (.widget(id, source, _), .member(other, group, position)):
+        case let (.widget(id, source, from), .member(other, group, position)):
             guard other != id else { return nil }
-            return source == group ? .reorderInside(id: id, group: group, before: other)
-                : .joinGroup(id: id, group: group, position: position, before: other)
+            guard source == group else { return .joinGroup(id: id, group: group, position: position, before: other) }
+            return position == from ? .reorderInside(id: id, group: group, before: other)
+                : .moveStandalone(id: id, position: position, before: other)
         case let (.widget(id, _, _), .standalone(other, position)):
             guard other != id else { return nil }
             return onto ? .fuseNewGroup(id: id, with: other) : place(subject, in: position, before: other)

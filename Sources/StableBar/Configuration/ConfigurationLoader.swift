@@ -809,7 +809,7 @@ struct ConfigurationLoader: Sendable {
         let tokens = try layer.values["tokens"]?.decoded([String: ConfigurationValue].self) ?? [:]
         if let themeMembers = layer.values["themeMembers"],
            try substituteConfigurationReferences(themeMembers, prefix: "@token.", values: tokens, budget: referenceExpansionBudget) == .bool(false) {
-            pauseThemeMembers(in: &layer, theme: context.theme)
+            pauseThemeMembers(in: &layer, theme: context.theme, tokens: tokens)
         }
         for key in ["profiles", "profile"] { layer.values.removeValue(forKey: key) }
         let beforeTokens = layer.values
@@ -946,13 +946,17 @@ struct ConfigurationLoader: Sendable {
     /// For `themeMembers: false`: each group whose `members` come from the theme, in its file or its profiles, gets the
     /// `members` your own files give it instead, or none. A group whose `others` selector goes keeps a pill in each
     /// position, so the widgets you put in it in several positions still load.
-    private mutating func pauseThemeMembers(in layer: inout ConfigurationLayer, theme: String?) {
+    private mutating func pauseThemeMembers(in layer: inout ConfigurationLayer, theme: String?, tokens: [String: ConfigurationValue]) {
         guard case var .object(groups) = layer.values["groups"] else { return }
         func fromTheme(_ file: String) -> Bool {
             themeFiles.contains(file) || packageIDs[file].map { $0 == theme || $0 == "built-in" } == true
         }
+        // Tokens are substituted after the pause, so members given through one are resolved here.
+        func resolved(_ members: ConfigurationValue) -> ConfigurationValue {
+            (try? substituteConfigurationReferences(members, prefix: "@token.", values: tokens)) ?? members
+        }
         func takesOthers(_ members: ConfigurationValue?) -> Bool {
-            guard case let .array(selectors)? = members else { return false }
+            guard case let .array(selectors)? = members.map(resolved) else { return false }
             return selectors.contains { selector in
                 if case let .object(keys) = selector { keys["others"] == .bool(true) } else { false }
             }
@@ -962,7 +966,7 @@ struct ConfigurationLoader: Sendable {
             guard case var .object(group) = value, let entries = layer.contributions[path], let last = entries.last,
                   fromTheme(last.origin.file) else { continue }
             let tookOthers = takesOthers(group["members"])
-            pausedThemeMembers[id] = last.settingValue ?? last.value
+            pausedThemeMembers[id] = resolved(last.settingValue ?? last.value)
             let ownIndex = entries.lastIndex { !fromTheme($0.origin.file) }
             let own = ownIndex.map { entries[$0] }
             group["members"] = own.map { $0.settingValue ?? $0.value }

@@ -994,8 +994,11 @@ private let glassClocks = #"""
     ])])]))
     #expect(bar.groups() == ["a": "mine"])
 
+    // A catch-all keeps the keys that narrow it, which the matcher applies.
     try bar.apply(try bar.grouping.updatingMembers(of: "mine", to: [WidgetGroupMember(type: "clock", role: nil, id: "a", others: true)]))
-    #expect(bar.store.configuration?.groups["mine"]?.members == [WidgetGroupMember(type: nil, role: nil, id: nil, others: true)])
+    #expect(bar.store.configuration?.groups["mine"]?.members == [WidgetGroupMember(type: "clock", role: nil, id: "a", others: true)])
+    try bar.apply(try bar.grouping.updatingMembers(of: "mine", to: [WidgetGroupMember(type: nil, role: nil, id: nil, others: true)]))
+    #expect(try bar.fixture.document()["groups"] == .object(["mine": .object(["members": .array([.object(["others": .bool(true)])])])]))
 
     try bar.apply(try bar.grouping.updatingMembers(of: "mine", to: []))
     #expect(try bar.fixture.document()["groups"] == .object(["mine": .object(["members": .array([])])]))

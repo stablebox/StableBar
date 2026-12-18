@@ -196,6 +196,24 @@ private let glassClocks = #"""
     #expect(bar.store.customizationHistory.undoSteps.count == 1)
 }
 
+@MainActor @Test func mergingOnAScreenWithItsOwnLayoutMovesThePillDraggedThere() throws {
+    let bar = try GroupingFixture(#"""
+    {"groups":{"rest":{"members":[{"others":true}]},"mine":{}},
+     "screens":{"monitor":{"layout":{"left":["b","m"],"right":["a"]}}},"widgets":[
+      {"id":"a","type":"text","text":"A","position":"left"},
+      {"id":"m","type":"text","text":"M","position":"left","group":"mine"},
+      {"id":"b","type":"text","text":"B","position":"right"}
+    ]}
+    """#)
+    defer { bar.close() }
+    #expect(bar.groups() == ["a": "rest", "m": "mine", "b": "rest"])
+    let editor = ConfigurationEditor(store: bar.store)
+    editor.perform(.mergeGroups(source: "rest", from: .right, into: "mine", position: .left), subject: .group(id: "rest", position: .right), on: .monitor)
+    #expect(editor.error == nil)
+    // The monitor's right pill holds A, though the shared layout has B on the right.
+    #expect(bar.groups() == ["a": "mine", "m": "mine", "b": "rest"])
+}
+
 @MainActor @Test func aSelectedGroupStaysSelectedWhileOneOfItsWidgetsShows() throws {
     let bar = try GroupingFixture(pairAndC)
     defer { bar.close() }
@@ -222,6 +240,9 @@ private let glassClocks = #"""
     #expect(ListDrop.action(for: a, on: .member("b", group: "pair", position: .right), onto: false)
         == .reorderInside(id: "a", group: "pair", before: "b"))
     #expect(ListDrop.action(for: a, on: .member("a", group: "pair", position: .right), onto: false) == nil)
+    // A member dropped in its group's pill in another position moves there and stays in the group as it was.
+    #expect(ListDrop.action(for: a, on: .member("l", group: "pair", position: .left), onto: false)
+        == .moveStandalone(id: "a", position: .left, before: "l"))
     #expect(ListDrop.action(for: a, on: .standalone("c", position: .right), onto: false)
         == .breakOut(id: "a", fromGroup: "pair", position: .right, before: "c"))
     #expect(ListDrop.action(for: a, on: .end(.left), onto: false) == .breakOut(id: "a", fromGroup: "pair", position: .left, before: nil))

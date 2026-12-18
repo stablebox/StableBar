@@ -169,8 +169,19 @@ final class ConfigurationEditor {
         if changeGrouping({ try $0.fusing(id, with: other) }) { showGroup(of: other) }
     }
 
-    func merge(_ source: String, from: WidgetPosition? = nil, into target: String, at position: WidgetPosition? = nil) {
-        if changeGrouping({ try $0.merging(source, from: from, into: target, at: position) }) { showGroup(target) }
+    func merge(_ source: String, from: WidgetPosition? = nil, into target: String, at position: WidgetPosition? = nil,
+               on kind: ScreenKind? = nil) {
+        var members: [String]?
+        var position = position
+        if let kind, let configuration = store.configuration, configuration.screenLayouts[kind.rawValue] != nil {
+            // That screen's layout places the pills, so the pill dragged there moves, and the shared layout keeps its
+            // positions apart from those a group's members must share.
+            let screen = configuration.onScreen(kind)
+            let perPosition = screen.groups[source]?.hasPillPerPosition == true
+            members = screen.widgets.filter { $0.group == source && (!perPosition || from == nil || $0.position == from) }.map(\.id)
+            position = nil
+        }
+        if changeGrouping({ try $0.merging(source, from: from, into: target, at: position, members: members) }) { showGroup(target) }
     }
 
     /// Takes `id` out of its group and puts it before `anchor` in `position`, in one Undo step, as dropping it outside its
@@ -211,7 +222,7 @@ final class ConfigurationEditor {
             if let first = members.first(where: { $0.position == from }) ?? members.first {
                 move(first.id, to: position, before: before, on: kind)
             }
-        case let .mergeGroups(source, from, target, position): merge(source, from: from, into: target, at: position)
+        case let .mergeGroups(source, from, target, position): merge(source, from: from, into: target, at: position, on: kind)
         }
     }
 

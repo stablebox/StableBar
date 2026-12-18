@@ -502,6 +502,25 @@ struct ThemeEditsTests {
         #expect(store.configuration?.widgets.map { $0.group ?? "-" } == before)
     }
 
+    @Test func savingAThemeWhoseEditsResumeYourPauseKeepsItsGrouping() async throws {
+        let (fixture, store, editor) = try await editor(#"""
+        {"theme":{"id":"test-theme","version":"1"},"themeMembers":false,"widgets":[
+           {"id":"time","type":"clock","position":"right"},{"id":"note","type":"text","text":"Note","position":"right"}],
+         "profiles":[{"name":"Test theme edits","when":{"theme":"test-theme"},"configuration":{"themeMembers":true}}]}
+        """#, theme: #"{"groups":{"pill":{"members":[{"type":"clock"}]}}}"#)
+        defer { fixture.close(); store.stop() }
+        #expect(store.configuration?.widgets.map { $0.group ?? "-" } == ["pill", "-"])
+
+        await editor.gallery.save(try #require(editor.gallery.selectedChoice), as: "Resumed")
+        #expect(editor.gallery.error(for: "test-theme/1") == nil)
+        #expect(editor.gallery.selectedKey == "resumed/1.0.0")
+        #expect(try profiles(fixture) == [[
+            "name": .string("Resumed edits"), "when": .object(["theme": .string("resumed")]),
+            "configuration": .object(["themeMembers": .bool(true)])
+        ]])
+        #expect(store.configuration?.widgets.map { $0.group ?? "-" } == ["pill", "-"])
+    }
+
     @Test func savingAThemeRefusesAGroupThatOnlyPausingLetsHoldWidgetsInSeveralPositions() async throws {
         let (fixture, store, editor) = try await editor(#"""
         {"theme":{"id":"test-theme","version":"1"},"themeMembers":false,"widgets":[

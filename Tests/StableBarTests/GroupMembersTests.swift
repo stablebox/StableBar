@@ -431,6 +431,24 @@ private let dotWithOthersInTwoPositions = #"""
     #expect(running.widgets.map { $0.group ?? "-" } == ["others", "others", "others"])
 }
 
+@Test func aPausedCatchAllGivenThroughATokenKeepsAPillInEachPosition() throws {
+    let fixture = try ThemeGalleryFixture()
+    defer { fixture.close() }
+    _ = try fixture.theme(#"{"tokens":{"rules":[{"others":true}]},"groups":{"more":{"members":"@token.rules"}}}"#)
+    try fixture.write(#"""
+    {"theme":{"id":"test-theme","version":"1"},"themeMembers":false,"widgets":[
+      {"id":"note","type":"text","text":"Note","position":"left","group":"more"},
+      {"id":"task","type":"text","text":"Task","position":"right","group":"more"}
+    ]}
+    """#, to: fixture.url)
+    var loader = ConfigurationLoader()
+    loader.themesDirectory = fixture.themes
+    let config = try loader.load(fixture.url)
+    #expect(loader.groupsKeepingPositions == ["more"])
+    #expect(loader.pausedThemeMembers["more"] == .array([.object(["others": .bool(true)])]))
+    #expect(config.widgets.map { $0.group ?? "-" } == ["more", "more"])
+}
+
 @Test func aGroupOfYoursInTwoPositionsStillFailsToLoad() throws {
     #expect(throws: (any Error).self) {
         try configuration(#"""

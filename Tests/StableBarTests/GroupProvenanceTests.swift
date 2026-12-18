@@ -89,6 +89,21 @@ private let clockRule = WidgetGroupMember(type: "clock", role: nil, id: nil)
     #expect(provenance.summary.definesMembers)
 }
 
+@MainActor @Test func aThemesMembersGivenThroughATokenCountAsItsRules() throws {
+    let bar = try GroupingFixture(#"{"widgets":[]}"#)
+    defer { bar.close() }
+    _ = try bar.fixture.theme(#"{"tokens":{"rules":[{"others":true}]},"groups":{"more":{"members":"@token.rules"}}}"#)
+    try bar.fixture.write(#"""
+    {"theme":{"id":"test-theme","version":"1"},"widgets":[{"id":"note","type":"text","text":"Note","position":"right"}]}
+    """#, to: bar.fixture.url)
+    bar.store.configurationStore.reloadConfiguration()
+    #expect(bar.store.configurationError == nil)
+    let provenance = GroupProvenance(store: bar.store)
+    #expect(provenance.groups["more"] == .themeCatchAll(themeID: "test-theme", themeName: "Test theme", customized: false))
+    #expect(provenance.memberships["note"] == .themeCatchAll(group: "more"))
+    #expect(provenance.summary.definesMembers)
+}
+
 @MainActor @Test func provenanceNamesTheThemeOfAScreenWithItsOwnLook() throws {
     let bar = try GroupingFixture(#"""
     {"screens":{"laptop":{"theme":{"id":"glass"}}},"widgets":[{"id":"time","type":"clock","position":"right"}]}

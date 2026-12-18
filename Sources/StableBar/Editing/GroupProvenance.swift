@@ -77,10 +77,12 @@ struct GroupProvenance: Equatable {
     }
 
     /// `themeEdits` names the main file's profile of edits of the selected theme; `pausedThemeMembers` the `members`
-    /// that `themeMembers: false` took from its groups; `screenThemes` the themes of the screens with a look of their own.
+    /// that `themeMembers: false` took from its groups; `screenThemes` the themes of the screens with a look of their own;
+    /// `tokens` those that `members` written as a token reference read.
     init(configuration: Configuration, contributions: [String: [ConfigurationContribution]], mainFile: String,
          theme: (id: String, name: String), themeFiles: Set<String>, themeEdits: String?,
-         pausedThemeMembers: [String: ConfigurationValue] = [:], screenThemes: [ScreenKind: (id: String, name: String)] = [:]) {
+         pausedThemeMembers: [String: ConfigurationValue] = [:], screenThemes: [ScreenKind: (id: String, name: String)] = [:],
+         tokens: [String: ConfigurationValue] = [:]) {
         func isThemeEdits(_ origin: ConfigurationOrigin) -> Bool {
             themeEdits != nil && origin.file == mainFile && origin.profile == themeEdits
         }
@@ -88,7 +90,10 @@ struct GroupProvenance: Equatable {
         /// The `members` the theme itself gives `group`, whatever pauses or replaces them.
         func themeMembers(of group: String) -> [ConfigurationValue]? {
             let fromThemeFile = contributions["groups.\(group).members"]?.last(where: { fromTheme($0.origin) })
-                .map { $0.settingValue ?? $0.value }
+                .map { written in
+                    let value = written.settingValue ?? written.value
+                    return (try? substituteConfigurationReferences(value, prefix: "@token.", values: tokens)) ?? value
+                }
             // While paused, the layers keep only the theme's members below your own, not those of its later profiles.
             guard case let .array(members)? = pausedThemeMembers[group] ?? fromThemeFile else { return nil }
             return members
@@ -207,7 +212,8 @@ extension GroupProvenance {
         }
         self.init(configuration: configuration, contributions: store.contributions, mainFile: mainFile, theme: (themeID, name),
                   themeFiles: themeFiles, themeEdits: themeEdits, pausedThemeMembers: loader.pausedThemeMembers,
-                  screenThemes: screenThemes)
+                  screenThemes: screenThemes,
+                  tokens: (try? store.effectiveDocument["tokens"]?.decoded([String: ConfigurationValue].self)) ?? [:])
     }
 
     private init(groups: [String: Source], memberships: [String: Membership], summary: Summary, regrouped: Set<String>) {

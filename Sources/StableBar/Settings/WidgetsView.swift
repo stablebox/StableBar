@@ -812,12 +812,24 @@ private struct GroupCardHeader: View {
 /// Follows ⌥, which shows X-Ray while value sources show.
 private struct OptionKeyWatch: ViewModifier {
     @Binding var held: Bool
+    @State private var monitor: Any?
 
     func body(content: Content) -> some View {
         if #available(macOS 15, *) {
             content.onModifierKeysChanged(mask: .option) { _, keys in held = keys.contains(.option) }
         } else {
             content
+                .onAppear {
+                    monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
+                        held = event.modifierFlags.contains(.option)
+                        return event
+                    }
+                }
+                .onDisappear {
+                    if let monitor { NSEvent.removeMonitor(monitor) }
+                    monitor = nil
+                    held = false
+                }
         }
     }
 }
