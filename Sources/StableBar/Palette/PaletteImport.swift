@@ -52,8 +52,8 @@ struct PaletteImport {
     }
 
     private struct AlfredInfo: Decodable {
-        let snippetkeywordprefix: String
-        let snippetkeywordsuffix: String
+        let snippetkeywordprefix: String?
+        let snippetkeywordsuffix: String?
     }
 
     /// Alfred's snippets, one JSON file each, whose keywords get the collection's prefix and suffix from `info.plist`.
@@ -91,28 +91,46 @@ struct PaletteImport {
     }
 
     /// The `commandPalette` properties that add the snippets and commands the merged `palette` doesn't have by name or title
-    /// yet, with the names and titles added. An edit replaces arrays whole, so they hold the main file's `own` ones too, and
-    /// none from packages, included files or profiles.
+    /// yet, with the names and titles added. An edit replaces a list whole, so it holds the main file's `own` entries too;
+    /// those of packages, included files and profiles join it as the configuration loads.
     func adding(to palette: [String: ConfigurationValue], own: [String: ConfigurationValue]) throws
         -> (properties: [String: ConfigurationValue], added: [String]) {
-        var snippets = try own["snippets"]?.decoded([[String: ConfigurationValue]].self) ?? []
-        var commands = try own["commands"]?.decoded([[String: ConfigurationValue]].self) ?? []
         var names = Set(try palette["snippets"]?.decoded([PaletteSnippetConfiguration].self).map(\.name) ?? [])
         var titles = Set(try palette["commands"]?.decoded([PaletteCommandConfiguration].self).map(\.title) ?? [])
-        var added: [String] = []
-        for snippet in self.snippets where names.insert(snippet.name).inserted {
-            var object: [String: ConfigurationValue] = ["name": .string(snippet.name), "text": .string(snippet.text)]
-            object["keyword"] = snippet.keyword.map(ConfigurationValue.string)
-            snippets.append(object)
-            added.append("Snippet “\(snippet.name)”")
+        let snippets = self.snippets.filter { names.insert($0.name).inserted }
+        let commands = self.commands.filter { titles.insert($0.title).inserted }
+        var properties: [String: ConfigurationValue] = [:]
+        if !snippets.isEmpty {
+            properties["snippets"] = .array(try (own["snippets"]?.decoded([ConfigurationValue].self) ?? []) + snippets.map(Self.object))
         }
-        for command in self.commands where titles.insert(command.title).inserted {
-            var object: [String: ConfigurationValue] = ["title": .string(command.title)]
-            object["url"] = command.url.map(ConfigurationValue.string)
-            object["open"] = command.open.map(ConfigurationValue.string)
-            commands.append(object)
-            added.append("Command “\(command.title)”")
+        if !commands.isEmpty {
+            properties["commands"] = .array(try (own["commands"]?.decoded([ConfigurationValue].self) ?? []) + commands.map(Self.object))
         }
-        return (["snippets": .array(snippets.map(ConfigurationValue.object)), "commands": .array(commands.map(ConfigurationValue.object))], added)
+        return (properties, snippets.map { "Snippet “\($0.name)”" } + commands.map { "Command “\($0.title)”" })
+    }
+
+    private static func object(_ snippet: PaletteSnippetConfiguration) -> ConfigurationValue {
+        var object: [String: ConfigurationValue] = ["name": .string(snippet.name), "text": .string(snippet.text)]
+        object["keyword"] = snippet.keyword.map(ConfigurationValue.string)
+        return .object(object)
+    }
+
+    private static func object(_ command: PaletteCommandConfiguration) -> ConfigurationValue {
+        var object: [String: ConfigurationValue] = ["title": .string(command.title)]
+        object["url"] = command.url.map(ConfigurationValue.string)
+        object["open"] = command.open.map(ConfigurationValue.string)
+        return .object(object)
+    }
+}
+
+extension PaletteImport {
+    /// The snippets and commands as `commandPalette` properties, which the command line sends to the bar to add.
+    var properties: [String: ConfigurationValue] {
+        ["snippets": .array(snippets.map(Self.object)), "commands": .array(commands.map(Self.object))]
+    }
+
+    init(properties: [String: ConfigurationValue]) throws {
+        snippets = try properties["snippets"]?.decoded([PaletteSnippetConfiguration].self) ?? []
+        commands = try properties["commands"]?.decoded([PaletteCommandConfiguration].self) ?? []
     }
 }

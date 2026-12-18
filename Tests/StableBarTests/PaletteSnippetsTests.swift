@@ -197,4 +197,11 @@ private func typed(_ text: String) -> [SnippetExpansionStateMachine.Event] { tex
                             .object(["title": .string("Home"), "open": .string("~")])]),
     ])
     #expect(try imported.adding(to: [:], own: [:]).added.count == 5)
+    // A list with nothing new isn't written, so an included file's snippets still join the main file's.
+    var links = PaletteImport()
+    links.commands = [PaletteCommandConfiguration(title: "Home", open: "~")]
+    #expect(try links.adding(to: palette, own: own).properties.keys.sorted() == ["commands"])
+    // The command line sends the import to the bar as properties.
+    let sent = try PaletteImport(properties: imported.properties)
+    #expect(sent.snippets == imported.snippets && sent.commands == imported.commands)
 }

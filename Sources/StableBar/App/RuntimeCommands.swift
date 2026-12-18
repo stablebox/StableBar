@@ -93,6 +93,16 @@ extension BarStore {
         case .agentAnswer:
             guard let id = request.id.flatMap(UUID.init(uuidString:)) else { throw CommandFailure(message: "An answer needs its approval's id.") }
             return AgentSessions.shared.answer(id)
+        case .importPalette:
+            guard let entries = request.edits?.first?.properties else { throw CommandFailure(message: "An import needs its snippets and commands.") }
+            // Read and changed in one go, so an import keeps what the session or Settings added meanwhile.
+            let palette = try effectiveDocument["commandPalette"]?.decoded([String: ConfigurationValue].self) ?? [:]
+            let own = try configurationStore.editedDocument([])["commandPalette"]?.decoded([String: ConfigurationValue].self) ?? [:]
+            let edit = try PaletteImport(properties: entries).adding(to: palette, own: own)
+            if !edit.properties.isEmpty {
+                try configurationStore.applyEdits([ConfigurationEdit(action: .commandPalette, properties: edit.properties)], persist: request.persist)
+            }
+            return .array(edit.added.map(ConfigurationValue.string))
         case .query: break
         // AppDelegate, which owns the bar's windows, hides or shows them before passing these on.
         case .hide, .show, .toggle: break

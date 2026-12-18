@@ -27,26 +27,19 @@ struct StableBarApp {
                 encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
                 print(String(decoding: try encoder.encode(result), as: UTF8.self))
             case let .importPalette(url, file, persist):
-                let snapshot = try RuntimeControl.send(RuntimeRequest(action: .query), url: url).decoded([String: ConfigurationValue].self)
-                let palette = try snapshot["configuration"]!.decoded([String: ConfigurationValue].self)["commandPalette"]?
-                    .decoded([String: ConfigurationValue].self) ?? [:]
-                let own = try JSONDecoder().decode([String: ConfigurationValue].self, from: Data(contentsOf: url))["commandPalette"]?
-                    .decoded([String: ConfigurationValue].self) ?? [:]
                 Task {
                     do {
                         let imported = try await PaletteImport.read(file)
-                        let edit = try imported.adding(to: palette, own: own)
-                        if !edit.added.isEmpty {
-                            _ = try RuntimeControl.send(RuntimeRequest(action: .batch, edits: [ConfigurationEdit(action: .commandPalette, properties: edit.properties)],
-                                                                       persist: persist), url: url)
-                        }
-                        print(edit.added.isEmpty ? "Nothing new to import." : "Added:\n" + edit.added.map { "  \($0)" }.joined(separator: "\n"))
+                        let request = RuntimeRequest(action: .importPalette, edits: [ConfigurationEdit(action: .commandPalette, properties: imported.properties)],
+                                                     persist: persist)
+                        let added = try RuntimeControl.send(request, url: url).decoded([String].self)
+                        print(added.isEmpty ? "Nothing new to import." : "Added:\n" + added.map { "  \($0)" }.joined(separator: "\n"))
                         for warning in imported.unsupported {
                             FileHandle.standardError.write(Data("Warning: \(warning), which the palette leaves as typed.\n".utf8))
                         }
                     } catch {
                         FileHandle.standardError.write(Data("\(errorMessage(error))\n".utf8))
-                        exit(1)
+                        exit(error is BarNotRunning ? 3 : 1)
                     }
                     exit(0)
                 }

@@ -7,6 +7,8 @@ struct RuntimeRequest: Codable {
         case dock, palette, hud, shelf, reflex, sharing
         /// An event from a coding agent's hook, and a waiting hook asking for the user's answer, by its approval's `id`.
         case agent, agentAnswer
+        /// The snippets and commands `StableBar --import` read, in its one edit, for the bar to add those it hasn't got.
+        case importPalette
     }
     let action: Action
     var id: String?
