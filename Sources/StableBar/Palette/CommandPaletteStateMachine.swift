@@ -460,7 +460,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
             return []
         case let .configure(limit, enabled, favorites, aliases, hotkeys, searchesFiles, suggestions):
             self.limit = max(limit, 1)
-            self.favorites = favorites
+            var seen = Set<String>()
+            self.favorites = favorites.filter { seen.insert($0).inserted }
             self.aliases = aliases
             self.hotkeys = hotkeys
             self.searchesFiles = searchesFiles

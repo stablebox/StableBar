@@ -319,7 +319,8 @@ private func opened(_ commands: [PaletteCommand] = sampleCommands, recents: [Str
     #expect(opened(commands).sections.map(\.section) == [.commands, .apps])
 
     var palette = opened(commands, recents: ["stablebar:quit", "app:safari", "popup:clock", "menu:export", "toggle:darkMode"])
-    _ = palette.handle(.configure(limit: 50, enabled: true, favorites: ["popup:clock"], suggestions: 2))
+    // A favorite listed twice in the file is listed once.
+    _ = palette.handle(.configure(limit: 50, enabled: true, favorites: ["popup:clock", "popup:clock"], suggestions: 2))
     #expect(palette.sections.map(\.section) == [.favorites, .suggestions])
     #expect(palette.results.map(\.command.id) == ["popup:clock", "app:safari", "menu:export"])
     _ = palette.handle(.select(1))
