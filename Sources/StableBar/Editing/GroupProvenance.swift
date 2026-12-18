@@ -89,7 +89,8 @@ struct GroupProvenance: Equatable {
         func themeMembers(of group: String) -> [ConfigurationValue]? {
             let fromThemeFile = contributions["groups.\(group).members"]?.last(where: { fromTheme($0.origin) })
                 .map { $0.settingValue ?? $0.value }
-            guard case let .array(members)? = fromThemeFile ?? pausedThemeMembers[group] else { return nil }
+            // While paused, the layers keep only the theme's members below your own, not those of its later profiles.
+            guard case let .array(members)? = pausedThemeMembers[group] ?? fromThemeFile else { return nil }
             return members
         }
         func membersFromTheme(_ group: String) -> Bool {

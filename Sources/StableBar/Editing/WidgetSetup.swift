@@ -263,6 +263,11 @@ final class WidgetSetup {
         configuration.screenLayouts[kind.rawValue] != nil || Set(store.configurationStore.screenSetup?.kinds ?? []).count > 1
     }
 
+    /// Whether placing a widget on `kind`'s bar arranges that screen's own layout rather than the shared one.
+    func hasOwnLayout(_ kind: ScreenKind) -> Bool {
+        store.configuration.map { hasOwnLayout(kind, in: $0) } ?? false
+    }
+
     private func arrange(_ widgets: [WidgetConfiguration], on kind: ScreenKind) throws {
         try store.customizationHistory.change([layoutEdit(widgets, shownOn: kind, on: kind)])
     }

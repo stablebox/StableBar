@@ -307,8 +307,11 @@ final class ThemeGallery {
             var themeEdits = try ThemeEdits.profile(for: current.manifest.id, in: main)?["configuration"]?
                 .decoded([String: ConfigurationValue].self) ?? [:]
             // A theme can't hold `themeMembers`, so a theme saved while its grouping is paused leaves its members out.
+            let tokens = [theme, main, themeEdits].reduce(into: [String: ConfigurationValue]()) { tokens, layer in
+                tokens.merge((try? layer["tokens"]?.decoded([String: ConfigurationValue].self)) ?? [:]) { $1 }
+            }
             let paused = current.key == selectedKey ? store.configuration?.themeMembers == false
-                : (themeEdits["themeMembers"] ?? main["themeMembers"]) == .bool(false)
+                : pausesThemeMembers(themeEdits["themeMembers"] ?? main["themeMembers"], tokens: tokens)
             if paused {
                 if let configuration = store.configuration, let blocker = ([configuration] + ScreenKind.allCases.map(configuration.onScreen))
                     .lazy.compactMap({ WidgetGroupConfiguration.bakingBlocker($0.widgets, groups: $0.groups) }).first {

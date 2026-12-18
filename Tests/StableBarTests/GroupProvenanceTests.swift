@@ -69,6 +69,26 @@ private let clockRule = WidgetGroupMember(type: "clock", role: nil, id: nil)
     #expect(provenance.memberships == ["time": .standalone, "note": .userGroup("time")])
 }
 
+@MainActor @Test func aPausedThemesGroupKeepsTheMembersItsProfilesGiveIt() throws {
+    let bar = try GroupingFixture(#"{"widgets":[]}"#)
+    defer { bar.close() }
+    _ = try bar.fixture.theme(#"""
+    {"groups":{"pill":{"members":[{"type":"clock"}]}},
+     "profiles":[{"name":"wide","configuration":{"groups":{"pill":{"members":[{"others":true}]}}}}]}
+    """#)
+    try bar.fixture.write(#"""
+    {"theme":{"id":"test-theme","version":"1"},"themeMembers":false,"groups":{"pill":{"members":[{"id":"note"}]}},"widgets":[
+      {"id":"time","type":"clock","position":"right"},
+      {"id":"note","type":"text","text":"Note","position":"right"}
+    ]}
+    """#, to: bar.fixture.url)
+    bar.store.configurationStore.reloadConfiguration()
+    #expect(bar.store.configurationError == nil)
+    let provenance = GroupProvenance(store: bar.store)
+    #expect(provenance.groups["pill"] == .themeCatchAll(themeID: "test-theme", themeName: "Test theme", customized: false))
+    #expect(provenance.summary.definesMembers)
+}
+
 @MainActor @Test func provenanceNamesTheThemeOfAScreenWithItsOwnLook() throws {
     let bar = try GroupingFixture(#"""
     {"screens":{"laptop":{"theme":{"id":"glass"}}},"widgets":[{"id":"time","type":"clock","position":"right"}]}

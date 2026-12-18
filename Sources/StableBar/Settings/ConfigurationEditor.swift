@@ -187,9 +187,12 @@ final class ConfigurationEditor {
         let shown = (kind.flatMap { store.configuration?.onScreen($0) } ?? store.configuration)?.widgets ?? []
         guard let target = position ?? shown.first(where: { $0.group == group && $0.id != id })?.position
                 ?? shown.first(where: { $0.id == id })?.position else { return }
+        let setup = WidgetSetup(store: store)
+        // A screen with its own layout leaves the widget where the shared layout has it.
+        let shared = kind.map { !setup.hasOwnLayout($0) } ?? true
         changeGrouping { grouping in
-            try WidgetSetup(store: store).editsPlacing(id, inGroup: group, at: target, before: anchor, on: kind,
-                                                       after: try grouping.adding(id, to: group))
+            try setup.editsPlacing(id, inGroup: group, at: target, before: anchor, on: kind,
+                                   after: try grouping.adding(id, to: group, at: shared ? target : nil))
         }
     }
 

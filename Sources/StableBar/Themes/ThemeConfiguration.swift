@@ -191,6 +191,12 @@ enum ThemeConfigurationError: LocalizedError {
     }
 }
 
+/// Whether `value`, a `themeMembers` that may name a token, pauses the theme's grouping.
+func pausesThemeMembers(_ value: ConfigurationValue?, tokens: [String: ConfigurationValue]) -> Bool {
+    guard let value else { return false }
+    return (try? substituteConfigurationReferences(value, prefix: "@token.", values: tokens)) == .bool(false)
+}
+
 func substituteConfigurationReferences(_ value: ConfigurationValue, prefix: String,
                                        values: [String: ConfigurationValue],
                                        path: [String] = [],

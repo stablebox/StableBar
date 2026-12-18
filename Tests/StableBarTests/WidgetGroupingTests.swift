@@ -1212,7 +1212,7 @@ private let glassClocks = #"""
     #expect(bar.widgets.filter { ["w", "v"].contains($0.id) }.map(\.position) == [.right, .right])
 }
 
-@MainActor @Test func pausingTheThemesGroupingThroughATokenPausesIt() throws {
+@MainActor @Test func theThemesGroupingPausedThroughATokenPausesAndResumes() throws {
     let bar = try GroupingFixture(#"""
     {"theme":{"id":"glass"},"tokens":{"grouping":false},"themeMembers":"@token.grouping",
      "widgets":[{"id":"time","type":"clock","position":"right"}]}
@@ -1221,6 +1221,49 @@ private let glassClocks = #"""
     #expect(bar.store.configurationError == nil)
     #expect(bar.store.configuration?.themeMembers == false)
     #expect(bar.groups() == ["time": "-"])
+
+    try bar.apply(try bar.grouping.settingThemeMembers(true))
+    #expect(bar.store.configuration?.themeMembers == true)
+    #expect(bar.groups() == ["time": "time"])
+}
+
+@MainActor @Test func aWidgetOfYourGroupDroppedInAThemesCatchAllPillElsewhereLeavesYoursUnderEveryTheme() throws {
+    let bar = try GroupingFixture(#"""
+    {"theme":{"id":"dot"},"groups":{"mine":{}},"widgets":[
+      {"id":"a","type":"text","text":"A","position":"left","group":"mine"},
+      {"id":"b","type":"text","text":"B","position":"left","group":"mine"},
+      {"id":"note","type":"text","text":"Note","position":"right"}
+    ]}
+    """#)
+    defer { bar.close() }
+    #expect(bar.groups() == ["a": "mine", "b": "mine", "note": "others"])
+    let editor = ConfigurationEditor(store: bar.store)
+    editor.joinAndPlace("b", group: "others", at: .right, before: nil, on: .laptop)
+    #expect(editor.error == nil)
+    #expect(bar.groups() == ["a": "mine", "b": "others", "note": "others"])
+    #expect(bar.widgets.first { $0.id == "b" }?.position == .right)
+
+    try bar.apply([ConfigurationEdit(action: .theme, properties: ["id": .string("clear")])])
+    #expect(bar.store.configurationError == nil)
+    #expect(bar.groups() == ["a": "mine", "b": "-", "note": "-"])
+}
+
+@MainActor @Test func groupingWidgetsPinnedToAThemesGroupLeavesNoEmptyThemeEdits() throws {
+    let bar = try GroupingFixture(#"""
+    {"theme":{"id":"glass"},"widgets":[
+      {"id":"time","type":"clock","position":"right"},
+      {"id":"note","type":"text","text":"Note","position":"right"},
+      {"id":"x","type":"text","text":"X","position":"right"}
+    ]}
+    """#)
+    defer { bar.close() }
+    try bar.apply(try bar.grouping.adding("note", to: "time"))
+    try bar.apply(try bar.grouping.adding("x", to: "time"))
+    #expect(bar.groups() == ["time": "time", "note": "time", "x": "time"])
+
+    try bar.apply(try bar.grouping.creatingGroup(with: ["note", "x"]))
+    #expect(bar.groups() == ["time": "time", "note": "group", "x": "group"])
+    #expect(try bar.fixture.document()["profiles"] == nil)
 }
 
 @MainActor @Test func whilePausedYourOwnMembersOfAThemesGroupAreYoursToBreakOutOf() throws {

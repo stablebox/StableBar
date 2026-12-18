@@ -303,7 +303,8 @@ extension BarLink {
         var loader = ConfigurationLoader()
         var theme = try applyingProfiles(store.activeProfiles, to: loader.readPackage(
             at: current.directory, manifest: current.manifest, settings: enabled?.settings ?? [:]).values)
-        if (store.screenDocuments[kind.rawValue] ?? store.effectiveDocument)["themeMembers"] == .bool(false) {
+        let document = store.screenDocuments[kind.rawValue] ?? store.effectiveDocument
+        if pausesThemeMembers(document["themeMembers"], tokens: (try? document["tokens"]?.decoded([String: ConfigurationValue].self)) ?? [:]) {
             theme = removingGroupMembers(from: theme)
         }
         var look = try savingLook(of: applyingProfiles(store.activeProfiles, to: main), into: theme).theme
