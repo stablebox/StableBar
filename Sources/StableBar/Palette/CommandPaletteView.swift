@@ -337,14 +337,17 @@ private struct PaletteCardContent: View {
             )
         }
         .overlay(alignment: .bottomTrailing) {
-            if let selection = machine.actionSelection {
-                PaletteActionsView(actions: machine.actions, selection: selection, look: look) { palette.chooseAction($0) }
-                    .padding(.trailing, 10)
-                    .padding(.bottom, PaletteCardLayout.footerHeight + 6)
-                    .transition(reducesMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .bottomTrailing)))
+            // Animated on its own, so results that change as ⌘K's list closes still show at once.
+            ZStack {
+                if let selection = machine.actionSelection {
+                    PaletteActionsView(actions: machine.actions, selection: selection, look: look) { palette.chooseAction($0) }
+                        .padding(.trailing, 10)
+                        .padding(.bottom, PaletteCardLayout.footerHeight + 6)
+                        .transition(reducesMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .bottomTrailing)))
+                }
             }
+            .animation(reducesMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18), value: machine.actionSelection == nil)
         }
-        .animation(reducesMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18), value: machine.actionSelection == nil)
     }
 
     /// The copy whose preview shows beside the clipboard history's rows.
