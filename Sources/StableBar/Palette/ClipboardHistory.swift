@@ -147,6 +147,7 @@ final class ClipboardHistory {
                 Task {
                     do {
                         send(.loaded(try await BlockingWork.run { try folder.load() }))
+                        CommandPalette.shared.reloadClipboard()
                     } catch {
                         FeedbackToast.shared.show("Couldn’t read the clipboard history", detail: errorMessage(error), symbol: "doc.on.clipboard",
                                                   tone: .warning)
