@@ -237,7 +237,7 @@
 
 .creator [hidden] { display: none !important; }
 .creator #page-message:not(:empty) { margin-bottom: 16px; color: var(--red); }
-/* Reserve full viewport height so the scrollbar and footer stay put once the editor renders. */
+/* Reserve a viewport while the editor loads so the scrollbar and footer don't shift on mount. */
 .creator .loading { min-height: 100svh; padding: 24px; background: #f2f3ed; border-radius: 8px; }
 .creator .sticky > .json-panel { margin-top: 16px; }
 .creator .help { overflow-wrap: anywhere; }

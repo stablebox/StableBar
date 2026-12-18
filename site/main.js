@@ -102,17 +102,26 @@ function paintClock(c, lead, text) {
   owner.render();
   st.roll.to(1);
 }
-const fmtHM = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
-const fmtHMS = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const fmtWeekday = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
-const fmtMonth = new Intl.DateTimeFormat("en-GB", { month: "short" });
+let fmtOff = NaN, fmt = null;
+function clockFormats(off) {
+  fmtOff = off;
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return {
+    hm: new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone }),
+    hms: new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone }),
+    day: new Intl.DateTimeFormat("en-GB", { day: "numeric", timeZone }),
+    wd: new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone }),
+    mo: new Intl.DateTimeFormat("en-GB", { month: "short", timeZone }),
+  };
+}
 function tick() {
-  const d = new Date();
-  const hm = fmtHM.format(d);
-  const day = `${fmtWeekday.format(d)} ${d.getDate()} ${fmtMonth.format(d)}`;
+  const d = new Date(), off = d.getTimezoneOffset();
+  if (off !== fmtOff) fmt = clockFormats(off);
+  const hm = fmt.hm.format(d);
+  const day = `${fmt.wd.format(d)} ${fmt.day.format(d)} ${fmt.mo.format(d)}`;
   for (const c of document.querySelectorAll(".clock")) {
     if (c.dataset.format === "full") paintClock(c, `<span class="day">${day}&nbsp;&nbsp;</span>`, hm);
-    else if (c.dataset.format === "seconds") paintClock(c, "", fmtHMS.format(d));
+    else if (c.dataset.format === "seconds") paintClock(c, "", fmt.hms.format(d));
     else paintClock(c, "", hm);
   }
   if (track.playing) track.at = (track.at + 1) % track.length;
