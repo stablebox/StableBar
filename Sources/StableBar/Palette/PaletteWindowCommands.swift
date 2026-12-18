@@ -206,10 +206,11 @@ enum PaletteWindowCommands {
         }
     }
 
-    nonisolated private static func appWindows(pid: pid_t) -> [AXUIElement] {
+    /// Nil when the app doesn't answer.
+    nonisolated private static func appWindows(pid: pid_t) -> [AXUIElement]? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.5)
-        return DockedWindow.windows(of: app) ?? []
+        return DockedWindow.windows(of: app)
     }
 
     // MARK: Layouts
@@ -228,11 +229,11 @@ enum PaletteWindowCommands {
             return PaletteSystemCommands.warn("Save Window Layout", "Allow StableBar under Privacy & Security › Accessibility.")
         }
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !$0.isHidden }
-            .compactMap { app in app.bundleIdentifier.map { (pid: app.processIdentifier, bundleID: $0) } }
+            .compactMap { app in app.bundleIdentifier.map { (pid: app.processIdentifier, bundleID: $0, name: app.localizedName ?? $0) } }
         Task {
-            let windows = (try? await BlockingWork.run {
-                apps.flatMap { app in
-                    appWindows(pid: app.pid).compactMap { window -> SavedWindow? in
+            let read = (try? await BlockingWork.run {
+                apps.map { app in
+                    appWindows(pid: app.pid)?.compactMap { window -> SavedWindow? in
                         var minimized: CFTypeRef?, title: CFTypeRef?
                         AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimized)
                         guard minimized as? Bool != true, let frame = readFrame(of: window) else { return nil }
@@ -241,8 +242,14 @@ enum PaletteWindowCommands {
                     }
                 }
             }) ?? []
+            // An app that doesn't answer keeps the windows the layout saved before held for it.
+            let silent = zip(apps, read).filter { $0.1 == nil }.map(\.0)
+            let kept = (layouts().first { $0.name == name }?.windows ?? []).filter { saved in silent.contains { $0.bundleID == saved.bundleID } }
+            let windows = read.compactMap { $0 }.flatMap { $0 } + kept
             storeLayouts(layouts().filter { $0.name != name } + [WindowLayout(name: name, windows: windows)])
-            FeedbackToast.shared.show("Layout “\(name)” saved", detail: "\(windows.count) windows", symbol: "rectangle.3.group", tone: .positive)
+            let detail = silent.isEmpty ? "\(windows.count) windows"
+                : "\(silent.map(\.name).joined(separator: ", ")) didn’t answer, so the windows saved before stay"
+            FeedbackToast.shared.show("Layout “\(name)” saved", detail: detail, symbol: "rectangle.3.group", tone: silent.isEmpty ? .positive : .warning)
         }
     }
 
@@ -251,13 +258,13 @@ enum PaletteWindowCommands {
         guard AXIsProcessTrusted() else {
             return PaletteSystemCommands.warn("Restore Layout", "Allow StableBar under Privacy & Security › Accessibility.")
         }
-        let apps = Dictionary(grouping: layout.windows, by: \.bundleID).compactMap { bundleID, saved in
-            NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first.map { (pid: $0.processIdentifier, saved: saved) }
+        let apps = Dictionary(grouping: layout.windows, by: \.bundleID).map { bundleID, saved in
+            (pids: NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).map(\.processIdentifier), saved: saved)
         }
         Task {
             let placements = (try? await BlockingWork.run {
                 apps.flatMap { app -> [(window: DockedWindowElement, frame: CGRect)] in
-                    let current = appWindows(pid: app.pid)
+                    let current = app.pids.flatMap { appWindows(pid: $0) ?? [] }
                     let titles = current.map { window -> String in
                         var title: CFTypeRef?
                         AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &title)
