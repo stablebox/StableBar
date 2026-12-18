@@ -45,11 +45,14 @@ struct SnippetExpansionStateMachine: StateMachine, Equatable {
     /// has them, and `characters` the text it types.
     static func event(keyCode: Int, flags: UInt, characters: String) -> Event {
         guard flags & (commandFlag | controlFlag) == 0, !interrupting.contains(keyCode) else { return .interrupted }
-        return keyCode == deleteKey ? .deleted : .typed(characters)
+        guard keyCode == deleteKey else { return .typed(characters) }
+        // Option-Delete deletes a word, more than the one character kept track of.
+        return flags & optionFlag == 0 ? .deleted : .interrupted
     }
 
     private static let commandFlag: UInt = 1 << 20
     private static let controlFlag: UInt = 1 << 18
+    private static let optionFlag: UInt = 1 << 19
     private static let deleteKey = 51
     /// Return, Enter, Tab, Escape, forward delete, Home, End, Page Up, Page Down and the arrows.
     private static let interrupting: Set = [36, 76, 48, 53, 117, 115, 119, 116, 121, 123, 124, 125, 126]

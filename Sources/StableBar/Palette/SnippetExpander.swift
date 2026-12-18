@@ -40,8 +40,8 @@ final class SnippetExpander {
     }
 
     private func handle(_ event: SnippetExpansionStateMachine.Event) {
-        guard !IsSecureEventInputEnabled() else { return }
-        for effect in machine.handle(event) {
+        // Keys typed while secure input is on never reach the monitor, so the typing starts over.
+        for effect in machine.handle(IsSecureEventInputEnabled() ? .interrupted : event) {
             switch effect {
             case let .expand(keyword):
                 PaletteSnippets.press(CGKeyCode(kVK_Delete), times: keyword.count)

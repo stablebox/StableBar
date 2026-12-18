@@ -74,6 +74,8 @@ private func typed(_ text: String) -> [SnippetExpansionStateMachine.Event] { tex
     #expect(SnippetExpansionStateMachine.event(keyCode: 0, flags: command, characters: "a") == .interrupted)
     #expect(SnippetExpansionStateMachine.event(keyCode: 0, flags: control, characters: "\u{1}") == .interrupted)
     #expect(SnippetExpansionStateMachine.event(keyCode: 51, flags: 0, characters: "\u{7F}") == .deleted)
+    #expect(SnippetExpansionStateMachine.event(keyCode: 51, flags: option, characters: "\u{7F}") == .interrupted)
+    #expect(SnippetExpansionStateMachine.event(keyCode: 51, flags: command, characters: "\u{7F}") == .interrupted)
     for key in [36, 53, 123, 126, 115, 121] {
         #expect(SnippetExpansionStateMachine.event(keyCode: key, flags: 0, characters: "") == .interrupted)
     }
