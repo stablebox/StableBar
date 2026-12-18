@@ -39,6 +39,8 @@ struct FloatingNotesStateMachine: StateMachine, Equatable {
     struct Changes: Equatable, Sendable {
         var written: [Note] = []
         var removed: [String] = []
+        /// The number of edits and deletes made before it was asked for.
+        var revision = 0
     }
 
     enum Mode: Equatable {
@@ -91,6 +93,7 @@ struct FloatingNotesStateMachine: StateMachine, Equatable {
     /// The ids of the notes changed, emptied or deleted since their files were last written.
     private(set) var unsaved: Set<String> = []
     private var timers = 0
+    private var revision = 0
 
     var isShown: Bool {
         switch mode {
@@ -151,6 +154,7 @@ struct FloatingNotesStateMachine: StateMachine, Equatable {
             guard isShown, notes[selected].text != text else { return [] }
             notes[selected].text = text
             unsaved.insert(notes[selected].id)
+            revision += 1
             timers += 1
             mode = .typing(timers)
             return [.startSaveTimer(timers)]
@@ -162,6 +166,7 @@ struct FloatingNotesStateMachine: StateMachine, Equatable {
             guard let index = notes.firstIndex(where: { $0.id == id }) else { return [] }
             notes.remove(at: index)
             unsaved.insert(id)
+            revision += 1
             if notes.isEmpty { notes = [Note(at: date)] }
             if index < selected || selected == notes.count { selected -= 1 }
             if mode != .hidden { mode = .shown }
@@ -171,15 +176,14 @@ struct FloatingNotesStateMachine: StateMachine, Equatable {
             if case .typing = mode { mode = .shown }
             return [.save(changes)]
         case let .saved(changes):
-            // A note typed in again while it was saved still waits.
-            for note in changes.written where notes.first(where: { $0.id == note.id })?.text == note.text { unsaved.remove(note.id) }
-            for id in changes.removed where !notes.contains(where: { $0.id == id && !$0.isEmpty }) { unsaved.remove(id) }
+            // After a change made while it was saved, a save of older text can still be waiting to be written after it.
+            if changes.revision == revision { unsaved = [] }
             return []
         }
     }
 
     private var changes: Changes {
         let written = notes.filter { unsaved.contains($0.id) && !$0.isEmpty }
-        return Changes(written: written, removed: unsaved.subtracting(written.map(\.id)).sorted())
+        return Changes(written: written, removed: unsaved.subtracting(written.map(\.id)).sorted(), revision: revision)
     }
 }

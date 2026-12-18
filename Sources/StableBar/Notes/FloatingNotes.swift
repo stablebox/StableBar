@@ -70,12 +70,12 @@ final class FloatingNotes {
             case .load:
                 let folder = folder
                 Task {
-                    do {
-                        send(.loaded(try await BlockingWork.run { try folder.load() }))
-                    } catch {
-                        FeedbackToast.shared.show("Couldn’t read your notes", detail: errorMessage(error), symbol: "note.text", tone: .warning)
-                        send(.loaded([]))
+                    let (notes, failures) = try await BlockingWork.run { folder.load() }
+                    if !failures.isEmpty {
+                        FeedbackToast.shared.show("Couldn’t read some of your notes", detail: failures.joined(separator: "\n"), symbol: "note.text",
+                                                  tone: .warning)
                     }
+                    send(.loaded(notes))
                 }
             case .show: show()
             case .hide: hide()
@@ -199,12 +199,19 @@ struct FloatingNotesFolder: Sendable {
 
     let url: URL
 
-    /// The notes saved, newest first; none when nothing was saved.
-    func load() throws -> [FloatingNotesStateMachine.Note] {
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: url.path) else { return [] }
-        return try names.filter { $0.hasSuffix(".md") }.sorted(by: >).map { name in
-            .init(id: String(name.dropLast(3)), text: try String(contentsOf: url.appending(path: name), encoding: .utf8))
+    /// The notes saved, newest first, none when nothing was saved, and why each note that couldn't be read wasn't.
+    func load() -> (notes: [FloatingNotesStateMachine.Note], failures: [String]) {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: url.path) else { return ([], []) }
+        var notes: [FloatingNotesStateMachine.Note] = []
+        var failures: [String] = []
+        for name in names.filter({ $0.hasSuffix(".md") }).sorted(by: >) {
+            do {
+                notes.append(.init(id: String(name.dropLast(3)), text: try String(contentsOf: url.appending(path: name), encoding: .utf8)))
+            } catch {
+                failures.append(errorMessage(error))
+            }
         }
+        return (notes, failures)
     }
 
     /// Writes the notes changed and removes the files of the notes deleted or emptied. Other files stay as they are, such
