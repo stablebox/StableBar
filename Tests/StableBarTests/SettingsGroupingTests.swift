@@ -189,7 +189,7 @@ private let glassClocks = #"""
     """#)
     defer { bar.close() }
     let editor = ConfigurationEditor(store: bar.store)
-    editor.perform(.mergeGroups(source: "p", into: "q"), subject: .group(id: "p", position: .right), on: .laptop)
+    editor.perform(.mergeGroups(source: "p", from: .right, into: "q", position: .right), subject: .group(id: "p", position: .right), on: .laptop)
     #expect(editor.error == nil)
     #expect(bar.groups() == ["a": "q", "b": "q"])
     #expect(editor.selectedGroup == "q")
@@ -237,7 +237,7 @@ private let glassClocks = #"""
     #expect(ListDrop.action(for: c, on: .standalone("c", position: .right), onto: true) == nil)
 
     // A whole pill moves, or merges into another, never into itself or between its own members.
-    #expect(ListDrop.action(for: pair, on: other, onto: true) == .mergeGroups(source: "pair", into: "other"))
+    #expect(ListDrop.action(for: pair, on: other, onto: true) == .mergeGroups(source: "pair", from: .right, into: "other", position: .left))
     #expect(ListDrop.action(for: pair, on: other, onto: false) == .moveGroup(id: "pair", position: .left, before: "x"))
     #expect(ListDrop.action(for: pair, on: header, onto: true) == nil)
     #expect(ListDrop.action(for: pair, on: .member("b", group: "pair", position: .right), onto: false) == nil)

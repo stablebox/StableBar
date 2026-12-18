@@ -39,7 +39,8 @@ struct GroupDragStateMachine: StateMachine, Equatable {
         case breakOut(id: String, fromGroup: String, position: WidgetPosition, before: String?)
         case moveStandalone(id: String, position: WidgetPosition, before: String?)
         case moveGroup(id: String, position: WidgetPosition, before: String?)
-        case mergeGroups(source: String, into: String)
+        /// Puts the members of `source`'s pill in `from` in `into`'s pill in `position`.
+        case mergeGroups(source: String, from: WidgetPosition, into: String, position: WidgetPosition)
     }
 
     enum Event: Equatable {
@@ -153,8 +154,8 @@ struct GroupDragStateMachine: StateMachine, Equatable {
             return group == source ? .reorderInside(id: id, group: group, before: other) : .joinGroup(id: id, group: group, position: nil, before: other)
         case let (.widget(id, _, _), .groupMergeTarget(group, position)):
             return .joinGroup(id: id, group: group, position: position, before: nil)
-        case let (.group(id, _), .groupMergeTarget(other, _)) where dwell == .ready && other != id:
-            return .mergeGroups(source: id, into: other)
+        case let (.group(id, from), .groupMergeTarget(other, position)) where dwell == .ready && other != id:
+            return .mergeGroups(source: id, from: from, into: other, position: position)
         case (_, .positionSlot), (.widget, .groupSlot):
             return place(subject, in: hover)
         default:

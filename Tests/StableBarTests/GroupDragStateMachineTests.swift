@@ -121,7 +121,7 @@ private func dragging(_ subject: Machine.Subject, over targets: [Machine.Target]
     #expect(machine.handle(.hovered(.groupMergeTarget(groupID: "clock", position: .right))) == [.startDwell(token: 1)])
     #expect(machine.pendingAction == .moveGroup(id: "status", position: .right, before: "clock"))
     #expect(machine.handle(.dwellFired(token: 1)) == [.hapticTick])
-    #expect(machine.handle(.dropped) == [.commit(.mergeGroups(source: "status", into: "clock"))])
+    #expect(machine.handle(.dropped) == [.commit(.mergeGroups(source: "status", from: .right, into: "clock", position: .right))])
 }
 
 @Test func aGroupDoesNotMergeIntoItself() {

@@ -169,8 +169,8 @@ final class ConfigurationEditor {
         if changeGrouping({ try $0.fusing(id, with: other) }) { showGroup(of: other) }
     }
 
-    func merge(_ source: String, into target: String) {
-        if changeGrouping({ try $0.merging(source, into: target) }) { showGroup(target) }
+    func merge(_ source: String, from: WidgetPosition? = nil, into target: String, at position: WidgetPosition? = nil) {
+        if changeGrouping({ try $0.merging(source, from: from, into: target, at: position) }) { showGroup(target) }
     }
 
     /// Takes `id` out of its group and puts it before `anchor` in `position`, in one Undo step, as dropping it outside its
@@ -208,7 +208,7 @@ final class ConfigurationEditor {
             if let first = members.first(where: { $0.position == from }) ?? members.first {
                 move(first.id, to: position, before: before, on: kind)
             }
-        case let .mergeGroups(source, target): merge(source, into: target)
+        case let .mergeGroups(source, from, target, position): merge(source, from: from, into: target, at: position)
         }
     }
 
@@ -250,7 +250,8 @@ final class ConfigurationEditor {
 
     func startRenaming(_ group: String) {
         showGroup(group)
-        renameGroupRequested = barItem == .group && selectedGroup == group
+        // A group only a screen's own theme has shows no name field, which would take the request on to the next group.
+        renameGroupRequested = barItem == .group && selectedGroup == group && store.configuration?.groups[group] != nil
     }
 
     /// Names `group`, or removes its name when `name` is blank. The name isn't part of the look, so it's saved for every

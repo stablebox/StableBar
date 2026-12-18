@@ -806,9 +806,12 @@ struct ConfigurationLoader: Sendable {
         }
         groupsKeepingPositions = []
         pausedThemeMembers = [:]
-        if layer.values["themeMembers"] == .bool(false) { pauseThemeMembers(in: &layer, theme: context.theme) }
-        for key in ["profiles", "profile"] { layer.values.removeValue(forKey: key) }
         let tokens = try layer.values["tokens"]?.decoded([String: ConfigurationValue].self) ?? [:]
+        if let themeMembers = layer.values["themeMembers"],
+           try substituteConfigurationReferences(themeMembers, prefix: "@token.", values: tokens, budget: referenceExpansionBudget) == .bool(false) {
+            pauseThemeMembers(in: &layer, theme: context.theme)
+        }
+        for key in ["profiles", "profile"] { layer.values.removeValue(forKey: key) }
         let beforeTokens = layer.values
         layer.values = try substituteConfigurationReferences(.object(layer.values), prefix: "@token.", values: tokens,
                                                             budget: referenceExpansionBudget)
@@ -960,11 +963,14 @@ struct ConfigurationLoader: Sendable {
                   fromTheme(last.origin.file) else { continue }
             let tookOthers = takesOthers(group["members"])
             pausedThemeMembers[id] = last.settingValue ?? last.value
-            let own = entries.last { !fromTheme($0.origin.file) }
+            let ownIndex = entries.lastIndex { !fromTheme($0.origin.file) }
+            let own = ownIndex.map { entries[$0] }
             group["members"] = own.map { $0.settingValue ?? $0.value }
             layer.origins = layer.origins.filter { $0.key != path && !$0.key.hasPrefix(path + ".") }
-            if let own {
+            if let own, let ownIndex {
                 layer.origins.merge(configurationOrigins(own.settingValue ?? own.value, source: own.origin, path: path)) { $1 }
+                // Your own members apply, so Settings reads them as the last layer's, not the paused theme's after them.
+                layer.contributions[path] = Array(entries[...ownIndex])
             }
             if tookOthers, !takesOthers(group["members"]) { groupsKeepingPositions.insert(id) }
             groups[id] = .object(group)

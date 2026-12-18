@@ -1126,3 +1126,123 @@ private let glassClocks = #"""
     try bar.apply(try bar.grouping.leaving("c"))
     #expect(bar.widgets.map(\.id) == ["a", "b", "x", "c"])
 }
+
+// MARK: - Moving a widget that's already in a group
+
+@MainActor @Test func aWidgetPinnedToAThemesGroupLeavesItForAGroupOfYourOwn() throws {
+    let bar = try GroupingFixture(#"""
+    {"theme":{"id":"glass"},"groups":{"mine":{}},"widgets":[
+      {"id":"time","type":"clock","position":"right"},
+      {"id":"note","type":"text","text":"Note","position":"right"},
+      {"id":"x","type":"text","text":"X","position":"right"},
+      {"id":"y","type":"text","text":"Y","position":"left","group":"mine"}
+    ]}
+    """#)
+    defer { bar.close() }
+    try bar.apply(try bar.grouping.adding("note", to: "time"))
+    #expect(bar.groups()["note"] == "time")
+
+    try bar.apply(try bar.grouping.adding("note", to: "mine"))
+    #expect(bar.groups() == ["time": "time", "note": "mine", "x": "-", "y": "mine"])
+    #expect(bar.widgets.first { $0.id == "note" }?.position == .left)
+    #expect(try themeEdits(bar, "Glass edits") == nil)
+    try bar.apply([ConfigurationEdit(action: .theme, properties: ["id": .string("clear")])])
+    #expect(bar.groups() == ["time": "-", "note": "mine", "x": "-", "y": "mine"])
+}
+
+@MainActor @Test func fusingOrGroupingAWidgetPinnedToAThemesGroupTakesItOut() throws {
+    let bar = try GroupingFixture(#"""
+    {"theme":{"id":"glass"},"widgets":[
+      {"id":"time","type":"clock","position":"right"},
+      {"id":"note","type":"text","text":"Note","position":"right"},
+      {"id":"x","type":"text","text":"X","position":"right"}
+    ]}
+    """#)
+    defer { bar.close() }
+    try bar.apply(try bar.grouping.adding("note", to: "time"))
+    try bar.apply(try bar.grouping.fusing("note", with: "x"))
+    #expect(bar.groups() == ["time": "time", "note": "group", "x": "group"])
+    #expect(try themeEdits(bar, "Glass edits") == nil)
+
+    try bar.store.customizationHistory.undo()
+    try bar.apply(try bar.grouping.creatingGroup(with: ["x", "note"]))
+    #expect(bar.groups() == ["time": "time", "note": "group", "x": "group"])
+    #expect(try themeEdits(bar, "Glass edits") == nil)
+}
+
+@MainActor @Test func aWidgetOfYourGroupThatJoinsAThemesGroupElsewhereLeavesYoursUnderEveryTheme() throws {
+    let bar = try GroupingFixture(#"""
+    {"theme":{"id":"glass"},"groups":{"mine":{}},"widgets":[
+      {"id":"time","type":"clock","position":"right"},
+      {"id":"a","type":"text","text":"A","position":"left","group":"mine"},
+      {"id":"b","type":"text","text":"B","position":"left","group":"mine"}
+    ]}
+    """#)
+    defer { bar.close() }
+    try bar.apply(try bar.grouping.adding("b", to: "time"))
+    #expect(bar.groups() == ["time": "time", "a": "mine", "b": "time"])
+    #expect(bar.widgets.first { $0.id == "b" }?.position == .right)
+
+    try bar.apply([ConfigurationEdit(action: .theme, properties: ["id": .string("clear")])])
+    #expect(bar.store.configurationError == nil)
+    #expect(bar.groups() == ["time": "-", "a": "mine", "b": "-"])
+}
+
+@MainActor @Test func mergingMovesOnlyTheDraggedPillIntoThePillDroppedOn() throws {
+    let bar = try GroupingFixture(#"""
+    {"groups":{"rest":{"members":[{"others":true}]},"pair":{},"clk":{}},"widgets":[
+      {"id":"n","type":"text","text":"N","position":"left"},
+      {"id":"w","type":"text","text":"W","position":"left","group":"pair"},
+      {"id":"v","type":"text","text":"V","position":"left","group":"pair"},
+      {"id":"t","type":"text","text":"T","position":"right"},
+      {"id":"c","type":"clock","position":"right","group":"clk"}
+    ]}
+    """#)
+    defer { bar.close() }
+    #expect(bar.groups() == ["n": "rest", "w": "pair", "v": "pair", "t": "rest", "c": "clk"])
+
+    // The right pill of a group with one in each position merges alone.
+    try bar.apply(try bar.grouping.merging("rest", from: .right, into: "clk", at: .right))
+    #expect(bar.groups() == ["n": "rest", "w": "pair", "v": "pair", "t": "clk", "c": "clk"])
+    #expect(bar.widgets.first { $0.id == "n" }?.position == .left)
+
+    // A pill dropped on one of those pills joins that one, in its position.
+    try bar.apply(try bar.grouping.merging("pair", from: .left, into: "rest", at: .right))
+    #expect(bar.groups()["w"] == "rest")
+    #expect(bar.widgets.filter { ["w", "v"].contains($0.id) }.map(\.position) == [.right, .right])
+}
+
+@MainActor @Test func pausingTheThemesGroupingThroughATokenPausesIt() throws {
+    let bar = try GroupingFixture(#"""
+    {"theme":{"id":"glass"},"tokens":{"grouping":false},"themeMembers":"@token.grouping",
+     "widgets":[{"id":"time","type":"clock","position":"right"}]}
+    """#)
+    defer { bar.close() }
+    #expect(bar.store.configurationError == nil)
+    #expect(bar.store.configuration?.themeMembers == false)
+    #expect(bar.groups() == ["time": "-"])
+}
+
+@MainActor @Test func whilePausedYourOwnMembersOfAThemesGroupAreYoursToBreakOutOf() throws {
+    let bar = try GroupingFixture(#"{"widgets":[]}"#)
+    defer { bar.close() }
+    // The theme's profile sets the members again, after your file.
+    _ = try bar.fixture.theme(#"""
+    {"groups":{"pill":{"members":[{"type":"clock"}]}},
+     "profiles":[{"name":"again","configuration":{"groups":{"pill":{"members":[{"type":"clock"}]}}}}]}
+    """#)
+    try bar.fixture.write(#"""
+    {"theme":{"id":"test-theme","version":"1"},"themeMembers":false,"groups":{"pill":{"members":[{"id":"note"}]}},"widgets":[
+      {"id":"time","type":"clock","position":"right"},
+      {"id":"note","type":"text","text":"Note","position":"right"}
+    ]}
+    """#, to: bar.fixture.url)
+    bar.store.configurationStore.reloadConfiguration()
+    #expect(bar.store.configurationError == nil)
+    #expect(bar.groups() == ["time": "-", "note": "pill"])
+
+    try bar.apply(try bar.grouping.breakingOut("note"))
+    #expect(bar.groups()["note"] == "-")
+    #expect(try bar.fixture.document()["profiles"] == nil)
+    #expect(try bar.fixture.document()["widgets"]?.decoded([[String: ConfigurationValue]].self).last?["autoGroup"] == .bool(false))
+}

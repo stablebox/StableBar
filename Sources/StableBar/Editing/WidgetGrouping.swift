@@ -96,8 +96,9 @@ struct WidgetGrouping {
             return try joinEdits(id, group: group, position: position(ofGroup: group) ?? position(ofWidget: id))
         case let .groupWith(other):
             let group = newGroupID()
-            return [ConfigurationEdit(action: .groups, properties: [group: Self.newGroup(defaults: defaults, groupDefaults: groupDefaults)]),
-                    joining(id, group: group, position: position(ofWidget: other)), joining(other, group: group, position: position(ofWidget: other))]
+            return [ConfigurationEdit(action: .groups, properties: [group: Self.newGroup(defaults: defaults, groupDefaults: groupDefaults)])]
+                + (try joinEdits(id, group: group, position: position(ofWidget: other)))
+                + (try joinEdits(other, group: group, position: position(ofWidget: other)))
         }
     }
 
@@ -318,20 +319,22 @@ struct WidgetGrouping {
     }
 
     /// Puts the widgets of `source` in `target`, just after its last member in their position, and removes `source`'s
-    /// definition when only the main file has it.
-    func merging(_ source: String, into target: String) throws -> [ConfigurationEdit] {
-        guard source != target, groups[source] != nil, let destination = groups[target] else {
+    /// definition when only the main file has it. Of a group with a pill in each position, only the pill in `from` moves,
+    /// and into one, the pill in `position`.
+    func merging(_ source: String, from: WidgetPosition? = nil, into target: String, at position: WidgetPosition? = nil) throws -> [ConfigurationEdit] {
+        guard source != target, let origin = groups[source], let destination = groups[target] else {
             throw CommandFailure(message: "This group is no longer available.")
         }
-        let moving = widgets.filter { $0.group == source }
+        let moving = widgets.filter { $0.group == source && (!origin.hasPillPerPosition || from == nil || $0.position == from) }
         guard let first = moving.first else { return [] }
         if let blocked = moving.lazy.compactMap({ leaveBlockerOfOwnGroup($0.id) }).first { throw CommandFailure(message: blocked) }
-        let position = destination.hasPillPerPosition ? first.position : position(ofGroup: target) ?? first.position
+        let position = destination.hasPillPerPosition ? position ?? first.position : self.position(ofGroup: target) ?? position ?? first.position
         var edits = try moving.flatMap { try joinEdits($0.id, group: target, position: position) }
         if let last = widgets.last(where: { $0.group == target && $0.position == position }), editingProfile == nil {
             edits += WidgetPlacement.placing(moving.map(\.id), after: last.id, widgets: widgets)
         }
-        if let removal = try definitionRemoval(source, after: edits, members: moving.filter { $0.ownGroup == source }) {
+        // A group with members still takes in the widgets they match, so it stays.
+        if origin.members.isEmpty, let removal = try definitionRemoval(source, after: edits, members: moving.filter { $0.ownGroup == source }) {
             edits.append(removal)
         }
         return try validated(edits)
@@ -437,13 +440,52 @@ struct WidgetGrouping {
         editingProfile == nil ? WidgetPlacement.keepingPillAnchor(leaving: id, group: group, widgets: widgets, groups: groups) : []
     }
 
+    /// Puts `id` in `group`, taking it out of the group it's in. Joining the selected theme's group is an edit of the
+    /// theme; joining one of your own sets it in the main file, over the layers there that put the widget elsewhere,
+    /// since the theme's edits and the main file's profiles merge after it.
     private func joinEdits(_ id: String, group: String, position: WidgetPosition?) throws -> [ConfigurationEdit] {
-        guard editingProfile == nil, theme.groups.contains(group) else { return [joining(id, group: group, position: position)] }
+        if widget(id)?.ownGroup.map({ $0 != group }) == true, let blocked = leaveBlockerOfOwnGroup(id) {
+            throw CommandFailure(message: blocked)
+        }
+        guard editingProfile == nil else { return [joining(id, group: group, position: position)] }
+        guard theme.groups.contains(group) else {
+            return try themeGroupRemoval(id) + mainGroupRemoval(id, hidingBelow: false) + [joining(id, group: group, position: position)]
+        }
         // The position stays in the main file, where moving the group later moves every member.
         var edits = [try themeEdit(ConfigurationEdit(action: .set, id: id, properties: ["group": .string(group)]))]
         if let position, position != self.position(ofWidget: id) {
+            // Under another theme the widget would stay in its own group, which no longer shares its position.
+            edits = try mainGroupRemoval(id, hidingBelow: true) + edits
             edits.append(ConfigurationEdit(action: .set, id: id, properties: ["position": .string(position.rawValue)]))
         }
+        return edits
+    }
+
+    /// Removes the selected theme's edit that puts `id` in one of its groups.
+    private func themeGroupRemoval(_ id: String) throws -> [ConfigurationEdit] {
+        let themeEdits = ThemeEdits(main: try mainDocument(), themeID: theme.id)
+        return [themeEdits.removal(of: themeEdits.changes.filter { $0.path == ["widgetOverrides", id, "group"] })].compactMap { $0 }
+    }
+
+    /// Takes away the group that the main file and its profiles other than the theme's edits give `id`, and with
+    /// `hidingBelow`, hides one that an included file, a template or a package gives it.
+    private func mainGroupRemoval(_ id: String, hidingBelow: Bool) throws -> [ConfigurationEdit] {
+        var edits: [ConfigurationEdit] = []
+        var below = ConfigurationValue.null
+        for entry in contributions["widgets.\(id).group"] ?? [] {
+            let origin = entry.origin
+            guard origin.file == mainFile, !origin.detail.contains("(template ") else {
+                below = entry.settingValue ?? entry.value
+                continue
+            }
+            if isThemeEdits(origin) { continue }
+            var edit = origin.detail.contains("(widget override)")
+                ? ConfigurationEdit(action: .unset, properties: ["widgetOverrides": .object([id: .object(["group": .null])])])
+                : ConfigurationEdit(action: .unset, id: id, properties: ["group": .null])
+            edit.profile = origin.profile
+            if !edits.contains(edit) { edits.append(edit) }
+        }
+        if hidingBelow, below != .null { edits.append(ConfigurationEdit(action: .set, id: id, properties: ["group": .null])) }
         return edits
     }
 
@@ -451,7 +493,7 @@ struct WidgetGrouping {
         if let blocked = ids.lazy.compactMap(leaveBlockerOfOwnGroup).first { throw CommandFailure(message: blocked) }
         let group = newGroupID()
         var edits = [ConfigurationEdit(action: .groups, properties: [group: Self.newGroup(defaults: defaults, groupDefaults: groupDefaults)])]
-        edits += ids.map { joining($0, group: group, position: position) }
+        edits += try ids.flatMap { try joinEdits($0, group: group, position: position) }
         if editingProfile == nil, ids.count > 1 {
             edits += WidgetPlacement.placing(Array(ids.dropFirst()), after: ids[0], widgets: widgets)
         }

@@ -193,6 +193,11 @@ private func presentationConfiguration(_ json: String) throws -> Configuration {
     for palette: ConfigurationValue in [.object(["snippets": .array([])]), .null] {
         #expect(throws: (any Error).self) { try validateCommandPackagePresentation(["commandPalette": palette]) }
     }
+    // Whether a theme's groups take widgets in is the person's choice.
+    let pausing: [String: ConfigurationValue] = ["themeMembers": .bool(false)]
+    #expect(throws: (any Error).self) { try validateWidgetsDocument(pausing) }
+    #expect(throws: (any Error).self) { try validateCommandPackagePresentation(pausing) }
+    #expect(throws: (any Error).self) { try validateCommandPackagePresentation(["profiles": .array([.object(["name": .string("p"), "configuration": .object(pausing)])])]) }
 }
 
 @Test @MainActor func popupKeepsItsBackgroundDuringCriticalDataAndCanOptIntoModeStyling() throws {

@@ -69,7 +69,7 @@ struct GroupStudio {
     var themeDefaultStyle: WidgetStyle {
         guard !ownStyle.isEmpty else { return style }
         let written = (store.contributions["groups.\(group).style"] ?? []).filter { !isOwn($0.origin) }
-            .reduce(ConfigurationValue.object([:])) { $1.value.overriding($0) }
+            .reduce(ConfigurationValue.object([:])) { ($1.settingValue ?? $1.value).overriding($0) }
         let resolved = (try? substituteConfigurationReferences(written, prefix: "@token.", values: tokens)) ?? written
         return ((try? resolved.decoded(WidgetStyle.self)) ?? WidgetStyle()).inheriting(look?.groupDefaults ?? WidgetStyle())
     }

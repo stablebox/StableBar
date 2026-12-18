@@ -757,7 +757,7 @@ func validateWidgetsDocument(_ document: [String: ConfigurationValue]) throws {
 /// maps are owned by users/themes, never by a widget package (including its profiles). Of the
 /// palette, a package brings only commands: its clipboard history and snippets are the user's.
 func validateCommandPackagePresentation(_ document: [String: ConfigurationValue]) throws {
-    for key in ["groupDefaults", "roles", "workspaceDefaults", "modeAliases"] where document[key] != nil {
+    for key in ["groupDefaults", "roles", "workspaceDefaults", "modeAliases", "themeMembers"] where document[key] != nil {
         throw WidgetPackageError.widgetPresentationProperty(key)
     }
     if let palette = document["commandPalette"] {

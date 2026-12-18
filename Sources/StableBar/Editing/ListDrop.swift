@@ -19,9 +19,9 @@ enum ListDrop {
     /// What dropping `subject` before `row`, or `onto` its middle, does; nil when it changes nothing.
     static func action(for subject: Subject, on row: Row, onto: Bool) -> Action? {
         switch (subject, row) {
-        case let (.group(id, _), .group(group, position, first)):
+        case let (.group(id, from), .group(group, position, first)):
             guard id != group else { return nil }
-            return onto ? .mergeGroups(source: id, into: group) : .moveGroup(id: id, position: position, before: first)
+            return onto ? .mergeGroups(source: id, from: from, into: group, position: position) : .moveGroup(id: id, position: position, before: first)
         case (.group, .member):
             return nil
         case let (.group(id, _), .standalone(other, position)):
