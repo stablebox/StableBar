@@ -224,6 +224,15 @@ private func opened(_ commands: [PaletteCommand] = sampleCommands, recents: [Str
     _ = palette.handle(.cycleChip(1))
     let chipMessage = PaletteAnnouncement.change(from: beforeChip, to: palette)
     #expect(chipMessage?.contains("rgb(255, 128, 0)") == true && chipMessage?.contains("2 of 4") == true)
+
+    // ⌘K's actions are heard as they open and as their selection moves.
+    var actions = opened()
+    let beforeActions = actions
+    _ = actions.handle(.toggleActions)
+    #expect(PaletteAnnouncement.change(from: beforeActions, to: actions) == "Actions, Add to Favorites, 1 of 3")
+    let beforeMove = actions
+    _ = actions.handle(.moveAction(1))
+    #expect(PaletteAnnouncement.change(from: beforeMove, to: actions) == "Actions, Set Alias…, 2 of 3")
 }
 
 @Test func voiceOverReportsPositionWithinContainingSection() {

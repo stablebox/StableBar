@@ -1,7 +1,7 @@
 import Foundation
 
-/// What VoiceOver says as the palette's selection moves, a notation chip changes, a switch flips or fails, or the
-/// results change, since keyboard focus stays in the search field.
+/// What VoiceOver says as the palette's selection moves, a notation chip changes, a switch flips or fails, ⌘K's actions
+/// open or their selection moves, or the results change, since keyboard focus stays in the search field.
 enum PaletteAnnouncement {
     typealias Machine = CommandPaletteStateMachine
 
@@ -25,7 +25,11 @@ enum PaletteAnnouncement {
             return "\(title), \(message)"
         }
         guard before.mode != .open || before.selection != after.selection || before.chip != after.chip
-            || before.selected?.isOn != after.selected?.isOn || before.scope != after.scope else { return nil }
+            || before.selected?.isOn != after.selected?.isOn || before.scope != after.scope
+            || before.actionSelection != after.actionSelection else { return nil }
+        if let action = after.actionSelection {
+            return "Actions, \(after.actions[action].title), \(action + 1) of \(after.actions.count)"
+        }
         return focus(after)
     }
 

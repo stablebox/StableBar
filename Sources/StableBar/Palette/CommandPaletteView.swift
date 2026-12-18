@@ -1310,6 +1310,7 @@ private struct PaletteActionsView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(index == selection ? .isSelected : [])
             }
         }
         .padding(5)
