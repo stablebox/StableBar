@@ -857,7 +857,7 @@ final class CommandPalette {
                                                refreshLiveState: refreshLiveState,
                                                microphoneMuted: refreshLiveState ? nil : initialMicMuted)
         entries += PaletteScripts.entries(configuration.commands, webSearch: configuration.webSearch,
-                                          environment: store?.configuration?.environment ?? [:])
+                                          environment: store?.configuration?.environment ?? [:], app: target)
         entries += PaletteSnippets.entries(configuration.snippets)
         if wanted.contains(.system) { entries += PaletteSystemCommands.shared.entries + PaletteWindowCommands.entries(target: target) }
         if wanted.contains(.agents) { entries += PaletteAgents.entries() }
