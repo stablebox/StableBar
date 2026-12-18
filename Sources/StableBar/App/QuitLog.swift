@@ -295,10 +295,16 @@ enum QuitLog {
 
     /// Quits, recording `cause` instead of reading it from an Apple Event. AppKit can decline, such as while a sheet
     /// is open, and then returns, so the cause doesn't outlive the attempt.
-    static func quit(_ cause: QuitRecord.Cause, terminate: () -> Void = { NSApp.terminate(nil) }) {
-        intent = cause
-        defer { intent = nil }
-        terminate()
+    static func quit(_ cause: QuitRecord.Cause, terminate: @escaping @MainActor () -> Void = { NSApp.terminate(nil) }) {
+        // AppKit waits for a `.terminateLater` reply in a nested run loop, and the main-actor tasks that reply run there
+        // only if it wasn't entered from a task or another main-queue block: the main queue doesn't drain inside its own.
+        RunLoop.main.perform(inModes: [.common]) {
+            MainActor.assumeIsolated {
+                intent = cause
+                defer { intent = nil }
+                terminate()
+            }
+        }
     }
 
     /// Marks the cause of a quit that something else, such as Sparkle's installer, is about to ask for.

@@ -114,12 +114,15 @@ private func ownAuditToken() throws -> Data {
     #expect(anonymous.summary(timeZone: utc) == "2026-11-18T11:06:40Z: quit by a Quit Apple Event from an unknown sender")
 }
 
-@Test @MainActor func aQuitAppKitDeclinesLeavesNoCauseForALaterQuit() {
+@Test @MainActor func aQuitAppKitDeclinesLeavesNoCauseForALaterQuit() async throws {
     var during: QuitRecord?
     QuitLog.quit(.command) { during = QuitLog.recordQuit(pauses: [], history: .none, event: nil) }
+    try await awaitCondition { during != nil }
     #expect(during?.cause == .command)
 
-    QuitLog.quit(.command) {}
+    var declined = false
+    QuitLog.quit(.command) { declined = true }
+    try await awaitCondition { declined }
     #expect(QuitLog.intent == nil)
     let external = QuitLog.recordQuit(pauses: [], history: .none, event: appleEvent()) { _ in loginwindow }
     #expect(external.cause == .appleEvent)
@@ -129,6 +132,28 @@ private func ownAuditToken() throws -> Data {
     #expect(QuitLog.intent == .update)
     QuitLog.forget(.update)
     #expect(QuitLog.intent == nil)
+}
+
+/// Stands in for AppKit's `terminate:` while an Autopilot reflex runs: `applicationShouldTerminate` records the quit and
+/// answers `.terminateLater`, a main-actor task replies, and AppKit runs the run loop until it does. True once it replied.
+@MainActor private func terminateLater() -> Bool {
+    QuitLog.recordQuit(pauses: [], history: .none, event: nil)
+    var replied = false
+    Task { replied = true }
+    for _ in 0..<100 where !replied { RunLoop.current.run(mode: .default, before: .now) }
+    return replied
+}
+
+@Test @MainActor func aQuitAskedFromATaskGetsTheReplyItWaitsFor() async throws {
+    // A main-actor test runs in a main-queue block, as `StableBar --quit` does in its task.
+    var replied: Bool?
+    // Another test's nested run loop can take a try into its own main-queue block; the next try lands on the run loop.
+    for _ in 0..<3 where replied != true {
+        replied = nil
+        QuitLog.quit(.command) { replied = terminateLater() }
+        try await awaitCondition { replied != nil }
+    }
+    #expect(replied == true)
 }
 
 @Test @MainActor func appDelegatesOfTestsRecordNoQuits() {

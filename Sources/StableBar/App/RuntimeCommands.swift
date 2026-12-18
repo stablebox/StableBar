@@ -9,8 +9,8 @@ extension BarStore {
             return .object(AppVersion().fields.merging(["running": .bool(true), "pid": .number(Double(getpid())),
                                                         "configuration": .string(configurationStore.sharedConfigurationURL.path)]) { $1 })
         case .quit:
-            // Terminating right away would exit before the command gets its reply.
-            Task { QuitLog.quit(.command) }
+            // Quits on the run loop's next pass, once the command has its reply.
+            QuitLog.quit(.command)
         case .customize:
             if let id = request.id { onWindowRequest?(.customizeItem(.widget(id))) }
             else { onWindowRequest?(.customize) }
