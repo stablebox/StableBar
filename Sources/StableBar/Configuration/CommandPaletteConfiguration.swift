@@ -96,6 +96,11 @@ struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
                 debugDescription: "Duplicate palette command: \(command.title). Each command needs its own title.")
         }
         snippets = try values.decodeIfPresent([PaletteSnippetConfiguration].self, forKey: .snippets) ?? []
+        var names = Set<String>()
+        for snippet in snippets where !names.insert(snippet.name).inserted {
+            throw DecodingError.dataCorruptedError(forKey: .snippets, in: values,
+                debugDescription: "Duplicate snippet: \(snippet.name). Each snippet needs its own name.")
+        }
         expandSnippets = try values.decodeIfPresent(Bool.self, forKey: .expandSnippets) ?? false
         aliases = try values.decodeIfPresent([String: String].self, forKey: .aliases) ?? [:]
         if aliases.keys.contains(where: { $0.isEmpty || $0.contains(where: \.isWhitespace) }) {

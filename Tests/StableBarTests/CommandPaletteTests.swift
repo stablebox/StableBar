@@ -599,24 +599,26 @@ private func configured(settle: Double = 0.3) -> ContextualHUDStateMachine {
     for document in [#"{"commands":[{"title":"Both","command":"true","url":"https://example.com"}]}"#,
                      #"{"commands":[{"title":" ","open":"~"}]}"#, #"{"aliases":{"two words":"app:x"}}"#,
                      #"{"snippets":[{"name":"x","text":"y","keyword":"a b"}]}"#, #"{"hotkeys":{"app:x":"a"}}"#,
-                     #"{"commands":[{"title":"Home","open":"~"},{"title":"Home","url":"https://example.com"}]}"#] {
+                     #"{"commands":[{"title":"Home","open":"~"},{"title":"Home","url":"https://example.com"}]}"#,
+                     #"{"snippets":[{"name":"Sign-off","text":"Best"},{"name":"Sign-off","text":"Thanks"}]}"#] {
         #expect(throws: (any Error).self, "\(document)") {
             try JSONDecoder().decode(Configuration.self, from: Data(#"{"widgets":[],"commandPalette":\#(document)}"#.utf8))
         }
     }
 }
 
-@Test func anIncludedFilesPaletteCommandsJoinTheMainFiles() throws {
+@Test func anIncludedFilesPaletteCommandsAndSnippetsJoinTheMainFiles() throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
-    try Data(#"{"commandPalette":{"commands":[{"title":"Deploy","command":"make deploy"}]}}"#.utf8)
+    try Data(#"{"commandPalette":{"commands":[{"title":"Deploy","command":"make deploy"}],"snippets":[{"name":"Team","text":"t"}]}}"#.utf8)
         .write(to: directory.appending(path: "team.json"))
     var loader = ConfigurationLoader()
     let palette = try loader.load(directory.appending(path: "config.json"), data: Data(#"""
-    {"includes":["team.json"],"commandPalette":{"commands":[{"title":"Home","open":"~"}]},"widgets":[]}
+    {"includes":["team.json"],"commandPalette":{"commands":[{"title":"Home","open":"~"}],"snippets":[{"name":"Mine","text":"m"}]},"widgets":[]}
     """#.utf8)).commandPalette
     #expect(palette.commands.map(\.title) == ["Deploy", "Home"])
+    #expect(palette.snippets.map(\.name) == ["Team", "Mine"])
     #expect(throws: (any Error).self) {
         try loader.load(directory.appending(path: "config.json"), data: Data(#"""
         {"includes":["team.json"],"commandPalette":{"commands":[{"title":"Deploy","command":"./deploy.sh"}]},"widgets":[]}

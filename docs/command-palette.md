@@ -106,7 +106,7 @@ The actions write a command's id for you. To write one yourself, use `app:` and 
 
 `{query}` makes the command ask for text: **Return** or **Tab** on its row puts its name in the search field, and **Return** runs it with what you type. `{selection}` is the text selected in the app you were in, read through **Accessibility** access, and empty without it. In `command`, each becomes a quoted shell variable, `"$QUERY"` or `"$SELECTION"`, so don't quote them yourself; a quote in what you typed or selected can't end the command early. In `url` they're encoded for the address, and in `open` they go into the path as typed, before `~` becomes your home folder. A command with `{query}` is listed before you type only once you've used it lately.
 
-Commands from [included files](configuration.md#modules-templates-and-overrides) and [packages](packages.md) join the main file's `commands` instead of replacing them. Of the palette's settings, a package can bring only `commands`; the clipboard history, snippets, `expandSnippets`, `aliases`, `favorites` and `hotkeys` stay yours to set. A package's review lists the shell command of each palette command it brings, and the address or path each one opens, before you add it. To bring over Raycast's quicklinks, use `StableBar --import` from the [command line](command-line.md).
+Commands from [included files](configuration.md#modules-templates-and-overrides) and [packages](packages.md), and snippets from included files, join the main file's `commands` and `snippets` instead of replacing them. Of the palette's settings, a package can bring only `commands`; the clipboard history, snippets, `expandSnippets`, `aliases`, `favorites` and `hotkeys` stay yours to set. A package's review lists the shell command of each palette command it brings, and the address or path each one opens, before you add it. To bring over Raycast's quicklinks, use `StableBar --import` from the [command line](command-line.md).
 
 ### Snippets
 
@@ -119,7 +119,7 @@ Commands from [included files](configuration.md#modules-templates-and-overrides)
                                    { "name": "Stamp", "text": "{date}, {time}", "keyword": ";now" }] } }
 ```
 
-- `name` finds the snippet in the palette. Its id is `snippet:` and the name.
+- `name` finds the snippet in the palette. Its id is `snippet:` and the name, so give each snippet its own: a name used twice, in one file or across files and profiles, stops the configuration from loading.
 - `text` is what it pastes. `{date}`, `{time}` and `{datetime}` become today's date, the time or both, written as your Mac writes them, `{clipboard}` becomes the text on the clipboard, and the text cursor ends up at the first `{cursor}`. Any other word in braces stays as written.
 - `keyword` is one word that also finds it, and that `expandSnippets` replaces as you type it.
 - `expandSnippets` turns keywords on in every app. It's off when omitted.
@@ -128,7 +128,7 @@ Commands from [included files](configuration.md#modules-templates-and-overrides)
 
 With `expandSnippets` on, typing a snippet's keyword anywhere, such as `;addr`, deletes it and pastes the snippet in its place. A keyword matches as written, case included, and when two match, the longer one wins. Expansion needs **Accessibility** access, since it watches the keys you press, and watches nothing while macOS's secure input is on, such as in a password field. A click, a shortcut with ⌘ or ⌃, **Return**, **Tab**, **Escape**, an arrow key or a switch to another app starts it over, so a keyword counts only when typed in one go; **Delete** takes back the last character. It works while the palette is on. Turn it on with **Expand snippets** in **Settings → Labs → Command palette**.
 
-`StableBar --import FILE` adds the snippets and quicklinks of a Raycast export, or the snippets of an Alfred `.alfredsnippets` file, to your main file, and skips those you already have, including those a package, an included file or a profile brings; see [Command-line controls](command-line.md).
+`StableBar --import FILE --persist` adds the snippets and quicklinks of a Raycast export, or the snippets of an Alfred `.alfredsnippets` file, to your main file, and skips those you already have, including those a package, an included file or a profile brings; see [Command-line controls](command-line.md).
 
 ### Files
 
