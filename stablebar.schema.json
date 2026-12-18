@@ -3085,9 +3085,9 @@
         "title"
       ],
       "oneOf": [
-        { "required": ["command"] },
-        { "required": ["url"] },
-        { "required": ["open"] }
+        { "required": ["command"], "properties": { "command": { "type": "string" } } },
+        { "required": ["url"], "properties": { "url": { "type": "string" } } },
+        { "required": ["open"], "properties": { "open": { "type": "string" } } }
       ],
       "properties": {
         "title": {
