@@ -1,0 +1,187 @@
+import Foundation
+
+/// A paired or connected Bluetooth device shown in the Quick toggles' Bluetooth card.
+struct BluetoothDevice: Equatable, Sendable, Identifiable {
+    let id: String
+    let address: String?
+    let name: String
+    let icon: String
+    let connected: Bool
+    /// Compact charge text matching `bluetooth` provider's `lists.devices` rows, such as `76% · 77% · 40%`.
+    let battery: String
+    /// Detailed charge text for the popup subline, such as `L 76% · R 77% · Case 40%`.
+    let batteryDetail: String
+    /// Lowest whole battery percentage reported for the device, or nil when none is available.
+    let level: Int?
+    /// Unix epoch seconds from `IOBluetoothDevice.recentAccessDate()`, or nil when unknown.
+    let lastUsed: Double?
+
+    static let genericIcon = "dot.radiowaves.left.and.right"
+
+    /// Normalizes `IOBluetoothDevice`'s hyphenated lowercase addresses and `system_profiler`'s colon form to `AA:BB:CC:DD:EE:FF`.
+    static func normalize(address: String) -> String {
+        address.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "-", with: ":")
+            .uppercased()
+    }
+
+    /// Combines paired devices from `IOBluetoothDevice` (when authorized) with the `bluetooth` provider's readings,
+    /// keeping connected devices first and ordering each group by most recently used.
+    static func merged(paired: [BluetoothDevice]?, provider: [BluetoothDevice], recentOrder: [String: Double]) -> [BluetoothDevice] {
+        var result: [BluetoothDevice]
+        if let paired {
+            var providerByID: [String: BluetoothDevice] = [:]
+            for device in provider {
+                let existing = providerByID[device.id]
+                if existing == nil || (device.connected && existing?.connected == false) {
+                    providerByID[device.id] = device
+                }
+            }
+            var matchedProviderIDs: Set<String> = []
+            result = paired.map { device in
+                guard let info = providerByID[device.id] else { return device }
+                matchedProviderIDs.insert(info.id)
+                return enriched(device, with: info)
+            }
+
+            // Match connected provider entries whose BLE address rotated to a unique disconnected paired entry of the same name.
+            for info in provider where info.connected && !matchedProviderIDs.contains(info.id) {
+                let matchingIndices = result.indices.filter {
+                    !result[$0].connected && result[$0].name.caseInsensitiveCompare(info.name) == .orderedSame
+                }
+                if matchingIndices.count == 1 {
+                    let index = matchingIndices[0]
+                    result[index] = enriched(result[index], with: info, overridingConnected: true)
+                    matchedProviderIDs.insert(info.id)
+                } else {
+                    result.append(info)
+                    matchedProviderIDs.insert(info.id)
+                }
+            }
+        } else {
+            // Without Bluetooth authorization, deduplicate disconnected entries that share an address with a connected one.
+            var byID: [String: BluetoothDevice] = [:]
+            var order: [String] = []
+            for device in provider {
+                if let existing = byID[device.id] {
+                    if device.connected && !existing.connected {
+                        byID[device.id] = device
+                    }
+                } else {
+                    byID[device.id] = device
+                    order.append(device.id)
+                }
+            }
+            result = order.compactMap { byID[$0] }
+        }
+
+        return result.sorted { first, second in
+            if first.connected != second.connected { return first.connected }
+            let firstUsed = effectiveLastUsed(first, recentOrder: recentOrder)
+            let secondUsed = effectiveLastUsed(second, recentOrder: recentOrder)
+            switch (firstUsed, secondUsed) {
+            case let (a?, b?) where a != b: return a > b
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: break
+            }
+            let byName = first.name.localizedCaseInsensitiveCompare(second.name)
+            if byName != .orderedSame { return byName == .orderedAscending }
+            return first.id < second.id
+        }
+    }
+
+    private static func enriched(_ device: BluetoothDevice, with info: BluetoothDevice,
+                                 overridingConnected: Bool = false) -> BluetoothDevice {
+        let icon = info.icon != genericIcon ? info.icon : device.icon
+        let connected = overridingConnected || device.connected
+        return BluetoothDevice(
+            id: device.id,
+            address: device.address ?? info.address,
+            name: device.name.isEmpty ? info.name : device.name,
+            icon: icon,
+            connected: connected,
+            battery: connected ? (info.battery.isEmpty ? device.battery : info.battery) : "",
+            batteryDetail: connected ? (info.batteryDetail.isEmpty ? device.batteryDetail : info.batteryDetail) : "",
+            level: connected ? (info.level ?? device.level) : nil,
+            lastUsed: device.lastUsed ?? info.lastUsed
+        )
+    }
+
+    private static func effectiveLastUsed(_ device: BluetoothDevice, recentOrder: [String: Double]) -> Double? {
+        switch (device.lastUsed, recentOrder[device.id]) {
+        case let (a?, b?): max(a, b)
+        case let (a?, nil): a
+        case let (nil, b?): b
+        case (nil, nil): nil
+        }
+    }
+}
+
+/// Connects or disconnects one paired Bluetooth device at a time from the Quick toggles' Bluetooth card.
+struct BluetoothConnection: StateMachine, Equatable {
+    enum Action: Equatable, Sendable {
+        case connect
+        case disconnect
+    }
+
+    enum Mode: Equatable {
+        case idle
+        case pending(id: String, name: String, action: Action)
+        case failed(id: String, action: Action, message: String)
+    }
+
+    enum Event: Equatable {
+        case toggle(BluetoothDevice)
+        case succeeded(id: String, connected: Bool)
+        case failed(id: String, message: String)
+        case reconcile([BluetoothDevice])
+        case clearFailure
+        case cleared
+    }
+
+    enum Effect: Equatable {
+        case connect(id: String, address: String, name: String)
+        case disconnect(id: String, address: String, name: String)
+    }
+
+    private(set) var mode = Mode.idle
+
+    mutating func handle(_ event: Event) -> [Effect] {
+        switch event {
+        case let .toggle(device):
+            if case .pending = mode { return [] }
+            let action: Action = device.connected ? .disconnect : .connect
+            guard let address = device.address, !address.isEmpty else {
+                mode = .failed(id: device.id, action: action, message: "This device has no Bluetooth address.")
+                return []
+            }
+            mode = .pending(id: device.id, name: device.name, action: action)
+            return action == .disconnect
+                ? [.disconnect(id: device.id, address: address, name: device.name)]
+                : [.connect(id: device.id, address: address, name: device.name)]
+        case let .succeeded(id, _):
+            guard case let .pending(pendingID, _, _) = mode, pendingID == id else { return [] }
+            mode = .idle
+            return []
+        case let .failed(id, message):
+            guard case let .pending(pendingID, _, action) = mode, pendingID == id else { return [] }
+            mode = .failed(id: id, action: action, message: message)
+            return []
+        case let .reconcile(devices):
+            guard case let .failed(failedID, action, _) = mode,
+                  let device = devices.first(where: { $0.id == failedID }),
+                  (action == .connect && device.connected) || (action == .disconnect && !device.connected) else {
+                return []
+            }
+            mode = .idle
+            return []
+        case .clearFailure:
+            if case .failed = mode { mode = .idle }
+            return []
+        case .cleared:
+            mode = .idle
+            return []
+        }
+    }
+}

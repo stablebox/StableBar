@@ -649,3 +649,91 @@ private func growingDetails() -> DetailsGrowthState {
     clock.advance(2)
     #expect(growth.phase == .open && abs(growth.slotHeight - 240) < 0.01 && !clock.isRunning)
 }
+
+@Test func bluetoothConnectionHandlesEveryTransitionAndGuardsPendingWork() {
+    let mouse = BluetoothDevice(id: "ED:1A:8E:22:B1:72", address: "ED:1A:8E:22:B1:72", name: "MX Vertical",
+                                icon: "computermouse", connected: true, battery: "100%", batteryDetail: "100%", level: 100, lastUsed: 20)
+    let headset = BluetoothDevice(id: "BC:87:FA:48:4A:AE", address: "BC:87:FA:48:4A:AE", name: "Dark Star",
+                                  icon: "headphones", connected: false, battery: "", batteryDetail: "", level: nil, lastUsed: 10)
+    let noAddress = BluetoothDevice(id: "Legacy", address: nil, name: "Legacy", icon: BluetoothDevice.genericIcon,
+                                    connected: true, battery: "", batteryDetail: "", level: nil, lastUsed: nil)
+
+    var machine = BluetoothConnection()
+    #expect(machine.mode == .idle)
+    #expect(machine.handle(.toggle(noAddress)).isEmpty)
+    #expect(machine.mode == .failed(id: "Legacy", action: .disconnect, message: "This device has no Bluetooth address."))
+    #expect(machine.handle(.clearFailure).isEmpty)
+    #expect(machine.mode == .idle)
+
+    #expect(machine.handle(.toggle(headset)) == [.connect(id: headset.id, address: "BC:87:FA:48:4A:AE", name: "Dark Star")])
+    #expect(machine.mode == .pending(id: headset.id, name: "Dark Star", action: .connect))
+    #expect(machine.handle(.toggle(mouse)).isEmpty)
+    #expect(machine.handle(.clearFailure).isEmpty)
+    #expect(machine.mode == .pending(id: headset.id, name: "Dark Star", action: .connect))
+    #expect(machine.handle(.succeeded(id: mouse.id, connected: false)).isEmpty)
+    #expect(machine.mode == .pending(id: headset.id, name: "Dark Star", action: .connect))
+    #expect(machine.handle(.succeeded(id: headset.id, connected: true)).isEmpty)
+    #expect(machine.mode == .idle)
+
+    // A failed connect clears once a refreshed list shows the device connected, not while still disconnected.
+    #expect(machine.handle(.toggle(headset)) == [.connect(id: headset.id, address: "BC:87:FA:48:4A:AE", name: "Dark Star")])
+    #expect(machine.handle(.failed(id: headset.id, message: "Turn it on.")).isEmpty)
+    #expect(machine.mode == .failed(id: headset.id, action: .connect, message: "Turn it on."))
+    #expect(machine.handle(.reconcile([headset, mouse])).isEmpty)
+    #expect(machine.mode == .failed(id: headset.id, action: .connect, message: "Turn it on."))
+    let headsetConnected = BluetoothDevice(id: headset.id, address: headset.address, name: headset.name, icon: headset.icon,
+                                           connected: true, battery: "40%", batteryDetail: "40%", level: 40, lastUsed: 30)
+    #expect(machine.handle(.reconcile([headsetConnected, mouse])).isEmpty)
+    #expect(machine.mode == .idle)
+
+    // A failed disconnect clears once a refreshed list shows the device disconnected.
+    #expect(machine.handle(.toggle(mouse)) == [.disconnect(id: mouse.id, address: "ED:1A:8E:22:B1:72", name: "MX Vertical")])
+    #expect(machine.mode == .pending(id: mouse.id, name: "MX Vertical", action: .disconnect))
+    #expect(machine.handle(.failed(id: headset.id, message: "Wrong device")).isEmpty)
+    #expect(machine.handle(.failed(id: mouse.id, message: "Failed to disconnect.")).isEmpty)
+    #expect(machine.mode == .failed(id: mouse.id, action: .disconnect, message: "Failed to disconnect."))
+    let mouseDisconnected = BluetoothDevice(id: mouse.id, address: mouse.address, name: mouse.name, icon: mouse.icon,
+                                            connected: false, battery: "", batteryDetail: "", level: nil, lastUsed: 25)
+    #expect(machine.handle(.reconcile([headsetConnected, mouseDisconnected])).isEmpty)
+    #expect(machine.mode == .idle)
+
+    #expect(machine.handle(.toggle(headset)) == [.connect(id: headset.id, address: "BC:87:FA:48:4A:AE", name: "Dark Star")])
+    #expect(machine.handle(.cleared).isEmpty)
+    #expect(machine.mode == .idle)
+}
+
+@Test func bluetoothDevicesMergeNormalizeSortByLastUsedAndFallbackWithoutAuthorization() {
+    #expect(BluetoothDevice.normalize(address: " bc-87-fa-48-4a-ae ") == "BC:87:FA:48:4A:AE")
+
+    let paired = [
+        BluetoothDevice(id: "BC:87:FA:48:4A:AE", address: "BC:87:FA:48:4A:AE", name: "Dark Star",
+                        icon: BluetoothDevice.genericIcon, connected: true, battery: "", batteryDetail: "", level: nil, lastUsed: 100),
+        BluetoothDevice(id: "11:22:33:44:55:66", address: "11:22:33:44:55:66", name: "Old Keyboard",
+                        icon: "keyboard", connected: false, battery: "", batteryDetail: "", level: nil, lastUsed: 50),
+        BluetoothDevice(id: "22:33:44:55:66:77", address: "22:33:44:55:66:77", name: "New Headphones",
+                        icon: "headphones", connected: false, battery: "", batteryDetail: "", level: nil, lastUsed: 90),
+        BluetoothDevice(id: "33:44:55:66:77:88", address: "33:44:55:66:77:88", name: "Never Used",
+                        icon: BluetoothDevice.genericIcon, connected: false, battery: "", batteryDetail: "", level: nil, lastUsed: nil),
+        BluetoothDevice(id: "ED:1A:8E:22:B1:72", address: "ED:1A:8E:22:B1:72", name: "MX Vertical",
+                        icon: "computermouse", connected: false, battery: "", batteryDetail: "", level: nil, lastUsed: 80)
+    ]
+    let provider = [
+        BluetoothDevice(id: "BC:87:FA:48:4A:AE", address: "BC:87:FA:48:4A:AE", name: "Dark Star",
+                        icon: "headphones", connected: true, battery: "18%", batteryDetail: "18%", level: 18, lastUsed: nil),
+        // BLE address rotated for MX Vertical; should match the unique disconnected paired entry by name.
+        BluetoothDevice(id: "AA:AA:AA:AA:AA:AA", address: "AA:AA:AA:AA:AA:AA", name: "MX Vertical",
+                        icon: "computermouse", connected: true, battery: "100%", batteryDetail: "100%", level: 100, lastUsed: nil)
+    ]
+    let merged = BluetoothDevice.merged(paired: paired, provider: provider, recentOrder: ["11:22:33:44:55:66": 200])
+    #expect(merged.map(\.name) == ["Dark Star", "MX Vertical", "Old Keyboard", "New Headphones", "Never Used"])
+    #expect(merged[0].icon == "headphones" && merged[0].batteryDetail == "18%" && merged[0].level == 18)
+    #expect(merged[1].connected && merged[1].id == "ED:1A:8E:22:B1:72" && merged[1].battery == "100%")
+
+    let unauthorized = BluetoothDevice.merged(paired: nil, provider: [
+        BluetoothDevice(id: "AA:BB:CC:DD:EE:FF", address: "AA:BB:CC:DD:EE:FF", name: "AirPods Pro",
+                        icon: "airpodspro", connected: false, battery: "", batteryDetail: "", level: nil, lastUsed: nil),
+        BluetoothDevice(id: "AA:BB:CC:DD:EE:FF", address: "AA:BB:CC:DD:EE:FF", name: "AirPods Pro",
+                        icon: "airpodspro", connected: true, battery: "76% · 77% · 90%", batteryDetail: "L 76% · R 77% · Case 90%", level: 76, lastUsed: nil)
+    ], recentOrder: [:])
+    #expect(unauthorized.count == 1 && unauthorized[0].connected && unauthorized[0].level == 76)
+}

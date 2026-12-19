@@ -15,6 +15,8 @@ struct QuickTogglesDetails: View {
     @State private var confirmsTrash = false
     /// Whether Bluetooth's button was clicked while macOS doesn't let StableBar turn it on or off.
     @State private var explainsBluetooth = false
+    /// Whether the Bluetooth list shows paired devices beyond the five most recently used.
+    @State private var showsAllBluetoothDevices = false
     /// Whether Keep awake lists the apps it can wait for.
     @State private var choosesApp = false
     @State private var password = ""
@@ -59,8 +61,22 @@ struct QuickTogglesDetails: View {
         .foregroundStyle(appearance.foreground)
         .tint(appearance.accent)
         .task {
-            if tiles.contains(.bluetooth) { context.refreshProvider(DataSourceType.bluetooth.name) }
+            if tiles.contains(.bluetooth) {
+                context.refreshProvider(DataSourceType.bluetooth.name)
+                toggles.showBluetoothDevices()
+            }
             await toggles.follow()
+        }
+        .onChange(of: bluetooth) { _, output in
+            guard tiles.contains(.bluetooth) else { return }
+            toggles.showBluetoothDevices()
+            toggles.reconcileBluetooth(from: output)
+        }
+        .onDisappear {
+            toggles.clearBluetoothFailure()
+        }
+        .onChange(of: toggles.bluetoothAccess) { _, access in
+            if access == .denied { explainsBluetooth = true }
         }
     }
 
@@ -88,7 +104,12 @@ struct QuickTogglesDetails: View {
     private var wifi: [String: String]? { context.providerOutput(DataSourceType.wifi.name).map { $0.fields ?? [:] } }
     /// The bluetooth provider's power and devices, which macOS shares without the access turning Bluetooth on or off needs.
     private var bluetooth: ScriptOutput? { context.providerOutput(DataSourceType.bluetooth.name) }
-    private var devices: [[String: String]] { bluetooth?.lists?["devices"] ?? [] }
+    private var mergedBluetoothDevices: [BluetoothDevice] {
+        isOn(.bluetooth) ? toggles.bluetoothDeviceList(from: bluetooth) : []
+    }
+    private var connectedBluetoothDevices: [BluetoothDevice] {
+        mergedBluetoothDevices.filter(\.connected)
+    }
 
     /// The cards' corners, which the highlights inside them share, from the theme's.
     private var cardRadius: Double { max(appearance.cornerRadius - 2, 0) }
@@ -120,7 +141,13 @@ struct QuickTogglesDetails: View {
             let name = wifi?["ssid"] ?? ""
             return !isOn(.wifi) ? "Off" : !name.isEmpty ? name : wifi?["rssi"] != nil ? "Connected" : "Not connected"
         case .bluetooth:
-            return !isOn(.bluetooth) ? "Off" : devices.isEmpty ? "On" : devices.count == 1 ? "1 device" : "\(devices.count) devices"
+            guard isOn(.bluetooth) else { return "Off" }
+            let connected = connectedBluetoothDevices
+            if connected.isEmpty { return "On" }
+            if connected.count == 1 {
+                return expanded == .bluetooth ? "1 device" : connected[0].name
+            }
+            return "\(connected.count) devices"
         case .network:
             return toggles.localAddress?.address ?? "Offline"
         case .keepAwake:
@@ -137,6 +164,20 @@ struct QuickTogglesDetails: View {
         default:
             return isOn(tile) ? "On" : "Off"
         }
+    }
+
+    /// Optional tinted suffix beside a wide toggle's status, such as Bluetooth's lowest connected battery while collapsed.
+    private func statusSuffix(_ tile: QuickTile) -> (text: String, color: Color)? {
+        guard tile == .bluetooth, isOn(.bluetooth), expanded != .bluetooth else { return nil }
+        guard let lowest = connectedBluetoothDevices.compactMap(\.level).min() else { return nil }
+        return ("· \(lowest)%", batteryColor(level: lowest, defaultOpacity: 0.6))
+    }
+
+    private func batteryColor(level: Int?, defaultOpacity: Double) -> Color {
+        guard let level else { return appearance.foreground.opacity(defaultOpacity) }
+        if level <= 10 { return context.stateAccents["critical"] ?? .red }
+        if level <= 20 { return context.stateAccents["warning"] ?? .orange }
+        return appearance.foreground.opacity(defaultOpacity)
     }
 
     private func toggle(_ tile: QuickTile) {
@@ -164,6 +205,10 @@ struct QuickTogglesDetails: View {
     private func expand(_ tile: QuickTile) {
         expanded = expanded == tile ? nil : tile
         if expanded == .wifi { toggles.showNetworks() }
+        if expanded == .bluetooth {
+            toggles.showBluetoothDevices()
+            context.refreshProvider(DataSourceType.bluetooth.name)
+        }
     }
 
     private func expandable(_ tile: QuickTile) -> Bool {
@@ -186,7 +231,7 @@ struct QuickTogglesDetails: View {
                 }
                 CollapsibleDetails(open: explainsBluetooth, radius: cardRadius, topGap: 10) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Allow StableBar under Bluetooth to turn it on or off from here.").font(.system(size: 11)).opacity(0.6)
+                        Text("Allow StableBar under Bluetooth to connect devices or turn it on or off from here.").font(.system(size: 11)).opacity(0.6)
                             .fixedSize(horizontal: false, vertical: true)
                         link("Privacy & Security…", "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")
                     }
@@ -384,8 +429,8 @@ struct QuickTogglesDetails: View {
                 .modifier(BarTooltip(text: tile == .network ? (expanded == .network ? "Hide Details" : "Show Details")
                                          : fixed ? "\(tile.title) \(isOn(tile) ? "On" : "Off")"
                                          : "Turn \(tile.title) \(isOn(tile) ? "Off" : "On")", hover: context.hoverMenuBarItem))
-            PillLabel(title: tile.title, status: status(tile), expanded: expanded == tile, expandable: expandable(tile), radius: cardRadius,
-                      appearance: appearance) { expand(tile) }
+            PillLabel(title: tile.title, status: status(tile), statusSuffix: statusSuffix(tile), expanded: expanded == tile,
+                      expandable: expandable(tile), radius: cardRadius, appearance: appearance) { expand(tile) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.cardSpace)) } action: { pillFrames[tile] = $0 }
@@ -481,19 +526,66 @@ struct QuickTogglesDetails: View {
     }
 
     private var bluetoothDevices: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if devices.isEmpty { Text("No devices connected").font(.system(size: 12)).opacity(0.6).padding(.vertical, 4) }
-            ForEach(Array(devices.enumerated()), id: \.offset) { _, device in
-                HStack(spacing: 8) {
-                    Image(systemName: device["icon"] ?? QuickTile.bluetooth.symbol).font(.system(size: 12)).frame(width: 22)
-                    Text(device["name"] ?? "").font(.system(size: 12)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                    if let battery = device["battery"], !battery.isEmpty {
-                        Text(battery).font(.system(size: 11)).monospacedDigit().opacity(0.6)
+        let all = mergedBluetoothDevices
+        let connected = all.filter(\.connected)
+        let disconnected = all.filter { !$0.connected }
+        let shownDisconnected = Array(disconnected.prefix(5))
+        let extraDisconnected = Array(disconnected.dropFirst(5))
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text("My Devices").font(.system(size: 11, weight: .semibold)).opacity(0.6)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 4)
+                if !disconnected.isEmpty {
+                    Text("Last used").font(.system(size: 10)).opacity(0.45)
+                }
+            }
+            .padding(.horizontal, 6).padding(.bottom, 2)
+            if all.isEmpty {
+                Text("No devices paired").font(.system(size: 12)).opacity(0.6)
+                    .padding(.horizontal, 6).padding(.vertical, 4)
+            }
+            ForEach(connected) { device in
+                bluetoothRow(device)
+            }
+            if !connected.isEmpty, !disconnected.isEmpty {
+                Rectangle().fill(appearance.foreground.opacity(0.06)).frame(height: 1)
+                    .padding(.horizontal, 6).padding(.vertical, 4)
+            }
+            ForEach(shownDisconnected) { device in
+                bluetoothRow(device)
+            }
+            if !extraDisconnected.isEmpty {
+                CollapsibleDetails(open: showsAllBluetoothDevices, radius: cardRadius, topGap: 2) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(extraDisconnected) { device in
+                            bluetoothRow(device)
+                        }
                     }
                 }
-                .padding(.horizontal, 6).padding(.vertical, 5)
+                SoundLink(title: showsAllBluetoothDevices ? "Show Fewer" : "Show All (\(disconnected.count))", appearance: appearance) {
+                    showsAllBluetoothDevices.toggle()
+                }
+                .padding(.top, 2)
             }
             link("Bluetooth Settings…", "x-apple.systempreferences:com.apple.BluetoothSettings").padding(.top, 4)
+        }
+        .hoverLens(appearance.foreground.opacity(0.1), cornerRadius: cardRadius)
+    }
+
+    @ViewBuilder private func bluetoothRow(_ device: BluetoothDevice) -> some View {
+        let pending = if case let .pending(id, _, _) = toggles.bluetoothConnection.mode { id == device.id } else { false }
+        let failure: String? = if case let .failed(id, _, message) = toggles.bluetoothConnection.mode, id == device.id { message } else { nil }
+        BluetoothDeviceRow(device: device, pending: pending, batteryColor: batteryColor(level: device.level, defaultOpacity: 0.76),
+                           criticalColor: context.stateAccents["critical"] ?? .red, radius: cardRadius, appearance: appearance) {
+            let allowed = toggles.toggleBluetoothDevice(device) {
+                context.refreshProvider(DataSourceType.bluetooth.name)
+            }
+            if !allowed { explainsBluetooth = true }
+        }
+        if let failure {
+            Text(failure).font(.system(size: 11)).opacity(0.6).padding(.leading, 42)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -668,6 +760,7 @@ private struct ResolutionButton: View {
 private struct PillLabel: View {
     let title: String
     let status: String
+    var statusSuffix: (text: String, color: Color)? = nil
     let expanded: Bool
     let expandable: Bool
     let radius: Double
@@ -677,10 +770,11 @@ private struct PillLabel: View {
     @State private var turn: Spring
     @State private var hovered = false
 
-    init(title: String, status: String, expanded: Bool, expandable: Bool, radius: Double, appearance: WidgetAppearance,
-         action: @escaping () -> Void) {
+    init(title: String, status: String, statusSuffix: (text: String, color: Color)? = nil, expanded: Bool, expandable: Bool,
+         radius: Double, appearance: WidgetAppearance, action: @escaping () -> Void) {
         self.title = title
         self.status = status
+        self.statusSuffix = statusSuffix
         self.expanded = expanded
         self.expandable = expandable
         self.radius = radius
@@ -694,7 +788,13 @@ private struct PillLabel: View {
             HStack(spacing: 4) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Text(status).font(.system(size: 11)).monospacedDigit().opacity(0.6).lineLimit(1)
+                    HStack(spacing: 3) {
+                        Text(status).font(.system(size: 11)).monospacedDigit().opacity(0.6).lineLimit(1)
+                        if let statusSuffix {
+                            Text(statusSuffix.text).font(.system(size: 11, weight: .medium)).monospacedDigit()
+                                .foregroundStyle(statusSuffix.color).lineLimit(1).fixedSize()
+                        }
+                    }
                 }
                 Spacer(minLength: 2)
                 if expandable {
@@ -711,7 +811,7 @@ private struct PillLabel: View {
         .buttonStyle(PressButtonStyle(depth: 0.02))
         .padding(-4)
         .disabled(!expandable)
-        .accessibilityLabel(title).accessibilityValue(status)
+        .accessibilityLabel(title).accessibilityValue(statusSuffix.map { "\(status) \($0.text)" } ?? status)
         .modifier(FocusRing(cornerRadius: radius))
         .onChange(of: expanded) { _, expanded in
             // With motion off the spring jumps, which mustn't take on the ease the expand runs under.
@@ -979,6 +1079,123 @@ private struct NetworkRow: View {
             }
         }
         .padding(.horizontal, 6).padding(.vertical, 3)
+    }
+}
+
+/// A Bluetooth device row modeled on System Settings' My Devices: status and battery sit directly under the name
+/// while a Connect or Disconnect button stays visible at rest.
+private struct BluetoothDeviceRow: View {
+    let device: BluetoothDevice
+    let pending: Bool
+    let batteryColor: Color
+    let criticalColor: Color
+    let radius: Double
+    let appearance: WidgetAppearance
+    let action: () -> Void
+    @State private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let pillRadius = min(radius, 6)
+        let actionLabel = device.connected ? "Disconnect" : "Connect"
+        let pillForeground: Color = if hovered {
+            device.connected ? criticalColor : appearance.accent
+        } else {
+            appearance.foreground
+        }
+        let pillFill: Color = if hovered {
+            (device.connected ? criticalColor : appearance.accent).opacity(0.18)
+        } else {
+            appearance.foreground.opacity(0.08)
+        }
+        let pillBorder: Color = if hovered {
+            (device.connected ? criticalColor : appearance.accent).opacity(0.38)
+        } else {
+            appearance.foreground.opacity(0.14)
+        }
+
+        return Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: device.icon)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(device.connected ? appearance.accentText : appearance.foreground.opacity(0.78))
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(device.connected ? AnyShapeStyle(appearance.accent) : AnyShapeStyle(appearance.foreground.opacity(0.1))))
+                    .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2), value: device.connected)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(device.name)
+                        .font(.system(size: 12, weight: device.connected ? .semibold : .regular))
+                        .foregroundStyle(appearance.foreground.opacity(device.connected ? 1 : 0.86))
+                        .lineLimit(1)
+                    if device.connected {
+                        let multiPartBattery = device.batteryDetail.contains("·")
+                        HStack(spacing: 4) {
+                            if !multiPartBattery {
+                                Text("Connected")
+                                    .font(.system(size: 10.5))
+                                    .opacity(0.6)
+                                    .layoutPriority(1)
+                            }
+                            if device.level != nil || !device.batteryDetail.isEmpty {
+                                if !multiPartBattery {
+                                    Text("·").font(.system(size: 10.5)).opacity(0.48)
+                                }
+                                HStack(spacing: 4) {
+                                    if let level = device.level {
+                                        BatteryGlyph(level: Double(level) / 100, power: .battery, needsService: false, iconSize: 11)
+                                    }
+                                    if !device.batteryDetail.isEmpty {
+                                        Text(device.batteryDetail)
+                                            .font(.system(size: 10.5, weight: .medium))
+                                            .monospacedDigit()
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .foregroundStyle(batteryColor)
+                            }
+                        }
+                    } else {
+                        Text("Not Connected")
+                            .font(.system(size: 10.5))
+                            .opacity(0.55)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if pending {
+                    Spinner(size: 12)
+                        .padding(.horizontal, 8)
+                } else {
+                    Text(actionLabel)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(pillForeground)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: pillRadius).fill(pillFill))
+                        .overlay { RoundedRectangle(cornerRadius: pillRadius).pixelBorder(pillBorder) }
+                        .fixedSize()
+                }
+            }
+            .padding(.horizontal, 6).padding(.vertical, 5)
+            .hoverLensRow(fallbackFill: appearance.foreground.opacity(0.1), fallbackShape: RoundedRectangle(cornerRadius: radius))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressButtonStyle(depth: 0.02))
+        .disabled(pending)
+        .onHover { hovered = $0 }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(device.name)
+        .accessibilityValue(accessibilityValue)
+        .accessibilityHint(pending ? "In progress" : actionLabel)
+        .modifier(FocusRing(cornerRadius: radius))
+    }
+
+    private var accessibilityValue: String {
+        guard device.connected else { return "Not Connected" }
+        guard !device.batteryDetail.isEmpty else { return "Connected" }
+        return "Connected, \(device.batteryDetail)"
     }
 }
 
