@@ -347,7 +347,7 @@ final class WorkspaceStore {
                         stream.arguments = ["subscribe", "mach", "*"]
                     case .kiwidesk:
                         stream.arguments = ["subscribe", "space_change", "focus_change", "monitor_change", "desktop_change",
-                                            "window_created", "window_destroyed", "window_moved_to_space"]
+                                            "window_created", "window_destroyed", "window_moved_to_space", "lineup_change"]
                     default:
                         stream.arguments = ["subscribe", "focused-workspace-changed", "focused-monitor-changed", "focus-changed",
                                             "window-detected", "mode-changed"]

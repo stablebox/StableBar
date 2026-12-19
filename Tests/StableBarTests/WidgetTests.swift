@@ -533,7 +533,7 @@ private func calls(_ log: URL) -> [Substring] {
     try Data().write(to: fixture.directory.appending(path: "event"))
     for _ in 0..<200 where calls(fixture.log).filter({ $0 == "get_state" }).count < 2 { try await Task.sleep(for: .milliseconds(20)) }
     let made = calls(fixture.log)
-    #expect(made.contains("subscribe space_change focus_change monitor_change desktop_change window_created window_destroyed window_moved_to_space"))
+    #expect(made.contains("subscribe space_change focus_change monitor_change desktop_change window_created window_destroyed window_moved_to_space lineup_change"))
     #expect(made.filter { $0 == "get_state" }.count == 2)
     #expect(fixture.store.workspaces.map(\.name) == ["1"])
     #expect(fixture.store.connectionStatus == .connected)
