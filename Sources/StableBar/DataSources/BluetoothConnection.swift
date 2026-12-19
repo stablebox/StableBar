@@ -25,6 +25,21 @@ struct BluetoothDevice: Equatable, Sendable, Identifiable {
             .uppercased()
     }
 
+    /// Returns a copy of this device with `connected` updated, clearing battery readings when disconnected.
+    func withConnected(_ connected: Bool) -> BluetoothDevice {
+        BluetoothDevice(
+            id: id,
+            address: address,
+            name: name,
+            icon: icon,
+            connected: connected,
+            battery: connected ? battery : "",
+            batteryDetail: connected ? batteryDetail : "",
+            level: connected ? level : nil,
+            lastUsed: lastUsed
+        )
+    }
+
     /// Combines paired devices from `IOBluetoothDevice` (when authorized) with the `bluetooth` provider's readings,
     /// keeping connected devices first and ordering each group by most recently used.
     static func merged(paired: [BluetoothDevice]?, provider: [BluetoothDevice], recentOrder: [String: Double]) -> [BluetoothDevice] {
@@ -44,19 +59,10 @@ struct BluetoothDevice: Equatable, Sendable, Identifiable {
                 return enriched(device, with: info)
             }
 
-            // Match connected provider entries whose BLE address rotated to a unique disconnected paired entry of the same name.
+            // Keep unmatched connected provider records separate so name collisions never redirect Disconnect.
             for info in provider where info.connected && !matchedProviderIDs.contains(info.id) {
-                let matchingIndices = result.indices.filter {
-                    !result[$0].connected && result[$0].name.caseInsensitiveCompare(info.name) == .orderedSame
-                }
-                if matchingIndices.count == 1 {
-                    let index = matchingIndices[0]
-                    result[index] = enriched(result[index], with: info, overridingConnected: true)
-                    matchedProviderIDs.insert(info.id)
-                } else {
-                    result.append(info)
-                    matchedProviderIDs.insert(info.id)
-                }
+                result.append(info)
+                matchedProviderIDs.insert(info.id)
             }
         } else {
             // Without Bluetooth authorization, deduplicate disconnected entries that share an address with a connected one.
@@ -91,10 +97,9 @@ struct BluetoothDevice: Equatable, Sendable, Identifiable {
         }
     }
 
-    private static func enriched(_ device: BluetoothDevice, with info: BluetoothDevice,
-                                 overridingConnected: Bool = false) -> BluetoothDevice {
+    private static func enriched(_ device: BluetoothDevice, with info: BluetoothDevice) -> BluetoothDevice {
         let icon = info.icon != genericIcon ? info.icon : device.icon
-        let connected = overridingConnected || device.connected
+        let connected = device.connected
         return BluetoothDevice(
             id: device.id,
             address: device.address ?? info.address,
@@ -133,40 +138,74 @@ struct BluetoothConnection: StateMachine, Equatable {
 
     enum Event: Equatable {
         case toggle(BluetoothDevice)
-        case succeeded(id: String, connected: Bool)
-        case failed(id: String, message: String)
+        case succeeded(operation: UInt64, id: String, connected: Bool)
+        case failed(operation: UInt64, id: String, message: String)
+        case denied(operation: UInt64)
         case reconcile([BluetoothDevice])
         case clearFailure
         case cleared
     }
 
     enum Effect: Equatable {
-        case connect(id: String, address: String, name: String)
-        case disconnect(id: String, address: String, name: String)
+        case connect(operation: UInt64, id: String, address: String, name: String)
+        case disconnect(operation: UInt64, id: String, address: String, name: String)
+        case applySuccess(id: String, connected: Bool)
+        case refreshPaired
     }
 
     private(set) var mode = Mode.idle
+    private var nextOperation: UInt64 = 0
+    private var activeOperation: UInt64?
+    /// Tracks the in-flight worker past `.cleared` so power-off never allows overlapping native calls.
+    private var runningOperation: UInt64?
+    private var runningDeviceID: String?
+
+    var isBusy: Bool { runningOperation != nil }
 
     mutating func handle(_ event: Event) -> [Effect] {
         switch event {
         case let .toggle(device):
-            if case .pending = mode { return [] }
+            if runningOperation != nil { return [] }
             let action: Action = device.connected ? .disconnect : .connect
             guard let address = device.address, !address.isEmpty else {
                 mode = .failed(id: device.id, action: action, message: "This device has no Bluetooth address.")
                 return []
             }
+            nextOperation &+= 1
+            activeOperation = nextOperation
+            runningOperation = nextOperation
+            runningDeviceID = device.id
             mode = .pending(id: device.id, name: device.name, action: action)
             return action == .disconnect
-                ? [.disconnect(id: device.id, address: address, name: device.name)]
-                : [.connect(id: device.id, address: address, name: device.name)]
-        case let .succeeded(id, _):
-            guard case let .pending(pendingID, _, _) = mode, pendingID == id else { return [] }
+                ? [.disconnect(operation: nextOperation, id: device.id, address: address, name: device.name)]
+                : [.connect(operation: nextOperation, id: device.id, address: address, name: device.name)]
+        case let .succeeded(operation, id, connected):
+            if runningOperation == operation, runningDeviceID == id {
+                runningOperation = nil
+                runningDeviceID = nil
+            }
+            guard activeOperation == operation, case let .pending(pendingID, _, _) = mode, pendingID == id else { return [] }
+            activeOperation = nil
             mode = .idle
-            return []
-        case let .failed(id, message):
-            guard case let .pending(pendingID, _, action) = mode, pendingID == id else { return [] }
+            return [.applySuccess(id: id, connected: connected)]
+        case let .failed(operation, id, message):
+            if runningOperation == operation, runningDeviceID == id {
+                runningOperation = nil
+                runningDeviceID = nil
+            }
+            guard activeOperation == operation, case let .pending(pendingID, _, action) = mode, pendingID == id else { return [] }
+            activeOperation = nil
             mode = .failed(id: id, action: action, message: message)
+            return [.refreshPaired]
+        case let .denied(operation):
+            if runningOperation == operation {
+                runningOperation = nil
+                runningDeviceID = nil
+            }
+            if activeOperation == operation {
+                activeOperation = nil
+                mode = .idle
+            }
             return []
         case let .reconcile(devices):
             guard case let .failed(failedID, action, _) = mode,
@@ -180,6 +219,7 @@ struct BluetoothConnection: StateMachine, Equatable {
             if case .failed = mode { mode = .idle }
             return []
         case .cleared:
+            activeOperation = nil
             mode = .idle
             return []
         }

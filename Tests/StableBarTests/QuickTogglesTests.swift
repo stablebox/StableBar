@@ -659,26 +659,27 @@ private func growingDetails() -> DetailsGrowthState {
                                     connected: true, battery: "", batteryDetail: "", level: nil, lastUsed: nil)
 
     var machine = BluetoothConnection()
-    #expect(machine.mode == .idle)
+    #expect(machine.mode == .idle && !machine.isBusy)
     #expect(machine.handle(.toggle(noAddress)).isEmpty)
     #expect(machine.mode == .failed(id: "Legacy", action: .disconnect, message: "This device has no Bluetooth address."))
     #expect(machine.handle(.clearFailure).isEmpty)
     #expect(machine.mode == .idle)
 
-    #expect(machine.handle(.toggle(headset)) == [.connect(id: headset.id, address: "BC:87:FA:48:4A:AE", name: "Dark Star")])
-    #expect(machine.mode == .pending(id: headset.id, name: "Dark Star", action: .connect))
+    #expect(machine.handle(.toggle(headset)) == [.connect(operation: 1, id: headset.id, address: "BC:87:FA:48:4A:AE", name: "Dark Star")])
+    #expect(machine.mode == .pending(id: headset.id, name: "Dark Star", action: .connect) && machine.isBusy)
     #expect(machine.handle(.toggle(mouse)).isEmpty)
     #expect(machine.handle(.clearFailure).isEmpty)
     #expect(machine.mode == .pending(id: headset.id, name: "Dark Star", action: .connect))
-    #expect(machine.handle(.succeeded(id: mouse.id, connected: false)).isEmpty)
-    #expect(machine.mode == .pending(id: headset.id, name: "Dark Star", action: .connect))
-    #expect(machine.handle(.succeeded(id: headset.id, connected: true)).isEmpty)
-    #expect(machine.mode == .idle)
+    #expect(machine.handle(.succeeded(operation: 99, id: headset.id, connected: true)).isEmpty)
+    #expect(machine.handle(.succeeded(operation: 1, id: mouse.id, connected: false)).isEmpty)
+    #expect(machine.mode == .pending(id: headset.id, name: "Dark Star", action: .connect) && machine.isBusy)
+    #expect(machine.handle(.succeeded(operation: 1, id: headset.id, connected: true)) == [.applySuccess(id: headset.id, connected: true)])
+    #expect(machine.mode == .idle && !machine.isBusy)
 
     // A failed connect clears once a refreshed list shows the device connected, not while still disconnected.
-    #expect(machine.handle(.toggle(headset)) == [.connect(id: headset.id, address: "BC:87:FA:48:4A:AE", name: "Dark Star")])
-    #expect(machine.handle(.failed(id: headset.id, message: "Turn it on.")).isEmpty)
-    #expect(machine.mode == .failed(id: headset.id, action: .connect, message: "Turn it on."))
+    #expect(machine.handle(.toggle(headset)) == [.connect(operation: 2, id: headset.id, address: "BC:87:FA:48:4A:AE", name: "Dark Star")])
+    #expect(machine.handle(.failed(operation: 2, id: headset.id, message: "Turn it on.")) == [.refreshPaired])
+    #expect(machine.mode == .failed(id: headset.id, action: .connect, message: "Turn it on.") && !machine.isBusy)
     #expect(machine.handle(.reconcile([headset, mouse])).isEmpty)
     #expect(machine.mode == .failed(id: headset.id, action: .connect, message: "Turn it on."))
     let headsetConnected = BluetoothDevice(id: headset.id, address: headset.address, name: headset.name, icon: headset.icon,
@@ -687,19 +688,33 @@ private func growingDetails() -> DetailsGrowthState {
     #expect(machine.mode == .idle)
 
     // A failed disconnect clears once a refreshed list shows the device disconnected.
-    #expect(machine.handle(.toggle(mouse)) == [.disconnect(id: mouse.id, address: "ED:1A:8E:22:B1:72", name: "MX Vertical")])
+    #expect(machine.handle(.toggle(mouse)) == [.disconnect(operation: 3, id: mouse.id, address: "ED:1A:8E:22:B1:72", name: "MX Vertical")])
     #expect(machine.mode == .pending(id: mouse.id, name: "MX Vertical", action: .disconnect))
-    #expect(machine.handle(.failed(id: headset.id, message: "Wrong device")).isEmpty)
-    #expect(machine.handle(.failed(id: mouse.id, message: "Failed to disconnect.")).isEmpty)
+    #expect(machine.handle(.failed(operation: 2, id: mouse.id, message: "Stale failure")).isEmpty)
+    #expect(machine.handle(.failed(operation: 3, id: headset.id, message: "Wrong device")).isEmpty)
+    #expect(machine.handle(.failed(operation: 3, id: mouse.id, message: "Failed to disconnect.")) == [.refreshPaired])
     #expect(machine.mode == .failed(id: mouse.id, action: .disconnect, message: "Failed to disconnect."))
     let mouseDisconnected = BluetoothDevice(id: mouse.id, address: mouse.address, name: mouse.name, icon: mouse.icon,
                                             connected: false, battery: "", batteryDetail: "", level: nil, lastUsed: 25)
     #expect(machine.handle(.reconcile([headsetConnected, mouseDisconnected])).isEmpty)
     #expect(machine.mode == .idle)
 
-    #expect(machine.handle(.toggle(headset)) == [.connect(id: headset.id, address: "BC:87:FA:48:4A:AE", name: "Dark Star")])
+    // Power-off clears pending UI state, blocks overlapping toggles until the old worker finishes, and drops its effects.
+    #expect(machine.handle(.toggle(headset)) == [.connect(operation: 4, id: headset.id, address: "BC:87:FA:48:4A:AE", name: "Dark Star")])
     #expect(machine.handle(.cleared).isEmpty)
-    #expect(machine.mode == .idle)
+    #expect(machine.mode == .idle && machine.isBusy)
+    #expect(machine.handle(.toggle(headset)).isEmpty)
+    #expect(machine.handle(.succeeded(operation: 4, id: headset.id, connected: true)).isEmpty)
+    #expect(machine.mode == .idle && !machine.isBusy)
+
+    // A new operation cannot be cleared or failed by a stale token; `.denied` clears both mode and busy state.
+    #expect(machine.handle(.toggle(headset)) == [.connect(operation: 5, id: headset.id, address: "BC:87:FA:48:4A:AE", name: "Dark Star")])
+    #expect(machine.handle(.failed(operation: 4, id: headset.id, message: "Stale")).isEmpty)
+    #expect(machine.mode == .pending(id: headset.id, name: "Dark Star", action: .connect) && machine.isBusy)
+    #expect(machine.handle(.denied(operation: 4)).isEmpty)
+    #expect(machine.mode == .pending(id: headset.id, name: "Dark Star", action: .connect) && machine.isBusy)
+    #expect(machine.handle(.denied(operation: 5)).isEmpty)
+    #expect(machine.mode == .idle && !machine.isBusy)
 }
 
 @Test func bluetoothDevicesMergeNormalizeSortByLastUsedAndFallbackWithoutAuthorization() {
@@ -720,14 +735,19 @@ private func growingDetails() -> DetailsGrowthState {
     let provider = [
         BluetoothDevice(id: "BC:87:FA:48:4A:AE", address: "BC:87:FA:48:4A:AE", name: "Dark Star",
                         icon: "headphones", connected: true, battery: "18%", batteryDetail: "18%", level: 18, lastUsed: nil),
-        // BLE address rotated for MX Vertical; should match the unique disconnected paired entry by name.
+        // Different address with the same name must stay separate so Disconnect never targets the paired entry.
         BluetoothDevice(id: "AA:AA:AA:AA:AA:AA", address: "AA:AA:AA:AA:AA:AA", name: "MX Vertical",
                         icon: "computermouse", connected: true, battery: "100%", batteryDetail: "100%", level: 100, lastUsed: nil)
     ]
     let merged = BluetoothDevice.merged(paired: paired, provider: provider, recentOrder: ["11:22:33:44:55:66": 200])
-    #expect(merged.map(\.name) == ["Dark Star", "MX Vertical", "Old Keyboard", "New Headphones", "Never Used"])
+    #expect(merged.map(\.name) == ["Dark Star", "MX Vertical", "Old Keyboard", "New Headphones", "MX Vertical", "Never Used"])
     #expect(merged[0].icon == "headphones" && merged[0].batteryDetail == "18%" && merged[0].level == 18)
-    #expect(merged[1].connected && merged[1].id == "ED:1A:8E:22:B1:72" && merged[1].battery == "100%")
+    #expect(merged[1].connected && merged[1].id == "AA:AA:AA:AA:AA:AA" && merged[1].battery == "100%")
+    #expect(!merged[4].connected && merged[4].id == "ED:1A:8E:22:B1:72" && merged[4].battery.isEmpty)
+
+    let disconnected = merged[0].withConnected(false)
+    #expect(!disconnected.connected && disconnected.battery.isEmpty && disconnected.batteryDetail.isEmpty && disconnected.level == nil)
+    #expect(merged[0].withConnected(true) == merged[0])
 
     let unauthorized = BluetoothDevice.merged(paired: nil, provider: [
         BluetoothDevice(id: "AA:BB:CC:DD:EE:FF", address: "AA:BB:CC:DD:EE:FF", name: "AirPods Pro",

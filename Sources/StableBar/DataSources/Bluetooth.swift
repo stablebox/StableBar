@@ -14,6 +14,7 @@ enum Bluetooth {
     static func accessoryBatteries(from output: Data) -> [String: Int] {
         guard let text = String(data: output, encoding: .utf8) else { return [:] }
         var batteries: [String: Int] = [:]
+        var ambiguous: Set<String> = []
         for rawLine in text.split(whereSeparator: \.isNewline) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             guard line.hasPrefix("-"), let idRange = line.range(of: " (id=") else { continue }
@@ -23,8 +24,14 @@ enum Bluetooth {
                   let percentRange = line.range(of: #"\b([0-9]{1,3})%"#, options: .regularExpression,
                                                 range: afterID.upperBound..<line.endIndex),
                   let level = Int(line[percentRange].dropLast()), (0...100).contains(level) else { continue }
-            batteries[name] = min(batteries[name] ?? level, level)
+            if batteries[name] != nil {
+                ambiguous.insert(name)
+            } else {
+                batteries[name] = level
+            }
         }
+        // `pmset` carries no Bluetooth address, so drop names shared by multiple entries rather than guessing.
+        for name in ambiguous { batteries.removeValue(forKey: name) }
         return batteries
     }
 
@@ -38,17 +45,21 @@ enum Bluetooth {
         var summary: [String] = []
         var lowest: Int?
 
-        for (name, properties) in controllers.flatMap({ $0["device_connected"] as? [[String: [String: Any]]] ?? [] }).flatMap({ $0 }) {
+        let connectedEntries = controllers.flatMap { $0["device_connected"] as? [[String: [String: Any]]] ?? [] }.flatMap { $0 }
+        var connectedNameCounts: [String: Int] = [:]
+        for (name, _) in connectedEntries {
+            connectedNameCounts[name, default: 0] += 1
+        }
+        for (name, properties) in connectedEntries {
             let minorType = properties["device_minorType"] as? String ?? ""
             let (kind, icon) = kindAndIcon(minorType: minorType, name: name)
             let address = (properties["device_address"] as? String).map(BluetoothDevice.normalize(address:)) ?? ""
             let id = address.isEmpty ? name : address
-            let parts = batteryParts(properties: properties, name: name, accessoryBatteries: accessoryBatteries)
+            let parts = batteryParts(properties: properties, name: name, accessoryBatteries: accessoryBatteries,
+                                     allowAccessoryFallback: connectedNameCounts[name] == 1)
             let level = parts.map(\.level).min()
             let battery = parts.map { "\($0.level)%" }.joined(separator: " · ")
-            let batteryDetail = parts.count > 1
-                ? parts.map { "\($0.label)\($0.level)%" }.joined(separator: " · ")
-                : parts.first.map { "\($0.level)%" } ?? ""
+            let batteryDetail = parts.map { "\($0.label)\($0.level)%" }.joined(separator: " · ")
             let levelText = level.map(String.init) ?? ""
             let fractionText = level.map { String(Double($0) / 100) } ?? ""
             rows.append(["name": name, "kind": kind, "icon": icon, "battery": battery,
@@ -175,7 +186,8 @@ enum Bluetooth {
     }
 
     private static func batteryParts(properties: [String: Any], name: String,
-                                     accessoryBatteries: [String: Int]) -> [(label: String, level: Int)] {
+                                     accessoryBatteries: [String: Int],
+                                     allowAccessoryFallback: Bool) -> [(label: String, level: Int)] {
         let parts: [(label: String, level: Int)] = [("Main", ""), ("Left", "L "), ("Right", "R "), ("Case", "Case ")]
             .compactMap { part, label in
                 guard let level = (properties["device_batteryLevel\(part)"] as? String)
@@ -183,7 +195,7 @@ enum Bluetooth {
                 return (label, level)
             }
         if !parts.isEmpty { return parts }
-        if let level = accessoryBatteries[name] { return [("", level)] }
+        if allowAccessoryFallback, let level = accessoryBatteries[name] { return [("", level)] }
         return []
     }
 }

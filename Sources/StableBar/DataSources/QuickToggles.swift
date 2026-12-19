@@ -103,7 +103,7 @@ final class QuickToggles {
 
     /// Reads every toggle now and each second after, until the panel closes and cancels it: macOS posts nothing when
     /// most of them change.
-    func follow() async {
+    func follow(includeBluetooth: Bool = false) async {
         guard acts else { return }
         error = nil
         readEjectable()
@@ -117,8 +117,8 @@ final class QuickToggles {
         while !Task.isCancelled {
             read()
             displays.readBuiltIn()
-            if case .pending = bluetoothConnection.mode {
-            } else if bluetoothAccess == .allowedAlways, bluetoothDevices != nil, states[.bluetooth] == true {
+            if includeBluetooth, !bluetoothConnection.isBusy,
+               bluetoothAccess == .allowedAlways, bluetoothDevices != nil, states[.bluetooth] == true {
                 refreshPairedBluetoothDevices()
             }
             try? await Task.sleep(for: .seconds(1))
@@ -163,7 +163,11 @@ final class QuickToggles {
         }
         states[.nightShift] = PrivateAPI.nightShiftEnabled()
         states[.trueTone] = PrivateAPI.trueTone("available") == true ? PrivateAPI.trueTone("enabled") : nil
-        if access != bluetoothAccess { bluetoothAccess = access }
+        if access != bluetoothAccess {
+            bluetoothAccess = access
+            if access != .allowedAlways, bluetoothDevices != nil { bluetoothDevices = nil }
+            if [.denied, .restricted].contains(access) { _ = bluetoothConnection.handle(.cleared) }
+        }
         for tile in running { states[tile] = self.states[tile] }
         guard states != self.states else { return false }
         self.states = states
@@ -236,8 +240,11 @@ final class QuickToggles {
                 _ = bluetoothConnection.handle(.cleared)
                 bluetoothRefreshTask?.cancel()
                 bluetoothRefreshTask = nil
+                bluetoothReadGeneration &+= 1
+                bluetoothReadInFlight = false
             }
             if let set = PrivateAPI.setBluetoothPowerState { try await BlockingWork.run { set(on ? 1 : 0) } }
+            if on { refreshPairedBluetoothDevices(force: true) }
         case .microphone: try AudioMonitor.setMuted(on, input: true)
         default: break
         }
@@ -459,16 +466,27 @@ final class QuickToggles {
     }
 
     private func refreshPairedBluetoothDevices(force: Bool = false) {
-        guard acts, CBManager.authorization == .allowedAlways else { return }
-        if !force && bluetoothReadInFlight { return }
+        guard acts else { return }
+        let access = CBManager.authorization
+        if access != bluetoothAccess { bluetoothAccess = access }
+        guard access == .allowedAlways else {
+            if bluetoothDevices != nil { bluetoothDevices = nil }
+            return
+        }
+        if !force && (bluetoothReadInFlight || bluetoothConnection.isBusy) { return }
         bluetoothReadInFlight = true
         bluetoothReadGeneration &+= 1
         let generation = bluetoothReadGeneration
         Task { [weak self] in
-            let found = try? await BlockingWork.run { Self.readPairedBluetoothDevices() }
+            let result = try? await BlockingWork.run { Self.readPairedBluetoothDevicesPassive() }
             guard let self, self.bluetoothReadGeneration == generation else { return }
             self.bluetoothReadInFlight = false
-            guard let found else { return }
+            guard let result else { return }
+            if result.access != self.bluetoothAccess { self.bluetoothAccess = result.access }
+            guard let found = result.devices else {
+                if result.access != .allowedAlways, self.bluetoothDevices != nil { self.bluetoothDevices = nil }
+                return
+            }
             if found != self.bluetoothDevices { self.bluetoothDevices = found }
             _ = self.bluetoothConnection.handle(.reconcile(found))
         }
@@ -483,29 +501,45 @@ final class QuickToggles {
         guard acts else { return true }
         let effects = bluetoothConnection.handle(.toggle(device))
         for effect in effects {
-            let (id, address, name, connect): (String, String, String, Bool) = switch effect {
-            case let .connect(id, address, name): (id, address, name, true)
-            case let .disconnect(id, address, name): (id, address, name, false)
+            let operation: UInt64, id: String, address: String, name: String, connect: Bool
+            switch effect {
+            case let .connect(op, deviceID, deviceAddress, deviceName):
+                (operation, id, address, name, connect) = (op, deviceID, deviceAddress, deviceName, true)
+            case let .disconnect(op, deviceID, deviceAddress, deviceName):
+                (operation, id, address, name, connect) = (op, deviceID, deviceAddress, deviceName, false)
+            case .applySuccess, .refreshPaired:
+                continue
             }
             // Invalidate any in-flight paired-device read started before this toggle so it cannot revert the result.
             bluetoothReadGeneration &+= 1
             bluetoothReadInFlight = false
             Task { [weak self] in
                 do {
-                    try await BlockingWork.run {
+                    let updated = try await BlockingWork.run {
                         try Self.setBluetoothConnection(address: address, name: name, connect: connect)
+                        return Self.readPairedBluetoothDevices()
                     }
                     guard let self else { return }
                     let updatedAccess = CBManager.authorization
                     if updatedAccess != self.bluetoothAccess { self.bluetoothAccess = updatedAccess }
-                    if updatedAccess == .denied {
-                        _ = self.bluetoothConnection.handle(.cleared)
+                    if [.denied, .restricted].contains(updatedAccess) {
+                        _ = self.bluetoothConnection.handle(.denied(operation: operation))
+                        self.bluetoothDevices = nil
                         return
+                    }
+                    let outcome = self.bluetoothConnection.handle(.succeeded(operation: operation, id: id, connected: connect))
+                    guard outcome.contains(.applySuccess(id: id, connected: connect)) else { return }
+                    self.bluetoothReadGeneration &+= 1
+                    self.bluetoothReadInFlight = false
+                    if let updated {
+                        let settled = updated.map { $0.id == id ? $0.withConnected(connect) : $0 }
+                        if settled != self.bluetoothDevices { self.bluetoothDevices = settled }
+                    } else if let existing = self.bluetoothDevices {
+                        let settled = existing.map { $0.id == id ? $0.withConnected(connect) : $0 }
+                        if settled != existing { self.bluetoothDevices = settled }
                     }
                     let now = Date.now.timeIntervalSince1970
                     self.bluetoothRecentOrder[id] = max(now, (self.bluetoothRecentOrder.values.max() ?? 0) + 0.001)
-                    _ = self.bluetoothConnection.handle(.succeeded(id: id, connected: connect))
-                    self.refreshPairedBluetoothDevices(force: true)
                     onRefresh()
                     if connect {
                         self.bluetoothRefreshTask?.cancel()
@@ -519,20 +553,29 @@ final class QuickToggles {
                     guard let self else { return }
                     let updatedAccess = CBManager.authorization
                     if updatedAccess != self.bluetoothAccess { self.bluetoothAccess = updatedAccess }
-                    if updatedAccess == .denied {
-                        _ = self.bluetoothConnection.handle(.cleared)
+                    if [.denied, .restricted].contains(updatedAccess) {
+                        _ = self.bluetoothConnection.handle(.denied(operation: operation))
+                        self.bluetoothDevices = nil
                         return
                     }
-                    _ = self.bluetoothConnection.handle(.failed(id: id, message: errorMessage(failure)))
-                    self.refreshPairedBluetoothDevices(force: true)
+                    let outcome = self.bluetoothConnection.handle(.failed(operation: operation, id: id, message: errorMessage(failure)))
+                    if outcome.contains(.refreshPaired) {
+                        self.refreshPairedBluetoothDevices(force: true)
+                    }
                 }
             }
         }
         return true
     }
 
-    private nonisolated static func readPairedBluetoothDevices() -> [BluetoothDevice] {
-        guard let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] else { return [] }
+    private nonisolated static func readPairedBluetoothDevicesPassive() -> (access: CBManagerAuthorization, devices: [BluetoothDevice]?) {
+        let access = CBManager.authorization
+        guard access == .allowedAlways else { return (access, nil) }
+        return (access, readPairedBluetoothDevices())
+    }
+
+    private nonisolated static func readPairedBluetoothDevices() -> [BluetoothDevice]? {
+        guard let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] else { return nil }
         return paired.compactMap { device in
             let rawAddress = device.addressString ?? ""
             let address = rawAddress.isEmpty ? nil : BluetoothDevice.normalize(address: rawAddress)
@@ -557,8 +600,7 @@ final class QuickToggles {
     private nonisolated static func setBluetoothConnection(address: String, name: String, connect: Bool) throws {
         let normalized = BluetoothDevice.normalize(address: address)
         let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []
-        guard let device = paired.first(where: { $0.addressString.map(BluetoothDevice.normalize(address:)) == normalized })
-                ?? IOBluetoothDevice(addressString: address) else {
+        guard let device = paired.first(where: { $0.addressString.map(BluetoothDevice.normalize(address:)) == normalized }) else {
             throw CommandFailure(message: "Couldn’t find \(name).")
         }
         if connect {

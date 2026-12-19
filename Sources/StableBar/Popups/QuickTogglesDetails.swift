@@ -65,7 +65,7 @@ struct QuickTogglesDetails: View {
                 context.refreshProvider(DataSourceType.bluetooth.name)
                 toggles.showBluetoothDevices()
             }
-            await toggles.follow()
+            await toggles.follow(includeBluetooth: tiles.contains(.bluetooth))
         }
         .onChange(of: bluetooth) { _, output in
             guard tiles.contains(.bluetooth) else { return }
@@ -576,7 +576,9 @@ struct QuickTogglesDetails: View {
     @ViewBuilder private func bluetoothRow(_ device: BluetoothDevice) -> some View {
         let pending = if case let .pending(id, _, _) = toggles.bluetoothConnection.mode { id == device.id } else { false }
         let failure: String? = if case let .failed(id, _, message) = toggles.bluetoothConnection.mode, id == device.id { message } else { nil }
-        BluetoothDeviceRow(device: device, pending: pending, batteryColor: batteryColor(level: device.level, defaultOpacity: 0.76),
+        let busy = toggles.bluetoothConnection.isBusy
+        BluetoothDeviceRow(device: device, pending: pending, disabled: busy,
+                           batteryColor: batteryColor(level: device.level, defaultOpacity: 0.76),
                            criticalColor: context.stateAccents["critical"] ?? .red, radius: cardRadius, appearance: appearance) {
             let allowed = toggles.toggleBluetoothDevice(device) {
                 context.refreshProvider(DataSourceType.bluetooth.name)
@@ -1087,6 +1089,7 @@ private struct NetworkRow: View {
 private struct BluetoothDeviceRow: View {
     let device: BluetoothDevice
     let pending: Bool
+    let disabled: Bool
     let batteryColor: Color
     let criticalColor: Color
     let radius: Double
@@ -1098,17 +1101,17 @@ private struct BluetoothDeviceRow: View {
     var body: some View {
         let pillRadius = min(radius, 6)
         let actionLabel = device.connected ? "Disconnect" : "Connect"
-        let pillForeground: Color = if hovered {
+        let pillForeground: Color = if hovered && !disabled {
             device.connected ? criticalColor : appearance.accent
         } else {
             appearance.foreground
         }
-        let pillFill: Color = if hovered {
+        let pillFill: Color = if hovered && !disabled {
             (device.connected ? criticalColor : appearance.accent).opacity(0.18)
         } else {
             appearance.foreground.opacity(0.08)
         }
-        let pillBorder: Color = if hovered {
+        let pillBorder: Color = if hovered && !disabled {
             (device.connected ? criticalColor : appearance.accent).opacity(0.38)
         } else {
             appearance.foreground.opacity(0.14)
@@ -1171,6 +1174,7 @@ private struct BluetoothDeviceRow: View {
                     Text(actionLabel)
                         .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(pillForeground)
+                        .opacity(disabled ? 0.45 : 1)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                         .background(RoundedRectangle(cornerRadius: pillRadius).fill(pillFill))
@@ -1183,12 +1187,12 @@ private struct BluetoothDeviceRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressButtonStyle(depth: 0.02))
-        .disabled(pending)
+        .disabled(pending || disabled)
         .onHover { hovered = $0 }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(device.name)
         .accessibilityValue(accessibilityValue)
-        .accessibilityHint(pending ? "In progress" : actionLabel)
+        .accessibilityHint(pending ? "In progress" : disabled ? "Busy" : actionLabel)
         .modifier(FocusRing(cornerRadius: radius))
     }
 
