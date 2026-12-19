@@ -6,6 +6,6 @@
   },
   "appearances": ["dark"],
   "draw": "settings",
-  "section": "labs",
-  "height": 1940
+  "section": "commandPalette",
+  "height": 820
 }

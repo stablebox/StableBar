@@ -10,7 +10,7 @@ final class WidgetDragSessionTests: XCTestCase {
         let store = try fixture.store()
         defer { store.stop() }
         let session = WidgetDragSession()
-        let layout = BarStageLayout(look: try XCTUnwrap(store.configuration), hasNotch: false,
+        let layout = BarStageLayout(look: try XCTUnwrap(store.configuration), notch: nil,
                                     frames: ["a": CGRect(x: 0, y: 30, width: 40, height: 28),
                                              "b": CGRect(x: 42, y: 30, width: 40, height: 28)],
                                     size: CGSize(width: 600, height: 112))
@@ -61,7 +61,7 @@ final class WidgetDragSessionTests: XCTestCase {
         defer { fixture.close() }
         let store = try fixture.store()
         defer { store.stop() }
-        let layout = BarStageLayout(look: try XCTUnwrap(store.configuration), hasNotch: false,
+        let layout = BarStageLayout(look: try XCTUnwrap(store.configuration), notch: nil,
                                     frames: ["a": CGRect(x: 0, y: 30, width: 40, height: 28),
                                              "b": CGRect(x: 44, y: 30, width: 40, height: 28),
                                              "c": CGRect(x: 100, y: 30, width: 40, height: 28),
@@ -78,6 +78,9 @@ final class WidgetDragSessionTests: XCTestCase {
         XCTAssertEqual(layout.target(for: a, at: CGPoint(x: 70, y: 40)), .groupSlot(groupID: "pair", position: .left, before: nil))
         // The labels along the bottom take a drop into a position, even an empty one.
         XCTAssertEqual(layout.target(for: a, at: CGPoint(x: 300, y: 106)), .positionSlot(position: .center, before: nil))
+        let notched = BarStageLayout(look: try XCTUnwrap(store.configuration), notch: 250...350, frames: layout.frames, size: layout.size)
+        XCTAssertEqual(notched.target(for: a, at: CGPoint(x: 320, y: 106)), .positionSlot(position: .notchRight, before: nil))
+        XCTAssertEqual(notched.target(for: a, at: CGPoint(x: 450, y: 106)), .positionSlot(position: .center, before: nil))
         // A pill dragged over itself doesn't merge with itself.
         let pair = GroupDragStateMachine.Subject.group(id: "pair", position: .left)
         XCTAssertEqual(layout.target(for: pair, at: CGPoint(x: 20, y: 40)), .positionSlot(position: .left, before: "c"))

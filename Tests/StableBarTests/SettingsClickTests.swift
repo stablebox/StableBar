@@ -20,7 +20,7 @@ func previewWallpaperLeavesTheSettingsHeaderClickable(width: Double) async throw
         Button("Theme") { tabClicks += 1 }
             .buttonStyle(.plain)
             .frame(height: 52)
-        ScreenBand(editor: editor, kinds: [.laptop, .monitor], screen: .laptop, useSharedBar: { _ in })
+        ScreenBand(editor: editor, kinds: [.laptop, .monitor], screen: .laptop)
             .frame(height: 100)
         SampleWallpaper()
             .environment(\.offscreenSnapshot, true)

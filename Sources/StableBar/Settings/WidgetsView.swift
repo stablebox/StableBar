@@ -47,7 +47,6 @@ struct WidgetsView: View {
     @State private var drag = GroupDragController()
     @State private var adding: WidgetAddPopoverModel?
     @State private var addingAt: WidgetPosition?
-    @State private var sharing: ScreenSetup?
     @State private var scrollPositions: [String: String] = [:]
     @State private var collapsedGroups: Set<String> = []
     /// The widgets ⌘- or ⇧-clicked together, to group them.
@@ -77,57 +76,55 @@ struct WidgetsView: View {
         let provenance = provenanceCache.provenance(of: store)
         let displays = NSScreen.screens.map(BarDisplay.init)
         let shown = widgets.filter { $0.enabled && screen.shows($0.display, among: displays, activeID: store.appWatcher.activeDisplayID) }
-        VStack(spacing: 0) {
-            VStack(spacing: 8) {
-                ScreenBand(editor: editor, kinds: kinds, screen: screen) { sharing = $0 }
-                    .padding(.top, 12)
-                    .padding(.bottom, 2)
-                stageToolbar(names, shown: shown, provenance: provenance)
-                BarPreview(store: store, kind: screen, names: names, selection: selection, selected: selectedWidget, selectedGroup: selectedGroup,
-                           provenance: provenance, xray: showsXRay, session: dragSession, drag: drag, click: click,
-                           rename: { editor.startRenaming($0) }, subject: subject, perform: perform,
-                           groupSelection: groupSelection, clearSelection: { selection = [] })
+        let layout = editor.section == .widgets
+        let preview = BarPreview(store: store, kind: screen, names: names, selection: layout ? selection : [],
+                                 selected: layout ? selectedWidget : nil, selectedGroup: layout ? selectedGroup : nil,
+                                 provenance: provenance, xray: layout && showsXRay, session: dragSession, drag: drag, click: click,
+                                 rename: { editor.startRenaming($0) }, subject: subject, perform: perform,
+                                 groupSelection: groupSelection, clearSelection: { selection = [] })
+        if editor.section == .screens {
+            ScreensSettings(editor: editor, kinds: kinds, screen: screen) { preview }
+        } else {
+            VStack(spacing: 0) {
+                VStack(spacing: 8) {
+                    ScreenBand(editor: editor, kinds: kinds, screen: screen)
+                        .padding(.top, 12)
+                        .padding(.bottom, 2)
+                    stageToolbar(names, shown: shown, provenance: provenance)
+                    preview
+                }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 16)
+                .background(SettingsPalette.stage)
+                .animation(springy, value: provenance.summary)
+                HStack(spacing: 0) {
+                    list(names, shown: shown, provenance: provenance)
+                        .frame(width: 248)
+                        .background(SettingsPalette.sidebar)
+                    Divider()
+                    BarInspector(editor: editor, screen: screen, kinds: kinds, names: names, provenance: provenance, source: source,
+                                 remove: remove, scrollPositions: $scrollPositions)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .overlay(alignment: .top) { Divider() }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 16)
-            .background(SettingsPalette.stage)
-            .animation(springy, value: provenance.summary)
-            HStack(spacing: 0) {
-                list(names, shown: shown, provenance: provenance)
-                    .frame(width: 248)
-                    .background(SettingsPalette.sidebar)
-                Divider()
-                BarInspector(editor: editor, screen: screen, kinds: kinds, names: names, provenance: provenance, source: source,
-                             useSharedBar: { sharing = $0 }, remove: remove, scrollPositions: $scrollPositions)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                Button("Group Selected Widgets") { groupSelection() }
+                    .keyboardShortcut("g", modifiers: .command)
+                    .hidden()
+                Button("Ungroup") { if let selectedGroup { editor.ungroup(selectedGroup) } }
+                    .keyboardShortcut("g", modifiers: [.command, .shift])
+                    .hidden()
             }
-            .overlay(alignment: .top) { Divider() }
-        }
-        .background {
-            Button("Group Selected Widgets") { groupSelection() }
-                .keyboardShortcut("g", modifiers: .command)
-                .hidden()
-            Button("Ungroup") { if let selectedGroup { editor.ungroup(selectedGroup) } }
-                .keyboardShortcut("g", modifiers: [.command, .shift])
-                .hidden()
-        }
-        .modifier(OptionKeyWatch(held: $optionHeld))
-        .task { await setup.load() }
-        .onChange(of: editor.searchTarget, initial: true) { showSearchTarget() }
-        .onChange(of: dragSession.active) { if dragSession.active == nil { drag.cancel() } }
-        .onChange(of: widgets.map(\.id)) {
-            let ids = Set(widgets.map(\.id))
-            if !selection.isSubset(of: ids) { selection.formIntersection(ids) }
-        }
-        .onChange(of: editor.barItem) { if editor.barItem != .widget, !selection.isEmpty { selection = [] } }
-        .confirmationDialog("Use the shared bar for \(sharing?.title.lowercased() ?? "")?", isPresented: Binding(
-            get: { sharing != nil }, set: { if !$0 { sharing = nil } }), presenting: sharing) { setup in
-            Button("Use Shared Bar") {
-                do { try store.configurationStore.useSharedBar(for: setup) }
-                catch { editor.error = errorMessage(error) }
+            .modifier(OptionKeyWatch(held: $optionHeld))
+            .task { await setup.load() }
+            .onChange(of: editor.searchTarget, initial: true) { showSearchTarget() }
+            .onChange(of: dragSession.active) { if dragSession.active == nil { drag.cancel() } }
+            .onChange(of: widgets.map(\.id)) {
+                let ids = Set(widgets.map(\.id))
+                if !selection.isSubset(of: ids) { selection.formIntersection(ids) }
             }
-        } message: { _ in
-            Text("Its own bar moves to the Trash.")
+            .onChange(of: editor.barItem) { if editor.barItem != .widget, !selection.isEmpty { selection = [] } }
         }
     }
 
@@ -730,11 +727,7 @@ struct WidgetsView: View {
 
     private func showSearchTarget() {
         guard let target = editor.searchTarget.flatMap(SettingsSearchResult.init(rawValue:)) else { return }
-        var scroll = "top"
         switch target {
-        case .screenSetups:
-            select(.bar)
-            scroll = "These screens"
         case .widgetContent, .widgetStyle, .widgetBehavior:
             if let id = editor.selectedID ?? widgets.first?.id { select(id, extending: false) }
             editor.widgetTab = target == .widgetContent ? .content : target == .widgetStyle ? .style : .behavior
@@ -742,11 +735,11 @@ struct WidgetsView: View {
         default: return
         }
         switch editor.barItem {
-        case .bar: scrollPositions["bar"] = scroll
+        case .bar: scrollPositions["bar"] = "top"
         case .widget:
-            if let id = editor.selectedID { scrollPositions["widget/\(id)/\(editor.widgetTab)"] = scroll }
+            if let id = editor.selectedID { scrollPositions["widget/\(id)/\(editor.widgetTab)"] = "top" }
         case .group:
-            if let group = editor.selectedGroup { scrollPositions["group/\(group)/\(editor.groupTab)"] = scroll }
+            if let group = editor.selectedGroup { scrollPositions["group/\(group)/\(editor.groupTab)"] = "top" }
         }
         editor.searchTarget = nil
     }

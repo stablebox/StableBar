@@ -6,7 +6,7 @@ StableBar reads one JSON configuration, by default `~/.config/stablebar/config.j
 | --- | --- |
 | [Getting started](getting-started.md) | Installing, setup, the first launch, updates, keeping windows clear of the bar and uninstalling |
 | [Coming from SketchyBar](coming-from-sketchybar.md) | How SketchyBar items, plugins, events and commands map to StableBar, with a plugin ported |
-| [Questions](questions.md) | Short answers to common questions, also shown in Settings → Help |
+| [Questions](questions.md) | Short answers to common questions, also shown in Settings → Help & status |
 | [Configuration](configuration.md) | The configuration file, includes, templates, overrides, tokens and profiles |
 | [Styles and states](styling.md) | Widget styles, hover and open states, presentation roles and data states |
 | [Themes](themes.md) | The included themes, making and sharing your own, and Liquid Glass |

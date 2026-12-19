@@ -65,7 +65,7 @@ Each session shows from its first prompt, as a mark for what it's doing, in the 
 
 A theme that gives the `warning` and `critical` [data states](styling.md#data-states) an accent colors the pulse, the approval cards and the cross with them, and a session's row takes the theme's hover colors.
 
-When a session starts to wait, the bar plays two soft taps, a rising chime when one finishes and a low tone when one fails. Turn **Sounds** off in **Settings → Labs → Coding agents**, or with `"agents": { "sounds": false }`. Turn on **Open popup** there for the popup to open at those moments too, under the widget on the display you're using; typing stays with the app you're in until you click the popup. The same settings show when you select the Agents widget in **Settings → Widgets**.
+When a session starts to wait, the bar plays two soft taps, a rising chime when one finishes and a low tone when one fails. Turn **Sounds** off in **Settings → Labs → Coding agents**, or with `"agents": { "sounds": false }`. Turn on **Open popup** there for the popup to open at those moments too, under the widget on the display you're using; typing stays with the app you're in until you click the popup. The same settings show when you select the Agents widget in **Settings → Layout & widgets**.
 
 With a [workspace manager](widgets.md#workspace-managers), a workspace's cell shows a dot for the agents last prompted in its windows: orange while one waits, green when one is done, red when one failed. StableBar notes the window when you prompt the agent, as the focused window of the app the agent runs in, such as Terminal, Ghostty or an editor, so it needs no permission.
 

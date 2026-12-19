@@ -14,10 +14,10 @@ struct SceneFile: Decodable {
         static let dropZones: [Draw] = [.dropZone, .shelf, .shelfTab]
     }
     enum Appearance: String, Decodable, CaseIterable { case dark, light }
-    /// A Settings section, named as the toolbar names it, `feedback` for Send feedback in Help, or `crashes` for Crashes in Status.
-    enum Section: String, Decodable, CaseIterable { case general, bar, theme, profiles, packages, labs, help, feedback, crashes, quits }
-    /// A tab of a widget's Settings page (content, style, behavior), or, without a widget in the Bar or Theme section, Appearance's
-    /// Bar page, which holds what the bar's look and placement tabs held (look, placement).
+    enum Section: String, Decodable, CaseIterable {
+        case general, bar, theme, screens, motion, profiles, packages, labs, autopilot, commandPalette
+        case workspaces, permissions, configuration, help, feedback, crashes, quits
+    }
     enum Tab: String, Decodable, CaseIterable {
         case content, members, style, behavior, look, placement
 
@@ -49,6 +49,8 @@ struct SceneFile: Decodable {
     var packages: [String] = []
     /// Why packages, by their path in `packages`, were installed from no source; the others came from a folder.
     var packageOrigins: [String: PackageInstallRecord.Origin] = [:]
+    /// The entries the Store lists, as if it had downloaded its index.
+    var storeIndex: [ConfigurationValue] = []
     /// Script outputs keyed by widget id or provider name: an object as a script prints it, or plain text.
     var outputs: [String: ConfigurationValue] = [:]
     /// Graph samples keyed by widget id or provider name.
@@ -140,7 +142,7 @@ struct SceneFile: Decodable {
     var height: Double?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, menu, mixer, dock, quickToggles, agents, palette, notes, dropZone, draw, widget, group, view, section, tab, package, uninstall,
+        case configuration, packages, packageOrigins, storeIndex, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, menu, mixer, dock, quickToggles, agents, palette, notes, dropZone, draw, widget, group, view, section, tab, package, uninstall,
              themeLink, barLink, untickedWidgets, xray, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, shareScreen, sharePreset, macOSMajorVersion, appearances,
              accessibilityDisplay, wallpaper, width, height
     }
@@ -453,6 +455,7 @@ struct SceneFile: Decodable {
             throw DecodingError.dataCorruptedError(forKey: .packages, in: values, debugDescription: "A scene with packages gives its configuration inline.")
         }
         packageOrigins = try values.decodeIfPresent([String: PackageInstallRecord.Origin].self, forKey: .packageOrigins) ?? [:]
+        storeIndex = try values.decodeIfPresent([ConfigurationValue].self, forKey: .storeIndex) ?? []
         outputs = try values.decodeIfPresent([String: ConfigurationValue].self, forKey: .outputs) ?? [:]
         history = try values.decodeIfPresent([String: [Double]].self, forKey: .history) ?? [:]
         workspaces = try values.decodeIfPresent([ConfigurationValue].self, forKey: .workspaces)
@@ -516,15 +519,15 @@ struct SceneFile: Decodable {
                 debugDescription: "A setup scene draws applicationMove only with setup.inApplications false.")
         }
         windowsUnderBar = try values.decodeIfPresent(WorkspaceSource.self, forKey: .windowsUnderBar)
-        if windowsUnderBar != nil, !(draw == .settings && section == .general || draw == .setup) {
+        if windowsUnderBar != nil, !(draw == .settings && (section == .general || tab == .placement) || draw == .setup) {
             throw DecodingError.dataCorruptedError(forKey: .windowsUnderBar, in: values,
-                debugDescription: "windowsUnderBar draws Settings General or setup.")
+                debugDescription: "windowsUnderBar draws Position & visibility or setup.")
         }
         workspaceManagers = try values.decodeIfPresent([WorkspaceSource].self, forKey: .workspaceManagers)
         if let workspaceManagers {
-            if draw != .settings || section != .general || widget != nil {
+            if draw != .settings || ![.general, .workspaces].contains(section) || widget != nil {
                 throw DecodingError.dataCorruptedError(forKey: .workspaceManagers, in: values,
-                    debugDescription: "workspaceManagers draws Settings General.")
+                    debugDescription: "workspaceManagers draws Workspace manager.")
             }
             if workspaceManagers.contains(.spaces) {
                 throw DecodingError.dataCorruptedError(forKey: .workspaceManagers, in: values,

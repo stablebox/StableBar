@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ThemeCard: View {
     let title: String
-    let look: Configuration?
+    let look: ThemePreview?
     var appearance: BarAppearance = .light
     var isSelected = false
     var isEdited = false
@@ -20,7 +20,6 @@ struct ThemeCard: View {
     let select: () -> Void
     @State private var hovering = false
     @State private var confirmingDelete = false
-    @State private var barWidth: CGFloat = 0
 
     var body: some View {
         Group {
@@ -106,41 +105,42 @@ struct ThemeCard: View {
     }
 
     private var preview: some View {
+        ThemeCardPreview(look: look, appearance: appearance, showsPopup: showsPopup,
+                         placeholder: isStore && error == nil ? "Loading preview…" : "Preview unavailable")
+            .equatable()
+    }
+
+}
+
+/// A card's sample bar and popup, as an image drawn once for each size and appearance: drawn live, every card in sight
+/// lays out and draws its sample again on each frame of a scroll. A card's look never changes once loaded, so they are
+/// compared without it: hovering, selecting or a download's progress redraws the card around them, not the sample.
+private struct ThemeCardPreview: View, Equatable {
+    let look: ThemePreview?
+    let appearance: BarAppearance
+    let showsPopup: Bool
+    let placeholder: String
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.offscreenSnapshot) private var offscreen
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        (lhs.look == nil) == (rhs.look == nil) && lhs.appearance == rhs.appearance && lhs.showsPopup == rhs.showsPopup
+            && lhs.placeholder == rhs.placeholder
+    }
+
+    var body: some View {
         Group {
             if let look {
                 GeometryReader { proxy in
-                    let scale = min(0.5, proxy.size.width / barWidth)
-                    ThemeSampleBar(look: look)
-                        .frame(width: proxy.size.width / scale)
-                        .overlay(alignment: .topTrailing) {
-                            if showsPopup {
-                                let sample = ThemeSampleBar(look: look)
-                                let style = sample.popupStyle(.system).resolved(for: StyleStates())
-                                let shadow = WidgetAppearance(style, defaults: WidgetStyle())
-                                let room = CGFloat(shadow.shadowRadius * 2 + 1 + max(abs(shadow.shadowOffsetX), abs(shadow.shadowOffsetY)))
-                                sample.popup(.system)
-                                    .modifier(PopupBackground(style: style, glass: look.bar.glass, backgrounds: PopupBackgrounds()))
-                                    .background {
-                                        PopupShadowView(cornerRadius: shadow.cornerRadius, color: shadow.shadowColor,
-                                                        radius: shadow.shadowRadius, x: shadow.shadowOffsetX, y: shadow.shadowOffsetY,
-                                                        inset: room)
-                                            .padding(-room)
-                                    }
-                                    .padding(.top, look.bar.height - look.bar.verticalMargin + look.bar.popupOffset)
-                                    .padding(.trailing, look.bar.horizontalMargin + look.bar.inset)
-                            }
-                        }
-                        .scaleEffect(scale, anchor: .topLeading)
-                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-                        .background {
-                            ThemeSampleBar(look: look)
-                                .fixedSize()
-                                .hidden()
-                                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
-                        }
+                    // Offscreen drawings are twice their size in points.
+                    let scale = offscreen ? 2 : displayScale
+                    if let image = look.cardImage.image(of: look.configuration(for: appearance), appearance: appearance, showsPopup: showsPopup,
+                                                        size: proxy.size, scale: scale) {
+                        Image(decorative: image, scale: scale)
+                    }
                 }
             } else {
-                Text(isStore && error == nil ? "Loading preview…" : "Preview unavailable")
+                Text(placeholder)
                     .font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -151,7 +151,56 @@ struct ThemeCard: View {
         .environment(\.colorScheme, appearance.colorScheme)
         .accessibilityHidden(true)
     }
+}
 
+/// A theme card's sample bar and popup, drawn into an image and kept until the card's size, scale or appearance changes.
+@MainActor final class ThemeCardImage {
+    private struct Drawing: Equatable {
+        let size: CGSize
+        let scale: CGFloat
+        let appearance: BarAppearance
+        let showsPopup: Bool
+    }
+
+    private var drawing: Drawing?
+    private var image: CGImage?
+
+    nonisolated init() {}
+
+    func image(of look: Configuration, appearance: BarAppearance, showsPopup: Bool, size: CGSize, scale: CGFloat) -> CGImage? {
+        let drawing = Drawing(size: size, scale: scale, appearance: appearance, showsPopup: showsPopup)
+        if drawing == self.drawing { return image }
+        let sample = ThemeSampleBar(look: look)
+        // Half size, or smaller for a bar that doesn't fit the card at half its width.
+        let fit = min(0.5, size.width / NSHostingView(rootView: sample.fixedSize()).fittingSize.width)
+        let renderer = ImageRenderer(content: sample
+            .frame(width: size.width / fit)
+            .overlay(alignment: .topTrailing) {
+                if showsPopup {
+                    let style = sample.popupStyle(.system).resolved(for: StyleStates())
+                    let shadow = WidgetAppearance(style, defaults: WidgetStyle())
+                    let room = CGFloat(shadow.shadowRadius * 2 + 1 + max(abs(shadow.shadowOffsetX), abs(shadow.shadowOffsetY)))
+                    sample.popup(.system)
+                        .modifier(PopupBackground(style: style, glass: look.bar.glass, backgrounds: PopupBackgrounds()))
+                        .background {
+                            PopupShadowView(cornerRadius: shadow.cornerRadius, color: shadow.shadowColor,
+                                            radius: shadow.shadowRadius, x: shadow.shadowOffsetX, y: shadow.shadowOffsetY, inset: room)
+                                .padding(-room)
+                        }
+                        .padding(.top, look.bar.height - look.bar.verticalMargin + look.bar.popupOffset)
+                        .padding(.trailing, look.bar.horizontalMargin + look.bar.inset)
+                }
+            }
+            .scaleEffect(fit, anchor: .topLeading)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .environment(\.colorScheme, appearance.colorScheme)
+            // ImageRenderer can't draw AppKit views; at a fixed date, meters are drawn as shapes instead.
+            .environment(\.fixedDate, WidgetSampleContent.sampleDate))
+        renderer.scale = scale
+        self.drawing = drawing
+        image = renderer.cgImage
+        return image
+    }
 }
 
 struct ThemeSampleBar: View {

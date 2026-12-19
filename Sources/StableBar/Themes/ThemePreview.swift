@@ -4,6 +4,7 @@ import Foundation
 struct ThemePreview: Sendable {
     let light: Configuration
     let dark: Configuration
+    let cardImage = ThemeCardImage()
     /// The theme's tokens in each appearance, which widgets drawn in its look can name.
     private let lightTokens: [String: ConfigurationValue]
     private let darkTokens: [String: ConfigurationValue]

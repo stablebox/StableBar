@@ -17,13 +17,17 @@ struct HelpView: View {
     @State private var starRequest = StarRequest(defaults: nil)
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar.frame(width: 216)
+        VStack(spacing: 0) {
+            SettingsPageHeader(CustomizationSection.help.rawValue)
             Divider()
-            switch editor.helpSelection {
-            case .questions: QuestionsView(editor: editor)
-            case .feedback: FeedbackView(editor: editor)
-            case .status: DiagnosticsView(editor: editor)
+            HStack(spacing: 0) {
+                sidebar.frame(width: 216)
+                Divider()
+                switch editor.helpSelection {
+                case .questions: QuestionsView(editor: editor)
+                case .feedback: FeedbackView(editor: editor)
+                case .status: DiagnosticsView(editor: editor)
+                }
             }
         }
         .task(id: editor.searchTarget) {

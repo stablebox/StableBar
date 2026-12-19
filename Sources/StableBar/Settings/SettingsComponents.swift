@@ -345,6 +345,75 @@ struct SettingsMenu<Content: View>: View {
     }
 }
 
+struct SettingsPageTitle: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 15, weight: .semibold))
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The bar above every page: its title, after the page it sits under if any, then what it edits and its actions on the
+/// right.
+struct SettingsPageHeader<Trailing: View>: View {
+    let title: String
+    let parent: (title: String, open: () -> Void)?
+    @ViewBuilder let trailing: Trailing
+
+    init(_ title: String, parent: (title: String, open: () -> Void)? = nil, @ViewBuilder trailing: () -> Trailing) {
+        self.title = title
+        self.parent = parent
+        self.trailing = trailing()
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let parent {
+                HStack(spacing: 6) {
+                    SettingsParentLink(title: parent.title, open: parent.open)
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
+                    SettingsPageTitle(title)
+                }
+                .lineLimit(1)
+            } else {
+                SettingsPageTitle(title).lineLimit(1)
+            }
+            trailing
+        }
+        .frame(minHeight: 28)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+    }
+}
+
+extension SettingsPageHeader where Trailing == EmptyView {
+    init(_ title: String, parent: (title: String, open: () -> Void)? = nil) {
+        self.init(title, parent: parent) { EmptyView() }
+    }
+}
+
+/// The page a sub-page sits under, in its header: a click or ⌘[ goes back to it.
+private struct SettingsParentLink: View {
+    let title: String
+    let open: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: open) {
+            Text(title).font(.system(size: 15, weight: .semibold))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(hovering ? .primary : .secondary)
+        .onHover { hovering = $0 }
+        .keyboardShortcut("[", modifiers: .command)
+        .help("Back to \(title) (⌘[)")
+    }
+}
+
 struct SettingsSegments<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(Value, String)]

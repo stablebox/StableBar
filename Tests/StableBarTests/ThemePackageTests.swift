@@ -1601,7 +1601,9 @@ func aSharedReferenceBudgetRetainsThePerCallLimitAndCountsFailedCalls(prefix: St
      "widgets":[{"id":"cpu","type":"system","position":"right","popupName":"usage","style":{"background":"@token.surface"}},
                 {"id":"status","type":"provider","provider":"status","position":"right","popupName":"controls"}]}
     """#, to: source.appending(path: "config.json"))
-    #expect(try store.install(source).commands.isEmpty)
+    let inspection = try store.install(source)
+    #expect(inspection.commands.isEmpty)
+    #expect(inspection.popups.keys.sorted() == ["controls", "usage"])
     var loader = ConfigurationLoader()
     let root = directory.appending(path: "config.json")
     let configuration = try loader.load(root, data: Data(#"{"packages":[{"id":"monitor","version":"1"}]}"#.utf8))

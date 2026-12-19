@@ -23,6 +23,26 @@
       "type": "object",
       "additionalProperties": { "enum": ["saved", "themeLink", "barLink"] }
     },
+    "storeIndex": {
+      "description": "Entries the Store lists, as if it had downloaded its index. None by default; the Store's index is never downloaded. A widget package's card draws from its entry alone, so its archive needn't exist.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "version", "archive", "sha256"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "version": { "type": "string" },
+          "kind": { "enum": ["widgets", "theme"] },
+          "description": { "type": "string" },
+          "author": { "type": "string" },
+          "category": { "type": "string" },
+          "symbol": { "type": "string" },
+          "archive": { "type": "string" },
+          "sha256": { "type": "string" }
+        }
+      }
+    },
     "outputs": {
       "description": "Script outputs by widget id or provider name: an object as a script prints it, or plain text. A provider no widget shows, such as the microphone or nowPlaying behind the Sound details, takes the output under its name.",
       "type": "object",
@@ -395,14 +415,14 @@
     "view": { "description": "For `popup`: the view of the widget's popup to draw in place of its layout, under its back arrow.", "type": "string" },
     "section": {
       "description": "The Settings section to draw when no widget is named. `help` opens the first answer of its Questions; `feedback` draws Send feedback in Help, with a sample bug, bug report, GitHub account and coding agent; `crashes` draws Crashes in Status, with sample crash reports of a release, of a development build and of a launch that dyld stopped, which Crashes leaves out; `quits` draws Unexpected quits in Status, with sample quits that loginwindow and `osascript` asked for.",
-      "enum": ["general", "bar", "theme", "profiles", "packages", "labs", "help", "feedback", "crashes", "quits"]
+      "enum": ["general", "bar", "theme", "screens", "motion", "profiles", "packages", "labs", "autopilot", "commandPalette", "workspaces", "permissions", "configuration", "help", "feedback", "crashes", "quits"]
     },
     "package": { "description": "With section packages, the installed package whose settings to draw.", "type": "string" },
     "themeLink": { "description": "A theme folder relative to this file, opened as a link on Settings Theme. Requires draw settings and section theme, without a widget.", "type": "string" },
     "barLink": { "description": "A bar link's JSON payload relative to this file, opened as a link on Settings Theme. Requires draw settings and section theme, without a widget, or draw barLinkReview.", "type": "string" },
     "untickedWidgets": { "description": "With barLink, the IDs of the link's widgets that its card shows unticked.", "type": "array", "items": { "type": "string" } },
     "xray": { "description": "For `settings` with a widget, a group or section bar: the bar stage shows X-Ray, with whose each pill is and why each widget is in it.", "type": "boolean" },
-    "tab": { "description": "The tab of the widget's Settings page: content, style or behavior; of the group's page: members, style or behavior. With section bar or theme and no widget, look or placement draws Appearance's Bar page.", "enum": ["content", "members", "style", "behavior", "look", "placement"] },
+    "tab": { "description": "The tab of the widget's Settings page: content, style or behavior; of the group's page: members, style or behavior. With section bar or theme and no widget, look draws Bar style and placement draws Position & visibility.", "enum": ["content", "members", "style", "behavior", "look", "placement"] },
     "uninstall": {
       "description": "What the Uninstall sheet shows for a sample Mac: its confirmation, or the steps that failed before StableBar quits. The confirmation by default.",
       "enum": ["confirm", "failed"]
@@ -493,11 +513,11 @@
       "enum": ["ready", "replace", "useExisting", "failed", "moving", "setupOpen"]
     },
     "windowsUnderBar": {
-      "description": "Draw Settings General, or setup's Allow card, as if this window manager ran and left a window under the bar, with the warning and the gap it needs for the scene's bar. Drawing never reads this Mac's windows.",
+      "description": "Draw Position & visibility, or setup's Allow card, as if this window manager ran and left a window under the bar, with the warning and the gap it needs for the scene's bar. Drawing never reads this Mac's windows.",
       "enum": ["aerospace", "yabai", "omniwm"]
     },
     "workspaceManagers": {
-      "description": "The window managers Settings General finds on this Mac, whatever the Mac that draws has. Every one by default. macOS Spaces is always listed.",
+      "description": "The window managers Workspace manager finds on this Mac, whatever the Mac that draws has. Every one by default. macOS Spaces is always listed.",
       "type": "array",
       "items": { "enum": ["aerospace", "yabai", "omniwm", "rift", "kiwidesk"] },
       "uniqueItems": true

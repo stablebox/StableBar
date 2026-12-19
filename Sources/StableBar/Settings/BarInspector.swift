@@ -37,7 +37,6 @@ struct BarInspector: View {
     let names: [String: String]
     let provenance: GroupProvenance
     let source: (WidgetConfiguration) -> PackageOrigin
-    let useSharedBar: (ScreenSetup) -> Void
     let remove: (String) -> Void
     @Binding var scrollPositions: [String: String]
     @State private var fontFamilies: [String] = []
@@ -47,7 +46,6 @@ struct BarInspector: View {
     @State private var webPage = ""
     @State private var editingWebPage = false
     @State private var clickError: String?
-    @State private var explainingSetup = false
     @State private var resetting: WidgetConfiguration?
     /// The docked app whose window settings show, by its `app`.
     @State private var dockedAppOptions: String?
@@ -242,7 +240,7 @@ struct BarInspector: View {
 
 
     @ViewBuilder private var barPanel: some View {
-        SettingsCallout(systemImage: "paintpalette", text: Text("The bar’s position, size, colors and Liquid Glass are in Appearance.")) {
+        SettingsCallout(systemImage: "paintpalette", text: Text("The bar’s size, colors and Liquid Glass are in Appearance.")) {
             Button("Open Appearance") {
                 editor.appearanceTab = .bar
                 editor.section = .appearance
@@ -256,14 +254,8 @@ struct BarInspector: View {
                 SettingRow(title: ownsBar ? "\(screens) \(setup.kinds.count == 1 ? "has its" : "have their") own bar"
                                           : "\(screens) \(setup.kinds.count == 1 ? "uses" : "use") the shared bar",
                            hint: "Each set of connected screens can have its own widgets, theme and size.") {
-                    Button(ownsBar ? "Manage…" : "Give them their own bar…") { explainingSetup = true }
+                    Button(ownsBar ? "Manage…" : "Give them their own bar…") { editor.section = .screens }
                         .controlSize(.small)
-                        .popover(isPresented: $explainingSetup, arrowEdge: .bottom) {
-                            ScreenSetupPopover(editor: editor, setup: setup, title: screens) {
-                                explainingSetup = false
-                                useSharedBar($0)
-                            }
-                        }
                 }
             }
         }
@@ -340,6 +332,9 @@ struct BarInspector: View {
             if count > 0 {
                 Button("Reset style") { editor.resetStyle(of: widget) }.controlSize(.small)
             }
+            Button("Style all widgets…") { editor.showSetting(.everyWidget) }
+                .controlSize(.small)
+                .help("Open Appearance › All widgets")
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 42)

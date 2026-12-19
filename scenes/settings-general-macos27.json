@@ -24,7 +24,8 @@
   },
   "appearances": ["dark"],
   "draw": "settings",
-  "section": "general",
-  "height": 1840,
+  "section": "bar",
+  "tab": "placement",
+  "height": 1080,
   "macOSMajorVersion": 27
 }

@@ -5,6 +5,8 @@ struct PackagePreviewData: Sendable {
     var screenshot: Data?
     var theme: ThemePreview?
     var widgets: [WidgetConfiguration] = []
+    var popups: [String: PopupConfiguration] = [:]
+    var providers: [String: ProviderConfiguration] = [:]
 }
 
 @MainActor @Observable
@@ -67,6 +69,12 @@ final class PackageLibrary {
     @ObservationIgnored private(set) var sourceSync: Task<Void, Never>?
     private(set) var selections: [WidgetPackageSelection] = []
     private(set) var draft: PackageDraft?
+    /// The included widget whose page is open.
+    private(set) var includedWidget: WidgetAddChoice?
+    /// What the Store draws for each entry, by `key`, and for each installed version, by `versionKey`, once loaded.
+    private(set) var previews: [String: PackagePreviewData] = [:]
+    /// The keys whose preview didn't load.
+    private(set) var failedPreviews: Set<String> = []
     private var requestedID: String?
     private(set) var loading = false
     private(set) var loadingStore = false
@@ -457,10 +465,19 @@ final class PackageLibrary {
     }
 
     func preview(_ entry: PackageIndex.Entry) async throws -> PackagePreviewData {
-        if entry.screenshot != nil {
-            return try await PackagePreviewData(screenshot: client.screenshot(for: entry))
-        }
-        return try await preview(client.packageForAdding(entry))
+        try await preview(client.packageForAdding(entry))
+    }
+
+    func loadPreview(_ entry: PackageIndex.Entry) async {
+        guard previews[entry.key] == nil else { return }
+        do { previews[entry.key] = try await preview(entry) }
+        catch { failedPreviews.insert(entry.key) }
+    }
+
+    func loadPreview(_ manifest: WidgetPackageManifest) async {
+        guard previews[manifest.versionKey] == nil else { return }
+        do { previews[manifest.versionKey] = try await preview(manifest) }
+        catch { failedPreviews.insert(manifest.versionKey) }
     }
 
     private func preview(_ inspection: WidgetPackageInspection) async throws -> PackagePreviewData {
@@ -473,7 +490,8 @@ final class PackageLibrary {
             }
             return nil
         }.value
-        return PackagePreviewData(screenshot: screenshot, theme: theme, widgets: inspection.widgets)
+        return PackagePreviewData(screenshot: screenshot, theme: theme, widgets: inspection.widgets, popups: inspection.popups,
+                                  providers: inspection.providers)
     }
 
     func selectPackage(_ id: String) async {
@@ -599,9 +617,15 @@ final class PackageLibrary {
         }
     }
 
+    func selectIncluded(_ choice: WidgetAddChoice) {
+        deselect()
+        includedWidget = choice
+    }
+
     func deselect() {
         selectionRequest += 1
         draft = nil
+        includedWidget = nil
         requestedID = nil
         loading = false
         linkError = nil
@@ -622,6 +646,7 @@ final class PackageLibrary {
 
     private func show(_ draft: PackageDraft) async {
         self.draft = draft
+        includedWidget = nil
         requestedID = nil
         loading = false
         error = nil

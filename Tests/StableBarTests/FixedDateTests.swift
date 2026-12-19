@@ -117,7 +117,7 @@ private struct FixedVersionProbe: View {
     editor.selectedID = "clock"
     func settings(_ date: Date) throws -> [UInt8] {
         try windowPixels(BarInspector(editor: editor, screen: .laptop, kinds: [.laptop], names: [:], provenance: GroupProvenance(store: editor.store), source: { _ in .builtIn },
-                                      useSharedBar: { _ in }, remove: { _ in }, scrollPositions: .constant([:]))
+                                      remove: { _ in }, scrollPositions: .constant([:]))
             .environment(\.fixedDate, date), size: NSSize(width: 560, height: 1000))
     }
     let first = try settings(fixed)

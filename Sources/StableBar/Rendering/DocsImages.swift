@@ -249,6 +249,9 @@ enum DocsImages {
         return 0.2 + 0.1 * sin(t / 4) + 0.07 * sin(t / 1.3) + ((41...46).contains(index) ? 0.25 : 0)
     }
 
+    /// The outputs the providers are drawn with, by type, which the Store's previews draw them with too.
+    static let sampleOutputs = sampleOutput.mapValues { try! ScriptOutput.read(Data($0.utf8)) }
+
     private static let sampleOutput = [
         "workspaces": #"""
         [{"workspace":"1","workspace-is-focused":false,"workspace-is-visible":false,"monitor-appkit-nsscreen-screens-id":1},
@@ -273,7 +276,7 @@ enum DocsImages {
                           {"name":"Safari","pid":"101","path":"/Applications/Safari.app","memory":"840 MB","cpu":"4"},
                           {"name":"Finder","pid":"102","path":"/System/Library/CoreServices/Finder.app","memory":"120 MB","cpu":"1"}]}}
         """#,
-        "network": #"{"text":"↓1.2 MiB/s ↑240 KiB/s","icon":"network","fields":{"interface":"en0","downloadRate":"1.2 MiB/s","uploadRate":"240 KiB/s"},"lists":{"interfaces":[{"name":"en0","downloadRate":"1.2 MiB/s","uploadRate":"240 KiB/s"}]},"values":{"download":1258291,"upload":245760}}"#,
+        "network": #"{"text":"↓1.2 MiB/s ↑240 KiB/s","icon":"network","fields":{"interface":"en0","downloadRate":"1.2 MiB/s","uploadRate":"240 KiB/s","connection":"wifi","connectionIcon":"wifi"},"lists":{"interfaces":[{"name":"en0","downloadRate":"1.2 MiB/s","uploadRate":"240 KiB/s"}]},"values":{"download":1258291,"upload":245760}}"#,
         "disk": #"""
         {"text":"59%","icon":"internaldrive","tooltip":"412 GB free on Macintosh HD",
          "fields":{"percent":"59","volume":"Macintosh HD","format":"APFS","used":"582 GB","free":"412 GB","total":"994 GB"},

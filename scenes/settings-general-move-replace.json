@@ -25,6 +25,5 @@
   "appearances": ["dark"],
   "draw": "settings",
   "section": "general",
-  "height": 1840,
   "applicationMove": "replace"
 }

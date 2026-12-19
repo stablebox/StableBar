@@ -1,40 +1,59 @@
 import SwiftUI
 
-/// Experimental features (Autopilot, Coding agents, Command palette, Contextual HUD, Drop zone, and Sound ducking).
 struct LabsSettingsView: View {
     let editor: ConfigurationEditor
 
     var body: some View {
-        ScrollViewReader { scroll in
+        VStack(spacing: 0) {
+            SettingsPageHeader(editor.labsFeature?.title ?? CustomizationSection.labs.rawValue,
+                               parent: editor.labsFeature == nil ? nil : (CustomizationSection.labs.rawValue, { editor.labsFeature = nil }))
+            Divider()
             ScrollView {
-                VStack(spacing: 0) {
-                    banner
-                        .padding(.top, 16)
-                        .padding(.bottom, 4)
-                    SettingsGroup("Autopilot") {
-                        AutopilotSettings(editor: editor)
+                VStack(alignment: .leading, spacing: 0) {
+                    if let feature = editor.labsFeature {
+                        VStack(spacing: 0) {
+                            switch feature {
+                            case .autopilot: AutopilotSettings(editor: editor)
+                            case .agents: AgentsSettings(editor: editor)
+                            case .commandPalette: CommandPaletteSettings(editor: editor)
+                            case .contextualHUD: ContextualHUDSettings(editor: editor)
+                            case .dropZone: DropZoneSettings(editor: editor)
+                            case .sound: SoundSettings(editor: editor)
+                            }
+                        }
+                        .labeledContentStyle(GroupRowStyle())
+                        .settingsCard()
+                        .padding(.top, 20)
+                    } else {
+                        Text("Try experimental features. Each one stays off until you turn it on.")
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 4)
+                            .padding(.top, 16)
+                        SettingsGroup("Features") {
+                            ForEach(LabsFeature.allCases, id: \.self) { feature in
+                                Button { editor.labsFeature = feature } label: {
+                                    LabeledContent {
+                                        HStack(spacing: 8) {
+                                            if let configuration = editor.store.configuration, feature.isOn(in: configuration) {
+                                                Text("On").font(.callout).foregroundStyle(.secondary)
+                                            }
+                                            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
+                                        }
+                                    } label: {
+                                        HStack(spacing: 10) {
+                                            Image(systemName: feature.symbol).foregroundStyle(Color.accentColor).frame(width: 20)
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(feature.title)
+                                                Text(feature.summary).font(.caption).foregroundStyle(.secondary)
+                                            }
+                                        }
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
                     }
-                    .id(SettingsSearchResult.autopilot.id)
-                    SettingsGroup("Coding agents") {
-                        AgentsSettings(editor: editor)
-                    }
-                    .id(SettingsSearchResult.agents.id)
-                    SettingsGroup("Command palette") {
-                        CommandPaletteSettings(editor: editor)
-                    }
-                    .id(SettingsSearchResult.commandPalette.id)
-                    SettingsGroup("Contextual HUD") {
-                        ContextualHUDSettings(editor: editor)
-                    }
-                    .id(SettingsSearchResult.contextualHUD.id)
-                    SettingsGroup("Drop zone") {
-                        DropZoneSettings(editor: editor)
-                    }
-                    .id(SettingsSearchResult.dropZone.id)
-                    SettingsGroup("Sound") {
-                        SoundSettings(editor: editor)
-                    }
-                    .id(SettingsSearchResult.sound.id)
                 }
                 .font(.system(size: 13))
                 .frame(maxWidth: 720)
@@ -42,41 +61,48 @@ struct LabsSettingsView: View {
                 .padding(.bottom, 28)
                 .frame(maxWidth: .infinity)
             }
-            .task(id: editor.searchTarget) {
-                if let target = editor.searchTarget {
-                    await Task.yield()
-                    if Task.isCancelled { return }
-                    scroll.scrollTo(target, anchor: .top)
-                    editor.searchTarget = nil
-                }
-            }
+            .id(editor.labsFeature)
+        }
+        .animation(.easeOut(duration: 0.12), value: editor.labsFeature)
+        .task(id: editor.searchTarget) {
+            guard let target = LabsFeature.allCases.first(where: { $0.searchResult.id == editor.searchTarget }) else { return }
+            editor.labsFeature = target
+            editor.searchTarget = nil
+        }
+    }
+}
+
+enum LabsFeature: CaseIterable {
+    case autopilot, agents, commandPalette, contextualHUD, dropZone, sound
+
+    var title: String { details.0 }
+    var symbol: String { details.1 }
+    var summary: String { details.2 }
+    var searchResult: SettingsSearchResult { details.3 }
+
+    private var details: (String, String, String, SettingsSearchResult) {
+        switch self {
+        case .autopilot: ("Autopilot", "wand.and.stars", "Changes your Mac while a call or a screen share lasts, then puts it back.", .autopilot)
+        case .agents: ("Coding agents", "sparkles", "Connects the coding agents on this Mac to the Agents widget.", .agents)
+        case .commandPalette: ("Command palette", "command", "Searches menus, windows, apps, files and commands from the keyboard.", .commandPalette)
+        case .contextualHUD: ("Contextual HUD", "rectangle.split.3x1", "Buttons for the app in front, in calls, browsers and editors.", .contextualHUD)
+        case .dropZone: ("Drop zone", "tray.and.arrow.down", "Drag files, links or text to the bar to share, convert or keep them.", .dropZone)
+        case .sound: ("Sound", "waveform.badge.minus", "Lowers music during calls and while an app uses the microphone.", .sound)
         }
     }
 
-    private var banner: some View {
-        HStack(spacing: 12) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.accentColor.opacity(0.16))
-                Image(systemName: "flask.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.accentColor)
-            }
-            .frame(width: 30, height: 30)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Experimental features")
-                    .font(.system(size: 12.5, weight: .semibold))
-                Text("These features are in Labs and may change as they mature. Everything here is off or opt-in until you turn it on.")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
+    /// Whether the feature is on in `configuration`. Coding agents and the Contextual HUD show only through their widget,
+    /// so they count as on while it's on the bar.
+    func isOn(in configuration: Configuration) -> Bool {
+        let autopilot = configuration.autopilot
+        return switch self {
+        case .autopilot: autopilot.enabled && !(autopilot.presets.isEmpty && autopilot.reflexes.isEmpty)
+        case .agents: configuration.widgets.contains { $0.content == .agents }
+        case .commandPalette: configuration.commandPalette.enabled
+        case .contextualHUD: configuration.widgets.contains { $0.content == .contextualHUD }
+        case .dropZone: configuration.dropZone.enabled
+        case .sound: configuration.audio.ducking.enabled
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .background(SettingsPalette.group, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).pixelBorder(Color.accentColor.opacity(0.22)))
     }
 }
 

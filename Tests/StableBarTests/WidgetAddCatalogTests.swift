@@ -1,8 +1,9 @@
+import SwiftUI
 import XCTest
 @testable import StableBar
 
 final class WidgetAddCatalogTests: XCTestCase {
-    func testEveryBuiltInHasUsefulMetadataAndValidDefaults() throws {
+    @MainActor func testEveryBuiltInHasUsefulMetadataAndValidDefaults() throws {
         let fixture = try ThemeGalleryFixture()
         defer { fixture.close() }
         var loader = ConfigurationLoader()
@@ -21,6 +22,11 @@ final class WidgetAddCatalogTests: XCTestCase {
             if choice.id == "text" { XCTAssertEqual(configuration.widgets[0].content, .text("New widget")) }
             if ["battery", "audio", "inputSource", "privacy", "system", "network", "disk", "calendar"].contains(choice.id) {
                 XCTAssertEqual(configuration.providers[choice.id]?.type, choice.id)
+            }
+            let widget = choice.sampleWidget
+            XCTAssertEqual(WidgetSample(widget) == nil, choice.isScript, "The Store can't draw \(choice.id) with sample data.")
+            if !choice.isScript {
+                XCTAssertNotNil(ImageRenderer(content: WidgetPreview(widgets: [widget], look: configuration).frame(width: 600)).nsImage)
             }
         }
         let disk = try XCTUnwrap(choices.first { $0.id == "disk" })

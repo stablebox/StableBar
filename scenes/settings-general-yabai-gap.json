@@ -24,7 +24,8 @@
   },
   "appearances": ["dark"],
   "draw": "settings",
-  "section": "general",
+  "section": "bar",
+  "tab": "placement",
   "windowsUnderBar": "yabai",
-  "height": 1840
+  "height": 1080
 }

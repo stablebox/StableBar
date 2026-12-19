@@ -95,19 +95,29 @@ final class CustomizationWindow: NSObject, NSWindowDelegate {
     }
 }
 
-enum CustomizationSection: String, CaseIterable, Identifiable {
-    case general = "General", widgets = "Widgets", appearance = "Appearance", packages = "Store", profiles = "Profiles", labs = "Labs", help = "Help"
+enum CustomizationSection: String, Identifiable {
+    case widgets = "Layout & widgets", appearance = "Appearance", position = "Position & visibility"
+    case screens = "Screens", motion = "Hover & motion", profiles = "Profiles"
+    case packages = "Store", labs = "Labs"
+    case general = "General", workspaces = "Workspace manager", permissions = "Permissions"
+    case configuration = "Configuration & sync", help = "Help & status"
+
+    static let groups: [(title: String, sections: [Self])] = [
+        ("Your bar", [.widgets, .appearance, .position, .screens, .motion, .profiles]),
+        ("Explore", [.packages, .labs]),
+        ("StableBar", [.general, .workspaces, .permissions, .configuration, .help])
+    ]
 
     var id: Self { self }
 
     func bannerError(customization: String?, configuration: String?) -> String? {
-        if [.appearance, .widgets, .profiles, .general, .labs].contains(self) { return customization ?? configuration }
+        if self != .packages && self != .help { return customization ?? configuration }
         return customization == configuration ? nil : customization
     }
 
     /// The configuration's warning, on the sections that show its error.
     func bannerWarning(_ warning: String?) -> String? {
-        [.appearance, .widgets, .profiles, .general, .labs].contains(self) ? warning : nil
+        self != .packages && self != .help ? warning : nil
     }
 
     var symbol: String {
@@ -115,7 +125,13 @@ enum CustomizationSection: String, CaseIterable, Identifiable {
         case .general: "gearshape"
         case .widgets: "menubar.rectangle"
         case .appearance: "paintpalette"
+        case .position: "rectangle.topthird.inset.filled"
+        case .screens: "display.2"
+        case .motion: "cursorarrow.motionlines"
         case .profiles: "switch.2"
+        case .workspaces: "rectangle.3.group"
+        case .permissions: "hand.raised"
+        case .configuration: "folder"
         case .packages: "bag"
         case .labs: "flask"
         case .help: "questionmark.circle"
@@ -131,34 +147,38 @@ struct SettingsView: View {
     @State private var flagsMonitor: Any?
 
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsHeader(editor: editor)
-            Divider()
-            if editor.editingProfile != nil {
-                ProfileEditingBanner(editor: editor).padding(12)
-            }
-            ZStack(alignment: .topTrailing) {
-                Group {
-                    switch editor.section ?? .general {
-                    case .general: GeneralSettingsView(editor: editor)
-                    case .widgets: WidgetsView(editor: editor)
-                    case .appearance: AppearanceView(editor: editor)
-                    case .profiles: ProfilesView(editor: editor)
-                    case .packages: PackagesView(store: store, selectedPackageID: editor.selectedPackageID, searchTarget: $editor.searchTarget)
-                    case .labs: LabsSettingsView(editor: editor)
-                    case .help: HelpView(editor: editor)
+        GeometryReader { geometry in
+            let compact = geometry.size.width < 900
+            HStack(spacing: 0) {
+                if !compact {
+                    SettingsNavigation(editor: editor, compact: false)
+                    Divider()
+                }
+                VStack(spacing: 0) {
+                    if compact {
+                        SettingsNavigation(editor: editor, compact: true)
+                        Divider()
                     }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-                if !editor.search.isEmpty {
-                    SettingsSearchResults(editor: editor).padding(.trailing, 12).padding(.top, 4)
+                    if editor.editingProfile != nil {
+                        ProfileEditingBanner(editor: editor).padding(12)
+                    }
+                    page
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .clipped()
+                        .overlay(alignment: .bottom) { messages }
+                    Divider()
+                    footer
                 }
             }
-            .overlay(alignment: .bottom) { messages }
-            Divider()
-            footer
+            .overlay(alignment: compact ? .topTrailing : .topLeading) {
+                if !editor.search.isEmpty {
+                    Color.clear.contentShape(Rectangle()).onTapGesture { editor.search = "" }
+                        .padding(.top, 44)
+                    SettingsSearchResults(editor: editor).padding(.horizontal, 10).padding(.top, 44)
+                }
+            }
         }
+        .frame(minWidth: 380)
         .background(SettingsPalette.background)
         .environment(store)
         .environment(applicationMove)
@@ -178,6 +198,19 @@ struct SettingsView: View {
             if editor.section != .packages { editor.selectedPackageID = nil }
         }
         .onChange(of: store.configuration?.widgets.map(\.id)) { editor.keepSelection() }
+    }
+
+    @ViewBuilder private var page: some View {
+        switch editor.section {
+        case .widgets, .screens: WidgetsView(editor: editor)
+        case .appearance: AppearanceView(editor: editor)
+        case .profiles: ProfilesView(editor: editor)
+        case .packages: PackagesView(store: store, selectedPackageID: editor.selectedPackageID, searchTarget: $editor.searchTarget)
+        case .labs: LabsSettingsView(editor: editor)
+        case .help: HelpView(editor: editor)
+        case .general, .position, .motion, .workspaces, .permissions, .configuration:
+            GeneralSettingsView(editor: editor).id(editor.section)
+        }
     }
 
     private var footer: some View {
@@ -209,7 +242,7 @@ struct SettingsView: View {
 
     private var messages: some View {
         VStack(spacing: 0) {
-            if let error = (editor.section ?? .general).bannerError(customization: editor.error, configuration: store.configurationError) {
+            if let error = editor.section.bannerError(customization: editor.error, configuration: store.configurationError) {
                 Divider()
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)
@@ -219,7 +252,7 @@ struct SettingsView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .background(.red.opacity(0.1))
-            } else if let warning = (editor.section ?? .general).bannerWarning(store.configurationWarning) {
+            } else if let warning = editor.section.bannerWarning(store.configurationWarning) {
                 Divider()
                 Label(warning, systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)
@@ -263,111 +296,190 @@ struct SettingsView: View {
     }
 }
 
-private struct SettingsHeader: View {
+private struct SettingsNavigation: View {
     @Bindable var editor: ConfigurationEditor
+    let compact: Bool
     @Environment(BarStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var searching: Bool
-    private static let searchWidth: CGFloat = 170
 
     var body: some View {
-        HStack(spacing: 0) {
-            // Mirrors the search field and its spacing so the tabs center in the window, and gives its width
-            // up when a tiling window manager shrinks the window below its minimum size.
-            Color.clear.frame(maxWidth: Self.searchWidth + 8)
-            Spacer(minLength: 8)
-            ViewThatFits(in: .horizontal) {
-                tabs(labelled: true)
-                tabs(labelled: false)
-            }
-            .layoutPriority(1)
-            Spacer(minLength: 8)
-            HStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .medium)).foregroundStyle(.tertiary)
-                    TextField("Search settings", text: $editor.search)
-                        .textFieldStyle(.plain)
-                        .focused($searching)
-                        .onSubmit {
-                            if let result = SettingsSearchResult.allCases.first(where: { $0.matches(editor.search) }) {
-                                editor.showSetting(result)
+        if compact {
+            HStack {
+                Menu {
+                    ForEach(CustomizationSection.groups, id: \.title) { group in
+                        Section(group.title) {
+                            ForEach(group.sections) { section in
+                                Button(section.rawValue, systemImage: section.symbol) { open(section) }
                             }
                         }
-                        .onExitCommand { editor.search = "" }
-                        .accessibilityLabel("Search settings")
-                }
-                .padding(.horizontal, 8)
-                .frame(minWidth: 100, maxWidth: Self.searchWidth)
-                .frame(height: 26)
-                .background(SettingsPalette.field, in: RoundedRectangle(cornerRadius: 7))
-                .overlay(RoundedRectangle(cornerRadius: 7).pixelBorder(searching ? Color.accentColor : SettingsPalette.groupBorder,
-                                                                         width: searching ? 2 : 1))
-                Button("") { searching = true }.keyboardShortcut("f").hidden().frame(width: 0)
-            }
-            // Keeps the search field at its full width until the tabs have dropped their labels.
-            .layoutPriority(2)
-        }
-        .padding(.horizontal, 12)
-        .frame(height: 52)
-        .background(SettingsPalette.sidebar)
-    }
-
-    private func tabs(labelled: Bool) -> some View {
-        HStack(spacing: 2) {
-            ForEach(CustomizationSection.allCases) { section in
-                SettingsTab(section: section, labelled: labelled, selected: (editor.section ?? .general) == section,
-                            badge: section == .help ? attentionCount : 0) {
-                    editor.section = section
-                }
-            }
-        }
-    }
-
-    private var attentionCount: Int {
-        (store.configuration?.widgets ?? []).filter { store.widgetScripts.widgetStatus(for: $0).needsAttention }.count
-    }
-}
-
-private struct SettingsTab: View {
-    let section: CustomizationSection
-    let labelled: Bool
-    let selected: Bool
-    let badge: Int
-    let select: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: select) {
-            VStack(spacing: 2) {
-                Image(systemName: section.symbol)
-                    .font(.system(size: 16))
-                    .frame(width: 24, height: 20)
-                    .overlay(alignment: .topTrailing) {
-                        if badge > 0 {
-                            Text("\(badge)")
-                                .font(.system(size: 9.5, weight: .bold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 3)
-                                .frame(minWidth: 14, minHeight: 14)
-                                .background(SettingsPalette.warning, in: Capsule())
-                                .offset(x: 8, y: -4)
+                        ForEach(group.sections.filter { $0 == .appearance || $0 == .labs }) { section in
+                            Section(section.rawValue) { subpages(of: section) }
                         }
                     }
-                if labelled {
-                    Text(section.rawValue).font(.system(size: 11))
+                } label: {
+                    let section = editor.section
+                    Label(section.rawValue, systemImage: section.symbol)
+                }
+                .fixedSize()
+                Spacer()
+                search.frame(maxWidth: 190)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 46)
+            .background(SettingsPalette.sidebar)
+        } else {
+            VStack(spacing: 0) {
+                search.padding(.top, 12).padding(.bottom, 4)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(CustomizationSection.groups, id: \.title) { group in
+                            Text(group.title)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                                .padding(.leading, 8)
+                                .padding(.top, 12)
+                                .padding(.bottom, 3)
+                            ForEach(group.sections) { section in
+                                row(section)
+                                if editor.section == section { subpages(of: section) }
+                            }
+                        }
+                    }
+                    .padding(.bottom, 12)
+                    .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.3), value: editor.section)
                 }
             }
-            .foregroundStyle(selected ? Color.accentColor : hovering ? .primary : .secondary)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 4)
-            .frame(minWidth: labelled ? 56 : nil)
-            .background(selected ? SettingsPalette.control : .clear, in: RoundedRectangle(cornerRadius: 7))
-            .contentShape(Rectangle())
+            .padding(.horizontal, 10)
+            .frame(width: 200)
+            .background(SettingsPalette.sidebar)
+        }
+    }
+
+    private func open(_ section: CustomizationSection) {
+        editor.finishEditing()
+        editor.search = ""
+        editor.searchTarget = nil
+        if section == .screens { editor.barItem = .bar }
+        if section == .appearance { editor.appearanceTab = .themes }
+        if section == .labs { editor.labsFeature = nil }
+        editor.section = section
+    }
+
+    /// Whether the open section shows one of its sub-pages rather than its own page.
+    private var showsSubpage: Bool {
+        switch editor.section {
+        case .appearance: editor.appearanceTab != .themes
+        case .labs: editor.labsFeature != nil
+        default: false
+        }
+    }
+
+    @ViewBuilder private func subpages(of section: CustomizationSection) -> some View {
+        switch section {
+        case .appearance:
+            ForEach(AppearanceTab.allCases.filter { $0 != .themes }, id: \.self) { tab in
+                subpage(tab.title, symbol: tab.symbol, selected: editor.appearanceTab == tab) {
+                    open(section)
+                    editor.appearanceTab = tab
+                }
+            }
+        case .labs:
+            ForEach(LabsFeature.allCases, id: \.self) { feature in
+                subpage(feature.title, symbol: feature.symbol, selected: editor.labsFeature == feature,
+                        on: store.configuration.map(feature.isOn) ?? false) {
+                    open(section)
+                    editor.labsFeature = feature
+                }
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder private func subpage(_ title: String, symbol: String?, selected: Bool, on: Bool = false,
+                                      open: @escaping () -> Void) -> some View {
+        if compact {
+            Button(title, action: open)
+        } else {
+            Button(action: open) {
+                ListRow(selected: selected) { _ in
+                    Group {
+                        if let symbol { Image(systemName: symbol) } else { Text("Aa").font(.system(size: 9, weight: .semibold)) }
+                    }
+                    .frame(width: 16, height: 26)
+                    .foregroundStyle(selected ? .white : .secondary)
+                    .padding(.leading, 28)
+                    .padding(.trailing, 6)
+                    Text(title)
+                        .lineLimit(1)
+                        .foregroundStyle(selected ? .white : .primary)
+                    Spacer(minLength: 6)
+                    if on {
+                        Circle().fill(selected ? Color.white : SettingsPalette.success).frame(width: 6, height: 6)
+                            .padding(.trailing, 4)
+                            .help("On")
+                            .accessibilityLabel("On")
+                    }
+                }
+                .font(.system(size: 12, weight: selected ? .medium : .regular))
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+        }
+    }
+
+    private func row(_ section: CustomizationSection) -> some View {
+        let selected = editor.section == section && !showsSubpage
+        return Button { open(section) } label: {
+            ListRow(selected: selected) { _ in
+                Image(systemName: section.symbol)
+                    .frame(width: 20, height: 32)
+                    .foregroundStyle(selected ? .white : Color.accentColor)
+                    .padding(.horizontal, 8)
+                Text(section.rawValue)
+                    .lineLimit(1)
+                    .foregroundStyle(selected ? .white : .primary)
+                Spacer(minLength: 0)
+                if section == .help {
+                    let count = (store.configuration?.widgets ?? []).filter { store.widgetScripts.widgetStatus(for: $0).needsAttention }.count
+                    if count > 0 {
+                        Text("\(count)")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5)
+                            .frame(minWidth: 17, minHeight: 17)
+                            .background(SettingsPalette.warning, in: Capsule())
+                    }
+                }
+            }
+            .font(.system(size: 13, weight: selected ? .medium : .regular))
         }
         .buttonStyle(.plain)
-        .focusable(false)
-        .onHover { hovering = $0 }
-        .accessibilityLabel(section.rawValue)
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var search: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .medium)).foregroundStyle(.tertiary)
+            TextField("Search settings", text: $editor.search)
+                .textFieldStyle(.plain)
+                .focused($searching)
+                .onSubmit {
+                    if let result = SettingsSearchResult.results(for: editor.search).first {
+                        editor.showSetting(result)
+                    }
+                }
+                .onExitCommand { editor.search = "" }
+                .accessibilityLabel("Search settings")
+            Button("") { searching = true }.keyboardShortcut("f").hidden().frame(width: 0)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 28)
+        .background(SettingsPalette.field, in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).pixelBorder(searching ? Color.accentColor : SettingsPalette.groupBorder,
+                                                               width: searching ? 2 : 1))
     }
 }
 
@@ -375,7 +487,7 @@ private struct SettingsSearchResults: View {
     let editor: ConfigurationEditor
 
     var body: some View {
-        let results = SettingsSearchResult.allCases.filter { $0.matches(editor.search) }
+        let results = SettingsSearchResult.results(for: editor.search)
         VStack(alignment: .leading, spacing: 0) {
             if results.isEmpty {
                 Text("No matching settings").font(.callout).foregroundStyle(.secondary).padding(8)

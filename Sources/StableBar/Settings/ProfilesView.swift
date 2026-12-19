@@ -27,21 +27,25 @@ struct ProfilesView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            list
-                .frame(width: 256)
-                .background(SettingsPalette.sidebar)
+        VStack(spacing: 0) {
+            SettingsPageHeader(CustomizationSection.profiles.rawValue)
             Divider()
-            if let selected {
-                detail(selected)
-            } else {
-                ContentUnavailableView("No profiles", systemImage: "switch.2",
-                                       description: Text("Add a profile to change your bar in some situations."))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: 0) {
+                list
+                    .frame(width: 256)
+                    .background(SettingsPalette.sidebar)
+                Divider()
+                if let selected {
+                    detail(selected)
+                } else {
+                    ContentUnavailableView("No profiles", systemImage: "switch.2",
+                                           description: Text("Add a profile to change your bar in some situations."))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
         .environment(\.openURL, OpenURLAction { url in
-            if url.absoluteString == "settings:bar" { editor.section = .widgets } else { editingJSON = true }
+            if url.absoluteString == "settings:screens" { editor.showSetting(.screenSetups) } else { editingJSON = true }
             return .handled
         })
         .sheet(isPresented: $editingJSON) {
@@ -94,7 +98,7 @@ struct ProfilesView: View {
     private var list: some View {
         let groups = ProfileGroups(store: store)
         return VStack(alignment: .leading, spacing: 0) {
-            Text("Profiles change your bar in some situations. To choose what each screen shows, use [Bar](settings:bar).")
+            Text("Profiles change your bar in some situations. To give a screen setup its own bar, use [Screens](settings:screens).")
                 .font(.system(size: 11.5))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

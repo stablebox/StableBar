@@ -30,7 +30,7 @@ struct CommandLineToolSettings: View {
     private var hint: String {
         if !isInApplications && store.barEditing.setupIsOpen { return ApplicationMoveController.setupHint }
         let move = isInApplications ? nil : applicationMove != nil
-            ? "Use Open at login above to move StableBar to Applications, then install the command."
+            ? "Use General → Open at login to move StableBar to Applications, then install the command."
             : "Move StableBar to Applications to install the command."
         let pointer = applicationMove == nil ? "" : move.map { " \($0)" } ?? ""
         return switch status {

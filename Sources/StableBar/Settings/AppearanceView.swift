@@ -23,52 +23,45 @@ struct AppearanceView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 0) {
+            SettingsPageHeader(editor.appearanceTab == .themes ? CustomizationSection.appearance.rawValue : editor.appearanceTab.title,
+                               parent: editor.appearanceTab == .themes ? nil
+                                   : (CustomizationSection.appearance.rawValue, { editor.appearanceTab = .themes })) {
                 header
-                scopeLine
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-            HStack(spacing: 0) {
-                sidebar
-                    .frame(width: 230)
-                    .background(SettingsPalette.sidebar)
-                Divider()
-                ScrollViewReader { scroll in
-                    VStack(spacing: 0) {
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 0) {
-                                if editor.appearanceTab != .themes, screen == nil, editor.editingProfile == nil, let theme = gallery.selectedChoice {
-                                    ThemeEditsLine(editor: editor, theme: theme, showsEdits: !gallery.linkedThemeIsActive)
-                                }
-                                page
-                            }
-                            .frame(maxWidth: 780)
-                            .padding(.horizontal, 24)
-                            .padding(.top, 16)
-                            .padding(.bottom, 28)
-                            .frame(maxWidth: .infinity)
+            EditingScopeLine(editor: editor, screen: $screen, kept: "look")
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if editor.appearanceTab != .themes, screen == nil, editor.editingProfile == nil, let theme = gallery.selectedChoice {
+                            ThemeEditsLine(editor: editor, theme: theme, showsEdits: !gallery.linkedThemeIsActive)
                         }
-                        .id(editor.appearanceTab)
+                        page
                     }
-                    // Outside the scroll view, which a new page replaces, so that the page change doesn't cancel it.
-                    .task(id: editor.searchTarget) {
-                        guard let target = editor.searchTarget else { return }
-                        advanced = AdvancedSheet(rawValue: target)
-                        let places: [SettingsSearchResult: (AppearanceTab, String?)] = [
-                            .theme: (.themes, nil), .colors: (.colors, nil), .barPlacement: (.bar, "Position"), .barLook: (.bar, "Background"),
-                            .glass: (.bar, "Liquid Glass"), .barSize: (.bar, "Size"), .everyWidget: (.widgets, nil),
-                            .workspaceStyle: (.widgets, "Workspaces"), .everyGroup: (.groups, nil), .popups: (.popups, nil)
-                        ]
-                        let place = advanced == nil ? SettingsSearchResult(rawValue: target).flatMap { places[$0] } : (.advanced, nil)
-                        if let (tab, group) = place {
-                            editor.appearanceTab = tab
-                            await Task.yield()
-                            if Task.isCancelled { return }
-                            if let group { scroll.scrollTo(group, anchor: .top) }
-                        }
-                        editor.searchTarget = nil
+                    .frame(maxWidth: 780)
+                    .padding(.horizontal, 24)
+                    .padding(.top, 16)
+                    .padding(.bottom, 28)
+                    .frame(maxWidth: .infinity)
+                }
+                .id(editor.appearanceTab)
+                .transition(.opacity)
+                .animation(.easeOut(duration: 0.12), value: editor.appearanceTab)
+                .task(id: editor.searchTarget) {
+                    guard let target = editor.searchTarget else { return }
+                    advanced = AdvancedSheet(rawValue: target)
+                    let places: [SettingsSearchResult: (AppearanceTab, String?)] = [
+                        .theme: (.themes, nil), .colors: (.colors, nil), .barLook: (.bar, "Background"),
+                        .glass: (.bar, "Liquid Glass"), .barSize: (.bar, "Size"), .everyWidget: (.widgets, nil),
+                        .workspaceStyle: (.widgets, "Workspaces"), .everyGroup: (.groups, nil), .popups: (.popups, nil)
+                    ]
+                    let place = advanced == nil ? SettingsSearchResult(rawValue: target).flatMap { places[$0] } : (.advanced, nil)
+                    if let (tab, group) = place {
+                        editor.appearanceTab = tab
+                        await Task.yield()
+                        if Task.isCancelled { return }
+                        if let group { scroll.scrollTo(group, anchor: .top) }
                     }
+                    editor.searchTarget = nil
                 }
             }
             .overlay(alignment: .top) { Divider() }
@@ -103,34 +96,23 @@ struct AppearanceView: View {
         .onChange(of: store.pendingLinks.barError, initial: true) { _, error in if error != nil { editor.appearanceTab = .themes } }
     }
 
-    /// The theme, then a row for each part of its look, each with the theme's edits in it.
-    private var sidebar: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                ListTitle("Theme")
-                sidebarRow(.themes, name: gallery.selectedChoice?.manifest.name ?? "Themes", subtitle: AppearanceTab.themes.subtitle)
-                ListTitle("Customize")
-                ForEach(AppearanceTab.allCases.filter { $0 != .themes }, id: \.self) { tab in
-                    let changes = editor.lookChanges(under: paths(for: tab)).count
-                    sidebarRow(tab, name: tab.title, subtitle: changeCount(changes) ?? tab.subtitle)
+    @ViewBuilder private var overview: some View {
+        linkCards
+        if screen == nil, editor.editingProfile == nil, let theme = gallery.selectedChoice {
+            ThemeEditsLine(editor: editor, theme: theme, showsEdits: !gallery.linkedThemeIsActive)
+        } else {
+            Text("Customize").font(.system(size: 14, weight: .semibold))
+        }
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 10)], spacing: 10) {
+            ForEach(AppearanceTab.allCases.filter { $0 != .themes }, id: \.self) { tab in
+                CustomizeTile(tab: tab, detail: changeCount(editor.lookChanges(under: paths(for: tab)).count) ?? tab.subtitle) {
+                    editor.appearanceTab = tab
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.top, 6)
-            .padding(.bottom, 10)
         }
-    }
-
-    private func sidebarRow(_ tab: AppearanceTab, name: String, subtitle: String) -> some View {
-        let selected = editor.appearanceTab == tab
-        return Button { editor.appearanceTab = tab } label: {
-            ListRow(selected: selected) { _ in
-                WidgetRowLabel(symbol: tab.symbol, text: tab.symbol == nil ? "Aa" : nil, name: name, subtitle: subtitle, selected: selected)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? .isSelected : [])
+        .padding(.top, 12)
+        Text("Themes").font(.system(size: 14, weight: .semibold)).padding(.top, 28)
+        themes(gallery.previewAppearance)
     }
 
     /// The look paths a tab edits, for its count of the theme's edits.
@@ -155,7 +137,6 @@ struct AppearanceView: View {
         let wallpaper = wallpaperSource.editingValue == .bool(true)
         let choice: LightOrDark = saved == .light ? .light : saved == .dark ? .dark : wallpaper ? .wallpaper : .automatic
         return HStack(spacing: 10) {
-            editingMenu
             if let screen, screenTheme != nil {
                 Button("Use the theme of every screen") {
                     editor.unset(["screens": .object([screen.rawValue: .object(["theme": .null])])])
@@ -163,176 +144,63 @@ struct AppearanceView: View {
                 .buttonStyle(.link)
                 .font(.system(size: 12))
             }
-            Spacer()
             let saved = [source.saved, wallpaperSource.saved].compactMap { $0 }
             RevertSettingButton(title: "Appearance", property: source, reset: saved.isEmpty ? nil : { saved.forEach(reset) })
-            SettingsSegments(selection: Binding(get: { choice }, set: { next in
+            let selection = Binding(get: { choice }, set: { next in
                 guard next != choice else { return }
                 var properties: [String: ConfigurationValue] = ["appearance": next.appearance.map { .string($0.rawValue) } ?? .null]
                 if next.appearance == nil, wallpaper != (next == .wallpaper) { properties["followsWallpaper"] = .bool(next == .wallpaper) }
                 bar.set(properties)
-            }), options: [(.automatic, "Automatic"), (.wallpaper, "Wallpaper"), (.light, "Light"), (.dark, "Dark")], stretches: false)
-            .fixedSize()
+            })
+            let options: [(LightOrDark, String)] = [(.automatic, "Automatic"), (.wallpaper, "Wallpaper"), (.light, "Light"), (.dark, "Dark")]
+            ViewThatFits(in: .horizontal) {
+                SettingsSegments(selection: selection, options: options, stretches: false).fixedSize()
+                Picker("Appearance", selection: selection) {
+                    ForEach(options, id: \.0) { value, title in Text(title).tag(value) }
+                }
+                .labelsHidden().controlSize(.small).fixedSize()
+            }
             .help("Wallpaper: on each display, the bar turns light or dark with the menu bar, which follows the wallpaper.")
+            EditingMenu(editor: editor, screen: $screen)
         }
     }
 
-    private var hasSetups: Bool { editor.editingProfile == nil && !store.configurationStore.screenSetupsWithOwnBars.isEmpty }
-    private var themeProfiles: [ConfigurationProfile] { store.profiles.filter { $0.when?.onlyTheme == nil } }
-    private var setupTitle: String {
-        store.configurationStore.configurationURL == store.configurationStore.sharedConfigurationURL ? "Shared bar only" : "This setup only"
-    }
-
-    private var editingTitle: String {
-        var parts = [screen?.screenTitle ?? "All screens"]
-        if hasSetups, !editor.themeChangesEveryBar { parts.append(setupTitle.lowercased()) }
-        if let profile = editor.editingProfile { parts.append("profile \(profile)") }
-        return parts.joined(separator: ", ")
-    }
-
-    private var editingMenu: some View {
-        Menu {
-            Section("Screens") {
-                let connected = Set(NSScreen.screens.map { ScreenKind(BarDisplay(screen: $0)) })
-                Picker("Screens", selection: $screen) {
-                    Text("All screens").tag(ScreenKind?.none)
-                    ForEach(ScreenKind.allCases, id: \.self) { kind in
-                        Text(connected.contains(kind) ? kind.screenTitle : "\(kind.screenTitle) (not connected)").tag(Optional(kind))
-                    }
-                }
-                .pickerStyle(.inline).labelsHidden()
-            }
-            if hasSetups {
-                Section("Screen setups") {
-                    Picker("Screen setups", selection: $editor.themeChangesEveryBar) {
-                        Text("All setups").tag(true)
-                        Text(setupTitle).tag(false)
-                    }
-                    .pickerStyle(.inline).labelsHidden()
-                }
-            }
-            if !themeProfiles.isEmpty {
-                Section("Profile") {
-                    Picker("Profile", selection: Binding(get: { editor.editingProfile ?? "" }, set: {
-                        if $0 != (editor.editingProfile ?? "") { $0.isEmpty ? editor.endProfileEditing() : editor.editBar(for: $0) }
-                    })) {
-                        Text("No profile").tag("")
-                        ForEach(themeProfiles, id: \.name) { Text($0.name).tag($0.name) }
-                    }
-                    .pickerStyle(.inline).labelsHidden()
-                }
-            }
-        } label: {
-            Text("Editing: \(editingTitle)")
+    @ViewBuilder private var linkCards: some View {
+        if let candidate = store.pendingLinks.theme, candidate.state != .used {
+            LinkedThemeCard(candidate: candidate, editor: editor, screen: screen, everyBar: editor.themeChangesEveryBar)
+                .id(candidate.choice.directory)
+                .padding(.bottom, 14)
+        } else if let message = store.pendingLinks.themeError {
+            LinkedThemeErrorCard(message: message) { store.pendingLinks.themeError = nil }
+                .padding(.bottom, 14)
         }
-        .menuStyle(.button)
-        .controlSize(.small)
-        .fixedSize()
-    }
-
-    @ViewBuilder private var scopeLine: some View {
-        if let screen {
-            ScopeLine(text: "Editing \(screen.phrase) only. Other screens keep their look.", action: "Edit All Screens") { self.screen = nil }
-        } else if hasSetups, !editor.themeChangesEveryBar {
-            ScopeLine(text: "Changes apply to this setup only. Other setups keep their look.", action: "Apply to All Setups") {
-                editor.themeChangesEveryBar = true
-            }
+        if let candidate = store.pendingLinks.bar, candidate.state != .used {
+            LinkedBarCard(candidate: candidate, editor: editor, screen: screen, everyBar: editor.themeChangesEveryBar)
+                .id(candidate.look.choice.directory)
+                .padding(.bottom, 14)
+        } else if let message = store.pendingLinks.barError {
+            LinkedThemeErrorCard(message: message) { store.pendingLinks.barError = nil }
+                .padding(.bottom, 14)
         }
     }
 
     private func themes(_ appearance: BarAppearance) -> some View {
-        let sections = gallerySections
-        let items = sections.flatMap(\.items)
-        return VStack(alignment: .leading, spacing: 10) {
-            if let candidate = store.pendingLinks.theme, candidate.state != .used {
-                LinkedThemeCard(candidate: candidate, editor: editor, screen: screen, everyBar: editor.themeChangesEveryBar)
-                    .id(candidate.choice.directory)
-                    .padding(.bottom, 4)
-            } else if let message = store.pendingLinks.themeError {
-                LinkedThemeErrorCard(message: message) { store.pendingLinks.themeError = nil }
-                    .padding(.bottom, 4)
-            }
-            if let candidate = store.pendingLinks.bar, candidate.state != .used {
-                LinkedBarCard(candidate: candidate, editor: editor, screen: screen, everyBar: editor.themeChangesEveryBar)
-                    .id(candidate.look.choice.directory)
-                    .padding(.bottom, 4)
-            } else if let message = store.pendingLinks.barError {
-                LinkedThemeErrorCard(message: message) { store.pendingLinks.barError = nil }
-                    .padding(.bottom, 4)
-            }
-            ForEach(sections, id: \.title) { section in
-                Text(section.title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.secondary)
-                    .padding(.top, 8).padding(.horizontal, 2)
-                let columns = [GridItem(.adaptive(minimum: 200), spacing: 10)]
-                LazyVGrid(columns: columns, spacing: 10) {
-                    ForEach(section.items) { card($0, appearance: appearance) }
-                }
-            }
-            ForEach(items) { item in
-                if let error = gallery.error(for: item.id) {
-                    Label("\(item.title): \(error)", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                }
-            }
-            if gallery.storeUnavailable {
-                Text("The Store is unavailable. Your installed themes are ready to use.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-        }
-        .padding(.top, 8)
+        ThemeGalleryGrid(editor: editor, screen: screen, screenTheme: screenTheme, themesInUse: themesInUse, appearance: appearance)
     }
 
-    private var gallerySections: [(title: String, items: [ThemeItem])] {
-        let installed = gallery.choices.onePerTheme(keeping: Set([gallery.selectedKey] + (screenTheme.map { [$0.key] } ?? [])))
-            .filter { !$0.isBundled }
-        let isYours = { (choice: ThemeChoice) in [.installed, .local, .saved, .themeLink, .barLink, .retired].contains(gallery.source(of: choice)) }
-        let yours = installed.filter(isYours)
-        let fromSources = installed.filter { !isYours($0) }.map(ThemeItem.installed)
-            + gallery.storeThemes.map(ThemeItem.store)
-        return [("Included", gallery.choices.filter(\.isBundled).map(ThemeItem.installed)),
-                ("Yours", yours.map(ThemeItem.installed).sorted { $0.title < $1.title }),
-                ("Store", fromSources.sorted { $0.title < $1.title })].filter { !$0.items.isEmpty }
-    }
-
-    private func card(_ item: ThemeItem, appearance: BarAppearance) -> ThemeCard {
-        let look = gallery.previews[item.id]?.configuration(for: appearance)
-        switch item {
-        case let .installed(choice):
-            let selected = screenTheme.map { $0.enabled ? $0.key : "built-in" } ?? gallery.selectedKey
-            return ThemeCard(title: choice.isLegacy ? choice.title : choice.manifest.name, look: look, appearance: appearance,
-                             isSelected: selected == choice.key,
-                             isEdited: gallery.editedThemes.contains(choice.manifest.id), showsPopup: true,
-                             progress: gallery.progress[item.id], error: gallery.error(for: item.id), source: gallery.source(of: choice),
-                             showInFinder: choice.isBundled ? nil : { NSWorkspace.shared.activateFileViewerSelecting([choice.directory]) },
-                             delete: choice.isBundled ? nil : { Task { await gallery.delete(choice) } }, inUse: themesInUse.contains(choice.key)) {
-                gallery.select(choice, on: screen, everyBar: editor.themeChangesEveryBar)
-            }
-        case let .store(entry):
-            return ThemeCard(title: entry.name, look: look, appearance: appearance, showsPopup: true,
-                             progress: gallery.progress[item.id],
-                             error: gallery.error(for: item.id), isStore: true,
-                             source: entry.sourceID == PackageSource.storeID ? nil : .privateSource(gallery.sourceName(entry.sourceID))) {
-                Task { await gallery.get(entry, on: screen, everyBar: editor.themeChangesEveryBar) }
-            }
-        }
-    }
-
-    /// The page the sidebar selects: the themes, or one part of the look. Look values stay with the theme; the bar's
-    /// position doesn't.
     @ViewBuilder private var page: some View {
         let look = screen.map { store.configuration?.onScreen($0) } ?? store.configuration
         let bar = editor.fields(["bar"], on: screen, values: editor.values("bar", on: screen))
         switch editor.appearanceTab {
         case .themes:
-            themes(gallery.previewAppearance)
+            overview
         case .bar:
             barTab(bar)
         case .widgets:
             let widgets = WidgetsLookSection(style: editor.fields(["defaults"], on: screen, values: editor.values("defaults", on: screen)),
                                              fontFamilies: fontFamilies)
             let workspaces = editor.fields(["workspaceDefaults"], on: screen, values: editor.values("workspaceDefaults", on: screen))
-            lookGroup("Every widget", paths: widgets.paths) { widgets.rows }
+            lookGroup("All widgets", paths: widgets.paths) { widgets.rows }
             lookGroup("Workspaces", paths: [workspaces.path]) {
                 WorkspacePresentationFields(store: store, path: workspaces.path, values: workspaces.values, set: workspaces.set, unset: workspaces.unset)
             }
@@ -340,13 +208,13 @@ struct AppearanceView: View {
             let groups = GroupsLookSection(editor: editor,
                                            style: editor.fields(["groupDefaults"], on: screen, values: editor.values("groupDefaults", on: screen)),
                                            flared: look?.groupDefaults.flare != nil, spacing: look?.bar.spacing ?? 8)
-            lookGroup("Every group", paths: groups.paths) { groups.rows }
+            lookGroup("All groups", paths: groups.paths) { groups.rows }
         case .popups:
             let popups = PopupsLookSection(style: editor.fields(["popupDefaults"], on: screen, defaultsPath: "defaults",
                                                                 values: editor.values("defaults", on: screen).merging(editor.values("popupDefaults", on: screen)) { $1 }),
                                            spacing: editor.fields(["popupDefaults"], on: screen, values: editor.values("popupDefaults", on: screen)),
                                            bar: bar, fontFamilies: fontFamilies)
-            lookGroup("Every popup", paths: popups.paths) { popups.rows }
+            lookGroup("All popups", paths: popups.paths) { popups.rows }
         case .colors:
             let tokens = editor.fields(["tokens"], on: screen, values: editor.values("tokens", on: screen))
             lookGroup("Colors", paths: [tokens.path, "\(bar.path).textFollowsBackground"]) { colors(tokens, bar: bar) }
@@ -356,31 +224,10 @@ struct AppearanceView: View {
         }
     }
 
-    /// The bar's position, saved for every theme, then the parts of its look.
     @ViewBuilder private func barTab(_ bar: StyleFields) -> some View {
         let style = editor.fields(["bar", "style"], on: screen, values: (try? bar.values["style"]?.decoded([String: ConfigurationValue].self)) ?? [:])
         let divider = editor.fields(["bar", "divider"], on: screen, values: (try? bar.values["divider"]?.decoded([String: ConfigurationValue].self)) ?? [:])
         let glass = editor.fields(["bar", "glass"], on: screen, values: (try? bar.values["glass"]?.decoded([String: ConfigurationValue].self)) ?? [:])
-        SettingsGroup("Position", detail: "The same with every theme") {
-            let position = (screen.map { store.configuration?.bar(on: $0) } ?? store.configuration?.bar)?.position ?? .top
-            bar.row("Edge", "position") { _ in
-                SettingsSegments(selection: bar.stringBinding("position", default: BarPosition.top.rawValue),
-                                 options: BarPosition.allCases.map { ($0.rawValue, $0.rawValue.capitalized) }, stretches: false)
-            }
-            if position == .top {
-                bar.toggle("Below the menu bar", "belowMenuBar", default: false,
-                           hint: "Starts the bar under each display's macOS menu bar. Where the menu bar hides, the bar stays on the top edge.")
-                bar.number("Offset from top", "offset", default: 0, in: 0...200,
-                           hint: "Below the menu bar, the offset counts from the bottom of the menu bar.")
-            } else {
-                bar.number("Offset from bottom", "offset", default: 0, in: 0...200,
-                           hint: "Counts from the bottom edge of the display, under the Dock if it shows there.")
-            }
-            if screen != nil || editor.editingProfile != nil {
-                if screen == nil { bar.autoHideStableBar() }
-                bar.showOnFullScreen()
-            }
-        }
         lookGroup("Background", paths: [style.path]) {
             LightDarkHeader()
             style.color("Background", "background")
@@ -472,15 +319,14 @@ enum AppearanceTab: CaseIterable {
         switch self {
         case .themes: "Themes"
         case .colors: "Theme colors"
-        case .bar: "Bar"
-        case .widgets: "Widgets"
-        case .groups: "Groups"
-        case .popups: "Popups"
+        case .bar: "Bar style"
+        case .widgets: "All widgets"
+        case .groups: "All groups"
+        case .popups: "All popups"
         case .advanced: "Advanced"
         }
     }
 
-    /// The sidebar row's symbol; Widgets shows "Aa" instead.
     @MainActor var symbol: String? {
         switch self {
         case .themes: "photo.on.rectangle"
@@ -497,30 +343,11 @@ enum AppearanceTab: CaseIterable {
         switch self {
         case .themes: "Choose another theme"
         case .colors: "Shared by the whole look"
-        case .bar: "Position, background, size"
-        case .widgets: "Every widget, workspaces"
-        case .groups: "Every group"
+        case .bar: "Background, glass, size"
+        case .widgets: "Text, colors, workspaces"
+        case .groups: "Background, border, flare"
         case .popups: "Background, text, spacing"
         case .advanced: "Roles, mode names"
-        }
-    }
-}
-
-private enum ThemeItem: Identifiable {
-    case installed(ThemeChoice)
-    case store(PackageIndex.Entry)
-
-    var id: String {
-        switch self {
-        case let .installed(choice): choice.key
-        case let .store(entry): entry.key
-        }
-    }
-
-    var title: String {
-        switch self {
-        case let .installed(choice): choice.title
-        case let .store(entry): entry.name
         }
     }
 }
@@ -624,7 +451,9 @@ struct ThemeAdvancedSheet: View {
     }
 }
 
-private extension ConfigurationEditor {
+extension ConfigurationEditor {
+    var hasSetups: Bool { editingProfile == nil && !store.configurationStore.screenSetupsWithOwnBars.isEmpty }
+
     func values(_ key: String, on screen: ScreenKind?) -> [String: ConfigurationValue] {
         let document = screen.flatMap { store.screenDocuments[$0.rawValue] } ?? store.effectiveDocument
         return (try? document[key]?.decoded([String: ConfigurationValue].self)) ?? [:]
@@ -639,9 +468,119 @@ private extension ConfigurationEditor {
                                                   everyBar: self.themeChangesEveryBar) },
                            unset: { self.unset([path[0]: .object(nest($0))]) })
     }
+}
 
+private extension ConfigurationEditor {
     func unset(_ properties: [String: ConfigurationValue]) {
         changeLook(ConfigurationEdit(action: .unset, properties: properties), everyBar: themeChangesEveryBar)
+    }
+}
+
+struct EditingMenu: View {
+    @Bindable var editor: ConfigurationEditor
+    @Binding var screen: ScreenKind?
+
+    private var store: BarStore { editor.store }
+    private var themeProfiles: [ConfigurationProfile] { store.profiles.filter { $0.when?.onlyTheme == nil } }
+    private var setupTitle: String {
+        store.configurationStore.configurationURL == store.configurationStore.sharedConfigurationURL ? "Shared bar only" : "This setup only"
+    }
+
+    private var title: String {
+        var parts = [screen?.screenTitle ?? "All screens"]
+        if editor.hasSetups, !editor.themeChangesEveryBar { parts.append(setupTitle.lowercased()) }
+        if let profile = editor.editingProfile { parts.append("profile \(profile)") }
+        return parts.joined(separator: ", ")
+    }
+
+    var body: some View {
+        Menu {
+            Section("Screens") {
+                let connected = Set(NSScreen.screens.map { ScreenKind(BarDisplay(screen: $0)) })
+                Picker("Screens", selection: $screen) {
+                    Text("All screens").tag(ScreenKind?.none)
+                    ForEach(ScreenKind.allCases, id: \.self) { kind in
+                        Text(connected.contains(kind) ? kind.screenTitle : "\(kind.screenTitle) (not connected)").tag(Optional(kind))
+                    }
+                }
+                .pickerStyle(.inline).labelsHidden()
+            }
+            if editor.hasSetups {
+                Section("Screen setups") {
+                    Picker("Screen setups", selection: $editor.themeChangesEveryBar) {
+                        Text("All setups").tag(true)
+                        Text(setupTitle).tag(false)
+                    }
+                    .pickerStyle(.inline).labelsHidden()
+                }
+            }
+            if !themeProfiles.isEmpty {
+                Section("Profile") {
+                    Picker("Profile", selection: Binding(get: { editor.editingProfile ?? "" }, set: {
+                        if $0 != (editor.editingProfile ?? "") { $0.isEmpty ? editor.endProfileEditing() : editor.editBar(for: $0) }
+                    })) {
+                        Text("No profile").tag("")
+                        ForEach(themeProfiles, id: \.name) { Text($0.name).tag($0.name) }
+                    }
+                    .pickerStyle(.inline).labelsHidden()
+                }
+            }
+        } label: {
+            Text("Editing: \(title)")
+        }
+        .menuStyle(.button)
+        .controlSize(.small)
+        .fixedSize()
+    }
+}
+
+struct EditingScopeLine: View {
+    let editor: ConfigurationEditor
+    @Binding var screen: ScreenKind?
+    let kept: String
+
+    var body: some View {
+        if let screen {
+            ScopeLine(text: "Editing \(screen.phrase) only. Other screens keep their \(kept).", action: "Edit All Screens") { self.screen = nil }
+        } else if editor.hasSetups, !editor.themeChangesEveryBar {
+            ScopeLine(text: "Changes apply to this setup only. Other setups keep their \(kept).", action: "Apply to All Setups") {
+                editor.themeChangesEveryBar = true
+            }
+        }
+    }
+}
+
+private struct CustomizeTile: View {
+    let tab: AppearanceTab
+    let detail: String
+    let open: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 10) {
+                Group {
+                    if let symbol = tab.symbol { Image(systemName: symbol).font(.system(size: 13)) } else { Text("Aa").font(.system(size: 12, weight: .semibold)) }
+                }
+                .frame(width: 28, height: 28)
+                .background(SettingsPalette.control, in: RoundedRectangle(cornerRadius: 7))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(tab.title).fontWeight(.medium)
+                    Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.forward").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
+            .background(hovering ? SettingsPalette.control : .clear)
+            .settingsCard()
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
     }
 }
 
@@ -662,6 +601,7 @@ private struct ScopeLine: View {
         .padding(.vertical, 8)
         .background(Color.accentColor.opacity(0.1), in: RoundedRectangle(cornerRadius: 9))
         .overlay(RoundedRectangle(cornerRadius: 9).pixelBorder(Color.accentColor.opacity(0.35)))
-        .padding(.top, 10)
+        .padding(.horizontal, 20)
+        .padding(.bottom, 12)
     }
 }

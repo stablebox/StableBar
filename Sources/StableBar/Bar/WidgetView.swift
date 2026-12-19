@@ -3,9 +3,16 @@ import SwiftUI
 @MainActor
 func widgetPopup(_ widget: WidgetConfiguration, store: BarStore) -> PopupConfiguration? {
     if widget.id == AppUpdate.widgetID { return AppUpdate.popup }
+    return widgetPopup(widget, popups: store.configuration?.popups ?? [:], chrome: store.widgetScripts.scripts[widget.id]?.chrome,
+                       providerType: store.configuration?.providerType(of: widget))
+}
+
+/// `widget`'s popup from its configuration. `chrome`, from its script's latest output, can bring its own menu or click.
+func widgetPopup(_ widget: WidgetConfiguration, popups: [String: PopupConfiguration], chrome: WidgetChrome?,
+                 providerType: String?) -> PopupConfiguration? {
     if let popup = widget.popup { return popup }
-    if let name = widget.popupName { return store.configuration?.popups[name] }
-    if let menu = store.widgetScripts.scripts[widget.id]?.chrome.menu ?? widget.menu, !menu.isEmpty {
+    if let name = widget.popupName { return popups[name] }
+    if let menu = chrome?.menu ?? widget.menu, !menu.isEmpty {
         return PopupConfiguration(
             style: WidgetStyle(fontSize: 12, spacing: 4),
             layout: PopupBlock(content: .menu)
@@ -23,8 +30,8 @@ func widgetPopup(_ widget: WidgetConfiguration, store: BarStore) -> PopupConfigu
         popup.animation = WidgetAnimation()
         return popup
     }
-    if widget.details, widget.onClick == nil, widget.open == nil, store.widgetScripts.scripts[widget.id]?.chrome.onClick == nil,
-       let kind = EssentialsPopup.kind(for: widget, providerType: store.configuration?.providerType(of: widget)) {
+    if widget.details, widget.onClick == nil, widget.open == nil, chrome?.onClick == nil,
+       let kind = EssentialsPopup.kind(for: widget, providerType: providerType) {
         return kind.popup(timeZone: widget.timeZone, weekNumbers: widget.weekNumbers)
     }
     return nil

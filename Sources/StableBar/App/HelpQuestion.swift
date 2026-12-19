@@ -34,11 +34,11 @@ struct HelpQuestion: Identifiable {
     static let page = #"""
     # Questions
 
-    These are short answers to common questions, each with a link to the guide for the details; **Settings → Help** in StableBar shows the same page. If yours isn't here, ask it in [Q&A](https://github.com/stablebox/StableBar/discussions/categories/q-a).
+    These are short answers to common questions, each with a link to the guide for the details; **Settings → Help & status** in StableBar shows the same page. If yours isn't here, ask it in [Q&A](https://github.com/stablebox/StableBar/discussions/categories/q-a).
 
     ## Why do windows go under the bar?
 
-    macOS gives a custom bar no way to reserve screen space, so StableBar has to move windows out of the way itself. If you don't use a tiling window manager, turn on **Settings → General → Windows and notifications → Keep windows clear of the bar** and allow StableBar in **System Settings → Privacy & Security → Accessibility** (**Device Control and Data Access** from macOS 27). StableBar then moves windows that overlap the bar below it, and makes them shorter when they would run into the Dock.
+    macOS gives a custom bar no way to reserve screen space, so StableBar has to move windows out of the way itself. If you don't use a tiling window manager, turn on **Settings → Position & visibility → Windows and notifications → Keep windows clear of the bar** and allow StableBar in **System Settings → Privacy & Security → Accessibility** (**Device Control and Data Access** from macOS 27). StableBar then moves windows that overlap the bar below it, and makes them shorter when they would run into the Dock.
 
     If a window manager arranges your windows, leave that switch off and give the window manager a top gap as tall as the bar, 40 points by default, plus any `bar.offset`:
 
@@ -54,7 +54,7 @@ struct HelpQuestion: Identifiable {
 
     ## How do I hide the macOS menu bar, or keep it?
 
-    To hide it, turn on **Settings → General → Native menu bar → Automatically hide the menu bar**; StableBar then sits on the top edge in its place. To keep it, turn that switch off and turn on **Below the menu bar** in **Settings → Appearance → Bar**, so StableBar sits under it. Setup's **Allow** hides the menu bar for you; if you click it and then don't allow StableBar when macOS asks, the bar sits below the menu bar.
+    To hide it, turn on **Settings → Position & visibility → Native menu bar → Automatically hide the menu bar**; StableBar then sits on the top edge in its place. To keep it, turn that switch off and turn on **Below the menu bar** in **Settings → Position & visibility**, so StableBar sits under it. Setup's **Allow** hides the menu bar for you; if you click it and then don't allow StableBar when macOS asks, the bar sits below the menu bar.
 
     This changes the macOS setting itself, so it stays after StableBar quits. The first time, macOS asks to let StableBar control System Events; if you said no, turn on **System Events** under StableBar in **System Settings → Privacy & Security → Automation**.
 
@@ -62,35 +62,35 @@ struct HelpQuestion: Identifiable {
 
     ## Where is the configuration file, and how do I apply a change?
 
-    It's `~/.config/stablebar/config.json`. **Settings → General → Configuration file** opens it, shows it in Finder or reloads it. To use the same bar on several Macs, turn on **Sync with iCloud** there; see [Sync across Macs](configuration.md#sync-across-macs).
+    It's `~/.config/stablebar/config.json`. **Settings → Configuration & sync → Configuration file** opens it, shows it in Finder or reloads it. To use the same bar on several Macs, turn on **Sync with iCloud** there; see [Sync across Macs](configuration.md#sync-across-macs).
 
     StableBar watches the file and applies a change as soon as you save it. If the change has a mistake, the bar keeps the last working configuration and shows an error indicator; click it to see the error in Settings. Changes you make in Settings apply at once and save to your configuration. See [The configuration file](configuration.md#the-configuration-file).
 
     ## Why don't the app menus or the Apple menu open?
 
-    They need Accessibility access. Allow StableBar in **System Settings → Privacy & Security → Accessibility** (**Device Control and Data Access** from macOS 27), or click **Allow…** in **Settings → General → Access**. Until you do, App menus shows a warning icon, and clicking the Apple logo asks for access.
+    They need Accessibility access. Allow StableBar in **System Settings → Privacy & Security → Accessibility** (**Device Control and Data Access** from macOS 27), or click **Allow…** in **Settings → Permissions**. Until you do, App menus shows a warning icon, and clicking the Apple logo asks for access.
 
     The menus follow the app that owns the macOS menu bar, so while Settings or another StableBar window is in front, they keep the previous app's menus. Menus that don't fit, for example beside the notch, are behind **»**. See [App menus](widgets.md#app-menus).
 
     ## Which permissions does StableBar ask for, and why?
 
-    Setup asks for each of them on **Allow what your bar needs**, with its own **Allow…**, and **Settings → General → Access** lists the ones your bar needs:
+    Setup asks for each of them on **Allow what your bar needs**, with its own **Allow…**, and **Settings → Permissions** lists the ones your bar needs:
 
     - **Accessibility** (**Device Control and Data Access** from macOS 27), for the app menus, the Apple menu, Menu bar items, Workspaces, Docked apps and keeping windows clear of the bar.
     - **Automation**, to control System Events, which hides or shows the macOS menu bar.
     - **Calendars**, for Meetings and other calendar widgets.
 
-    Scripts that control other apps ask for their own Automation access when they run, and Workspaces on macOS Spaces needs Screen Recording to show window titles, as does a menu bar item shown as in the menu bar, and Workspaces [window previews](widgets.md#workspace-appearance) use it to show windows as pictures rather than app icons. Wi-Fi widgets ask for Location the first time they update, since macOS gives the network's name only to apps allowed to use Location Services; **Settings → General → Access** lists it too. A [Contextual HUD](command-palette.md#contextual-hud) asks for the Microphone the first time a call shows its microphone level, and for Automation of Safari or a Chromium browser the first time you copy a clean link from it, or start Picture in Picture in it when its menus have no item for that. On macOS 15.4 and later, the command palette's [clipboard history](command-palette.md#clipboard-history) needs **Paste from Other Apps**: macOS may ask once, as the history first reads a copy, and while it's set to ask every time or to deny StableBar, the history keeps no new copies until you choose **Always Allow**. Earlier versions of macOS don't ask. See [Install and set up](getting-started.md#install-and-set-up).
+    Scripts that control other apps ask for their own Automation access when they run, and Workspaces on macOS Spaces needs Screen Recording to show window titles, as does a menu bar item shown as in the menu bar, and Workspaces [window previews](widgets.md#workspace-appearance) use it to show windows as pictures rather than app icons. Wi-Fi widgets ask for Location the first time they update, since macOS gives the network's name only to apps allowed to use Location Services; **Settings → Permissions** lists it too. A [Contextual HUD](command-palette.md#contextual-hud) asks for the Microphone the first time a call shows its microphone level, and for Automation of Safari or a Chromium browser the first time you copy a clean link from it, or start Picture in Picture in it when its menus have no item for that. On macOS 15.4 and later, the command palette's [clipboard history](command-palette.md#clipboard-history) needs **Paste from Other Apps**: macOS may ask once, as the history first reads a copy, and while it's set to ask every time or to deny StableBar, the history keeps no new copies until you choose **Always Allow**. Earlier versions of macOS don't ask. See [Install and set up](getting-started.md#install-and-set-up).
 
     ## Where did my other apps' menu bar icons go?
 
-    The **Menu bar items** widget, a grid symbol, lists them. Rest the pointer on it, or click it, to see every item in the macOS menu bar as a row of icons, then click one to open its menu. It needs Accessibility access. If your bar doesn't have it, add **Menu bar items** with **Add widget** in **Settings → Widgets**.
+    The **Menu bar items** widget, a grid symbol, lists them. Rest the pointer on it, or click it, to see every item in the macOS menu bar as a row of icons, then click one to open its menu. It needs Accessibility access. If your bar doesn't have it, add **Menu bar items** with **Add widget** in **Settings → Layout & widgets**.
 
-    To keep an item you use often on the bar itself, right-click its icon in the row and choose **Show on Bar**; **Hide** takes an item out of the row. In **Settings → Widgets**, the widget's **Content** tab arranges them all, and **As in the menu bar** there makes an item on the bar show what it shows in the menu bar, such as your next meeting, instead of its app's icon. See [Menu bar items](widgets.md#menu-bar-items).
+    To keep an item you use often on the bar itself, right-click its icon in the row and choose **Show on Bar**; **Hide** takes an item out of the row. In **Settings → Layout & widgets**, the widget's **Content** tab arranges them all, and **As in the menu bar** there makes an item on the bar show what it shows in the menu bar, such as your next meeting, instead of its app's icon. See [Menu bar items](widgets.md#menu-bar-items).
 
     ## How do I show my workspaces on the bar?
 
-    Add **Workspaces** with **Add widget** in **Settings → Widgets**. When you add it, it keeps the source your configuration names while that one is installed; otherwise it takes the first of AeroSpace, yabai, OmniWM, Rift and KiwiDesk that is installed and running, or your macOS Spaces when none is. The bar keeps that source and doesn't switch on its own, even when the window manager quits; to pick another, use **Settings → General → Workspaces**.
+    Add **Workspaces** with **Add widget** in **Settings → Layout & widgets**. When you add it, it keeps the source your configuration names while that one is installed; otherwise it takes the first of AeroSpace, yabai, OmniWM, Rift and KiwiDesk that is installed and running, or your macOS Spaces when none is. The bar keeps that source and doesn't switch on its own, even when the window manager quits; to pick another, use **Settings → Workspace manager**.
 
     Some sources need one step on their side:
 
@@ -99,7 +99,7 @@ struct HelpQuestion: Identifiable {
     - Rift: turn on [each Space](widgets.md#rift-workspaces) you want it to manage, with **Alt + Z** by default.
     - macOS Spaces: turn on the [**Switch to Desktop** shortcuts](widgets.md#macos-spaces-workspaces) and allow Accessibility.
 
-    If the widget can't reach your window manager, check that it's running, then choose **Reconnect** in **Settings → General → Workspaces**. See [Built-in widgets](widgets.md).
+    If the widget can't reach your window manager, check that it's running, then choose **Reconnect** in **Settings → Workspace manager**. See [Built-in widgets](widgets.md).
 
     ## How do I change the theme?
 
@@ -111,9 +111,9 @@ struct HelpQuestion: Identifiable {
 
     ## Can my laptop and my external monitor show different widgets?
 
-    Yes. StableBar draws a bar on every display, and you choose where each widget shows: select it in **Settings → Widgets** and use **Shows on**, beside its name, to pick **All screens**, the laptop, landscape monitors, vertical monitors or **Hidden everywhere**. With more than one kind of screen connected, moving a widget moves it only on the kind of screen selected in **Settings → Widgets**.
+    Yes. StableBar draws a bar on every display, and you choose where each widget shows: select it in **Settings → Layout & widgets** and use **Shows on**, beside its name, to pick **All screens**, the laptop, landscape monitors, vertical monitors or **Hidden everywhere**. With more than one kind of screen connected, moving a widget moves it only on the kind of screen selected in **Settings → Layout & widgets**.
 
-    For a whole different bar when you dock, give that screen setup its own bar: in **Settings → Widgets**, open the menu beside the screen thumbnails and choose **Give it its own bar**. StableBar then switches bars when you connect or disconnect a screen.
+    To use a different bar when you dock, open **Settings → Screens**, select the setup and click **Create separate bar**. StableBar then switches bars when you connect or disconnect a screen.
 
     **Settings → Appearance** can also give each kind of screen its own bar height: choose the screen in **Editing**. See [Screen setups](layout.md#screen-setups).
 
@@ -141,7 +141,7 @@ struct HelpQuestion: Identifiable {
 
     Keep your scripts in `~/.config/stablebar/widgets/` and make them executable. A script can print plain text, or one JSON object such as `{"text":"Ready","icon":"checkmark.circle"}` to add an SF Symbol, a color or a tooltip.
 
-    **Add widget** in **Settings → Widgets** also offers **Script**; change its command with **More → Edit as JSON…**. See [Create a widget](create-a-widget.md).
+    **Add widget** in **Settings → Layout & widgets** also offers **Script**; change its command with **More → Edit as JSON…**. See [Create a widget](create-a-widget.md).
 
     ## What can a package from the Store do on my Mac?
 
@@ -161,17 +161,17 @@ struct HelpQuestion: Identifiable {
 
     ## What do I do when StableBar crashes or something goes wrong?
 
-    Open **Settings → Help → Status**. It shows which widgets have a problem and what to do, such as allowing access or restarting a connection. **Crashes**, in its sidebar, lists the times StableBar quit unexpectedly in the last 30 days, and after a new crash the menu-bar icon's menu shows **StableBar Quit Unexpectedly…**.
+    Open **Settings → Help & status → Status**. It shows which widgets have a problem and what to do, such as allowing access or restarting a connection. **Crashes**, in its sidebar, lists the times StableBar quit unexpectedly in the last 30 days, and after a new crash the menu-bar icon's menu shows **StableBar Quit Unexpectedly…**.
 
     After a crash, or a force quit in Activity Monitor, StableBar opens again by itself, unless it had been open for less than a minute, so a crash at launch doesn't repeat. A small helper process, also named StableBar, waits for this. Quitting StableBar, or ending it with `kill`, leaves it closed.
 
-    To report it, open **Settings → Help → Send feedback**, or choose **Send Feedback…** in the menu-bar icon's menu. Choose **Something's wrong** and answer its questions; StableBar adds a bug report with your versions, displays, configuration errors and recent crashes, without your configuration's values; widget errors show what your scripts printed, so read it first. Then send it:
+    To report it, open **Settings → Help & status → Send feedback**, or choose **Send Feedback…** in the menu-bar icon's menu. Choose **Something's wrong** and answer its questions; StableBar adds a bug report with your versions, displays, configuration errors and recent crashes, without your configuration's values; widget errors show what your scripts printed, so read it first. Then send it:
 
     - **Open on GitHub…** fills in the issue form in your browser; nothing is sent until you submit it.
     - **Post as @account…** posts the issue for you when the [GitHub CLI](https://cli.github.com) is installed and signed in.
     - **Copy** copies the title and answers as Markdown.
 
-    **Report a problem**, at the bottom of **Settings → Help → Status**, shows the same bug report, and **Copy bug report** copies it. See [Settings](settings.md).
+    **Report a problem**, at the bottom of **Settings → Help & status → Status**, shows the same bug report, and **Copy bug report** copies it. See [Settings](settings.md).
 
     ## Does StableBar use much CPU or battery?
 

@@ -17,6 +17,5 @@
   ],
   "appearances": ["dark"],
   "draw": "settings",
-  "section": "general",
-  "height": 1920
+  "section": "permissions"
 }

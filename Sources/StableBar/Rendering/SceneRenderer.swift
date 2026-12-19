@@ -135,6 +135,7 @@ enum SceneRenderer {
         if scene.section == .quits { writeQuitSamples(to: quits, now: now) }
         store.crashReports = CrashReports(directories: [crashes], defaults: crashDefaults, quitHistory: quits, now: { now })
         try DocsImages.offline(store, in: directory)
+        try JSONEncoder().encode(ConfigurationValue.object(["packages": .array(scene.storeIndex)])).write(to: directory.appending(path: "index.json"))
         store.barPresentation.preparePresentations()
         if let path = scene.themeLink {
             let source = URL(filePath: path, relativeTo: folder).standardizedFileURL
@@ -413,11 +414,18 @@ enum SceneRenderer {
                 default: editor.groupTab = .members
                 }
             } else if let tab = scene.tab, tab.isBarTab {
-                editor.section = .appearance
+                editor.section = tab == .placement ? .position : .appearance
                 editor.appearanceTab = .bar
             } else {
                 switch scene.section ?? .general {
                 case .general: editor.section = .general
+                case .screens: editor.section = .screens
+                case .motion: editor.section = .motion
+                case .workspaces: editor.section = .workspaces
+                case .permissions: editor.section = .permissions
+                case .configuration: editor.section = .configuration
+                case .autopilot: editor.showSetting(.autopilot)
+                case .commandPalette: editor.showSetting(.commandPalette)
                 case .bar: editor.section = .widgets
                 case .theme: editor.section = .appearance
                 case .profiles: editor.section = .profiles
@@ -438,7 +446,7 @@ enum SceneRenderer {
                     editor.diagnosticSelection = .quits
                 }
             }
-            let waitsForThemes = scene.widget == nil && (scene.section == .theme || scene.tab?.isBarTab == true)
+            let waitsForThemes = editor.section == .appearance
             let waitsForCrashes = scene.widget == nil && scene.section == .crashes
             let waitsForQuits = scene.widget == nil && scene.section == .quits
             let library = store.packageLibrary

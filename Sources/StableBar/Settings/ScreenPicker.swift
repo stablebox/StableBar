@@ -37,27 +37,33 @@ struct ScreenBand: View {
     let editor: ConfigurationEditor
     let kinds: [ScreenKind]
     let screen: ScreenKind
-    let useSharedBar: (ScreenSetup) -> Void
     private var store: BarStore { editor.store }
 
     var body: some View {
-        HStack(spacing: 16) {
-            HStack(alignment: .bottom, spacing: 6) {
-                ForEach(kinds, id: \.self) { kind in
-                    ScreenThumbnail(store: store, kind: kind, selected: kind == screen) { editor.barScreen = kind }
+        let title = Group {
+            if kinds.count > 1 {
+                HStack(alignment: .bottom, spacing: 6) {
+                    ForEach(kinds, id: \.self) { kind in
+                        ScreenThumbnail(store: store, kind: kind, selected: kind == screen) { editor.barScreen = kind }
+                    }
                 }
+            } else {
+                Text(CustomizationSection.widgets.rawValue).font(.system(size: 15, weight: .semibold))
             }
-            VStack(alignment: .leading, spacing: 3) {
+        }
+        let scope = VStack(alignment: .leading, spacing: 3) {
+            if kinds.count > 1 || editor.hasSetups || !store.profiles.isEmpty {
                 editingMenu
-                if let setup = store.configurationStore.screenSetup, setup != ScreenSetup(NSScreen.screens.map(BarDisplay.init)) {
-                    Text("Previewing a setup that isn’t connected").font(.system(size: 11)).foregroundStyle(.secondary)
-                }
             }
-            Spacer()
-            // A narrow window keeps only Edit Bar in Place: Share My Bar… is also in the bar's menus.
-            ViewThatFits(in: .horizontal) {
-                HStack { shareButton; editButton }
-                editButton
+            if let setup = store.configurationStore.screenSetup, setup != ScreenSetup(NSScreen.screens.map(BarDisplay.init)) {
+                Text("Previewing a setup that isn’t connected").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { title; Spacer(); scope; shareButton; editButton }
+            VStack(alignment: .leading, spacing: 8) {
+                title
+                HStack { scope; Spacer(); editButton }
             }
         }
     }
@@ -116,71 +122,112 @@ struct ScreenBand: View {
             Toggle("\(name(option)) · \(ownBars.contains(option) ? "own bar" : "shared bar")",
                    isOn: Binding(get: { option == setup }, set: { _ in store.configurationStore.showScreenSetup(option) }))
         }
-        Divider()
-        if ownBars.contains(setup) {
-            Button("Use the shared bar again…") { useSharedBar(setup) }
-        } else {
-            Button("Give it its own bar") { giveOwnBar() }
-            Menu("Copy bar from") {
-                Button("The shared bar") { giveOwnBar() }
-                ForEach(ownBars, id: \.fileName) { other in
-                    Button(other.title) { giveOwnBar(copying: store.configurationStore.ownBarURL(for: other)) }
-                }
-            }
-        }
-    }
-
-    private func giveOwnBar(copying source: URL? = nil) {
-        do { try store.configurationStore.giveScreenSetupItsOwnBar(copying: source) }
-        catch { editor.error = errorMessage(error) }
     }
 }
 
-struct ScreenSetupPopover: View {
+struct ScreensSettings<Preview: View>: View {
     let editor: ConfigurationEditor
-    let setup: ScreenSetup
-    let title: String
-    let useSharedBar: (ScreenSetup) -> Void
-    @Environment(\.dismiss) private var dismiss
-    private var store: BarStore { editor.store }
+    let kinds: [ScreenKind]
+    let screen: ScreenKind
+    @ViewBuilder let preview: Preview
+    @State private var sharing: ScreenSetup?
+
+    private var configuration: ConfigurationStore { editor.store.configurationStore }
 
     var body: some View {
-        let ownsBar = store.configurationStore.configurationURL != store.configurationStore.sharedConfigurationURL
-        let others = store.configurationStore.screenSetupsWithOwnBars.filter { $0 != setup }
-        VStack(alignment: .leading, spacing: 9) {
-            Text(title).font(.system(size: 12.5, weight: .semibold))
-            Text(ownsBar
-                 ? "These screens have their own bar, saved beside your configuration. Changes here apply only while they’re connected."
-                 : "These screens use your shared bar, like every set of screens without its own. Give them their own bar to change it only while they’re connected.")
-                .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Spacer()
-                if ownsBar {
-                    Button("Use the shared bar again…") { useSharedBar(setup) }
-                } else {
-                    Button("Give them their own bar") {
-                        do { try store.configurationStore.giveScreenSetupItsOwnBar() }
-                        catch { editor.error = errorMessage(error) }
-                        dismiss()
+        let displays = NSScreen.screens.map(BarDisplay.init)
+        let connected = ScreenSetup(displays)
+        let setups = configuration.screenSetupsToEdit(connected: displays)
+        VStack(spacing: 0) {
+            SettingsPageHeader(CustomizationSection.screens.rawValue)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("By default, your bar follows you from one display to another. Create a separate bar if you want different widgets or a different theme when you plug in a monitor.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 6)
+                    if let setup = configuration.screenSetup {
+                        SettingsGroup("Screen setup") {
+                            if setups.count > 1 {
+                                ForEach(setups, id: \.fileName) { option in
+                                    Button { configuration.showScreenSetup(option) } label: {
+                                        LabeledContent {
+                                            Image(systemName: "checkmark").foregroundStyle(Color.accentColor).opacity(option == setup ? 1 : 0)
+                                        } label: {
+                                            Text(option == connected ? "\(option.title) · Connected" : option.title)
+                                        }
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityAddTraits(option == setup ? .isSelected : [])
+                                }
+                            }
+                            VStack(alignment: .leading, spacing: 12) {
+                                HStack(spacing: 12) {
+                                    ForEach(kinds, id: \.self) { kind in
+                                        ScreenThumbnail(store: editor.store, kind: kind, selected: kind == screen) { editor.barScreen = kind }
+                                    }
+                                }
+                                preview.allowsHitTesting(false)
+                            }
+                            .groupRow()
+                        }
+                        barOptions(setup)
                     }
-                    .keyboardShortcut(.defaultAction)
+                }
+                .font(.system(size: 13))
+                .frame(maxWidth: 720)
+                .padding(.horizontal, 24)
+                .padding(.top, 16)
+                .padding(.bottom, 28)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .onChange(of: editor.searchTarget, initial: true) {
+            if editor.searchTarget == SettingsSearchResult.screenSetups.id { editor.searchTarget = nil }
+        }
+        .confirmationDialog("Use the shared bar for \(sharing?.title.lowercased() ?? "")?", isPresented: Binding(
+            get: { sharing != nil }, set: { if !$0 { sharing = nil } }), presenting: sharing) { setup in
+            Button("Use Shared Bar", role: .destructive) {
+                do { try configuration.useSharedBar(for: setup) }
+                catch { editor.error = errorMessage(error) }
+            }
+        } message: { _ in
+            Text("The separate bar for this setup will move to the Trash.")
+        }
+    }
+
+    private func barOptions(_ setup: ScreenSetup) -> some View {
+        let own = configuration.configurationURL != configuration.sharedConfigurationURL
+        let others = configuration.screenSetupsWithOwnBars.filter { $0 != setup }
+        return SettingsGroup("Bar for this setup") {
+            SettingRow(title: own ? "Separate bar" : "Shared bar",
+                       hint: own ? "Changes in Layout & widgets apply only to this setup. StableBar switches bars when you connect or disconnect a display."
+                                 : "Edits apply to every setup that uses the shared bar. A separate bar starts as a copy.") {
+                if own {
+                    Button("Use shared bar…") { sharing = setup }
+                } else {
+                    Button("Create separate bar") { createBar() }
                 }
             }
-            if !others.isEmpty {
-                Divider()
-                Text("Other screens with their own bar").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
-                ForEach(others, id: \.fileName) { other in
-                    HStack {
-                        Text(other.title).font(.system(size: 12))
-                        Spacer()
-                        Button("Use shared bar…") { useSharedBar(other) }
+            if !own, !others.isEmpty {
+                SettingRow(title: "Start from another setup") {
+                    Menu("Copy from") {
+                        ForEach(others, id: \.fileName) { other in
+                            Button(other.title) { createBar(copying: configuration.ownBarURL(for: other)) }
+                        }
                     }
+                    .fixedSize()
                 }
             }
         }
-        .controlSize(.small)
-        .padding(12)
-        .frame(width: 300)
+    }
+
+    private func createBar(copying source: URL? = nil) {
+        do { try configuration.giveScreenSetupItsOwnBar(copying: source) }
+        catch { editor.error = errorMessage(error) }
     }
 }
 
@@ -295,7 +342,7 @@ private struct ScreenThumbnail: View {
     }
 }
 
-private extension WidgetContent {
+extension WidgetContent {
     var isClock: Bool {
         if case .clock = self { true } else { false }
     }

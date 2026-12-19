@@ -8,7 +8,7 @@ final class ThemeCardTests: XCTestCase {
         let fixture = try ThemeGalleryFixture()
         defer { fixture.close() }
         let choice = try fixture.theme(##"{"defaults":{"foreground":"#ff00ff","accent":"#ff00ff"}}"##, install: false)
-        let look = try ThemePreview(choice: choice, themesDirectory: fixture.themes).light
+        let look = try ThemePreview(choice: choice, themesDirectory: fixture.themes)
         for isStore in [false, true] {
             for width: CGFloat in [280, 580] {
                 let card = ThemeCard(title: "Sample theme", look: look, isSelected: !isStore, isStore: isStore, select: {})
@@ -43,7 +43,7 @@ final class ThemeCardTests: XCTestCase {
         let choice = try fixture.theme(##"{"bar":{"style":{"background":{"light":"#ff0000","dark":"#0000ff"}}}}"##, install: false)
         let preview = try ThemePreview(choice: choice, themesDirectory: fixture.themes)
         for appearance in [BarAppearance.light, .dark] {
-            let card = ThemeCard(title: "Sample", look: preview.configuration(for: appearance), appearance: appearance, select: {})
+            let card = ThemeCard(title: "Sample", look: preview, appearance: appearance, select: {})
             let renderer = ImageRenderer(content: card.frame(width: 580)
                 .environment(\.colorScheme, appearance == .dark ? .light : .dark))
             let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
@@ -88,7 +88,7 @@ final class ThemeCardTests: XCTestCase {
         for choice in ThemeCatalog(packages: fixture.packages.directory, themesDirectory: fixture.themes).choices {
             let preview = try ThemePreview(choice: choice, themesDirectory: fixture.themes)
             for appearance in [BarAppearance.light, .dark] {
-                let card = ThemeCard(title: choice.title, look: preview.configuration(for: appearance), appearance: appearance, select: {})
+                let card = ThemeCard(title: choice.title, look: preview, appearance: appearance, select: {})
                 let renderer = ImageRenderer(content: card)
                 renderer.proposedSize = ProposedViewSize(width: 280, height: nil)
                 let image = try XCTUnwrap(renderer.cgImage)

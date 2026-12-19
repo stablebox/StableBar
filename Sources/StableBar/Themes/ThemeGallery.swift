@@ -177,8 +177,13 @@ final class ThemeGallery {
         let loadPreview = loadPreview
         let themesDirectory = store.configurationStore.themesDirectory
         let results = await Task.detached {
-            missing.map { key, choice in
-                (key, Result { try loadPreview(choice, themesDirectory) })
+            await withTaskGroup(of: (String, Result<ThemePreview, Error>).self) { group in
+                for (key, choice) in missing {
+                    group.addTask { (key, Result { try loadPreview(choice, themesDirectory) }) }
+                }
+                var loaded: [(String, Result<ThemePreview, Error>)] = []
+                for await result in group { loaded.append(result) }
+                return loaded
             }
         }.value
         guard self.generation == generation, !Task.isCancelled else { return }
