@@ -204,6 +204,24 @@ import Testing
     #expect(topInk > bottomInk, "Digit '7' has its crossbar in the top half, proving right-side-up orientation (top=\(topInk), bottom=\(bottomInk))")
 }
 
+/// Text whose frame comes from one font and whose glyphs come from another clips, or draws in the wrong weight.
+@Test(arguments: ["system", "Georgia", "Menlo", "Helvetica Neue", "System"], ["regular", "medium", "bold"]) @MainActor
+func rollingTextIsAsWideAsTheFontItDraws(name: String, weight: String) throws {
+    let style = WidgetStyle(fontName: name, fontSize: 40, fontWeight: weight)
+    let text = "Wed 1048%"
+    let spec = RollingFontSpec(style: style, monospacedDigits: true)
+    let view = RollingText(text: text, fontSpec: spec, foreground: .primary, alignment: .leading, transition: .numeric,
+                           animation: WidgetAnimation())
+        .font(WidgetAppearance(style, defaults: WidgetStyle()).font)
+    let line = RollingGlyphCache.ctLine(for: text, font: spec.makeNSFont(), color: .black)
+    let drawn = CTLineGetTypographicBounds(line, nil, nil, nil)
+    #expect(abs(NSHostingView(rootView: view.fixedSize()).fittingSize.width - drawn) <= 1.5)
+    if name != "System" {
+        let still = NSHostingView(rootView: Text(text).monospacedDigit().font(WidgetAppearance(style, defaults: WidgetStyle()).font).fixedSize())
+        #expect(abs(still.fittingSize.width - drawn) <= 1.5, "It keeps the weight of text that doesn't roll")
+    }
+}
+
 @Test @MainActor func rollingTextTruncatesWhenNarrowerThanContent() throws {
     let view = RollingTextNSView(frame: NSRect(x: 0, y: 0, width: 32, height: 18))
     let spec = RollingFontSpec(name: "system", size: 13, weight: "regular", monospacedDigits: false)
