@@ -327,7 +327,7 @@ private struct WorkspacePreviewTile: View {
             }
         }
         if store.source.supportsWindowMoves {
-            WorkspaceWindowDragSource(store: store, windows: [window], showsAppIcon: false, inPreview: true,
+            WorkspaceWindowDragSource(store: store, windows: [window], inPreview: true,
                                       size: CGSize(width: width, height: WorkspacePreviewLayout.tileHeight),
                                       action: { owner?.click(window) }) {
                 button

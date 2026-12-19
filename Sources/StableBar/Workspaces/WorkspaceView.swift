@@ -151,7 +151,8 @@ struct WorkspaceView: View {
                     .accessibilityLabel("Switch to workspace \(workspace.label)")
                 }
                 .buttonStyle(.plain)
-                .modifier(WorkspaceWindowDrop(store: workspaceStore, workspace: workspace.name, enabled: canDragWindows))
+                .modifier(WorkspaceWindowDrop(store: workspaceStore, workspace: workspace.name,
+                                              iconSize: CGSize(width: glyph.width ?? 14, height: glyph.height ?? 14), enabled: canDragWindows))
                 .overlay(alignment: .bottom) {
                     if indicator == .underline && workspace.isVisible && styles.underline.placement != .belowBar {
                         RoundedRectangle(cornerRadius: styles.underline.cornerRadius ?? 0)
