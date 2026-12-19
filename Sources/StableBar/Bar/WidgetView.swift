@@ -612,7 +612,7 @@ struct HoverControls: View {
             }
         }
         .controlSize(.small)
-        .labelsHidden()
+        .controlLabelsHidden()
     }
 }
 

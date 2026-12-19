@@ -34,7 +34,7 @@ struct HoverLayoutView<Content: View>: View {
     private var controls: some View {
         WidgetBlocks(widget: widget, store: store, style: style, block: layout, motion: motion, runAction: runAction)
             .controlSize(.mini)
-            .labelsHidden()
+            .controlLabelsHidden()
     }
 
     private func expand(_ open: Bool) {

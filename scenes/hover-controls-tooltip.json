@@ -1,0 +1,38 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      {
+        "id": "timer",
+        "type": "script",
+        "command": "true",
+        "position": "center",
+        "layout": { "type": "field", "field": "text" },
+        "hoverLayout": {
+          "type": "row",
+          "children": [
+            {
+              "type": "slider",
+              "title": "Minutes left",
+              "source": "duration",
+              "min": 15,
+              "max": 240,
+              "step": 15,
+              "onChange": "true",
+              "style": { "width": 160 }
+            },
+            { "type": "toggle", "title": "Repeat", "source": "repeat", "onChange": "true" }
+          ]
+        }
+      }
+    ]
+  },
+  "outputs": {
+    "timer": { "text": "60m", "fields": { "repeat": "true" }, "values": { "duration": 60 } }
+  },
+  "appearances": ["dark"],
+  "draw": "bar",
+  "widget": "timer",
+  "width": 480,
+  "height": 110
+}

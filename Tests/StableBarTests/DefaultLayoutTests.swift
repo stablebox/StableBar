@@ -646,6 +646,28 @@ func hoverExpansionKeepsControlsOutsideTheLabelThroughoutTheAnimation(controlsBe
     #expect(try drawing(on: 1).width == rest.width)
 }
 
+@Test(arguments: [
+    #""type":"slider","source":"level""#,
+    #""type":"slider","source":"level","endStop":{"value":2,"label":"∞"}"#,
+    #""type":"toggle","source":"on""#,
+    #""type":"segmented","source":"mode","options":[{"title":"A","value":"a"},{"title":"B","value":"b"}]"#
+]) @MainActor func hoverControlsHideTheirLabels(control: String) throws {
+    let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json"))
+    func drawing(title: String) throws -> Drawing {
+        store.configuration = try decode(Configuration.self, #"""
+        {"widgets":[{"id":"timer","type":"text","text":"60m","position":"right",
+                     "hoverLayout":{\#(control),"title":"\#(title)","onChange":"true","style":{"width":160}}}]}
+        """#)
+        let widget = try #require(store.configuration?.widgets.first)
+        let style = LayoutStyle(inherited: tooltipStyle(defaults: WidgetStyle(), widget: WidgetStyle()), states: StyleStates(), tracksHover: true)
+        return try draw(HoverControls(widget: widget, store: store, style: style, runAction: { _, _ in }))
+    }
+    let short = try drawing(title: "I")
+    let long = try drawing(title: "Minutes left")
+    try #require(short.width == long.width && short.height == long.height)
+    #expect(short.difference(from: long) <= tolerance, "The title takes no room and isn't drawn")
+}
+
 @Test @MainActor func onlyActiveAppBlocksRedrawWhenTheFrontmostAppChanges() async throws {
     let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json"))
     let note = try decode(WidgetConfiguration.self, #"{"id":"note","type":"text","text":"Ready","position":"left"}"#)
