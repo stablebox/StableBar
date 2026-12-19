@@ -163,7 +163,7 @@
     },
     "workspaceSource": {
       "type": "string",
-      "enum": ["aerospace", "yabai", "omniwm", "rift", "kiwidesk", "spaces"]
+      "enum": ["aerospace", "yabai", "omniwm", "rift", "kiwidesk", "spaceman", "spaces"]
     },
     "modeAliases": {
       "anyOf": [

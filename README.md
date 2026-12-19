@@ -47,7 +47,7 @@ brew install --cask stablebar
 
 <p><img src="docs/images/readme-workspaces.gif" width="100%" alt="The left of the bar. The focus highlight slides from workspace 1 to 2, to 3 and back to 1, and App menus shows the menus of Messages, then Notes, then Safari."></p>
 
-Follow your workspaces with [AeroSpace](https://github.com/nikitabobko/AeroSpace), [yabai](https://github.com/koekeishiya/yabai), [OmniWM](https://github.com/OmniNull/OmniWM), [Rift](https://github.com/acsandmann/rift) or [KiwiDesk](https://github.com/KiwiCanopy/KiwiDesk). Without a window manager, try the opt-in [macOS Spaces source](docs/widgets.md#macos-spaces-workspaces).
+Follow your workspaces with [AeroSpace](https://github.com/nikitabobko/AeroSpace), [yabai](https://github.com/koekeishiya/yabai), [OmniWM](https://github.com/OmniNull/OmniWM), [Rift](https://github.com/acsandmann/rift), [KiwiDesk](https://github.com/KiwiCanopy/KiwiDesk) or [Spaceman](docs/widgets.md#spaceman-workspaces). Without a window manager, try the opt-in [macOS Spaces source](docs/widgets.md#macos-spaces-workspaces).
 
 <p><img src="docs/images/readme-popups.gif" width="100%" alt="The right of the bar. Now playing's popup with music controls morphs into AI usage's popup with Claude and Codex limits, then back."></p>
 

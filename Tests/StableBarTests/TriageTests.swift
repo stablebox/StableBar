@@ -195,6 +195,7 @@ extension TriageFacts {
         omniwm: "/Applications/OmniWM.app/Contents/MacOS/omniwmctl",
         rift: nil,
         kiwidesk: "/Applications/KiwiDesk.app/Contents/MacOS/KiwiDesk",
+        spaceman: nil,
         processes: ["pid 42, /Applications/StableBar.app"],
         configuration: URL(filePath: "/Users/someone/.config/stablebar/config.json"),
         validation: "valid, 3 widgets in 2 files",

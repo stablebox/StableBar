@@ -36,6 +36,7 @@ struct TriageFacts {
     var omniwm: String?
     var rift: String?
     var kiwidesk: String?
+    var spaceman: String?
     var processes: [String]
     var configuration: URL
     var validation: String
@@ -58,6 +59,7 @@ struct TriageFacts {
             omniwm: WorkspaceSource.omniwm.executable(path: path),
             rift: executableFile(named: "rift-cli", path: path)?.path,
             kiwidesk: WorkspaceSource.kiwidesk.executable(path: path),
+            spaceman: WorkspaceSource.spaceman.executable(path: path),
             processes: NSRunningApplication.runningApplications(withBundleIdentifier: "org.stablebar.app")
                 .filter { $0.processIdentifier != getpid() }
                 .map { "pid \($0.processIdentifier), \($0.bundleURL?.path ?? "unknown app")" },
@@ -266,6 +268,7 @@ enum Triage {
         - OmniWM: \(facts.omniwm ?? "not found on PATH or in its app")
         - Rift: \(facts.rift ?? "not found on PATH")
         - KiwiDesk: \(facts.kiwidesk ?? "not found on PATH or in its app")
+        - Spaceman: \(facts.spaceman ?? "not found on PATH or in its app")
         - Other StableBar processes: \(facts.processes.isEmpty ? "none" : facts.processes.joined(separator: "; "))
         - Repository: https://github.com/stablebox/StableBar
 
@@ -366,7 +369,7 @@ enum Triage {
     - Script widgets and commands: run the command from the configuration with `/bin/zsh -c`
       to see its output and exit status. Ask first when the command changes anything.
     - Crash reports and the system log, at the paths in the context file.
-    - Displays, the notch, Spaces, and AeroSpace, yabai, OmniWM, Rift or KiwiDesk with their versions and
+    - Displays, the notch, Spaces, and AeroSpace, yabai, OmniWM, Rift, KiwiDesk or Spaceman with their versions and
       configuration, when the problem involves placement or workspaces.
     - Preferences, with the `defaults` command in the context file.
 

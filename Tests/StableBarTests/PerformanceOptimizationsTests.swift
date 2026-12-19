@@ -5,6 +5,27 @@ import SwiftUI
 import Testing
 @testable import StableBar
 
+@Test @MainActor func repeatedSpacemanSnapshotDoesNotInvalidateWorkspaces() async throws {
+    let fixture = SpacemanFixture()
+    let store = WorkspaceStore(spaceman: fixture.reader())
+    store.executablePath = { "spaceman" }
+    store.watchLaunches = { _, _ in NSObject() }
+    store.configure(source: .spaceman, workspaces: true, mode: false)
+    defer { store.stop() }
+    try await awaitCondition { !store.workspaces.isEmpty }
+
+    let invalidated = OSAllocatedUnfairLock(initialState: false)
+    withObservationTracking { _ = store.workspaces } onChange: {
+        invalidated.withLock { $0 = true }
+    }
+    store.refreshForDisplayChange()
+    try await awaitCondition { fixture.debugReads >= 2 }
+    fixture.debug = "invalid JSON"
+    store.refreshForDisplayChange()
+    try await awaitCondition { store.connectionError != nil }
+    #expect(!invalidated.withLock { $0 })
+}
+
 @Test @MainActor func incrementalScriptUpdateRefreshesOnlyAffectedWidgetAndStillAppliesAndClearsOverrides() async throws {
     let json = #"""
     {"widgets":[{"id":"a","type":"script","command":"true","position":"left"},

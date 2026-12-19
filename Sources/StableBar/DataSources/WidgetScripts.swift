@@ -190,6 +190,7 @@ final class WidgetScripts {
 
     func setPaused(_ paused: Bool, because reason: PauseReason) {
         if paused { pauses.insert(reason) } else { pauses.remove(reason) }
+        store?.workspaceStore.setSpacemanPaused(!pauses.isEmpty)
         updateSuspension()
     }
 

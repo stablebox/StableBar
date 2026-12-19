@@ -1,0 +1,8 @@
+{
+  "$schema": "../stablebar.schema.json",
+  "workspaceSource": "spaceman",
+  "widgets": [
+    { "id": "workspaces", "type": "workspaces", "position": "left", "workspace": { "showEmpty": true } },
+    { "id": "clock", "type": "clock", "position": "right" }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": "../examples/spaceman.json",
+  "workspaceManagers": ["spaceman"],
+  "appearances": ["dark"],
+  "draw": "settings",
+  "section": "general",
+  "height": 1920
+}

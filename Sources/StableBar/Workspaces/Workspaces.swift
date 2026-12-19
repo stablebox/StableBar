@@ -15,7 +15,8 @@ struct Workspace: Decodable, Identifiable, Sendable, Equatable {
     var displayName: String?
     var riftDisplay: String?
     var riftIndex: Int?
-    var id: String { name }
+    var displayScope: String?
+    var id: String { displayScope.map { "\(name)@\($0)" } ?? name }
     var label: String { displayName ?? name }
 
     enum CodingKeys: String, CodingKey {
@@ -80,12 +81,12 @@ struct AeroSpaceEvent: Decodable, Sendable {
 }
 
 enum WorkspaceSource: String, Codable, Sendable {
-    case aerospace, yabai, omniwm, rift, kiwidesk, spaces
+    case aerospace, yabai, omniwm, rift, kiwidesk, spaceman, spaces
 
     var supportsWindowMoves: Bool { self == .aerospace || self == .yabai || self == .rift || self == .kiwidesk }
     var closesWindows: Bool { self == .aerospace || self == .yabai }
-    /// Rift's window IDs are its own, not the window server's, so a preview can't capture its windows.
-    var capturesWindows: Bool { self != .rift }
+    /// Rift uses its own window IDs. Spaceman's workspace cells have no window list.
+    var capturesWindows: Bool { self != .rift && self != .spaceman }
 
     var title: String {
         switch self {
@@ -94,6 +95,7 @@ enum WorkspaceSource: String, Codable, Sendable {
         case .omniwm: "OmniWM"
         case .rift: "Rift"
         case .kiwidesk: "KiwiDesk"
+        case .spaceman: "Spaceman"
         case .spaces: "Spaces"
         }
     }
@@ -104,6 +106,7 @@ enum WorkspaceSource: String, Codable, Sendable {
         case .aerospace: aerospaceBundleID
         case .omniwm: omniwmBundleID
         case .kiwidesk: kiwideskBundleID
+        case .spaceman: "anomaly.spaceman"
         case .yabai, .rift, .spaces: nil
         }
     }
@@ -117,6 +120,7 @@ enum WorkspaceSource: String, Codable, Sendable {
         case .omniwm: (name, bundled) = ("omniwmctl", "omniwmctl")
         case .rift: (name, bundled) = ("rift-cli", nil)
         case .kiwidesk: (name, bundled) = ("kiwidesk", "KiwiDesk")
+        case .spaceman: (name, bundled) = ("spaceman", "spaceman")
         case .spaces: return nil
         }
         if let directory = path.split(separator: ":").first(where: { FileManager.default.isExecutableFile(atPath: "\($0)/\(name)") }) {
@@ -129,7 +133,7 @@ enum WorkspaceSource: String, Codable, Sendable {
         return command
     }
 
-    static let windowManagers: [WorkspaceSource] = [.aerospace, .yabai, .omniwm, .rift, .kiwidesk]
+    static let windowManagers: [WorkspaceSource] = [.aerospace, .yabai, .omniwm, .rift, .kiwidesk, .spaceman]
 
     /// The window managers whose command is on `path`, or inside their app.
     static func installed(path: String) -> Set<WorkspaceSource> {
@@ -139,7 +143,7 @@ enum WorkspaceSource: String, Codable, Sendable {
     /// Whether the manager runs for this user: its app, or the yabai or Rift service. Spaces always does.
     var isRunning: Bool {
         switch self {
-        case .aerospace, .omniwm, .kiwidesk:
+        case .aerospace, .omniwm, .kiwidesk, .spaceman:
             bundleID.map { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty } == true
         case .yabai: userProcessIsRunning(named: "yabai")
         case .rift: userProcessIsRunning(named: "rift")
@@ -231,7 +235,7 @@ final class WorkspaceStore {
     var error: String? {
         get {
             if let failedDesktopShortcut, desktopShortcuts.shortcut(for: failedDesktopShortcut) != nil { return nil }
-            return reportedError
+            return reportedError ?? (source == .spaceman ? connectionError : nil)
         }
         set { reportedError = newValue; failedDesktopShortcut = nil }
     }
@@ -272,14 +276,20 @@ final class WorkspaceStore {
     private var process: Process?
     private var observers: [NSObjectProtocol] = []
     private var launchWatch: AnyObject?
+    private let spaceman: SpacemanWorkspaces
+    @ObservationIgnored private var spacemanSelections: AsyncStream<Workspace>.Continuation?
+    @ObservationIgnored private var spacemanSelectionTask: Task<Void, Never>?
+    @ObservationIgnored private var spacemanPaused = false
     private var activationObserver: NSObjectProtocol?
     private let notificationCenter: NotificationCenter
     private let workspaceNotificationCenter: NotificationCenter
 
     init(notificationCenter: NotificationCenter = .default,
-         workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter) {
+         workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter,
+         spaceman: SpacemanWorkspaces = SpacemanWorkspaces()) {
         self.notificationCenter = notificationCenter
         self.workspaceNotificationCenter = workspaceNotificationCenter
+        self.spaceman = spaceman
     }
 
     func workspaces(on monitor: Int, showEmpty: Bool, hideApps: [String] = [], hideWorkspaces: [String] = [], order: [String] = []) -> [Workspace] {
@@ -329,6 +339,10 @@ final class WorkspaceStore {
         let title = source.title
         if let bundleID = source.bundleID {
             launchWatch = watchLaunches(bundleID) { [weak self] in self?.reconnect() }
+        }
+        if source == .spaceman {
+            startSpaceman()
+            return
         }
         task = Task {
             var failures = 0
@@ -417,6 +431,38 @@ final class WorkspaceStore {
         }
     }
 
+    private func startSpaceman() {
+        guard !spacemanPaused else { task = Task {}; return }
+        let (selections, continuation) = AsyncStream.makeStream(of: Workspace.self, bufferingPolicy: .bufferingNewest(1))
+        spacemanSelections = continuation
+        spacemanSelectionTask = Task { [weak self] in
+            for await selection in selections {
+                guard !Task.isCancelled, let self else { return }
+                guard let target = workspaces.first(where: { $0.id == selection.id }) else { continue }
+                do {
+                    try await spaceman.select(target, executable: executable())
+                    try Task.checkCancellation()
+                    if reportedError != nil { error = nil }
+                    requestRefresh()
+                } catch {
+                    if !Task.isCancelled { self.error = error.localizedDescription }
+                }
+            }
+        }
+        task = Task { [weak self] in
+            var failures = 0
+            while !Task.isCancelled {
+                self?.requestRefresh()
+                await self?.refreshTask?.value
+                guard let delay = self?.reconnectDelay else { return }
+                failures = self?.connectionError == nil ? 0 : failures + 1
+                let interval = min(30, providerRetryDelay(interval: delay, failures: max(failures, 1)))
+                do { try await ContinuousClock().sleep(for: .seconds(interval), tolerance: .milliseconds(200)) }
+                catch { return }
+            }
+        }
+    }
+
     /// How a subscription process ended once its output closed: its exit status or signal, or that it still runs.
     nonisolated static func endReason(of process: Process) async -> String {
         // The output closes just before the process exits.
@@ -464,7 +510,7 @@ final class WorkspaceStore {
     }
 
     private func requestRefresh() {
-        guard tracksWorkspaces else { return }
+        guard tracksWorkspaces, source != .spaceman || !spacemanPaused else { return }
         refreshPending = true
         guard refreshTask == nil else { return }
         refreshTask = Task {
@@ -472,7 +518,13 @@ final class WorkspaceStore {
             while refreshPending && !Task.isCancelled {
                 refreshPending = false
                 do { try await refresh() }
-                catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+                catch {
+                    guard !Task.isCancelled else { return }
+                    let message = error.localizedDescription
+                    if source == .spaceman {
+                        if connectionError != message { connectionError = message }
+                    } else { self.error = message }
+                }
             }
         }
     }
@@ -508,18 +560,24 @@ final class WorkspaceStore {
             snapshot = try await riftSnapshot(executable(), screenIDs: screenIDs)
         case .kiwidesk:
             snapshot = try await readKiwiDeskWorkspaces(executable(), screenIDs: screenIDs)
+        case .spaceman:
+            snapshot = try await spaceman.read(executable())
         case .spaces:
             snapshot = try readSpaces()
         }
         try Task.checkCancellation()
         guard source == self.source else { return }
-        let previousWorkspace = workspaces.first(where: \.isFocused)?.name
-        let previousVisible = Set(workspaces.filter(\.isVisible).map(\.name))
+        let previousWorkspace = workspaces.first(where: \.isFocused)?.id
+        let previousVisible = Set(workspaces.filter(\.isVisible).map(\.id))
         if workspaces != snapshot { workspaces = snapshot }
-        if previousWorkspace != workspaces.first(where: \.isFocused)?.name { onWorkspaceChange?() }
-        let currentVisible = Set(workspaces.filter(\.isVisible).map(\.name))
+        let focusChanged = previousWorkspace != workspaces.first(where: \.isFocused)?.id
+        if focusChanged { onWorkspaceChange?() }
+        let currentVisible = Set(workspaces.filter(\.isVisible).map(\.id))
         if source == .aerospace, previousVisible != currentVisible { onVisibleWorkspacesChange?(workspaces) }
-        if reportedError != nil || failedDesktopShortcut != nil { error = nil }
+        if source == .spaceman {
+            if connectionError != nil { connectionError = nil }
+            if reportedError != nil, focusChanged || previousVisible != currentVisible { error = nil }
+        } else if reportedError != nil || failedDesktopShortcut != nil { error = nil }
         // Rift's subscription sends nothing when it connects, so a query that works while it runs is the first
         // sign it's back. Between attempts its process has exited, and the disconnect stays.
         if source == .rift, process?.isRunning == true { connectionError = nil }
@@ -539,6 +597,7 @@ final class WorkspaceStore {
         case .omniwm: run([["workspace", "focus-name", workspace.name]])
         case .rift: run(riftFocusDisplay(of: workspace) + [["execute", "workspace", "switch", String(workspace.riftIndex!)]])
         case .kiwidesk: run([["focus_space", workspace.name]])
+        case .spaceman: spacemanSelections?.yield(workspace)
         }
     }
 
@@ -554,6 +613,7 @@ final class WorkspaceStore {
         case .yabai: return run([["-m", "window", "--focus", String(window.id)]], about: window, otherwise: otherwise)
         case .omniwm: return window.reference.map { run([["window", "focus", $0]], about: window, otherwise: otherwise) }
         case .kiwidesk: return run([["focus_window", String(window.id)]], about: window, otherwise: otherwise)
+        case .spaceman: return nil
         case .rift:
             return window.reference.map { reference in
                 let focus = ["execute", "window", "focus", "--window-id", reference]
@@ -703,12 +763,22 @@ final class WorkspaceStore {
         if let failedDesktopShortcut, desktopShortcuts.shortcut(for: failedDesktopShortcut) != nil { error = nil }
     }
 
-    func refreshForDisplayChange() {
+    @discardableResult
+    func refreshForDisplayChange() -> Task<Void, Never>? {
         if isRunning { requestRefresh() }
+        return refreshTask
     }
 
     func reconnect() {
-        if isRunning { start() }
+        guard isRunning else { return }
+        if source == .spaceman, reportedError != nil { error = nil }
+        start()
+    }
+
+    func setSpacemanPaused(_ paused: Bool) {
+        guard spacemanPaused != paused else { return }
+        spacemanPaused = paused
+        if source == .spaceman, isRunning { start() }
     }
 
     func stop() {
@@ -727,6 +797,11 @@ final class WorkspaceStore {
         refreshTask?.cancel()
         refreshTask = nil
         refreshPending = false
+        spacemanSelectionTask?.cancel()
+        spacemanSelectionTask = nil
+        spacemanSelections?.finish()
+        spacemanSelections = nil
+        spaceman.reset()
         task?.cancel()
         task = nil
         if let process, process.isRunning { process.terminate() }
