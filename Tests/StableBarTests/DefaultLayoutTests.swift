@@ -669,3 +669,20 @@ func hoverExpansionKeepsControlsOutsideTheLabelThroughoutTheAnimation(controlsBe
     #expect(!drawsBuiltInLabels)
     #expect(keepsWorkspaces)
 }
+
+/// The bar gives a widget the width it measured for it, so a row must fit its children in exactly that width.
+@Test(arguments: [
+    // Uneven rows side by side.
+    ##"{"type":"row","style":{"spacing":10},"children":[{"type":"row","style":{"spacing":3},"children":[{"type":"symbol","name":"cpu"},{"type":"row","style":{"spacing":1},"children":[{"type":"field","field":"value"},{"type":"text","text":"%"}]}]},{"type":"row","style":{"spacing":3},"children":[{"type":"text","text":"G"},{"type":"row","style":{"spacing":1},"children":[{"type":"field","field":"value"},{"type":"text","text":"%"}]}]},{"type":"row","style":{"spacing":3},"children":[{"type":"symbol","name":"memorychip"},{"type":"row","style":{"spacing":1},"children":[{"type":"field","field":"value"},{"type":"text","text":"%"}]}]}]}"##,
+    // A short title with room to grow.
+    ##"{"type":"row","children":[{"type":"symbol","name":"calendar"},{"type":"field","field":"title","style":{"maxWidth":180}},{"type":"field","field":"value"},{"type":"text","text":"min"}]}"##,
+])
+@MainActor func rowsFitTheirChildrenInTheWidthTheyMeasure(json: String) throws {
+    let block = try decode(PopupBlock.self, json)
+    let view = PopupBlockView(block: block, inheritedStyle: WidgetStyle(fontSize: 13.5, iconSize: 14, spacing: 5),
+                              fields: ["value": "42", "title": "D"],
+                              context: BlockContext(fillsWidth: false, open: { _ in }, runAction: { _, _ in }))
+    let measured = try draw(view.fixedSize())
+    let placed = try draw(view.frame(width: CGFloat(measured.width) / 2))
+    #expect(placed.difference(from: measured) <= tolerance)
+}

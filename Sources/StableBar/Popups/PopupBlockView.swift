@@ -316,8 +316,10 @@ struct PopupBlockView: View {
     private func content(_ style: BlockStyle, appearance: WidgetAppearance, foreground: Color, alignment: Alignment) -> some View {
         switch block.content {
         case let .row(children):
-            HStack(spacing: appearance.spacing) {
-                ForEach(Array(children.enumerated()), id: \.offset) { _, item in child(item, of: style, fields: fields) }
+            IdealWidthRow {
+                HStack(spacing: appearance.spacing) {
+                    ForEach(Array(children.enumerated()), id: \.offset) { _, item in child(item, of: style, fields: fields) }
+                }
             }
         case let .column(children):
             VStack(alignment: .leading, spacing: appearance.spacing) {
@@ -531,6 +533,26 @@ extension PopupBlockView {
                             spokenValue: context.sliderSpokenValue) {
             context.runAction(action, ["VALUE": String($0)])
         }
+    }
+}
+
+/// Gives each child of a row its own width when the row gets exactly the width they need together, as on the bar.
+/// `HStack` offers its children equal shares first, so one that needs more than its share is cut while another
+/// leaves room unused.
+struct IdealWidthRow: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews.first?.sizeThatFits(offer(proposal, subviews)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: offer(ProposedViewSize(bounds.size), subviews))
+    }
+
+    private func offer(_ proposal: ProposedViewSize, _ subviews: Subviews) -> ProposedViewSize {
+        guard let width = proposal.width, let row = subviews.first else { return proposal }
+        let unlimited = ProposedViewSize(width: nil, height: proposal.height)
+        // The bar rounds the widths it measures to whole pixels.
+        return abs(row.sizeThatFits(unlimited).width - width) < 0.5 ? unlimited : proposal
     }
 }
 
