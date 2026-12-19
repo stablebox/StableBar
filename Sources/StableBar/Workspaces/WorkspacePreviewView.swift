@@ -283,7 +283,6 @@ private struct WorkspacePreviewTile: View {
                         .transition(.opacity)
                     }
                 }
-                // A rise rather than a scale: AppKit lays out a drag source's hosting view grown past its size without end.
                 .offset(y: hovered && !reduceMotion ? -3 : 0)
                 .shadow(color: .black.opacity(hovered ? 0.3 : 0), radius: hovered ? 6 : 0, y: hovered ? 4 : 0)
             HStack(spacing: 4) {
@@ -328,7 +327,9 @@ private struct WorkspacePreviewTile: View {
             }
         }
         if store.source.supportsWindowMoves {
-            WorkspaceWindowDragSource(store: store, windows: [window], showsAppIcon: false, inPreview: true, action: { owner?.click(window) }) {
+            WorkspaceWindowDragSource(store: store, windows: [window], showsAppIcon: false, inPreview: true,
+                                      size: CGSize(width: width, height: WorkspacePreviewLayout.tileHeight),
+                                      action: { owner?.click(window) }) {
                 button
             }
         } else {

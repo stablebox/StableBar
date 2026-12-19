@@ -165,11 +165,15 @@ struct WorkspaceWindowDragSource<Content: View>: NSViewRepresentable {
     var showsAppIcon = true
     /// A tile of a workspace's window preview, which a drag lifts whole.
     var inPreview = false
+    /// The content's size, when the caller knows it, as for a preview's tile. The nested hosting view then doesn't
+    /// measure it: it rounds to the screen's pixels where it sits, and in a centered row that's scaled or moving, the
+    /// size it measures moves it and the move changes the size, until AppKit throws.
+    var size: CGSize?
     let action: () -> Void
     @ViewBuilder let content: () -> Content
 
     func makeNSView(context: Context) -> WorkspaceWindowDragSourceView {
-        WorkspaceWindowDragSourceView(rootView: AnyView(content()))
+        WorkspaceWindowDragSourceView(rootView: AnyView(content()), sizingOptions: size == nil ? .standardBounds : [])
     }
 
     func updateNSView(_ view: WorkspaceWindowDragSourceView, context: Context) {
@@ -182,7 +186,7 @@ struct WorkspaceWindowDragSource<Content: View>: NSViewRepresentable {
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: WorkspaceWindowDragSourceView, context: Context) -> CGSize? {
-        nsView.fittingSize
+        size ?? nsView.fittingSize
     }
 }
 
