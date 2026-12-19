@@ -23,6 +23,7 @@ struct HoverLayoutView<Content: View>: View {
             controls
                 .allowsHitTesting(expanded)
                 .accessibilityHidden(!expanded)
+                .hoverExpansionControls()
             content()
         }
         .clipped()

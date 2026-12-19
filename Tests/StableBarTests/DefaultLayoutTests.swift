@@ -605,7 +605,7 @@ func listEntriesDrawInOrderWithTheirSpacing(direction: (property: String, type: 
 func hoverExpansionKeepsControlsOutsideTheLabelThroughoutTheAnimation(controlsBefore: Bool) throws {
     for expansion in stride(from: 0.0, through: 1.0, by: 0.1) {
         let drawing = try draw(HoverExpansionLayout(expansion: expansion, spacing: 6, controlsBefore: controlsBefore) {
-            Color(.sRGB, red: 0, green: 0, blue: 1).frame(width: 100, height: 16)
+            Color(.sRGB, red: 0, green: 0, blue: 1).frame(width: 100, height: 16).hoverExpansionControls()
             Color(.sRGB, red: 1, green: 0, blue: 0).frame(width: 24, height: 16)
         }.clipped())
         #expect(drawing.height == 32)
@@ -644,6 +644,58 @@ func hoverExpansionKeepsControlsOutsideTheLabelThroughoutTheAnimation(controlsBe
     #expect(try drawing(on: 2).width == rest.width)
     try #require(store.barPresentation.presentations["timer"]).setExpanded(false, on: 1)
     #expect(try drawing(on: 1).width == rest.width)
+}
+
+@Test(arguments: ["", "Headphones"], ["", "Disconnect"]) @MainActor
+func hoverLayoutsFitWhicheverSideDrawsSomething(name: String, action: String) throws {
+    let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json"))
+    store.configuration = try decode(Configuration.self, #"""
+    {"widgets":[{"id":"devices","type":"script","command":"true","position":"right",
+     "layout":{"type":"field","field":"name","hideWhenEmpty":"name"},
+     "hoverLayout":{"type":"field","field":"action","hideWhenEmpty":"action"}}]}
+    """#)
+    store.barPresentation.preparePresentations()
+    let script = ScriptWidget()
+    script.output = try ScriptOutput.read(Data(#"{"text":"","fields":{"name":"\#(name)","action":"\#(action)"}}"#.utf8))
+    store.widgetScripts.scripts["devices"] = script
+    let widget = try #require(store.configuration?.widgets.first)
+    let style = ResolvedWidgetStyle(base: WidgetStyle()).layoutStyle(configured: true, hovered: false, open: false)
+    func size(of view: some View) -> CGSize { NSHostingView(rootView: view.environment(\.measuringBarWidths, true)).fittingSize }
+    func blocks(_ block: PopupBlock?) -> WidgetBlocks {
+        WidgetBlocks(widget: widget, store: store, style: style, block: block, runAction: { _, _ in })
+    }
+    let hoverLayout = try #require(widget.hoverLayout)
+    func hover() -> CGSize {
+        size(of: HoverLayoutView(widget: widget, layout: hoverLayout, store: store, monitor: 1, style: style, hovered: false,
+                                 motion: BlockMotion(), runAction: { _, _ in }) { blocks(nil) })
+    }
+    let label = size(of: blocks(nil))
+    let controls = size(of: blocks(hoverLayout).controlSize(.mini))
+    let spacing = name.isEmpty || action.isEmpty ? 0 : WidgetAppearance(style.inherited, defaults: WidgetStyle()).spacing
+    #expect(abs(hover().width - label.width) <= 1)
+    try #require(store.barPresentation.presentations["devices"]).setExpanded(true, on: 1)
+    #expect(abs(hover().width - (label.width + spacing + controls.width)) <= 1, "Only two sides have a gap between them")
+}
+
+@Test @MainActor func theSoundWidgetOutlivesItsSourceWhileItAnimatesAway() throws {
+    let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json"))
+    store.configuration = try decode(Configuration.self, #"{"widgets":[{"id":"sound","type":"audio","position":"right"}]}"#)
+    store.barPresentation.preparePresentations()
+    let script = ScriptWidget()
+    script.output = try ScriptOutput.read(Data(#"{"text":"62%","icon":"speaker.wave.2","value":0.62,"values":{"volume":0.62}}"#.utf8))
+    store.widgetScripts.scripts["sound"] = script
+    let widget = try #require(store.configuration?.widgets.first)
+    let style = ResolvedWidgetStyle(base: WidgetStyle()).layoutStyle(configured: false, hovered: false, open: false)
+    let host = NSHostingView(rootView: SoundWidgetView(widget: widget, store: store, monitor: 1, style: style, hovered: false,
+                                                       motion: BlockMotion(), runAction: { _, _ in }))
+    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 40), styleMask: .borderless, backing: .buffered, defer: true)
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    #expect(host.fittingSize.width > 0)
+    // The slider's branch stays on screen for its exit, reading a source that is already gone.
+    withAnimation(.linear(duration: 1)) { store.widgetScripts.scripts["sound"] = nil }
+    host.layoutSubtreeIfNeeded()
+    #expect(host.fittingSize.width == 0)
 }
 
 @Test @MainActor func onlyActiveAppBlocksRedrawWhenTheFrontmostAppChanges() async throws {
