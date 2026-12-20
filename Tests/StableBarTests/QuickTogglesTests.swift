@@ -677,7 +677,7 @@ private func growingDetails() -> DetailsGrowthState {
         == [.applySuccess(id: headset.id, connected: true), .expireHold(operation: 1, id: headset.id)])
     #expect(machine.mode == .idle && !machine.isBusy)
     #expect(machine.handle(.closed).isEmpty)
-    #expect(machine.settled.isEmpty)
+    #expect(machine.settled == [headset.id: true])
 
     // A failed connect clears once a refreshed list shows the device connected, not while still disconnected.
     #expect(machine.handle(.toggle(headset)) == [.connect(operation: 2, id: headset.id, address: "BC:87:FA:48:4A:AE", name: "Dark Star")])
@@ -745,10 +745,13 @@ private func growingDetails() -> DetailsGrowthState {
     #expect(machine.handle(.providerRead([mouse])).isEmpty)
     #expect(machine.settled.isEmpty)
 
-    // A hold that no reading agrees with ends when it expires, and only its own operation can expire it.
+    // A hold that no reading agrees with ends when it expires, and only its own operation can expire it. Closing the
+    // popup keeps it, so reopening before a fresh reading still shows what was set.
     _ = machine.handle(.toggle(mouse.withConnected(false)))
     _ = machine.handle(.succeeded(operation: 3, id: mouse.id, connected: true))
     #expect(machine.handle(.providerRead([mouse.withConnected(false)])).isEmpty)
+    #expect(machine.handle(.closed).isEmpty)
+    #expect(machine.settled == [mouse.id: true])
     #expect(machine.handle(.holdExpired(operation: 2, id: mouse.id)).isEmpty)
     #expect(machine.settled == [mouse.id: true])
     #expect(machine.handle(.holdExpired(operation: 3, id: mouse.id)).isEmpty)

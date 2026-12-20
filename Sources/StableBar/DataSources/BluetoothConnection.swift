@@ -180,7 +180,7 @@ struct BluetoothConnection: StateMachine, Equatable {
         let connected: Bool
     }
     /// A provider reading that started before a change still shows the old state, so the new one holds until a
-    /// reading agrees.
+    /// reading agrees or it expires, even across a closed popup.
     private var holds: [String: Hold] = [:]
 
     var isBusy: Bool { runningOperation != nil }
@@ -263,7 +263,6 @@ struct BluetoothConnection: StateMachine, Equatable {
             return []
         case .closed:
             if case .failed = mode { mode = .idle }
-            holds = [:]
             return []
         case .cleared:
             activeOperation = nil
