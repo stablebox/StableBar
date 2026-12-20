@@ -1026,7 +1026,7 @@ const CHOICES = [
   { id: "menuBarItems", name: "Menu bar items", icon: "i-grid", html: '<div class="w"><svg><use href="#i-grid"/></svg></div>' },
   { id: "battery", name: "Battery", icon: "i-bat", key: "battery", html: '<div class="w"><svg style="width:19px"><use href="#i-bat"/></svg>82%</div>' },
   { id: "audio", name: "Sound", icon: "i-snd", key: "sound", html: '<div class="w"><svg><use href="#i-snd"/></svg></div>' },
-  { id: "system", name: "System monitor", icon: "i-cpu", key: "system", html: '<div class="w met"><span class="mc" style="--p:71%"><b>MEM</b><span class="num">71%</span><i></i></span><span class="mc" style="--p:18%"><b>CPU</b><span class="num">18%</span><i></i></span></div>' },
+  { id: "system", name: "System monitor", icon: "i-cpu", key: "system", html: '<div class="w met"><span class="mc" style="--p:42%"><b>MEM</b><span class="num">42%</span><i></i></span><span class="mc" style="--p:18%"><b>CPU</b><span class="num">18%</span><i></i></span></div>' },
   { id: "network", name: "Network", icon: "i-globe", html: '<div class="w num">↓ 2.4 MB/s&nbsp;&nbsp;↑ 180 KB/s</div>' },
   { id: "calendar", name: "Calendar", icon: "i-cal", key: "meeting", html: '<div class="w"><svg><use href="#i-cal"/></svg>Design review · in 49m</div>' },
   { id: "workspaces", name: "Workspaces", icon: "i-group", key: "ws", html: '<div class="w ws copy"><span class="wsi on">1</span><span class="wsi">2</span><span class="wsi">3</span></div>' },
