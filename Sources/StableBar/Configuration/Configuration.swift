@@ -445,6 +445,7 @@ struct WidgetAppearance {
     let paddingVertical: Double
     let spacing: Double
     let width: CGFloat?
+    let height: CGFloat?
     let shadowRadius: Double
     let shadowColor: Color
     let hasShadow: Bool
@@ -468,6 +469,7 @@ struct WidgetAppearance {
         paddingVertical = style.paddingVertical ?? defaults.paddingVertical ?? 6
         spacing = style.spacing ?? defaults.spacing ?? 6
         width = (style.width ?? defaults.width).map { CGFloat($0) }
+        height = (style.height ?? defaults.height).map { CGFloat($0) }
         shadowRadius = style.shadowRadius ?? defaults.shadowRadius ?? 2
         let resolvedShadowColor = style.shadowColor ?? defaults.shadowColor
         shadowColor = resolvedShadowColor?.color ?? .clear

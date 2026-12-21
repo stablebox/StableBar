@@ -177,9 +177,10 @@ private struct AppMenuOverflowButton: View {
     var body: some View {
         Button(action: open) {
             Self.label(padding: padding)
+                .frame(height: appearance.height)
                 .foregroundStyle(highlighted ? appearance.hoverForeground : appearance.foreground)
                 .background {
-                    if highlighted { RoundedRectangle(cornerRadius: max(appearance.cornerRadius - 4, 0)).fill(appearance.hoverBackground) }
+                    if highlighted { RoundedRectangle(cornerRadius: appearance.cornerRadius).fill(appearance.hoverBackground) }
                 }
                 .background(MenuAnchor(view: anchor))
                 .contentShape(Rectangle())
@@ -222,8 +223,9 @@ private struct AppMenuTitle: View {
             .foregroundStyle(foreground)
             .padding(.horizontal, isAppleMenu ? 0 : 7)
             .padding(padding)
+            .frame(height: appearance.height)
             .background {
-                if highlighted { RoundedRectangle(cornerRadius: max(appearance.cornerRadius - 4, 0)).fill(appearance.hoverBackground) }
+                if highlighted { RoundedRectangle(cornerRadius: appearance.cornerRadius).fill(appearance.hoverBackground) }
             }
             .background(MenuAnchor(view: anchor))
             .contentShape(Rectangle())
