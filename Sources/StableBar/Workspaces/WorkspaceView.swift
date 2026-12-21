@@ -220,7 +220,7 @@ struct WorkspaceView: View {
             if dragging, tracksPointer { magnifier.track(.ended) }
         }
         .onChange(of: workspaceStore.source.supportsWindowMoves
-                  && (workspaceStore.windowDrag.active != nil || workspaceStore.windowDrag.isSettling)) { _, shows in
+                  && (workspaceStore.windowDrag.active != nil || workspaceStore.windowDrag.isSettling), initial: true) { _, shows in
             withAnimation(reduceMotion || measuring ? nil : animation.value) { showsDropTargets = shows }
         }
         .modifier(WorkspacePreviewFollow(enabled: showsPreviews && !measuring, previews: previews, drag: workspaceStore.windowDrag,
