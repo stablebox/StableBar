@@ -760,6 +760,183 @@ func tooltipsThatTakeThePointerLeaveClicksOnTheirWidgetToIt(kind: String) async 
     #expect(NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0) != panel.windowNumber)
 }
 
+/// A bar 600 points wide with two widgets on the left and one on the right, each opening a popup that's never shown, in a
+/// window SwiftUI hit-tests: one on screen, kept out of sight. `bar` adds to the bar's settings, and `widgets` replaces them.
+@MainActor private func edgeBar(_ bar: String, widgets: String = #"""
+    {"id":"first","type":"text","text":"First","position":"left","popupName":"details"},
+    {"id":"second","type":"text","text":"Second","position":"left","popupName":"details"},
+    {"id":"last","type":"text","text":"Last","position":"right","popupName":"details"}
+    """#, notch: ClosedRange<CGFloat>? = nil, clock: TestClock = TestClock(), openOnHover: Bool = false) async throws -> OffscreenBar {
+    let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
+    {"bar":{"height":37,"inset":14\#(bar)},"defaults":{"paddingVertical":5,"paddingHorizontal":8},
+     "popups":{"details":{"openOnHover":\#(openOnHover),"style":{},"layout":{"type":"text","text":"Details"}}},
+     "widgets":[\#(widgets)]}
+    """#.utf8))
+    let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString),
+                         popup: WidgetPopup(present: { _, _ in }, clock: clock))
+    store.configuration = configuration
+    store.barPresentation.preparePresentations()
+    let bar = OffscreenBar(configuration: configuration, display: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: notch),
+                           width: 600, sharedStore: store)
+    bar.panel.alphaValue = 0
+    bar.panel.orderFrontRegardless()
+    await bar.settle()
+    return bar
+}
+
+/// The widgets whose popup is open.
+@MainActor private func opened(on bar: OffscreenBar) -> [String] {
+    ["first", "second", "last"].filter { bar.store.barPresentation.presentations[$0]?.popupAnchor != nil }
+}
+
+/// Widget `id`'s tile in the window.
+@MainActor private func tile(_ id: String, on bar: OffscreenBar) throws -> CGRect {
+    let anchor = try #require(bar.anchors(id).first)
+    return anchor.convert(anchor.bounds, to: nil)
+}
+
+/// A left click at `point` in the bar's window.
+@MainActor private func click(at point: CGPoint, on bar: OffscreenBar) throws {
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        bar.panel.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+            windowNumber: bar.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+    }
+}
+
+/// A click beside a widget, out to the display's edges, reaches it as the menu bar's edges reach its items. A click between
+/// widgets reaches neither.
+@Test(arguments: [
+    (#""#, "top-left corner", "first"), (#""#, "above", "second"), (#""#, "below", "second"), (#""#, "between", nil),
+    (#""#, "right edge", "last"), (#","margin":6"#, "top-left corner", "first"), (#","margin":6"#, "above", "second"),
+    (#","position":"bottom""#, "bottom-left corner", "first"), (#","position":"bottom""#, "above", "second")
+] as [(String, String, String?)]) @MainActor
+func clicksBesideAWidgetReachIt(bar settings: String, at place: String, reach widget: String?) async throws {
+    let bar = try await edgeBar(settings)
+    defer { bar.store.stop(); bar.close() }
+    let first = try tile("first", on: bar), second = try tile("second", on: bar)
+    let size = bar.panel.frame.size
+    // A pointer on the display's top edge is at the window's top, and one on its bottom edge a point above the window's bottom.
+    let point = switch place {
+    case "top-left corner": CGPoint(x: 0, y: size.height)
+    case "bottom-left corner": CGPoint(x: 0, y: 1)
+    case "above": CGPoint(x: second.midX, y: size.height)
+    case "below": CGPoint(x: second.midX, y: 1)
+    case "between": CGPoint(x: (first.maxX + second.minX) / 2, y: second.midY)
+    default: CGPoint(x: size.width - 1, y: size.height / 2)
+    }
+    try #require(![first, second, try tile("last", on: bar)].contains { $0.contains(point) })
+    try click(at: point, on: bar)
+    #expect(opened(on: bar) == (widget.map { [$0] } ?? []))
+}
+
+/// An open popup takes a click beside its widget for one on the widget, as the bar does, and so doesn't close for it.
+@Test @MainActor func aClickBesideAWidgetIsOnItForItsPopup() async throws {
+    let bar = try await edgeBar(#","morphPopups":false"#)
+    defer { bar.store.stop(); bar.close() }
+    let above = CGPoint(x: try tile("second", on: bar).midX, y: bar.panel.frame.height)
+    try click(at: above, on: bar)
+    try #require(opened(on: bar) == ["second"])
+    let press = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: above, modifierFlags: [], timestamp: 0,
+        windowNumber: bar.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    #expect(!bar.store.popup.consumes(press, anchor: try #require(bar.anchors("second").first)))
+    #expect(bar.store.popup.isOpen)
+}
+
+/// The More widgets button beside a notch takes no clicks past the end of the bar's other side, which has no widgets.
+@Test @MainActor func moreWidgetsBesideTheNotchLeavesTheOtherSideAlone() async throws {
+    let widgets = (1...5).map { #"{"id":"w\#($0)","type":"text","text":"Widget number \#($0)","position":"left"}"# }
+    let bar = try await edgeBar("", widgets: widgets.joined(separator: ","), notch: 250...350)
+    defer { bar.store.stop(); bar.close() }
+    try #require(!bar.anchors(BarView.moreWidgetsID(.left, notched: true)).isEmpty)
+    try click(at: CGPoint(x: bar.panel.frame.width - 1, y: bar.panel.frame.height / 2), on: bar)
+    #expect(!bar.store.popup.isOpen)
+}
+
+/// The warning about a broken configuration, beside the last widget, takes its own clicks.
+@Test @MainActor func theWarningAboutABrokenConfigurationTakesItsClicks() async throws {
+    let bar = try await edgeBar("")
+    defer { bar.store.stop(); bar.close() }
+    var settings = false
+    bar.store.onWindowRequest = { if case .customize = $0 { settings = true } }
+    bar.store.configurationError = "Broken"
+    await bar.settle()
+    try click(at: CGPoint(x: bar.panel.frame.width - 5, y: bar.panel.frame.height - 5), on: bar)
+    #expect(settings)
+    #expect(opened(on: bar).isEmpty)
+}
+
+/// A press moves its drags and release as far as it went itself: a press beside a tile into the tile, and one on the tile
+/// nowhere, so they follow the pointer rather than jump.
+@Test @MainActor func aPressCarriesItsDragsAndRelease() throws {
+    let panel = BarPanel(contentRect: CGRect(x: -9000, y: -6000, width: 200, height: 37), styleMask: [.borderless, .nonactivatingPanel],
+                         backing: .buffered, defer: false)
+    defer { panel.close() }
+    let content = PressRecorder(frame: CGRect(x: 0, y: 0, width: 200, height: 37))
+    content.addSubview(WidgetTileView(frame: CGRect(x: 20, y: 5, width: 60, height: 27)))
+    panel.contentView = content
+    // The window hands mouse events only to views in a window that's ordered in.
+    panel.alphaValue = 0
+    panel.orderFrontRegardless()
+    let presses: [[(NSEvent.EventType, CGPoint)]] = [
+        [(.leftMouseDown, CGPoint(x: 50, y: 31)), (.leftMouseDragged, CGPoint(x: 50, y: 33)), (.leftMouseUp, CGPoint(x: 50, y: 33))],
+        [(.leftMouseDown, CGPoint(x: 50, y: 37)), (.leftMouseDragged, CGPoint(x: 52, y: 35)), (.leftMouseUp, CGPoint(x: 52, y: 35))]
+    ]
+    for (type, point) in presses.joined() {
+        panel.sendEvent(try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+            windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+    }
+    #expect(content.points == [CGPoint(x: 50, y: 33), CGPoint(x: 50, y: 33), CGPoint(x: 52, y: 16.5), CGPoint(x: 52, y: 16.5)])
+}
+
+/// Where the drags and releases of its presses arrive, whatever view the window hits.
+private final class PressRecorder: NSView {
+    var points: [CGPoint] = []
+
+    override func hitTest(_ point: NSPoint) -> NSView? { self }
+    override func mouseDragged(with event: NSEvent) { points.append(event.locationInWindow) }
+    override func mouseUp(with event: NSEvent) { points.append(event.locationInWindow) }
+}
+
+/// The bar takes the clicks where it draws nothing, such as above a widget of a theme without backgrounds, so they can reach
+/// the widget rather than the window behind the bar.
+@Test @MainActor func aBarTakesClicksWhereItDrawsNothing() async throws {
+    let bar = try await edgeBar("")
+    defer { bar.store.stop(); bar.close() }
+    // The window server hit-tests only windows on screen, a moment after they're ordered, and none fainter than 5%. At the
+    // level StableBar gives its bars, once the window server has it there, the bars of tests running alongside stay below.
+    bar.panel.alphaValue = 0.05
+    bar.panel.level = .floating
+    var shown = false
+    for _ in 0..<500 {
+        let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(bar.panel.windowNumber)) as? [[String: Any]])?.first
+        shown = info?[kCGWindowIsOnscreen as String] as? Bool == true && info?[kCGWindowLayer as String] as? Int == bar.panel.level.rawValue
+        if shown { break }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(shown)
+    let above = bar.panel.convertPoint(toScreen: CGPoint(x: try tile("second", on: bar).midX, y: bar.panel.frame.height - 1))
+    #expect(NSWindow.windowNumber(at: above, belowWindowWithWindowNumber: 0) == bar.panel.windowNumber)
+}
+
+/// Moving the pointer above a widget hovers it, as a click there reaches it.
+@Test @MainActor func thePointerAboveAWidgetHoversIt() async throws {
+    let clock = TestClock()
+    let bar = try await edgeBar("", clock: clock, openOnHover: true)
+    defer { bar.store.stop(); bar.close() }
+    let first = try tile("first", on: bar), second = try tile("second", on: bar)
+    // The pointer comes onto the bar between the widgets. AppKit names a tracking area's events by its address.
+    let area = try #require(bar.host.trackingAreas.first)
+    bar.host.mouseEntered(with: try #require(NSEvent.enterExitEvent(with: .mouseEntered, location: CGPoint(x: (first.maxX + second.minX) / 2,
+        y: second.midY), modifierFlags: [], timestamp: 0, windowNumber: bar.panel.windowNumber, context: nil, eventNumber: 0,
+        trackingNumber: unsafeBitCast(area, to: Int.self), userData: nil)))
+    bar.host.mouseMoved(with: try #require(NSEvent.mouseEvent(with: .mouseMoved, location: CGPoint(x: second.midX, y: bar.panel.frame.height),
+        modifierFlags: [], timestamp: 0, windowNumber: bar.panel.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)))
+    try await clock.waitForSleepers()
+    clock.advance(by: .milliseconds(400))
+    try await awaitCondition { !opened(on: bar).isEmpty }
+    #expect(opened(on: bar) == ["second"])
+}
+
 @Test(arguments: [false, true], [false, true]) @MainActor
 func popupResizesWithItsContentAndKeepsItsWidthAndTopEdge(fixedHeight: Bool, animated: Bool) async throws {
     let configuration = try JSONDecoder().decode(Configuration.self, from: Data("""

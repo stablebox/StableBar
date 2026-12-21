@@ -748,7 +748,9 @@ final class WidgetPopup {
         } else if event.window === panel {
             keepOpen()
         } else {
-            let onAnchor = event.window === anchor.window && anchor.bounds.contains(anchor.convert(event.locationInWindow, from: nil))
+            // The bar hands a click beside a widget to it after this sees the click.
+            let location = (event.window as? BarPanel)?.tilePoint(for: event.locationInWindow) ?? event.locationInWindow
+            let onAnchor = event.window === anchor.window && anchor.bounds.contains(anchor.convert(location, from: nil))
             if !onAnchor {
                 if morphPopups && event.type == .leftMouseDown && event.window === anchor.window {
                     closesAfterClick = true

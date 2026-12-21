@@ -674,7 +674,7 @@ func beforeMacOS27MenuBarItemsComeFromEachAppsOwnList(withMenuBarAgent: Bool) as
 }
 
 /// Actual AppKit/SwiftUI rendering, in a window that is never ordered onto the user's screen.
-@MainActor final class PresentationHostingView: NSHostingView<AnyView> {
+@MainActor final class PresentationHostingView: BarHostingView<AnyView> {
     private(set) var layoutCalls = 0
     override func layout() { layoutCalls += 1; super.layout() }
 }

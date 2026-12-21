@@ -216,9 +216,15 @@ class BarPanel: NSPanel, Observable {
     private(set) var decorationPanel: PassiveBarPanel?
     /// The workspace cell under the current drag, which the bar takes on its cells' behalf.
     weak var workspaceDropTarget: WorkspaceWindowDropTargetView?
+    /// How far the press under way went into the tile beside it. Its drags and release go the same way, so they move with
+    /// the pointer rather than jump.
+    private var pressOffset = CGSize.zero
 
     override init(contentRect: NSRect, styleMask style: NSWindow.StyleMask, backing: NSWindow.BackingStoreType, defer flag: Bool) {
         super.init(contentRect: contentRect, styleMask: style, backing: backing, defer: flag)
+        // Left unset, macOS passes clicks through wherever the bar draws nothing. The whole strip takes them, as the menu bar
+        // does, so those beside a widget can reach it.
+        ignoresMouseEvents = false
         registerForDraggedTypes([WorkspaceWindowDragSourceView.pasteboardType] + DropZone.pasteboardTypes)
     }
 
@@ -246,7 +252,18 @@ class BarPanel: NSPanel, Observable {
     }
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, event.keyCode == 53, focusesWidgets { releaseKeyboard() } else { super.sendEvent(event) }
+        if event.type == .keyDown, event.keyCode == 53, focusesWidgets {
+            releaseKeyboard()
+        } else if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
+            let point = tilePoint(for: event.locationInWindow)
+            pressOffset = point.map { CGSize(width: $0.x - event.locationInWindow.x, height: $0.y - event.locationInWindow.y) } ?? .zero
+            super.sendEvent(point.map(event.moved(to:)) ?? event)
+        } else if [.leftMouseDragged, .leftMouseUp, .rightMouseUp, .otherMouseUp].contains(event.type), pressOffset != .zero {
+            let location = event.locationInWindow
+            super.sendEvent(event.moved(to: CGPoint(x: location.x + pressOffset.width, y: location.y + pressOffset.height)))
+        } else {
+            super.sendEvent(event)
+        }
     }
 
     /// Ordering out releases a nonactivating panel's keyboard grab and restores
@@ -621,7 +638,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 panel.autorecalculatesKeyViewLoop = true
                 panel.level = .floating
                 panel.collectionBehavior = behavior
-                panel.contentView = NSHostingView(rootView: BarView(store: store, display: display, nativeDecorations: true))
+                panel.contentView = BarHostingView(rootView: BarView(store: store, display: display, nativeDecorations: true))
                 panels[id] = panel
                 if let retired { replaced.append((retired, panel)) }
             }

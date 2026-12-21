@@ -2,8 +2,9 @@ import SwiftUI
 
 struct BarView: View {
     static let moreWidgetsID = "StableBar.moreWidgets"
+    /// `center`: the button sits wherever widgets overflow, so it alone doesn't let the space past a side's end reach it.
     static let moreWidgetsUnit = BarUnit(id: "widget:\(moreWidgetsID).button", widgets: [try! ConfigurationValue.object([
-        "id": .string("\(moreWidgetsID).button"), "position": .string("right"), "type": .string("text"), "text": .string(""),
+        "id": .string("\(moreWidgetsID).button"), "position": .string("center"), "type": .string("text"), "text": .string(""),
         "icon": .string("ellipsis"), "tooltip": .string("More widgets")
     ]).decoded(WidgetConfiguration.self)], style: nil)
 
@@ -88,6 +89,7 @@ struct BarView: View {
                             Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(.orange)
                         }
                         .buttonStyle(.plain)
+                        .background(WidgetTile(position: .center))
                         .help("\(error)\nClick to open Settings.")
                     }
                 }
