@@ -207,7 +207,7 @@ final class ThemeGalleryTests: XCTestCase {
         XCTAssertTrue(gallery.storeUnavailable)
         XCTAssertTrue(gallery.storeThemes.isEmpty)
         XCTAssertEqual(gallery.choices.map(\.key), includedThemeIDs + ["built-in"])
-        XCTAssertEqual(gallery.previews.count, 9)
+        XCTAssertEqual(gallery.previews.count, 10)
         gallery.select(try XCTUnwrap(gallery.choices.first { $0.key == "glass" }))
         XCTAssertEqual(gallery.selectedKey, "glass")
         XCTAssertNil(store.customizationHistory.error)

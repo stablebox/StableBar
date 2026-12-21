@@ -11,7 +11,7 @@ final class ThemePreviewTests: XCTestCase {
         let included = includedThemeIDs
         let choices = ThemeCatalog(packages: fixture.packages.directory, themesDirectory: fixture.themes).choices
         XCTAssertEqual(choices.map(\.key), included + [installed.key])
-        XCTAssertEqual(choices.map(\.title), included.map(\.capitalized) + ["Test theme · 1"])
+        XCTAssertEqual(choices.map(\.title), included.map { $0.capitalized.replacingOccurrences(of: "-", with: " ") } + ["Test theme · 1"])
         XCTAssertEqual(choices.first?.edit.properties, ["id": .string(included[0])])
         XCTAssertEqual(choices.last?.edit.properties, installed.selection)
         for retired in ["built-in", "nord", "slate"] {
