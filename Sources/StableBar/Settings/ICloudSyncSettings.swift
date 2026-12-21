@@ -53,9 +53,10 @@ struct ICloudSyncSettings: View {
                   + "StableBar loads the original: compare them, then delete the copy.", systemImage: "exclamationmark.triangle.fill")
                 .font(.callout)
                 .foregroundStyle(SettingsPalette.warning)
+                .groupRow()
         }
         if let error {
-            Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled)
+            Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled).groupRow()
         }
     }
 
