@@ -569,7 +569,9 @@ struct FoundMenuBarItem {
         self.element = element
         frame = StableBar.frame(of: element, readAttribute)
         description = readAttribute(kAXDescriptionAttribute, element) as? String
-        identifier = readAttribute(kAXIdentifierAttribute, element) as? String
+        // A Live Activity's identifier, such as the camera's `av-module-pill-<UUID>`, ends in a UUID that can change each time.
+        identifier = (readAttribute(kAXIdentifierAttribute, element) as? String)?
+            .replacing(#/-[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/#.ignoresCase(), with: "")
         let children = readAttribute(kAXChildrenAttribute, element) as? [AXUIElement] ?? []
         let menu = children.first { child in
             AXUIElementSetMessagingTimeout(child, 0.1)
@@ -577,7 +579,7 @@ struct FoundMenuBarItem {
         }
         let rows = menu.flatMap { readAttribute(kAXChildrenAttribute, $0) as? [AXUIElement] } ?? []
         // StableBar can't draw a row with neither a title nor text, such as a row of buttons, so its menu opens as the app's own.
-        hasMenu = !children.isEmpty && rows.allSatisfy { row in
+        hasMenu = menu != nil && rows.allSatisfy { row in
             AXUIElementSetMessagingTimeout(row, 0.1)
             return (readAttribute(kAXTitleAttribute, row) as? String ?? text(in: row, readAttribute)) != nil
         }
@@ -665,12 +667,16 @@ func menuBarAgentItems(agent: pid_t, readAttribute: @escaping @Sendable (String,
     return found.filter { $0.window == window }.map(\.item)
 }
 
-/// The item in one of MenuBarAgent's slots: one of macOS's own items inside its hosting view, or another app's button.
-/// Time Machine's item, which SystemUIServer draws, reports its role as unknown. An app that never finishes launching its
-/// `NSApplication` rejects Accessibility immediately, so it falls back to MenuBarAgent's own slot frame.
+/// The item in one of MenuBarAgent's slots: one of macOS's own items inside its hosting view, another app's button, or a
+/// Live Activity, such as the camera's video controls, which is the slot itself. Time Machine's item, which SystemUIServer
+/// draws, reports its role as unknown. An app that never finishes launching its `NSApplication` rejects Accessibility
+/// immediately, so it falls back to MenuBarAgent's own slot frame.
 private func menuBarAgentItem(in slot: AXUIElement, agent: pid_t, _ readAttribute: @escaping @Sendable (String, AXUIElement) -> CFTypeRef?,
                               _ hasNoAccessibility: (pid_t, (String, AXUIElement) -> CFTypeRef?) -> Bool) -> (item: FoundMenuBarItem, isFallback: Bool)? {
     AXUIElementSetMessagingTimeout(slot, 0.1)
+    if readAttribute(kAXRoleAttribute, slot) as? String == kAXMenuBarItemRole {
+        return (FoundMenuBarItem(slot, pid: agent, readAttribute), false)
+    }
     guard let child = (readAttribute(kAXChildrenAttribute, slot) as? [AXUIElement])?.first else { return nil }
     AXUIElementSetMessagingTimeout(child, 0.1)
     var element = child
@@ -735,7 +741,7 @@ let menuBarSymbols = [
     "com.apple.menuextra.sound": "speaker.wave.2.fill", "com.apple.menuextra.stagemanager": "squares.leading.rectangle",
     "com.apple.menuextra.textinput": "keyboard", "com.apple.menuextra.TimeMachine": "clock.arrow.circlepath", "com.apple.menuextra.timer": "timer",
     "com.apple.menuextra.universalaccess": "accessibility", "com.apple.menuextra.volume": "speaker.wave.2.fill",
-    "com.apple.menuextra.vpn": "network.badge.shield.half.filled", "com.apple.menuextra.wifi": "wifi",
+    "com.apple.menuextra.vpn": "network.badge.shield.half.filled", "com.apple.menuextra.wifi": "wifi", "av-module-pill": "video.fill",
     "com.apple.menuextra.wwan": "antenna.radiowaves.left.and.right", "com.apple.Spotlight": "magnifyingglass",
     "com.apple.campo": "magnifyingglass", "com.apple.TextInputMenuAgent": "keyboard", "com.apple.screencaptureui": "stop.circle.fill",
 ]

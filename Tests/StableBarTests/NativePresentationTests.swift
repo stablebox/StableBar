@@ -490,6 +490,30 @@ private final class AccessibilityTree: @unchecked Sendable {
     #expect(items.map(\.description) == ["Wi‑Fi", nil, nil, "Timesheet"])
 }
 
+/// A Live Activity, such as the camera's video controls, is a slot of its own rather than an item inside one.
+@Test func macOS27ReadsLiveActivitiesThatAreMenuBarAgentSlotsThemselves() async throws {
+    let tree = AccessibilityTree()
+    let wifi = tree.add(8011, role: kAXMenuBarItemRole, [kAXIdentifierAttribute: "com.apple.menuextra.wifi" as CFString])
+    let video = tree.add(8012, role: kAXImageRole, [kAXDescriptionAttribute: "video.fill" as CFString])
+    let camera = tree.add(6012, role: kAXMenuBarItemRole, children: [
+        tree.add(7012, role: kAXGroupRole, children: [tree.add(7013, role: kAXGroupRole, children: [video])]), tree.add(7014, role: kAXImageRole),
+    ], [
+        kAXSubroleAttribute: "AXLiveActivity" as CFString, kAXDescriptionAttribute: "AV-Steuerung" as CFString,
+        kAXIdentifierAttribute: "av-module-pill-5B0E8A47-0C2F-4D6B-9E3A-1F7C2D8B4A60" as CFString,
+    ])
+    let window = tree.add(5002, role: kAXWindowRole, children: [
+        tree.add(6011, role: kAXGroupRole, children: [tree.add(7011, role: kAXGroupRole, children: [wifi])]), camera,
+    ])
+    tree.add(721, role: kAXApplicationRole, [kAXWindowsAttribute: [window] as CFArray])
+
+    let items = await menuBarAgentItems(agent: 721, readAttribute: tree.read)
+    #expect(Set(items.map(\.identifier)) == ["com.apple.menuextra.wifi", "av-module-pill"])
+    let liveActivity = try #require(items.first { $0.element == camera })
+    #expect(liveActivity.pid == 721)
+    #expect(liveActivity.description == "AV-Steuerung")
+    #expect(!liveActivity.hasMenu)
+}
+
 @Test func macOS27UsesMenuBarAgentSlotOnlyWhenAppHasNoAccessibilityServer() async {
     let tree = AccessibilityTree()
     var origin = CGPoint(x: 722, y: 0)
