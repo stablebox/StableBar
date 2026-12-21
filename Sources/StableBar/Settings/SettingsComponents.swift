@@ -283,11 +283,22 @@ struct NumberField: View {
 
 struct NumberDraft<Content: View>: View {
     @Binding var value: Double
-    @ViewBuilder let content: (Binding<Double>) -> Content
+    private let content: (Binding<Double>, @escaping () -> Void) -> Content
     @State private var draft: Double?
 
+    init(value: Binding<Double>, @ViewBuilder content: @escaping (Binding<Double>) -> Content) {
+        _value = value
+        self.content = { binding, _ in content(binding) }
+    }
+
+    init(value: Binding<Double>, @ViewBuilder content: @escaping (Binding<Double>, _ discard: @escaping () -> Void) -> Content) {
+        _value = value
+        self.content = content
+    }
+
     var body: some View {
-        content(Binding(get: { draft ?? value }, set: { draft = $0 }))
+        content(Binding(get: { draft ?? value }, set: { draft = $0 }), { draft = nil })
+            .onChange(of: value) { draft = nil }
             .task(id: draft) {
                 guard let draft else { return }
                 do { try await Task.sleep(for: .milliseconds(150)) } catch { return }

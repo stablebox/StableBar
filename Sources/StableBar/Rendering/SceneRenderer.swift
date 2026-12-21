@@ -390,7 +390,7 @@ enum SceneRenderer {
                 let filtered = store.appMenu.menuBarItems.filter { item in !leftOut.contains { $0.matches(item) } }
                 samplePopup = AppMenu.menuBarItemsPopup(filtered, columns: columns)
             }
-            guard let popup = scene.menu.map({ AppMenu.popup($0.map(menuEntry)) }) ?? samplePopup ?? widgetPopup(widget, store: store) else {
+            guard let popup = scene.menu.map({ AppMenu.popup($0.map(menuEntry)) }) ?? widgetPopup(widget, store: store) ?? samplePopup else {
                 throw CommandFailure(message: "widget: \(id) has no popup.")
             }
             let navigation = PopupNavigation()

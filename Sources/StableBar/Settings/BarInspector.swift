@@ -590,9 +590,12 @@ struct BarInspector: View {
                         let value = Int($0.rounded())
                         editor.set(["columns": value < 1 ? .null : .number(Double(value))], for: widget.id)
                     })
-                    NumberDraft(value: count) { count in
+                    NumberDraft(value: count) { count, discard in
                         SettingRow(title: "Items per line",
-                                   reset: columns == nil ? nil : { editor.set(["columns": .null], for: widget.id) },
+                                   reset: columns == nil ? nil : {
+                                       discard()
+                                       editor.set(["columns": .null], for: widget.id)
+                                   },
                                    scrub: Scrub(value: count, range: 0...100),
                                    hint: "Wrap the row onto a new line after this many items. 0 keeps one line.") {
                             NumberField(title: "Items per line", value: count, range: 0...100, unit: "")
