@@ -59,7 +59,7 @@ Keep the active app, calendar, system stats and playback controls in reach. Widg
 
 <p><img src="docs/images/readme-themes.png" width="100%" alt="The same bar in each of the seven included themes, one above the other, each on its own strip of wallpaper: Glass, Clear, Tonal, Slim, Dot, Gloss and Sticker."></p>
 
-Choose from seven included themes, get more from the Store, or save your own.
+Choose from nine included themes, get more from the Store, or save your own.
 
 <p><img src="docs/images/readme-edit.webp" width="100%" alt="The right side of the bar in Edit Bar in Place, with a minus button on each widget and plus buttons where new ones can go."></p>
 
