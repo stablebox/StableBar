@@ -132,8 +132,9 @@ final class WorkspaceDragLift {
         glides += 1
         let glide = glides
         withAnimation(.spring(spring), completionCriteria: .logicallyComplete) {
-            model.center = held(around: CGPoint(x: frame.midX, y: frame.midY), size: minimized == 1 ? model.iconSize : size)
+            model.center = held(around: CGPoint(x: frame.midX, y: frame.midY), size: size)
             model.size = size
+            if minimized == 1 { model.iconSize = size }
             model.lag = .zero
             model.scale = 1
             model.lifted = false
@@ -256,14 +257,14 @@ private struct WorkspaceDragImage: View, Animatable {
     let image: NSImage
     let icon: NSImage?
     var size: CGSize
-    let iconSize: CGSize
+    var iconSize: CGSize
     var minimized: Double
     let anchor: UnitPoint
     let fades: Bool
 
-    nonisolated var animatableData: AnimatablePair<CGSize.AnimatableData, Double> {
-        get { AnimatablePair(size.animatableData, minimized) }
-        set { (size.animatableData, minimized) = (newValue.first, newValue.second) }
+    nonisolated var animatableData: AnimatablePair<AnimatablePair<CGSize.AnimatableData, CGSize.AnimatableData>, Double> {
+        get { AnimatablePair(AnimatablePair(size.animatableData, iconSize.animatableData), minimized) }
+        set { (size.animatableData, iconSize.animatableData, minimized) = (newValue.first.first, newValue.first.second, newValue.second) }
     }
 
     var body: some View {

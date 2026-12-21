@@ -64,8 +64,10 @@ final class WorkspaceWindowDragSession {
         motion = WorkspaceDragMotion(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         let lift = lift ?? WorkspaceDragLift()
         self.lift = lift
-        // At the size the tile's own cell draws its icons.
-        let cell = cells.allObjects.first { $0.workspace == payload.workspace }
+        // At the size the tile's own cell draws its icons: the nearest of its workspace's cells, which the preview opened under.
+        let cell = cells.allObjects.filter { $0.workspace == payload.workspace }
+            .compactMap { cell in cell.screenFrame.map { (cell, hypot($0.midX - grab.x, $0.midY - grab.y)) } }
+            .min { $0.1 < $1.1 }?.0
         lift.icon = if let icon, let cell { (icon, cell.iconSize, grab) } else { nil }
         lift.fillsSlot = crisp || lift.icon != nil
         perform(motion.handle(.began(home: home, pointer: grab, crisp: crisp, minimizes: lift.icon != nil)), image: image,
@@ -89,11 +91,15 @@ final class WorkspaceWindowDragSession {
         perform(motion.handle(.moved(pointer: pointer, cells: cells)))
     }
 
-    /// The drop on `workspace` started `move`; `landed` tells, once it's done, whether the windows are there.
-    func dropped(on workspace: String, cell: CGRect, move: Task<Void, Never>, landed: @escaping @MainActor () -> Bool) {
-        // Two widgets can show the same workspace; the slot is the one in the cell that took the drop.
+    /// The drop on `workspace`, whose cell draws its icons at `iconSize`, started `move`; `landed` tells, once it's done,
+    /// whether the windows are there.
+    func dropped(on workspace: String, cell: CGRect, iconSize: CGSize, move: Task<Void, Never>,
+                 landed: @escaping @MainActor () -> Bool) {
+        // Two widgets can show the same workspace; the slot is the one in the cell that took the drop. A cell that shows
+        // no slot takes the icon in its middle.
         let slot = slots.allObjects.filter { $0.workspace == workspace }.compactMap(Self.screenFrame)
-            .first { cell.intersects($0) } ?? iconSized(cell)
+            .first { cell.intersects($0) }
+            ?? CGRect(x: cell.midX - iconSize.width / 2, y: cell.midY - iconSize.height / 2, width: iconSize.width, height: iconSize.height)
         perform(motion.handle(.dropped(workspace: workspace, slot: slot)))
         guard case .landing = motion.phase else { return }
         drops += 1
@@ -111,13 +117,6 @@ final class WorkspaceWindowDragSession {
     }
 
     private var homeFrame: CGRect? { home?.iconScreenFrame }
-
-    /// The middle of `cell`, at the carried icon's size on the bar, for a cell that shows no slot.
-    private func iconSized(_ cell: CGRect) -> CGRect {
-        guard case let .carried(grip) = motion.phase else { return cell }
-        return CGRect(x: cell.midX - grip.home.width / 2, y: cell.midY - grip.home.height / 2,
-                      width: grip.home.width, height: grip.home.height)
-    }
 
     static func screenFrame(of view: NSView) -> CGRect? {
         guard let window = view.window else { return nil }
@@ -235,8 +234,7 @@ class WorkspaceWindowDragSourceView: WidgetHostingView, NSDraggingSource {
         // The lift window draws the icon, so AppKit's own image stays blank.
         draggingItem.setDraggingFrame(bounds, contents: NSImage(size: bounds.size))
         if let window, let home = iconScreenFrame {
-            let appIcon = showsAppIcon ? windows.first.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.app.bundleID) }
-                .map { NSWorkspace.shared.icon(forFile: $0.path) } : nil
+            let appIcon = showsAppIcon ? windows.first.flatMap { WorkspaceAppIcons.loadIcon(for: $0.app.bundleID) } : nil
             // A tile is carried as its still, which minimizes into the app's icon over the bar.
             store.windowDrag.pickUp(self, image: inPreview ? snapshot(of: iconBounds) : appIcon ?? snapshot(of: iconBounds),
                                     crisp: !inPreview && appIcon != nil, icon: inPreview ? appIcon : nil, home: home,
@@ -368,7 +366,7 @@ final class WorkspaceWindowDropTargetView: WidgetHostingView {
               let move = store.moveWindows(payload, to: workspace) else { return false }
         let workspace = workspace
         let windows = Set(payload.windows.map(\.id))
-        store.windowDrag.dropped(on: workspace, cell: screenFrame ?? .zero, move: move) { [weak store] in
+        store.windowDrag.dropped(on: workspace, cell: screenFrame ?? .zero, iconSize: iconSize, move: move) { [weak store] in
             WorkspaceDragMotion.landed(windows, on: workspace, in: store?.workspaces ?? [])
         }
         return true
