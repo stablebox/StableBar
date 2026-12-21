@@ -12,6 +12,7 @@ final class AccessibilityGuide: NSObject {
     private var steps: NSHostingView<AccessibilityStepsView>?
     private var state = AccessibilityGuideState()
     private var width = AccessibilityGuideState.cardWidth
+    private var settingsWasFront = false
 
     func show() {
         guard panel == nil else { return }
@@ -55,9 +56,10 @@ final class AccessibilityGuide: NSObject {
     private func follow() {
         guard let panel else { return }
         let front = NSWorkspace.shared.frontmostApplication, isFront = front?.bundleIdentifier == "com.apple.systempreferences"
-        // Access is checked once more as the panel hides: setup comes to the front when access is allowed, and System
-        // Settings can stay open behind it.
-        guard isFront || panel.isVisible else { return }
+        // Access is checked once more as System Settings leaves the front: setup takes its place when access is allowed,
+        // and System Settings can stay open behind it.
+        defer { settingsWasFront = isFront }
+        guard isFront || settingsWasFront else { return }
         if AXIsProcessTrusted() { return close() }
         guard isFront, let settings = front,
               case let windows = windows(of: settings.processIdentifier),
@@ -99,6 +101,7 @@ final class AccessibilityGuide: NSObject {
         panel?.close()
         panel = nil
         steps = nil
+        settingsWasFront = false
     }
 }
 
