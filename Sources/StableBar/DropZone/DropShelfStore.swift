@@ -105,13 +105,20 @@ private struct PersistedShelfItem: Codable {
         self.owned = owned
     }
 
-    /// This record with the path its file has now, when the file was moved within or into `pinnedFolder`.
+    /// This record as its file is now: with its new path when it was moved within or into `pinnedFolder`, and not owned
+    /// when another file is at its path, such as one an app saved over it, so StableBar never deletes that one.
     func relocated(in pinnedFolder: URL) -> PersistedShelfItem {
-        guard kind == .file, owned, let fileNumber, !FileManager.default.fileExists(atPath: value),
-              let files = try? FileManager.default.contentsOfDirectory(at: pinnedFolder, includingPropertiesForKeys: nil),
-              let file = files.first(where: { FileID(of: $0)?.number == fileNumber }) else { return self }
+        guard kind == .file, owned else { return self }
+        let current = FileID(of: URL(filePath: value))?.number
+        if let current, current == fileNumber { return self }
         var record = self
-        record.value = pinnedFolder.appending(path: file.lastPathComponent).path
+        if let fileNumber,
+           let files = try? FileManager.default.contentsOfDirectory(at: pinnedFolder, includingPropertiesForKeys: nil),
+           let file = files.first(where: { FileID(of: $0)?.number == fileNumber }) {
+            record.value = pinnedFolder.appending(path: file.lastPathComponent).path
+        } else if current != nil {
+            record.owned = false
+        }
         return record
     }
 
@@ -173,6 +180,7 @@ final class DropShelfStore {
     /// What went wrong with the pinned items on disk, until a later attempt succeeds.
     private(set) var persistenceError: String?
     @ObservationIgnored let folder: URL
+    @ObservationIgnored private let moveFile: @Sendable (URL, URL) throws -> Void
     @ObservationIgnored private(set) var persistenceFolder: URL?
     @ObservationIgnored var persistPinned = true
     /// Files created by StableBar itself, so cleanup never touches user-owned files.
@@ -211,7 +219,9 @@ final class DropShelfStore {
     init(folder: URL = FileManager.default.temporaryDirectory
         .appending(path: "StableBar Shelf", directoryHint: .isDirectory)
         .appending(path: UUID().uuidString, directoryHint: .isDirectory),
-         persistenceFolder: URL? = nil) {
+         persistenceFolder: URL? = nil,
+         moveFile: @escaping @Sendable (URL, URL) throws -> Void = DropShelfStore.moveWithinVolume) {
+        self.moveFile = moveFile
         self.folder = folder
         self.persistenceFolder = persistenceFolder
     }
@@ -617,6 +627,7 @@ final class DropShelfStore {
         }
         retainedUntilQuitFiles.removeAll()
         if persistPinned, persistenceFolder != nil {
+            var originals: [URL] = []
             // Ensure any still-pending pinned temp file is moved or adopted before quit so it survives reboot.
             for index in items.indices where items[index].isPinned {
                 let id = items[index].id
@@ -625,10 +636,12 @@ final class DropShelfStore {
                 promotionTokens.removeValue(forKey: id)
                 let reserved = pendingPromotionDestinations.removeValue(forKey: id)
                 if let promoted = promoteSyncIfNeeded(items[index], reservedDestination: reserved) {
-                    items[index] = promoted
+                    items[index] = promoted.item
+                    if let original = promoted.original { originals.append(original) }
                 }
             }
             savePersistedPinned()
+            deleteCopiedOriginals(originals)
             clear(includePinned: false, allowUndo: false)
         } else {
             clear(includePinned: true, allowUndo: false)
@@ -716,7 +729,7 @@ final class DropShelfStore {
         let reserved = nextPersistentDestination(for: standardized, in: destFolder)
         promotionTokens[id] = token
         pendingPromotionDestinations[id] = reserved
-        promotionTasks[id] = Task { @MainActor [weak self] in
+        promotionTasks[id] = Task { @MainActor [weak self, moveFile] in
             defer {
                 if self?.promotionTokens[id] == token {
                     self?.promotionTasks.removeValue(forKey: id)
@@ -725,8 +738,8 @@ final class DropShelfStore {
                 }
             }
             do {
-                let destination = try await BlockingWork.run {
-                    try Self.moveIntoPersistentFolder(standardized, preferredDestination: reserved, destFolder: destFolder)
+                let (destination, original) = try await BlockingWork.run {
+                    try Self.moveIntoPersistentFolder(standardized, preferredDestination: reserved, destFolder: destFolder, moveFile: moveFile)
                 }
                 guard let self else { return }
                 if self.failedPromotionErrors.removeValue(forKey: id) != nil {
@@ -734,6 +747,7 @@ final class DropShelfStore {
                 }
                 // Reconcile ownership unconditionally because the file already moved on disk.
                 self.reconcileMovedOwnedFile(itemID: id, from: standardized, to: destination)
+                if let original { self.deleteCopiedOriginals([original]) }
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 // Report only if persistence is still enabled for this folder and the item is still pinned at its temp path.
@@ -809,7 +823,7 @@ final class DropShelfStore {
         return true
     }
 
-    private func promoteSyncIfNeeded(_ item: ShelfItem, reservedDestination: URL?) -> ShelfItem? {
+    private func promoteSyncIfNeeded(_ item: ShelfItem, reservedDestination: URL?) -> (item: ShelfItem, original: URL?)? {
         guard persistPinned, let destFolder = pinnedFilesFolder,
               let url = item.fileURL else { return nil }
         let standardized = url.standardizedFileURL
@@ -824,19 +838,19 @@ final class DropShelfStore {
             ownedFiles.insert(reservedStd)
             adoptedPromotionURLs.insert(reservedStd)
             if failedPromotionErrors.removeValue(forKey: item.id) != nil { refreshPersistenceError() }
-            return ShelfItem(.file(reserved), id: item.id, isPinned: item.isPinned,
-                             badge: item.badge, detail: item.detail, sourceURL: item.sourceURL)
+            return (ShelfItem(.file(reserved), id: item.id, isPinned: item.isPinned,
+                              badge: item.badge, detail: item.detail, sourceURL: item.sourceURL), nil)
         }
         do {
-            let destination = try Self.moveIntoPersistentFolder(standardized, preferredDestination: reservedDestination,
-                                                                destFolder: destFolder)
+            let (destination, original) = try Self.moveIntoPersistentFolder(
+                standardized, preferredDestination: reservedDestination, destFolder: destFolder, moveFile: moveFile)
             let destStd = destination.standardizedFileURL
             ownedFiles.remove(standardized)
             ownedFiles.insert(destStd)
             adoptedPromotionURLs.insert(destStd)
             if failedPromotionErrors.removeValue(forKey: item.id) != nil { refreshPersistenceError() }
-            return ShelfItem(.file(destination), id: item.id, isPinned: item.isPinned,
-                             badge: item.badge, detail: item.detail, sourceURL: item.sourceURL)
+            return (ShelfItem(.file(destination), id: item.id, isPinned: item.isPinned,
+                              badge: item.badge, detail: item.detail, sourceURL: item.sourceURL), original)
         } catch {
             reportPromotionFailure(error, for: item.id)
             return nil
@@ -845,14 +859,9 @@ final class DropShelfStore {
 
     private func nextPersistentDestination(for source: URL, in destFolder: URL) -> URL {
         let reserved = Set(pendingPromotionDestinations.values.map(\.standardizedFileURL))
-        let stem = source.deletingPathExtension().lastPathComponent
-        let ext = source.pathExtension
         var index = 1
         while true {
-            let name = index == 1
-                ? source.lastPathComponent
-                : (ext.isEmpty ? "\(stem) \(index)" : "\(stem) \(index).\(ext)")
-            let candidate = destFolder.appending(path: name)
+            let candidate = Self.numberedURL(for: source, index, in: destFolder)
             if !reserved.contains(candidate.standardizedFileURL),
                !FileManager.default.fileExists(atPath: candidate.path) {
                 return candidate
@@ -861,47 +870,54 @@ final class DropShelfStore {
         }
     }
 
-    private nonisolated static func moveIntoPersistentFolder(_ source: URL, preferredDestination: URL?, destFolder: URL) throws -> URL {
-        try FileManager.default.createDirectory(at: destFolder, withIntermediateDirectories: true)
-        if let preferredDestination {
-            do {
-                try FileManager.default.moveItem(at: source, to: preferredDestination)
-                return preferredDestination
-            } catch CocoaError.fileWriteFileExists {
-                // Fall through to find the next free name.
-            } catch {
-                do {
-                    try FileManager.default.copyItem(at: source, to: preferredDestination)
-                    try? FileManager.default.removeItem(at: source)
-                    return preferredDestination
-                } catch CocoaError.fileWriteFileExists {
-                    // Fall through to find the next free name.
-                }
-            }
-        }
+    private nonisolated static func numberedURL(for source: URL, _ index: Int, in folder: URL) -> URL {
+        guard index > 1 else { return folder.appending(path: source.lastPathComponent) }
         let stem = source.deletingPathExtension().lastPathComponent
         let ext = source.pathExtension
-        var index = 1
+        return folder.appending(path: ext.isEmpty ? "\(stem) \(index)" : "\(stem) \(index).\(ext)")
+    }
+
+    /// Renames `source` to `destination`, failing when `destination` exists or is on another volume.
+    nonisolated static func moveWithinVolume(_ source: URL, to destination: URL) throws {
+        guard renamex_np(source.path, destination.path, UInt32(RENAME_EXCL)) != 0 else { return }
+        let code = errno
+        // Some network volumes can't rename without replacing.
+        guard code == ENOTSUP else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
+        try FileManager.default.moveItem(at: source, to: destination)
+    }
+
+    /// Moves `source` into `destFolder` under the first free name. From another volume it's copied instead, and
+    /// `original` is the file to delete once the list of pins has the copy's path.
+    private nonisolated static func moveIntoPersistentFolder(
+        _ source: URL, preferredDestination: URL?, destFolder: URL, moveFile: (URL, URL) throws -> Void
+    ) throws -> (destination: URL, original: URL?) {
+        try FileManager.default.createDirectory(at: destFolder, withIntermediateDirectories: true)
+        var copy: URL?
+        defer { if let copy { try? FileManager.default.removeItem(at: copy) } }
+        var index = preferredDestination == nil ? 1 : 0
         while true {
-            let name = index == 1
-                ? source.lastPathComponent
-                : (ext.isEmpty ? "\(stem) \(index)" : "\(stem) \(index).\(ext)")
-            let destination = destFolder.appending(path: name)
+            let destination = index == 0 ? preferredDestination ?? numberedURL(for: source, 1, in: destFolder)
+                : numberedURL(for: source, index, in: destFolder)
             do {
-                try FileManager.default.moveItem(at: source, to: destination)
-                return destination
-            } catch CocoaError.fileWriteFileExists {
+                try moveFile(copy ?? source, destination)
+                return (destination, copy == nil ? nil : source)
+            } catch POSIXError.EEXIST, CocoaError.fileWriteFileExists {
                 index += 1
-            } catch {
-                // Cross-volume fallback when temporaryDirectory and Application Support sit on different volumes.
-                do {
-                    try FileManager.default.copyItem(at: source, to: destination)
-                    try? FileManager.default.removeItem(at: source)
-                    return destination
-                } catch CocoaError.fileWriteFileExists {
-                    index += 1
-                }
+            } catch POSIXError.EXDEV where copy == nil {
+                // Copied under a hidden name first, so a copy cut short is never taken for the file.
+                let hidden = destFolder.appending(path: ".\(UUID().uuidString)")
+                copy = hidden
+                try FileManager.default.copyItem(at: source, to: hidden)
             }
+        }
+    }
+
+    /// Deletes files copied into `Pinned/`, unless the list of pins couldn't be saved and still names them.
+    private func deleteCopiedOriginals(_ originals: [URL]) {
+        guard saveError == nil else { return }
+        for original in originals {
+            try? FileManager.default.removeItem(at: original)
+            removeEmptyShelfSubdirectory(containing: original)
         }
     }
 
