@@ -64,11 +64,17 @@ final class WorkspaceWindowDragSession {
         motion = WorkspaceDragMotion(reduceMotion: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         let lift = lift ?? WorkspaceDragLift()
         self.lift = lift
-        // At the size the tile's own cell draws its icons: the nearest of its workspace's cells, which the preview opened under.
+        // As big as its icon would be if lifted from the tile's own cell: the nearest of its workspace's cells, which the
+        // preview opened under.
         let cell = cells.allObjects.filter { $0.workspace == payload.workspace }
             .compactMap { cell in cell.screenFrame.map { (cell, hypot($0.midX - grab.x, $0.midY - grab.y)) } }
             .min { $0.1 < $1.1 }?.0
-        lift.icon = if let icon, let cell { (icon, cell.iconSize, grab) } else { nil }
+        if let icon, let size = cell?.iconSize {
+            let scale = WorkspaceDragMotion.liftScale(for: size)
+            lift.icon = (icon, CGSize(width: size.width * scale, height: size.height * scale), grab)
+        } else {
+            lift.icon = nil
+        }
         lift.fillsSlot = crisp || lift.icon != nil
         perform(motion.handle(.began(home: home, pointer: grab, crisp: crisp, minimizes: lift.icon != nil)), image: image,
                 level: level)

@@ -13,6 +13,8 @@ struct WorkspaceDragMotion: StateMachine, Equatable {
 
     /// The carried icon's size in points, as big as a docked app's while it's dragged.
     static let lifted = 34.0
+    /// How much an app's icon of `size` grows as it lifts, to `lifted` points across unless it's bigger already.
+    static func liftScale(for size: CGSize) -> Double { max(lifted / max(min(size.width, size.height), 1), 1) }
     /// How much a snapshot of the bar grows when lifted, before it blurs.
     static let snapshotLift = 1.15
     /// How far the pointer pulls before the icon tears free of its cell.
@@ -132,8 +134,7 @@ struct WorkspaceDragMotion: StateMachine, Equatable {
             kept = nil
             self.minimizes = minimizes
             minimized = 0
-            let side = max(min(home.width, home.height), 1)
-            return [.lift(home: home, scale: crisp ? max(Self.lifted / side, 1) : Self.snapshotLift)]
+            return [.lift(home: home, scale: crisp ? Self.liftScale(for: home.size) : Self.snapshotLift)]
         case let .moved(pointer, cells):
             return move(to: pointer, cells: cells)
         case let .dropped(workspace, slot):

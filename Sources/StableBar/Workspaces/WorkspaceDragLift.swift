@@ -11,7 +11,7 @@ final class WorkspaceDragLift {
     @MainActor @Observable
     final class Model {
         var image: NSImage?
-        /// The app's icon a tile from a preview minimizes into, and its size on the bar.
+        /// The app's icon a tile from a preview minimizes into, and its size, lifted over the bar.
         var icon: NSImage?
         var iconSize = CGSize.zero
         var size = CGSize.zero
@@ -34,8 +34,8 @@ final class WorkspaceDragLift {
     let model = Model()
     /// An app's icon fills its slot, stretched as the bar draws it; a snapshot of the bar keeps its proportions.
     var fillsSlot = true
-    /// The app's icon a tile from a preview minimizes into over the bar, at the size the bar draws it, and where the
-    /// pointer took hold of the tile, in screen coordinates.
+    /// The app's icon a tile from a preview minimizes into over the bar, as big as an icon lifted from the bar, and
+    /// where the pointer took hold of the tile, in screen coordinates.
     var icon: (image: NSImage, size: CGSize, grab: CGPoint)?
     private(set) var windows: [PassiveBarPanel] = []
     private let screens: () -> [CGRect]
