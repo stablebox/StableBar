@@ -56,6 +56,10 @@ enum DropTarget: Decodable, Equatable, Sendable {
         static let defaults: [BuiltIn] = [
             .shelf, .removeBackground, .reducePDF, .extractText, .compressVideo, .image, .zip, .copy, .share, .airDrop,
         ]
+
+        /// Original built-in IDs reserved against object-form scripts; newer built-ins allow legacy custom scripts
+        /// with matching IDs to keep decoding unless the same target list also includes the built-in name.
+        static let reservedScriptIDs: Set<String> = ["shelf", "copy", "image", "share", "airDrop"]
     }
 
     case builtIn(BuiltIn)
@@ -115,7 +119,7 @@ struct DropScript: Decodable, Equatable, Sendable {
         command = try values.decode(String.self, forKey: .command)
         types = try values.decodeIfPresent([String].self, forKey: .types) ?? []
         extensions = (try values.decodeIfPresent([String].self, forKey: .extensions) ?? []).map { $0.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ".")) }
-        if DropTarget.BuiltIn(rawValue: id) != nil {
+        if DropTarget.BuiltIn.reservedScriptIDs.contains(id) {
             throw DecodingError.dataCorruptedError(forKey: .id, in: values, debugDescription: "\(id) names a built-in drop target.")
         }
         guard !id.isEmpty, !command.trimmingCharacters(in: .whitespaces).isEmpty else {

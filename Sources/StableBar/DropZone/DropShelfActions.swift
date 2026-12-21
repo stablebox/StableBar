@@ -581,9 +581,7 @@ enum DropShelfActions {
         ctx.fill(CGRect(x: 0, y: 0, width: pixelWidth, height: pixelHeight))
         ctx.interpolationQuality = .high
         ctx.scaleBy(x: CGFloat(pixelWidth) / rotatedSize.width, y: CGFloat(pixelHeight) / rotatedSize.height)
-        // `PDFPage.transform(for:)` rotates the page into its display orientation inside `rotatedSize`.
-        let transform = page.transform(for: .mediaBox)
-        ctx.concatenate(transform)
+        // `PDFPage.draw(with:to:)` applies page rotation and mediaBox origin translation internally.
         page.draw(with: .mediaBox, to: ctx)
         return ctx.makeImage()
     }
@@ -813,10 +811,12 @@ enum DropShelfActions {
         let output: URL
         if files.count == 1 {
             let source = files[0]
+            let isDirectory = (try? source.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
             output = try await writeUniqueAsync(in: folder, stem: stem, extension: "zip") { destination in
-                _ = try await runCommand("/usr/bin/ditto",
-                                         arguments: ["-c", "-k", "--sequesterRsrc", "--keepParent", source.path, destination.path],
-                                         timeout: 600)
+                var arguments = ["-c", "-k", "--sequesterRsrc"]
+                if isDirectory { arguments.append("--keepParent") }
+                arguments.append(contentsOf: [source.path, destination.path])
+                _ = try await runCommand("/usr/bin/ditto", arguments: arguments, timeout: 600)
             }
         } else {
             let stage = folder.appending(path: ".\(UUID().uuidString)-zipstage", directoryHint: .isDirectory)
@@ -872,8 +872,8 @@ enum DropShelfActions {
             var visible: [URL] = []
             for entry in all {
                 let name = entry.lastPathComponent
-                if name == "__MACOSX" || name.hasPrefix(".") {
-                    // Remove archive metadata entries so the extraction folder empties cleanly once items leave the shelf.
+                if name == "__MACOSX" || name == ".DS_Store" {
+                    // Remove macOS archive metadata so the extraction folder empties cleanly once items leave the shelf.
                     try? FileManager.default.removeItem(at: entry)
                 } else {
                     visible.append(entry)

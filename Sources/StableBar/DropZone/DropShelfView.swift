@@ -912,21 +912,11 @@ struct DropShelfView: View {
                 try await DropShelfActions.encryptPDF(file: url, password: value, into: folder)
             }
         case .rename:
-            let bar = zone.shelfToastBar
-            Task { @MainActor in
-                do {
-                    let renamed = try await DropShelfActions.renameOwnedFile(url, to: value)
-                    metadata.invalidate(url)
-                    var updated = ShelfItem(.file(renamed), id: item.id, isPinned: item.isPinned,
-                                            badge: item.badge, detail: item.detail, sourceURL: item.sourceURL)
-                    updated.isPinned = item.isPinned
-                    shelf.replace(item.id, with: updated, owned: [renamed.standardizedFileURL])
-                    FeedbackToast.shared.show("Renamed", detail: renamed.lastPathComponent, symbol: "pencil", tone: .positive, bar: bar)
-                } catch {
-                    NSSound.beep()
-                    FeedbackToast.shared.show("Rename failed", detail: errorMessage(error),
-                                              symbol: "exclamationmark.triangle.fill", tone: .warning, duration: 2.8, bar: bar)
-                }
+            runner.run(itemID: item.id, status: "Renaming…") {
+                let (oldURL, renamed, stillPresent) = try await DropShelfStore.shared.renameOwnedItem(item.id, to: value)
+                DropShelfMetadataCache.shared.invalidate(oldURL)
+                guard stillPresent else { return ShelfActionOutput() }
+                return ShelfActionOutput(toastTitle: "Renamed", toastDetail: renamed.lastPathComponent, toastSymbol: "pencil")
             }
         }
     }

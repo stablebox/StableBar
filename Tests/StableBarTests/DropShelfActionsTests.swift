@@ -831,3 +831,245 @@ private func makeSampleVideo(in folder: URL, name: String = "clip.mov") async th
     let shot = try makeImageFile(in: target, name: "Screenshot 2026-01-01 at 12.00.00.png", width: 20, height: 20)
     try await awaitCondition { caught.contains { $0.standardizedFileURL == shot.standardizedFileURL } }
 }
+
+@Test func legacyCustomScriptsWithNewBuiltInIDsStillDecodeUnlessDuplicated() throws {
+    let customOnly = try JSONDecoder().decode(Configuration.self, from: Data(#"""
+    {"widgets":[],"dropZone":{"targets":["shelf",{"id":"zip","title":"Custom Zip","command":"zip \"$@\""}]}}
+    """#.utf8))
+    #expect(customOnly.dropZone.targets.map(\.id) == ["shelf", "zip"])
+    guard case let .script(script) = customOnly.dropZone.targets[1] else {
+        Issue.record("Expected legacy custom script for id 'zip'")
+        return
+    }
+    #expect(script.title == "Custom Zip")
+
+    // Combining the built-in name and a script with the same ID is still rejected as a duplicate.
+    #expect(throws: (any Error).self) {
+        try JSONDecoder().decode(Configuration.self, from: Data(#"""
+        {"widgets":[],"dropZone":{"targets":["zip",{"id":"zip","title":"Custom Zip","command":"zip \"$@\""}]}}
+        """#.utf8))
+    }
+}
+
+@Test func rotatedNonSquarePDFPageRendersOnceWithoutDoubleRotationOrClipping() async throws {
+    let dir = try makeTempFolder()
+    let out = try makeTempFolder()
+    defer {
+        try? FileManager.default.removeItem(at: dir)
+        try? FileManager.default.removeItem(at: out)
+    }
+
+    // Create a 200x100 landscape PDF with a solid red block in its top-left quadrant (CG coords: x 0..100, y 50..100).
+    let pdfURL = dir.appending(path: "landscape.pdf")
+    var box = CGRect(x: 0, y: 0, width: 200, height: 100)
+    let consumer = try #require(CGDataConsumer(url: pdfURL as CFURL))
+    let pdfCtx = try #require(CGContext(consumer: consumer, mediaBox: &box, nil))
+    pdfCtx.beginPDFPage(nil)
+    pdfCtx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+    pdfCtx.fill(box)
+    pdfCtx.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+    pdfCtx.fill(CGRect(x: 0, y: 50, width: 100, height: 50))
+    pdfCtx.endPDFPage()
+    pdfCtx.closePDF()
+
+    // Rotate 90° clockwise -> 100x200 portrait, red block moves from top-left to top-right quadrant.
+    let rotated = try await DropShelfActions.rotatePDF(file: pdfURL, clockwise: true, into: out)
+    let rotatedPDF = try #require(rotated.items.first?.fileURL)
+    let exported = try await DropShelfActions.exportPDFPagesAsImages(file: rotatedPDF, into: out)
+    let pngURL = try #require(exported.items.first?.fileURL)
+    let imgSource = try #require(CGImageSourceCreateWithURL(pngURL as CFURL, nil))
+    let cgImage = try #require(CGImageSourceCreateImageAtIndex(imgSource, 0, nil))
+
+    // Verify portrait aspect ratio (width * 2 == height) and pixel colors in all 4 quadrants.
+    #expect(cgImage.height == cgImage.width * 2)
+    let w = cgImage.width
+    let h = cgImage.height
+    var rgba = [UInt8](repeating: 0, count: w * h * 4)
+    let bitmap = try #require(CGContext(
+        data: &rgba, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ))
+    bitmap.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+    // Bitmap buffer row 0 is the TOP of the image.
+    func pixel(_ xFrac: Double, _ yFrac: Double) -> (r: UInt8, g: UInt8, b: UInt8) {
+        let px = Int(Double(w) * xFrac)
+        let py = Int(Double(h) * yFrac)
+        let offset = (py * w + px) * 4
+        return (rgba[offset], rgba[offset + 1], rgba[offset + 2])
+    }
+    let topRight = pixel(0.75, 0.25)
+    let topLeft = pixel(0.25, 0.25)
+    let bottomLeft = pixel(0.25, 0.75)
+    let bottomRight = pixel(0.75, 0.75)
+    #expect(topRight.r > 200 && topRight.g < 50 && topRight.b < 50)
+    #expect(topLeft.r > 200 && topLeft.g > 200 && topLeft.b > 200)
+    #expect(bottomLeft.r > 200 && bottomLeft.g > 200 && bottomLeft.b > 200)
+    #expect(bottomRight.r > 200 && bottomRight.g > 200 && bottomRight.b > 200)
+}
+
+@Test func unzipPreservesDotfilesIncludingDotfileOnlyArchives() async throws {
+    let src = try makeTempFolder()
+    let out = try makeTempFolder()
+    defer {
+        try? FileManager.default.removeItem(at: src)
+        try? FileManager.default.removeItem(at: out)
+    }
+
+    let envFile = src.appending(path: ".env")
+    try Data("KEY=VALUE\n".utf8).write(to: envFile)
+    let readme = src.appending(path: "README.md")
+    try Data("hi".utf8).write(to: readme)
+
+    let mixedZip = try await DropShelfActions.zipFiles([readme, envFile], into: out)
+    let mixedZipURL = try #require(mixedZip.items.first?.fileURL)
+    let mixedUnzip = try await DropShelfActions.unzipFile(mixedZipURL, into: out)
+    let mixedNames = mixedUnzip.items.compactMap { $0.fileURL?.lastPathComponent }.sorted()
+    #expect(mixedNames == [".env", "README.md"])
+
+    // An archive containing only a dotfile must not be treated as empty.
+    let dotOnlyZip = try await DropShelfActions.zipFiles([envFile], into: out)
+    let dotOnlyZipURL = try #require(dotOnlyZip.items.first?.fileURL)
+    let dotOnlyUnzip = try await DropShelfActions.unzipFile(dotOnlyZipURL, into: out)
+    #expect(dotOnlyUnzip.items.compactMap { $0.fileURL?.lastPathComponent } == [".env"])
+}
+
+@MainActor @Test func corruptPinnedStoreIsPreservedAndBlocksAutomaticOverwrites() throws {
+    let temp = try makeTempFolder()
+    let persist = try makeTempFolder()
+    defer {
+        try? FileManager.default.removeItem(at: temp)
+        try? FileManager.default.removeItem(at: persist)
+    }
+    let pinnedJSON = persist.appending(path: "pinned.json")
+    let corruptBytes = Data("{ not valid json".utf8)
+    try corruptBytes.write(to: pinnedJSON)
+
+    let store = DropShelfStore(folder: temp, persistenceFolder: persist)
+    var errors: [String] = []
+    store.onPersistenceError = { errors.append($0) }
+    store.setPersistPinned(true)
+
+    // Load failed: error is surfaced, and the existing corrupt file is preserved instead of deleted.
+    #expect(store.persistenceError != nil)
+    #expect(!errors.isEmpty)
+    #expect(try Data(contentsOf: pinnedJSON) == corruptBytes)
+
+    // Pinning another item must not overwrite the unreadable store either.
+    store.add([ShelfItem(.text("New pin"))])
+    let id = try #require(store.items.first?.id)
+    store.togglePin(id)
+    #expect(try Data(contentsOf: pinnedJSON) == corruptBytes)
+}
+
+@MainActor @Test func promotionFailureStaysVisibleAfterSuccessfulJSONSave() async throws {
+    let temp = try makeTempFolder()
+    let persist = try makeTempFolder()
+    defer {
+        try? FileManager.default.removeItem(at: temp)
+        try? FileManager.default.removeItem(at: persist)
+    }
+    // Block persistenceFolder/Pinned with a regular file while leaving persist/pinned.json writable.
+    let pinnedBlocker = persist.appending(path: "Pinned")
+    try Data("blocker".utf8).write(to: pinnedBlocker)
+
+    let ownedFile = temp.appending(path: "cutout.png")
+    try Data("img".utf8).write(to: ownedFile)
+
+    let store = DropShelfStore(folder: temp, persistenceFolder: persist)
+    store.add([ShelfItem(.file(ownedFile))], owned: [ownedFile])
+    let id = try #require(store.items.first?.id)
+    store.togglePin(id)
+    await store.waitForPendingPromotions()
+
+    #expect(store.persistenceError != nil)
+    // A subsequent successful JSON save for another pin must not clear the promotion error.
+    store.add([ShelfItem(.text("Text pin"))])
+    let textID = try #require(store.items.first(where: { $0.textValue == "Text pin" })?.id)
+    store.togglePin(textID)
+    #expect(store.persistenceError != nil)
+
+    // Unpinning the failed item clears the promotion error.
+    store.togglePin(id)
+    #expect(store.persistenceError == nil)
+}
+
+@MainActor @Test func disablingPersistencePreservesUndoRetainedAndNonOwnedPinnedFiles() async throws {
+    let temp = try makeTempFolder()
+    let persist = try makeTempFolder()
+    defer {
+        try? FileManager.default.removeItem(at: temp)
+        try? FileManager.default.removeItem(at: persist)
+    }
+
+    let undoSource = temp.appending(path: "undo-me.png")
+    let dragSource = temp.appending(path: "drag-me.png")
+    try Data("undo".utf8).write(to: undoSource)
+    try Data("drag".utf8).write(to: dragSource)
+
+    let store = DropShelfStore(folder: temp, persistenceFolder: persist)
+    store.add([ShelfItem(.file(undoSource)), ShelfItem(.file(dragSource))], owned: [undoSource, dragSource])
+    let undoID = try #require(store.items.first(where: { $0.fileURL?.lastPathComponent == "undo-me.png" })?.id)
+    let dragID = try #require(store.items.first(where: { $0.fileURL?.lastPathComponent == "drag-me.png" })?.id)
+    store.togglePin(undoID)
+    store.togglePin(dragID)
+    await store.waitForPendingPromotions()
+
+    let promotedUndoURL = try #require(store.items.first(where: { $0.id == undoID })?.fileURL)
+    let promotedDragURL = try #require(store.items.first(where: { $0.id == dragID })?.fileURL)
+    let pinnedFolder = promotedUndoURL.deletingLastPathComponent()
+
+    // Simulate "Save Beside Original" writing a non-owned copy into Pinned/.
+    let userSavedCopy = pinnedFolder.appending(path: "user-saved-copy.png")
+    try Data("keep".utf8).write(to: userSavedCopy)
+
+    // Remove dragID as retained-until-quit (commit immediately), then remove undoID with Undo active.
+    store.remove(Set([dragID]), allowUndo: false, retainOwnedFilesUntilQuit: true)
+    store.remove(undoID, allowUndo: true)
+
+    // Turn off persistence: none of the Undo, retained-until-quit, or non-owned copies may be deleted.
+    store.setPersistPinned(false)
+    #expect(FileManager.default.fileExists(atPath: promotedUndoURL.path))
+    #expect(FileManager.default.fileExists(atPath: promotedDragURL.path))
+    #expect(FileManager.default.fileExists(atPath: userSavedCopy.path))
+
+    // Undo still restores the item with a live file.
+    store.undo()
+    let restored = try #require(store.items.first(where: { $0.id == undoID })?.fileURL)
+    #expect(FileManager.default.fileExists(atPath: restored.path))
+
+    // Shutdown deletes the retained dragged file but leaves the non-owned user copy untouched.
+    store.shutdown()
+    #expect(!FileManager.default.fileExists(atPath: promotedDragURL.path))
+    #expect(FileManager.default.fileExists(atPath: userSavedCopy.path))
+}
+
+@MainActor @Test func renameReconcilesWithConcurrentRemovalAndUndo() async throws {
+    let temp = try makeTempFolder()
+    defer { try? FileManager.default.removeItem(at: temp) }
+
+    let file = temp.appending(path: "draft.txt")
+    try Data("notes".utf8).write(to: file)
+
+    let store = DropShelfStore(folder: temp)
+    store.add([ShelfItem(.file(file))], owned: [file])
+    let id = try #require(store.items.first?.id)
+
+    // Remove the item with Undo while rename is awaiting disk I/O so the file moves after removal.
+    let result = try await store.renameOwnedItem(id, to: "final") { url, name in
+        store.remove(id, allowUndo: true)
+        return try await DropShelfActions.renameOwnedFile(url, to: name)
+    }
+    #expect(!result.stillPresent)
+    #expect(result.newURL.lastPathComponent == "final.txt")
+    #expect(FileManager.default.fileExists(atPath: result.newURL.path))
+
+    // Undo restores the renamed URL instead of the dangling old URL.
+    store.undo()
+    let restoredURL = try #require(store.items.first?.fileURL)
+    #expect(restoredURL.lastPathComponent == "final.txt")
+    #expect(FileManager.default.fileExists(atPath: restoredURL.path))
+
+    // Removing without Undo now deletes the renamed owned file cleanly.
+    store.remove(id, allowUndo: false)
+    #expect(!FileManager.default.fileExists(atPath: restoredURL.path))
+}
