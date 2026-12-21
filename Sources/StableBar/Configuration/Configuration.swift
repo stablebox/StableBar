@@ -432,6 +432,7 @@ struct WidgetAppearance {
     let foreground: Color
     let background: AnyShapeStyle
     let hoverBackground: AnyShapeStyle
+    let hoverForeground: Color
     let borderColor: Color
     let accent: Color
     let accentText: Color
@@ -455,6 +456,7 @@ struct WidgetAppearance {
         foreground = (style.foreground ?? defaults.foreground)?.color ?? .primary
         background = (style.background ?? defaults.background)?.shapeStyle ?? AnyShapeStyle(Color.clear)
         hoverBackground = (style.hoverBackground ?? defaults.hoverBackground)?.shapeStyle ?? background
+        hoverForeground = (style.hoverForeground ?? defaults.hoverForeground)?.color ?? foreground
         borderColor = (style.borderColor ?? defaults.borderColor)?.color ?? .clear
         accent = (style.accent ?? defaults.accent ?? HexColor(0xf7821bff)).color
         accentText = (style.accentText ?? defaults.accentText ?? HexColor(0xffffffff)).color

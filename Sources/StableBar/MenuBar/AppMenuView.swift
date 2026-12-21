@@ -38,6 +38,16 @@ extension EnvironmentValues {
     }
 }
 
+/// The menu title, by its place, that App menus draw under the pointer in a scene.
+private struct SampleHoveredAppMenuKey: EnvironmentKey { static let defaultValue: Int? = nil }
+
+extension EnvironmentValues {
+    var sampleHoveredAppMenu: Int? {
+        get { self[SampleHoveredAppMenuKey.self] }
+        set { self[SampleHoveredAppMenuKey.self] = newValue }
+    }
+}
+
 struct AppMenuView: View {
     let appMenu: AppMenu
     let items: [AppMenuItem]
@@ -64,6 +74,7 @@ struct AppMenuView: View {
     @State private var overflowAnchor = NSView()
     @State private var hoveringOverflow = false
     @Environment(\.appMenuShrink) private var shrink
+    @Environment(\.sampleHoveredAppMenu) private var sampleHovered
     @Environment(\.macOSVersion) private var macOSVersion
 
     private var widths: [CGFloat]? {
@@ -89,7 +100,7 @@ struct AppMenuView: View {
                 AppMenuTitle(item: item, index: index, isAppleMenu: isAppleMenu,
                              appIcon: displayMode.showsIcon(forMenuIndex: index, isAppleMenu: isAppleMenu) ? appIcon : nil,
                              appleLogo: appleLogo, appearance: appearance, padding: padding,
-                             highlighted: openAnchor.map { $0 == anchor } ?? (hoveredItem == item), anchors: $anchors) {
+                             highlighted: openAnchor.map { $0 == anchor } ?? (hoveredItem == item || index == sampleHovered), anchors: $anchors) {
                     open(item, anchors[index]!)
                 }
                 .onHover { inside in
@@ -166,7 +177,7 @@ private struct AppMenuOverflowButton: View {
     var body: some View {
         Button(action: open) {
             Self.label(padding: padding)
-                .foregroundStyle(appearance.foreground)
+                .foregroundStyle(highlighted ? appearance.hoverForeground : appearance.foreground)
                 .background {
                     if highlighted { RoundedRectangle(cornerRadius: max(appearance.cornerRadius - 4, 0)).fill(appearance.hoverBackground) }
                 }
@@ -195,19 +206,20 @@ private struct AppMenuTitle: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let foreground = highlighted ? appearance.hoverForeground : appearance.foreground
         Button(action: open) {
             Group {
                 if isAppleMenu {
                     Image(systemName: appleLogo).accessibilityLabel(item.title)
                 } else if let appIcon {
                     Image(nsImage: appIcon).resizable().scaledToFit().frame(width: appearance.iconSize, height: appearance.iconSize)
-                        .styledAppIcon(appearance.appIcons, color: appearance.foreground)
+                        .styledAppIcon(appearance.appIcons, color: foreground)
                         .accessibilityLabel(item.title)
                 } else {
                     Text(item.title).fontWeight(index == 0 ? .bold : nil)
                 }
             }
-            .foregroundStyle(appearance.foreground)
+            .foregroundStyle(foreground)
             .padding(.horizontal, isAppleMenu ? 0 : 7)
             .padding(padding)
             .background {

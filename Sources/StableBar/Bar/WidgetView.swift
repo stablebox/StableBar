@@ -818,7 +818,7 @@ private struct AppleLogoButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: logo).accessibilityLabel(label)
-                .foregroundStyle(appearance.foreground)
+                .foregroundStyle(hovered ? appearance.hoverForeground : appearance.foreground)
                 .padding(padding)
                 .background {
                     if hovered { RoundedRectangle(cornerRadius: max(appearance.cornerRadius - 4, 0)).fill(appearance.hoverBackground) }

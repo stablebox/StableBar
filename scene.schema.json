@@ -363,6 +363,16 @@
     },
     "focusedWindow": { "description": "The window-id of the window the window manager reports as focused.", "type": "integer" },
     "activeApp": { "description": "The active app's bundle identifier. Finder by default.", "type": "string" },
+    "appMenus": {
+      "description": "The menus App menus show on the bar, as with Accessibility allowed, and the one under the pointer in a bar scene.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["titles"],
+      "properties": {
+        "titles": { "description": "The menu titles, the app's name first.", "type": "array", "items": { "type": "string" } },
+        "hovered": { "description": "The title under the pointer, by its place in titles, from 0.", "type": "integer", "minimum": 0 }
+      }
+    },
     "menu": {
       "description": "The menu a popup scene shows in place of the widget's popup, as an app menu widget opens one: its items, with the values Accessibility gives a menu item.",
       "type": "array",

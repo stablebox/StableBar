@@ -73,6 +73,8 @@ struct SceneFile: Decodable {
     var desktopShortcuts: [Int] = []
     /// The bundle identifier of the active app, Finder by default.
     var activeApp: String?
+    /// The menus App menus show on the bar, as with Accessibility allowed, and the one under the pointer.
+    var appMenus: AppMenus?
     /// The menu a popup scene shows in place of the widget's popup, as an app menu widget opens one.
     var menu: [MenuItem]?
     /// Sample items in the macOS menu bar, for popup, settings and bar scenes.
@@ -142,7 +144,7 @@ struct SceneFile: Decodable {
     var height: Double?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, menu, menuBarItems, mixer, dock, quickToggles, agents, palette, notes, dropZone, draw, widget, group, view, section, tab, package, uninstall,
+        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, appMenus, menu, menuBarItems, mixer, dock, quickToggles, agents, palette, notes, dropZone, draw, widget, group, view, section, tab, package, uninstall,
              themeLink, barLink, untickedWidgets, xray, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, shareScreen, sharePreset, macOSMajorVersion, appearances,
              accessibilityDisplay, wallpaper, width, height
     }
@@ -257,6 +259,12 @@ struct SceneFile: Decodable {
                 torn = try values.decodeIfPresent(Bool.self, forKey: .torn) ?? false
             }
         }
+    }
+
+    /// App menus' titles, the app's name first, and the title under the pointer by its place, from 0.
+    struct AppMenus: Equatable {
+        var titles: [String]
+        var hovered: Int?
     }
 
     /// A workspace's window preview: the windows, by `window-id`, that show a stand-in capture of their size, since a
@@ -480,6 +488,7 @@ struct SceneFile: Decodable {
         }
         focusedWindow = try values.decodeIfPresent(Int.self, forKey: .focusedWindow)
         activeApp = try values.decodeIfPresent(String.self, forKey: .activeApp)
+        appMenus = try values.decodeIfPresent(AppMenus.self, forKey: .appMenus)
         menu = try values.decodeIfPresent([MenuItem].self, forKey: .menu)
         menuBarItems = try values.decodeIfPresent([MenuBarItemSample].self, forKey: .menuBarItems)
         mixer = try values.decodeIfPresent(Mixer.self, forKey: .mixer)
@@ -793,6 +802,17 @@ extension SceneFile.WorkspacePreviewSample: Decodable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         workspace = try values.decode(String.self, forKey: .workspace)
         captured = try values.decodeIfPresent([Int: CGSize].self, forKey: .captured) ?? [:]
+        hovered = try values.decodeIfPresent(Int.self, forKey: .hovered)
+    }
+}
+
+extension SceneFile.AppMenus: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case titles, hovered }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        titles = try values.decode([String].self, forKey: .titles)
         hovered = try values.decodeIfPresent(Int.self, forKey: .hovered)
     }
 }

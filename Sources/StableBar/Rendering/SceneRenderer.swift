@@ -115,6 +115,10 @@ enum SceneRenderer {
                                    bundleID: item.bundleID, appName: item.app ?? item.title, identifier: item.identifier)
             })
         }
+        if let appMenus = scene.appMenus {
+            store.barEditing.setupAppMenus = appMenus.titles
+            store.appMenu.hidesAccessWarning = true
+        }
         store.windowClearance.checkManagerGap = { configuration in
             let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
             return scene.windowsUnderBar.flatMap {
@@ -370,6 +374,7 @@ enum SceneRenderer {
                 AnyView(bar(store))
             }
             let content = view.background { backdrop(wallpaper, dark: dark) }
+                .environment(\.sampleHoveredAppMenu, scene.appMenus?.hovered)
             try await OffscreenSnapshot.write(drawn(content, with: scene.accessibilityDisplay),
                                               size: NSSize(width: width, height: height), dark: dark, to: url)
         case .editBar:

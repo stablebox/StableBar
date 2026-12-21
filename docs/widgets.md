@@ -167,7 +167,7 @@ Click a title to open its menu in a popup below the bar, drawn in your theme's p
 
 The Apple logo is a separate `appleMenu` widget, and the starter bar has one. Add **Apple menu** to show it, or leave it out to keep only the app's menus. Its click opens the Apple menu by default. In **Settings → Widgets**, select it and choose **When clicked** under **Behavior**: **Open the Apple menu**, **Open System Settings** or **Lock the Mac**, or set `click` to `menu`, `systemSettings` or `lockScreen`. To draw another SF Symbol in place of the logo, type its name in **Symbol** under **Icon**, or set `icon`; a `layout` you give the widget draws instead. Only the Apple menu needs Accessibility access; without it, the logo or your symbol stays on the bar and clicking it asks for access. A command, link, popup or menu you give the widget yourself takes the click instead.
 
-Both menu widgets use the configured hover background and keep their normal text color when hovered.
+Both menu widgets fill the title under the pointer, or the one whose menu is open, with the configured hover background and draw its text in `hoverForeground`. Without a `hoverForeground`, the title keeps its normal text color.
 
 ```json
 {
