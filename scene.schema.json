@@ -528,6 +528,11 @@
       "items": { "enum": ["aerospace", "yabai", "omniwm", "rift", "kiwidesk"] },
       "uniqueItems": true
     },
+    "iCloudFiles": {
+      "description": "The files of a sample iCloud Drive folder, as paths inside it, that the configuration folder syncs with, for Settings General. Sync with iCloud shows on, and warns about the conflict copies among them, such as `config 2.json`, of the files the bar reads.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
     "shareScreen": {
       "description": "For `share`, `shareLink`, `sharePost` and `shareDock`: the screen Share My Bar draws the bar on. `this` is the scene's 1512 by 982 point screen without a notch, and `air13`, `pro14` and `pro16` a 13-inch MacBook Air, 14-inch and 16-inch MacBook Pro at their default sizes, with the notch. this by default.",
       "enum": ["this", "air13", "pro14", "pro16"]

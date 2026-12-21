@@ -1,18 +1,26 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    /// A scene's sample iCloud Drive, and the bar's files as if its folder were the synced one.
+    @Entry var iCloudSyncSample: (sync: ICloudSync, files: Set<URL>)?
+}
+
 struct ICloudSyncSettings: View {
     let store: BarStore
+    @Environment(\.iCloudSyncSample) private var sample
     @State private var state: ICloudSync.State = .off
     @State private var conflicts: [String] = []
     @State private var choosing = false
     @State private var working = false
     @State private var error: String?
 
-    private var sync: ICloudSync { ICloudSync(folder: store.configurationStore.configurationURL.deletingLastPathComponent()) }
+    private var sync: ICloudSync {
+        sample?.sync ?? ICloudSync(folder: store.configurationStore.configurationURL.deletingLastPathComponent())
+    }
 
     /// Only the default folder: a configuration opened with `--config` can sit in a folder of unrelated files.
     private var syncs: Bool {
-        sync.folder.standardizedFileURL == LaunchCommand.configurationURL.deletingLastPathComponent().standardizedFileURL
+        sample != nil || sync.folder.standardizedFileURL == LaunchCommand.configurationURL.deletingLastPathComponent().standardizedFileURL
     }
 
     private var hint: String {
@@ -53,7 +61,7 @@ struct ICloudSyncSettings: View {
 
     private func refresh() {
         state = syncs ? sync.state : .unavailable("Sync works with the configuration in ~/.config/stablebar.")
-        conflicts = syncs ? sync.conflicts(of: store.configurationStore.files) : []
+        conflicts = syncs ? sync.conflicts(of: sample?.files ?? store.configurationStore.files) : []
     }
 
     private func perform(_ change: @escaping @Sendable (ICloudSync) throws -> Void) {
