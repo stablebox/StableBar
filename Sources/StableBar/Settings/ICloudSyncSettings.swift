@@ -53,7 +53,7 @@ struct ICloudSyncSettings: View {
 
     private func refresh() {
         state = syncs ? sync.state : .unavailable("Sync works with the configuration in ~/.config/stablebar.")
-        conflicts = syncs ? sync.conflicts : []
+        conflicts = syncs ? sync.conflicts(of: store.configurationStore.files) : []
     }
 
     private func perform(_ change: @escaping @Sendable (ICloudSync) throws -> Void) {

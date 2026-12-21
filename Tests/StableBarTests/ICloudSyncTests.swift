@@ -120,13 +120,38 @@ func turningICloudSyncOnKeepsTheChosenConfigurationWhenICloudDriveHasOne(keep: I
     #expect(try fixture.read(fixture.sync.synced) == "this Mac")
 }
 
-@Test func iCloudSyncListsTheConflictCopiesBesideTheirOriginals() throws {
+@Test func iCloudSyncListsTheConflictCopiesOfTheFilesTheBarReads() throws {
     let fixture = try SyncFixture(local: "this Mac")
     defer { fixture.remove() }
-    #expect(fixture.sync.conflicts.isEmpty)
+    let folder = fixture.sync.folder, outside = fixture.root.appending(path: "dotfiles")
+    let read = [folder.appending(path: "config.json"), folder.appending(path: "includes/colors.json"),
+                outside.appending(path: "theme.json")]
+    #expect(fixture.sync.conflicts(of: read).isEmpty)
     try fixture.sync.turnOn()
-    for name in ["config 2.json", "setup-laptop.json", "notes 2.json", "widgets 3"] {
-        try Data().write(to: fixture.sync.synced.appending(path: name))
+    for directory in [folder.appending(path: "includes"), outside] {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     }
-    #expect(fixture.sync.conflicts == ["config 2.json", "widgets 3"])
+    // A widget script's cache, a copy without an original, and a file outside the synced folder aren't listed.
+    for name in ["config 2.json", "includes/colors.json", "includes/colors 3.json", "ai-usage-claude.json",
+                 "ai-usage-claude 2.json", "notes 2.json"] {
+        try Data().write(to: folder.appending(path: name))
+    }
+    for name in ["theme.json", "theme 2.json"] { try Data().write(to: outside.appending(path: name)) }
+    #expect(fixture.sync.conflicts(of: read) == ["config 2.json", "includes/colors 3.json"])
+}
+
+@Test @MainActor func theBarsFilesAreEveryBarAndWhatTheShownBarIncludes() throws {
+    let fixture = try SyncFixture(local: nil)
+    defer { fixture.remove() }
+    let folder = fixture.sync.folder
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try Data(#"{"includes":["colors.json"],"widgets":[]}"#.utf8).write(to: folder.appending(path: "config.json"))
+    try Data(#"{"bar":{"height":30}}"#.utf8).write(to: folder.appending(path: "colors.json"))
+    try Data(#"{"widgets":[]}"#.utf8).write(to: folder.appending(path: "setup-laptop.json"))
+    try Data("{}".utf8).write(to: folder.appending(path: "ai-usage-claude.json"))
+    let store = BarStore(configurationURL: folder.appending(path: "config.json"))
+    defer { store.stop() }
+    store.configurationStore.reloadConfiguration()
+    #expect(store.configurationError == nil)
+    #expect(Set(store.configurationStore.files.map(\.lastPathComponent)) == ["config.json", "colors.json", "setup-laptop.json"])
 }
