@@ -27,7 +27,7 @@ A target that can't take what you're dragging is dimmed. Dragging back off the b
 
 Dropping on **Shelf** (or converting an image) opens the shelf directly where you dropped, so you can drag items out to any app, copy them, or remove them; **Clear** empties the shelf.
 
-Without a **Shelf** widget on the bar, clicking away or pressing the tuck button folds the shelf into a compact tab at the bar's edge (or under the notch on a notched display) while items wait there—leaving the bar's own layout untouched. Click the tab to reopen the shelf, right-click it to clear, or drop more files directly onto it; once empty, the tab disappears.
+Without a **Shelf** widget on a display, clicking away or pressing the tuck button folds the shelf into a compact tab at the bar's edge (or under the notch on a notched display) on every display without one while items wait there—leaving the bar's own layout untouched. Click any tab to reopen the shelf on that display, right-click it to clear, or drop more files directly onto it; once empty, the tabs disappear.
 
 If you prefer a permanent spot in the bar, add the **Shelf** widget: it shows a tray with how many items wait on the shelf, and clicking away closes the shelf back into it. Drop files or links on the tray or on its list to add them. The shelf keeps the last 50 items until you clear it or quit StableBar; an item that would make 51 pushes out the oldest. Removing an item deletes only a file the shelf made itself, such as an image dragged from a browser. Dragging over the bar while the shelf is open closes it.
 

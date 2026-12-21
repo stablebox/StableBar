@@ -839,7 +839,7 @@ enum SceneRenderer {
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
         let bar = sample.tab == .bottomAttached ? CGRect(x: 0, y: 0, width: 1512, height: 32) : CGRect(x: 0, y: 950, width: 1512, height: 32)
         let notch: ClosedRange<CGFloat>? = sample.tab == .underNotch ? 656...856 : nil
-        DropZone.shared.showSample(sample, configuration: configuration, tabTopInset: sample.tab == .underNotch ? bar.height : 0)
+        DropZone.shared.showSample(sample, configuration: configuration)
         let size: CGSize
         let content: AnyView
         switch scene.draw {
@@ -850,11 +850,12 @@ enum SceneRenderer {
             size = DropShelfPanel.size(itemCount: sample.items.count)
             content = AnyView(DropShelfView())
         default:
-            let measured = NSHostingView(rootView: DropShelfEdgeTabContent()).fittingSize
+            let state = DropShelfEdgeTabState(style: sample.tab, topInset: sample.tab == .underNotch ? bar.height : 0)
+            let measured = NSHostingView(rootView: DropShelfEdgeTabContent(state: state)).fittingSize
             size = DropShelfEdgeTabLayout.place(size: CGSize(width: measured.width, height: DropShelfEdgeTabLayout.height), screenFrame: screen,
                                                 visibleFrame: screen, barFrame: bar, notch: notch, notchHeight: bar.height,
                                                 barIsFloating: sample.tab == .floating).frame.size
-            content = AnyView(DropShelfEdgeTabContent().frame(width: size.width, height: size.height))
+            content = AnyView(DropShelfEdgeTabContent(state: state).frame(width: size.width, height: size.height))
         }
         try await OffscreenSnapshot.write(content.padding(24).background { backdrop(wallpaper, dark: dark) },
                                           size: NSSize(width: CGFloat(scene.width ?? size.width + 48), height: CGFloat(scene.height ?? size.height + 48)),

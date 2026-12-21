@@ -28,7 +28,7 @@ struct DropZoneStateMachine: StateMachine, Equatable {
         case configure(overlay: Bool)
         /// Whether the shelf currently holds items.
         case shelfItemsChanged(Bool)
-        /// Whether the bar shows a Shelf widget. Without one, a compact bar-edge tab holds the shelf while it has items.
+        /// Whether edge tabs are suppressed—every visible bar already has a Shelf widget, or no bar is visible.
         case shelfWidgetChanged(Bool)
         case dragEntered
         /// The slot under the pointer, or none.
@@ -314,12 +314,30 @@ struct DropShelfEdgeTabPlacement: Equatable, Sendable {
     let topInset: CGFloat
 }
 
+/// One connected screen's bar and Shelf widget state, used to decide where tucked edge tabs appear.
+struct DropShelfScreen: Equatable, Sendable {
+    let id: UInt32
+    let hasVisibleBar: Bool
+    let hasShelfWidget: Bool
+}
+
 enum DropShelfEdgeTabLayout {
     static let height: CGFloat = 26
     static let minWidth: CGFloat = 84
     static let maxWidth: CGFloat = 128
     static let floatingGap: CGFloat = 4
     static let edgeInset: CGFloat = 12
+
+    /// Screens with a visible bar that lack a Shelf widget, so each gets a tucked edge tab.
+    static func displays(in screens: [DropShelfScreen]) -> [UInt32] {
+        screens.filter { $0.hasVisibleBar && !$0.hasShelfWidget }.map(\.id)
+    }
+
+    /// Keeps `x` only when it falls on `screenFrame`, so a drop from another display doesn't pin the shelf to an edge.
+    static func horizontalCoordinate(_ x: CGFloat?, on screenFrame: CGRect) -> CGFloat? {
+        guard let x, x >= screenFrame.minX, x <= screenFrame.maxX else { return nil }
+        return x
+    }
 
     static func style(screenFrame: CGRect, barFrame: CGRect?, notch: ClosedRange<CGFloat>?,
                       barIsFloating: Bool) -> DropShelfEdgeTabPlacement.Style {
