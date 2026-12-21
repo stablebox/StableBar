@@ -136,9 +136,11 @@ final class FlowTooltip {
         motion.retract()
     }
 
-    /// Closes the surface and the popups still fading out on it, whose fades would otherwise outlive it.
+    /// Closes the surface and the popups still fading out on it, whose fades would otherwise outlive it, and stops clipping
+    /// a workspace preview's card to it.
     func close() {
         for popup in popups { popup.panel.close() }
+        card?.panel.contentView!.layer!.mask = nil
         window.close()
     }
 
@@ -318,11 +320,11 @@ final class FlowMotion {
         radius.to(source.height / 2)
     }
 
-    /// Sends the tongue to `box`. One that's gone back in drips out of `widget` first; one that's out travels from where it
-    /// is, its leading side ahead of the other so it stretches on the way.
+    /// Sends the tongue to `box`. One that's gone back in drips out of `widget` first; one that's out, or already on its way
+    /// out, travels from where it is, its leading side ahead of the other so it stretches on the way.
     private func go(to box: CGRect, radius r: CGFloat, from widget: CGRect) {
         source = widget
-        let dripping = depth.value < 0.5
+        let dripping = depth.value < 0.5 && depth.target <= 0
         if dripping {
             left.jump(widget.minX)
             right.jump(widget.maxX)
