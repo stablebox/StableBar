@@ -722,6 +722,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menuBarStrip.update(panels: panels)
         editingControls.update(store: store, bars: panels, visibleFrames: visibleFrames)
+        DropZone.shared.barsUpdated()
         let reservesSpace = clearanceDisplays.contains { !$0.autoHides }
         store.windowClearance.update(windows: reservesSpace && store.configurationStore.clearanceConfiguration?.bar.keepWindowsClear == true,
                                      notifications: reservesSpace && store.configurationStore.clearanceConfiguration?.bar.keepNotificationsClear == true,

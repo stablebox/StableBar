@@ -182,24 +182,24 @@ private func makeSampleVideo(in folder: URL, name: String = "clip.mov") async th
 @MainActor @Test func overlayTargetsFilterOutImpossibleActionsForDroppedFileType() {
     let zone = DropZone()
     let config = DropZoneConfiguration()
-    zone.showSample(SceneFile.DropZone(payload: .files), configuration: config, tabTopInset: 0)
+    zone.showSample(SceneFile.DropZone(payload: .files), configuration: config)
     // Sample `.files` is a PDF: no image or video targets should appear.
     let pdfIDs = zone.targets.map(\.id)
     #expect(pdfIDs.contains("shelf") && pdfIDs.contains("reducePDF") && pdfIDs.contains("extractText") && pdfIDs.contains("zip"))
     #expect(!pdfIDs.contains("removeBackground") && !pdfIDs.contains("image") && !pdfIDs.contains("compressVideo"))
 
-    zone.showSample(SceneFile.DropZone(payload: .image), configuration: config, tabTopInset: 0)
+    zone.showSample(SceneFile.DropZone(payload: .image), configuration: config)
     let imageIDs = zone.targets.map(\.id)
     #expect(imageIDs.contains("removeBackground") && imageIDs.contains("image") && imageIDs.contains("extractText"))
     #expect(!imageIDs.contains("reducePDF") && !imageIDs.contains("compressVideo"))
 
-    zone.showSample(SceneFile.DropZone(payload: .text), configuration: config, tabTopInset: 0)
+    zone.showSample(SceneFile.DropZone(payload: .text), configuration: config)
     #expect(zone.targets.map(\.id) == ["shelf", "copy", "share"])
 
     // When none of the configured targets match the payload, return empty instead of showing impossible actions.
     var pdfOnly = DropZoneConfiguration()
     pdfOnly.targets = [.builtIn(.reducePDF)]
-    zone.showSample(SceneFile.DropZone(payload: .text), configuration: pdfOnly, tabTopInset: 0)
+    zone.showSample(SceneFile.DropZone(payload: .text), configuration: pdfOnly)
     #expect(zone.targets.isEmpty)
 }
 

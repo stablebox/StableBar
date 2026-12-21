@@ -248,7 +248,7 @@ struct WidgetView: View {
         let tooltip = script?.error ?? widget.tooltip ?? chrome?.tooltip
         let resolution = self.resolution
         let isOpen = store.barPresentation.presentations[widget.id]?.popupAnchor == ObjectIdentifier(popupAnchor)
-            || widget.content == .dropShelf && DropZone.shared.isShelfOpen
+            || widget.content == .dropShelf && DropZone.shared.isShelfOpen(at: popupAnchor)
         let isStation = widget.dockedApps != nil && widget.layout == nil
         // The menus and drawn menu bar items highlight the one under the pointer, which would sit inside a highlighted tile.
         let highlightsItems = switch widget.content {
@@ -376,7 +376,12 @@ struct WidgetView: View {
             }
         }
         .onChange(of: expanded) { _, expanded in if !expanded { hold.expansionRevoked() } }
-        .onDisappear { hold.reset() }
+        .onDisappear {
+            hold.reset()
+            if widget.content == .dropShelf, !measuring {
+                DropZone.shared.unregister(shelfAnchor: popupAnchor)
+            }
+        }
     }
 
     private func showMenuRow(appearance: WidgetAppearance, padding: EdgeInsets) {
