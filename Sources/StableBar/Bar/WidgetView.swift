@@ -250,7 +250,14 @@ struct WidgetView: View {
         let isOpen = store.barPresentation.presentations[widget.id]?.popupAnchor == ObjectIdentifier(popupAnchor)
             || widget.content == .dropShelf && DropZone.shared.isShelfOpen
         let isStation = widget.dockedApps != nil && widget.layout == nil
-        let style = stationStyle(resolution.style(hovered: hovered || barFocus?.wrappedValue == widget.id, open: isOpen))
+        // The menus and drawn menu bar items highlight the one under the pointer, which would sit inside a highlighted tile.
+        let highlightsItems = switch widget.content {
+        case .appMenu: widget.layout == nil
+        case .appleMenu: widget.layout == nil && !hasOwnClick
+        case .menuBarItems: widget.drawsMenuBarItems
+        default: false
+        }
+        let style = stationStyle(resolution.style(hovered: hovered && !highlightsItems || barFocus?.wrappedValue == widget.id, open: isOpen))
         let appearance = WidgetAppearance(style, defaults: WidgetStyle())
         let animation = chrome?.animation ?? widget.animation ?? defaultAnimation
         let sidePadding: Double = isStation ? 0 : appearance.paddingHorizontal
