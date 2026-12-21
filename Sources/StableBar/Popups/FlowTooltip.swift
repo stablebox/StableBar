@@ -35,9 +35,10 @@ final class FlowTooltip {
 
     /// Spans the bar's strip, with a margin, and everything under it down to the bottom of its screen, where a popup can reach.
     /// It stops at the screen's edges, so glass past an edge the strip reaches doesn't show on the next screen.
-    func place(behind bar: BarPanel, style: WidgetStyle, inset: CGFloat) {
+    func place(behind bar: BarPanel, presentation: BarPresentation, inset: CGFloat) {
         let visible = bar.barGeometry!.visibleRect(width: bar.frame.width)
         let screen = bar.screen!
+        let kind = ScreenKind(BarDisplay(screen: screen))
         strip = visible.height
         stripOrigin = CGPoint(x: bar.frame.minX + visible.minX, y: bar.frame.maxY - visible.minY)
         let frame = CGRect(x: stripOrigin.x - FlowSurface.margin, y: screen.visibleFrame.minY, width: visible.width + FlowSurface.margin * 2,
@@ -46,15 +47,15 @@ final class FlowTooltip {
                               trailing: frame.maxX - stripOrigin.x - visible.width)
         let leading = room.leading == 0 ? inset : 0, trailing = room.trailing == 0 ? inset : 0
         span = (stripOrigin.x + leading, visible.width - leading - trailing)
-        let host = NSHostingView(rootView: FlowSurface(motion: motion, strip: visible.height,
-                                                       cornerRadius: min(visible.height / 2, style.cornerRadius.map { CGFloat($0) } ?? visible.height / 2),
-                                                       color: style.background?.firstColor.color ?? .clear, room: room))
+        let host = NSHostingView(rootView: FlowSurface(motion: motion, strip: visible.height, presentation: presentation,
+                                                       screen: kind, room: room))
         host.sizingOptions = []
         window.contentView = host
         window.setFrame(frame, display: true)
+        window.appearance = bar.appearance
         window.level = bar.level
         window.collectionBehavior = bar.collectionBehavior
-        window.screenKind = ScreenKind(BarDisplay(screen: bar.screen!))
+        window.screenKind = kind
         if window.parent !== bar { bar.addChildWindow(window, ordered: .below) }
     }
 
@@ -107,6 +108,13 @@ final class FlowTooltip {
         motion.retract()
     }
 
+    /// Draws the tongue back in from `panel`'s card, whose window is closing, and lets go of it.
+    func drop(card panel: NSPanel) {
+        guard card?.panel === panel else { return }
+        card = nil
+        motion.retract()
+    }
+
     /// Where on screen a popup `width` wide that would start at `x` goes along the strip.
     func fit(_ x: CGFloat, width: CGFloat) -> CGFloat {
         span.x + FlowMotion.fit(x - span.x, width: width, along: span.width)
@@ -133,6 +141,8 @@ final class FlowTooltip {
                 panel.close()
             }
             popups[index].leaving = true
+            // Closed for its owner already: its controls mustn't take a click while it fades.
+            panel.ignoresMouseEvents = true
             fades.append(fade)
         }
         // Started once all are marked: a fade that jumps, as while StableBar draws stills, removes its popup at once.
@@ -411,9 +421,8 @@ struct FlowSurface: View {
 
     let motion: FlowMotion
     let strip: CGFloat
-    let cornerRadius: CGFloat
-    /// The bar's background color, the first of a gradient's, which the strip's dark takes.
-    let color: Color
+    let presentation: BarPresentation
+    let screen: ScreenKind
     /// The window's room around the strip: none on a side where the strip reaches the screen's edge.
     let room: EdgeInsets
     @Environment(\.accessibilityReduceTransparency) private var solid
@@ -422,6 +431,10 @@ struct FlowSurface: View {
         // The glass lights its rim all around, so where the strip reaches the screen's edge it runs on past it out of sight.
         let past = EdgeInsets(top: room.top == 0 ? Self.margin : 0, leading: room.leading == 0 ? Self.margin : 0, bottom: 0,
                               trailing: room.trailing == 0 ? Self.margin : 0)
+        let style = presentation.barStyle(on: screen)
+        let cornerRadius = min(strip / 2, style.cornerRadius.map { CGFloat($0) } ?? strip / 2)
+        // The strip's dark takes the bar's background color, the first of a gradient's.
+        let color = style.background?.firstColor.color ?? .clear
         let tongue = motion.tongue
         // The tongue's body starts where the strip's lower corners do: one flush with an end of the strip continues its side.
         let body = CGRect(x: tongue.minX, y: strip - cornerRadius, width: tongue.width, height: max(0, cornerRadius + motion.hang))

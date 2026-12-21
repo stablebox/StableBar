@@ -595,6 +595,8 @@ final class WidgetPopup {
             panel.minSize = NSSize(width: 240 + shadowInset * 2, height: 140 + shadowInset * 2)
             let edges = PopupResizeEdges(frame: panel.contentView!.bounds, inset: shadowInset) { [weak self] panel, frame in
                 guard let self else { return }
+                // The tongue doesn't follow a resize, so a popup on it lifts off as when it's dragged.
+                if self.bar?.flow?.holds(panel) == true { self.pin(dragging: true) }
                 self.keepSize(widget.id, of: panel)
                 self.sizes[widget.id] = frame.insetBy(dx: shadowInset, dy: shadowInset).size
                 for window in [panel, shadow].compactMap({ $0 }) { window.setFrame(frame, display: true) }

@@ -291,7 +291,7 @@ final class WorkspacePreviews {
         timer = nil
         capture?.cancel()
         capture = nil
-        if let panel { flow?.letGo(card: panel) }
+        if let panel { flow?.drop(card: panel) }
         panel?.orderOut(nil)
         panel?.close()
         panel = nil

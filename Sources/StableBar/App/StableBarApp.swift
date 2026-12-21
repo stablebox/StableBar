@@ -675,7 +675,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     panel.flow = FlowTooltip()
                     if panel.hover != nil { panel.flow!.window.alphaValue = panel.alphaValue }
                 }
-                panel.flow!.place(behind: panel, style: store.barPresentation.barStyle(on: ScreenKind(display)), inset: bar.inset)
+                panel.flow!.place(behind: panel, presentation: store.barPresentation, inset: bar.inset)
             } else if let flow = panel.flow {
                 if store.popup.bar === panel { store.popup.close() }
                 if WorkspacePreviews.shown?.bar === panel { WorkspacePreviews.shown!.removed() }
