@@ -556,7 +556,10 @@ final class SetupSession {
     /// macOS announces no Accessibility change, so setup checks it again while it shows.
     func pollAccessibility() {
         let trusted = system.isTrusted()
-        if trusted != accessibilityAccess { accessibilityAccess = trusted }
+        guard trusted != accessibilityAccess else { return }
+        accessibilityAccess = trusted
+        // The bar reads the menus when the menu bar's owner changes, which setup coming to the front doesn't do.
+        store.appMenu.refresh()
     }
 
     func preview() {
