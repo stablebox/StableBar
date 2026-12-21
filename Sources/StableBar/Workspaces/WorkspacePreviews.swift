@@ -12,6 +12,8 @@ struct WorkspacePreviewLook {
     let accent: Color
     /// How long the pointer rests on a cell before the preview opens.
     let delay: Duration
+    /// Whether the preview may grow out of the bar's flow surface, as popups that morph do.
+    let morphs: Bool
     /// Closes a popup opened on hover and tells whether the preview may open: not over a popup opened by a click, or
     /// while the bar is edited.
     let opens: @MainActor () -> Bool
@@ -37,6 +39,8 @@ final class WorkspacePreviews {
     private var preview: WorkspacePreview?
     private var panel: NSPanel?
     private(set) weak var bar: BarPanel?
+    /// The bar's flow surface, which draws the card's glass while the preview is open on it.
+    private weak var flow: FlowTooltip?
     private var monitors: [Any] = []
     private var motion = WorkspacePreviewMotion.current
     /// Where the pointer was at its last move over a cell, and when it was last checked for heading into the preview.
@@ -71,6 +75,7 @@ final class WorkspacePreviews {
     func cardMoved(to frame: CGRect) {
         guard let panel else { return }
         card = CGRect(x: panel.frame.minX + frame.minX, y: panel.frame.maxY - frame.maxY, width: frame.width, height: frame.height)
+        holdCard()
     }
 
     func click(_ window: WorkspaceWindow) { send(.tileClicked(window.id)) }
@@ -189,6 +194,7 @@ final class WorkspacePreviews {
                 preview.workspace = workspace
                 preview.presented = true
             }
+            holdCard()
         } else {
             guard look!.opens() else {
                 send(.refused)
@@ -203,16 +209,20 @@ final class WorkspacePreviews {
         let look = look!
         let visible = window.screen!.visibleFrame
         let edge = popupAttachmentEdge(anchor: cell, window: window.frame, geometry: (window as? BarPanel)?.barGeometry, position: look.position)
-        let width = WorkspacePreviewLayout.maxWidth(onScreen: visible.width)
+        flow = look.morphs && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? (window as? BarPanel)?.flow : nil
+        // On the flow surface the card hangs from the strip, within its ends.
+        let (minX, span) = flow?.span ?? (visible.minX, visible.width)
+        let gap = flow == nil ? look.gap : 0
+        let width = WorkspacePreviewLayout.maxWidth(onScreen: span)
         let rows = workspaces.map { workspace in
             WorkspacePreviewLayout.rows(workspace.windows.map { _ in WorkspacePreviewLayout.widest }, maxWidth: width).count
         }.max()!
         // The most rows a workspace's tiles take once captures widen them, their titles, the card's padding, and room for
         // its shadow and spring, as far as the screen allows.
-        let height = min(CGFloat(rows) * (WorkspacePreviewLayout.tileHeight + 32) + 80 + look.gap,
+        let height = min(CGFloat(rows) * (WorkspacePreviewLayout.tileHeight + 32) + 80 + gap,
                          look.position == .bottom ? visible.maxY - edge : edge - visible.minY)
-        let panel = PassiveBarPanel(contentRect: NSRect(x: visible.minX, y: look.position == .bottom ? edge : edge - height,
-                                                        width: visible.width, height: height),
+        let panel = PassiveBarPanel(contentRect: NSRect(x: minX, y: look.position == .bottom ? edge : edge - height,
+                                                        width: span, height: height),
                                     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.title = "Workspace preview"
         panel.isOpaque = false
@@ -225,24 +235,35 @@ final class WorkspacePreviews {
         panel.level = window.level
         panel.collectionBehavior = window.collectionBehavior
         panel.appearance = window.appearance
-        preview.anchor = cell.midX - visible.minX
+        preview.anchor = cell.midX - minX
         preview.presented = false
-        let host = NSHostingView(rootView: WorkspacePreviewStage(preview: preview, look: look, store: store!, width: visible.width,
-                                                                 height: height, motion: motion, owner: self))
+        let backgrounds = PopupBackgrounds()
+        backgrounds.hidden = flow != nil
+        let host = NSHostingView(rootView: WorkspacePreviewStage(preview: preview, look: look, store: store!, width: span, height: height,
+                                                                 gap: gap, backgrounds: backgrounds, motion: motion, owner: self))
         host.sizingOptions = []
         panel.contentView = host
         Self.shown?.removed()
         Self.shown = self
+        // Set before the first layout, which reports where the card is.
+        self.panel = panel
         panel.orderFrontRegardless()
         panel.displayIfNeeded()
-        self.panel = panel
         bar = window as? BarPanel
         bar?.hover?.hold(.preview, true)
         // Drawn shrunk first, or SwiftUI has nothing to grow it from.
         DispatchQueue.main.async { [weak self] in
             guard let self, self.preview === preview, self.panel != nil else { return }
             withAnimation(self.motion.open) { preview.presented = true }
+            self.holdCard()
         }
+    }
+
+    /// Hangs the bar's flow surface under the card while the preview shows.
+    private func holdCard() {
+        guard let flow, let panel, let card, preview!.presented else { return }
+        flow.hold(card: card, in: panel, cornerRadius: CGFloat(WidgetAppearance(look!.style, defaults: WidgetStyle()).cornerRadius),
+                  anchor: anchors[state.workspace!]!)
     }
 
     private func hide() {
@@ -254,6 +275,7 @@ final class WorkspacePreviews {
             return
         }
         preview.hovered = nil
+        flow?.letGo(card: panel!)
         withAnimation(motion.close, completionCriteria: .logicallyComplete) {
             preview.presented = false
         } completion: { [weak self] in
@@ -276,6 +298,7 @@ final class WorkspacePreviews {
         card = nil
         bar?.hover?.hold(.preview, false)
         bar = nil
+        flow = nil
         for monitor in monitors { NSEvent.removeMonitor(monitor) }
         monitors = []
     }

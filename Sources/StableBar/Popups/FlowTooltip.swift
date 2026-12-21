@@ -8,6 +8,8 @@ final class FlowTooltip {
     let motion: FlowMotion
     /// The popups on the tongue: the open one last, and those fading out as the next one takes the tongue over.
     private var popups: [(panel: PopupPanel, inset: CGFloat, mask: CALayer, backgrounds: PopupBackgrounds, fade: Spring, leaving: Bool)] = []
+    /// A workspace preview's window and the card's box on screen, while the tongue holds the card or draws back in from it.
+    private var card: (panel: NSPanel, mask: CALayer, box: CGRect)?
     private let clock: SpringClock
     private var strip: CGFloat = 0
 
@@ -52,11 +54,7 @@ final class FlowTooltip {
     /// Stretches the tongue into `panel`'s box and shows the popup inside it, clipped to the tongue while it grows.
     func open(_ panel: PopupPanel, inset: CGFloat, cornerRadius: CGFloat, backgrounds: PopupBackgrounds, anchor: NSView) {
         release()
-        let mask = CALayer()
-        mask.backgroundColor = .black
-        mask.anchorPoint = .zero
-        mask.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-        mask.cornerCurve = .continuous
+        let mask = tongueMask()
         panel.contentView!.layer!.mask = mask
         // Fades in as the one it takes over from fades out, even when the tongue already covers its box.
         let fade = Spring(0, role: .liquidLead, epsilon: 0.01, clock: clock, fades: true)
@@ -69,6 +67,32 @@ final class FlowTooltip {
         fade.to(1)
         follow(panel, inset: inset)
     }
+
+    /// Hangs the tongue under `box`, on screen, where `panel`, a workspace preview's window, draws its card, and clips the
+    /// window to the tongue.
+    func hold(card box: CGRect, in panel: NSPanel, cornerRadius: CGFloat, anchor: NSView) {
+        if card?.panel !== panel {
+            release()
+            let mask = tongueMask()
+            panel.contentView!.layer!.mask = mask
+            card = (panel, mask, .zero)
+        }
+        guard box != card!.box else { return }
+        card!.box = box
+        motion.open(CGRect(x: box.minX - stripOrigin.x, y: 0, width: box.width, height: stripOrigin.y - strip - box.minY),
+                    radius: cornerRadius, from: widget(anchor))
+        clipPopups()
+    }
+
+    /// Draws the tongue back in while it holds `panel`'s card, which stays clipped to it as it fades.
+    func letGo(card panel: NSPanel) {
+        guard card?.panel === panel else { return }
+        card!.box = .zero
+        motion.retract()
+    }
+
+    /// The strip's left end on screen and its length, which a workspace preview's card stays within.
+    var span: (x: CGFloat, width: CGFloat) { (stripOrigin.x, window.frame.width - FlowSurface.margin * 2) }
 
     /// Where on screen a popup `width` wide that would start at `x` goes along the strip.
     func fit(_ x: CGFloat, width: CGFloat) -> CGFloat {
@@ -85,6 +109,7 @@ final class FlowTooltip {
 
     /// Fades out the popups on the tongue, which stays out for whatever takes it over next.
     func release() {
+        card = nil
         var fades: [Spring] = []
         for index in popups.indices where !popups[index].leaving {
             let panel = popups[index].panel, fade = popups[index].fade
@@ -109,6 +134,16 @@ final class FlowTooltip {
         panel.contentView!.layer!.mask = nil
         panel.contentView!.alphaValue = 1
         motion.retract()
+    }
+
+    /// Clips a window to the tongue's body, its top corners square where the tongue meets the strip.
+    private func tongueMask() -> CALayer {
+        let mask = CALayer()
+        mask.backgroundColor = .black
+        mask.anchorPoint = .zero
+        mask.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        mask.cornerCurve = .continuous
+        return mask
     }
 
     /// The strip's top left corner on screen, where the springs measure from.
@@ -141,15 +176,20 @@ final class FlowTooltip {
 
     /// Clips each popup to the tongue where the springs have it, and fades the open one in as the tongue reaches its box.
     private func clipPopups() {
-        guard !popups.isEmpty else { return }
+        guard !popups.isEmpty || card != nil else { return }
         let tongue = motion.tongue
         let top = stripOrigin.y - strip
         let body = CGRect(x: stripOrigin.x + tongue.minX, y: top - tongue.height, width: tongue.width, height: tongue.height)
+        let radius = min(motion.radius.value, tongue.width / 2, tongue.height)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        if let card {
+            card.mask.frame = body.offsetBy(dx: -card.panel.frame.minX, dy: -card.panel.frame.minY)
+            card.mask.cornerRadius = radius
+        }
         for popup in popups {
             popup.mask.frame = body.offsetBy(dx: -popup.panel.frame.minX, dy: -popup.panel.frame.minY)
-            popup.mask.cornerRadius = min(motion.radius.value, tongue.width / 2, tongue.height)
+            popup.mask.cornerRadius = radius
             popup.panel.contentView!.alphaValue = CGFloat(popup.leaving ? popup.fade.value : min(popup.fade.value, motion.coverage))
         }
         CATransaction.commit()
@@ -211,7 +251,7 @@ final class FlowMotion {
 
     /// Where a tongue `width` wide goes near `x` on a strip `length` long: flush with an end of the strip, or far enough from
     /// it for the glass to curve into the strip between them.
-    static func fit(_ x: CGFloat, width: CGFloat, along length: CGFloat) -> CGFloat {
+    nonisolated static func fit(_ x: CGFloat, width: CGFloat, along length: CGFloat) -> CGFloat {
         let x = min(length - width, max(0, x))
         return x < 22 ? 0 : x > length - width - 22 ? length - width : x
     }

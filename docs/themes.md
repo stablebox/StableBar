@@ -147,9 +147,9 @@ Glass in a background window renders flat, without refraction. StableBar's bar a
 
 ## Melt
 
-With the bar at the top edge, Melt draws the strip, its tooltips and its popups as one sheet of Liquid Glass. A tooltip or popup grows out of the strip under its widget, follows the pointer from widget to widget, and melts back into the strip when it closes. Pinning a popup lifts it off the strip into a window of its own. On the bottom edge and while you edit the bar, Melt draws a strip and popups like any other theme.
+With the bar at the top edge, Melt draws the strip, its tooltips, its popups and the Workspaces widget's window previews as one sheet of Liquid Glass. Each grows out of the strip under its widget or cell, follows the pointer from widget to widget, and melts back into the strip when it closes. Pinning a popup lifts it off the strip into a window of its own. On the bottom edge and while you edit the bar, Melt draws a strip and popups like any other theme.
 
-The glass moves with springs of its own at every `bar.motion` but `none`. With `none`, with **Morph between popups** (`bar.morphPopups`) off or with Reduce motion on, tooltips and popups open below the strip as in other themes. With Reduce transparency on, or before macOS 26, the glass is solid black.
+The glass moves with springs of its own at every `bar.motion` but `none`. With `none`, with **Morph between popups** (`bar.morphPopups`) off or with Reduce motion on, tooltips, popups and previews open below the strip as in other themes. With Reduce transparency on, or before macOS 26, the glass is solid black.
 
 ## Reduce Transparency and Increase Contrast
 
