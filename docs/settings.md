@@ -9,7 +9,7 @@ Open **Settings…** from the menu-bar icon or by right-clicking the bar, click 
 
 While Settings is open, StableBar appears in the Dock and the ⌘Tab app switcher so you can return after switching apps. Closing Settings, with its close button or ⌘W, removes its Dock icon unless [Share My Bar](getting-started.md#share-your-bar) is still open; the bar keeps running.
 
-Reopening the app doesn't open Settings while StableBar is starting, as at login, unless a click or key press just came before it: a login script or another app opening StableBar at login leaves Settings closed.
+In the first two minutes after StableBar launches, as at login, reopening the app opens Settings only when a click or key press made since launch came at most two seconds before it, and never for a reopen sent as a login item or by `loginwindow`. A login script or another app opening StableBar at login leaves Settings closed.
 
 Right-click a widget and choose **Edit Widget…** to open its settings directly. Opening or selecting a widget starts on **Content**, and reopening Settings returns the widget inspector to Content. Searches for Style or Behavior still open that tab. Widgets with a custom `actions.rightClick` command keep running it; use **Settings → Widgets** or **Edit Bar in Place** to edit those widgets.
 
