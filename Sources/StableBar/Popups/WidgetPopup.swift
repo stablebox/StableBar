@@ -338,6 +338,9 @@ final class WidgetPopup {
             controls(style)
                 .onPreferenceChange(ControlEditingPreference.self) { [weak self] editing in self?.editControls(editing) }
         }
+        // A click that makes a window key never reaches a SwiftUI drag, so a slider here would need a second click, as
+        // one on the bar, which never takes the keyboard, doesn't.
+        panel!.leavesKeyboard = true
     }
 
     /// Shows the widget's `row`, an app's menu titles, in a tray under it. `sidePadding` is the widget's own, so the
