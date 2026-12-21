@@ -774,6 +774,21 @@ func hoverLayoutsFitWhicheverSideDrawsSomething(name: String, action: String) th
     #expect(placed.difference(from: measured) <= tolerance)
 }
 
+/// A group gets the width it measured too, so a short widget with a maximum width beside it must not cut the others.
+@Test @MainActor func groupsFitTheirWidgetsInTheWidthTheyMeasure() throws {
+    let blocks = try [##"{"type":"field","field":"title","style":{"maxWidth":180}}"##, #"{"type":"text","text":"42 minutes"}"#,
+                      #"{"type":"text","text":"Standup"}"#].map { try decode(PopupBlock.self, $0) }
+    let view = BarUnitSurface(style: WidgetStyle(paddingHorizontal: 8, spacing: 8), defaults: WidgetStyle(), spacing: 8) {
+        ForEach(blocks.indices, id: \.self) { index in
+            PopupBlockView(block: blocks[index], inheritedStyle: WidgetStyle(fontSize: 13.5), fields: ["title": "D"],
+                           context: BlockContext(fillsWidth: false, open: { _ in }, runAction: { _, _ in }))
+        }
+    }
+    let measured = try draw(view.fixedSize())
+    let placed = try draw(view.frame(width: CGFloat(measured.width) / 2))
+    #expect(placed.difference(from: measured) <= tolerance)
+}
+
 /// Draws a row with `title` in a title block and a countdown behind it, `width` points wide, or as wide as it wants.
 @MainActor private func countdownRow(title: String, countdown: String = "42", width: CGFloat? = nil, fillsWidth: Bool = false) throws -> Drawing {
     let block = try decode(PopupBlock.self, ##"""

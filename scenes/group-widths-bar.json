@@ -1,0 +1,23 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "groups": {
+      "pill": { "style": { "background": "#333333", "cornerRadius": 8, "paddingHorizontal": 8, "spacing": 8 } }
+    },
+    "widgets": [
+      {
+        "id": "title",
+        "type": "text",
+        "text": "D",
+        "position": "left",
+        "group": "pill",
+        "layout": { "type": "field", "field": "text", "style": { "maxWidth": 180 } }
+      },
+      { "id": "minutes", "type": "text", "text": "42 minutes", "position": "left", "group": "pill" },
+      { "id": "event", "type": "text", "text": "Standup", "position": "left", "group": "pill" }
+    ]
+  },
+  "appearances": ["dark"],
+  "draw": "bar",
+  "width": 480
+}
