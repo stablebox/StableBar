@@ -867,7 +867,7 @@ func clicksBesideAWidgetReachIt(bar settings: String, at place: String, reach wi
 
 /// A press moves its drags and release as far as it went itself: a press beside a tile into the tile, and one on the tile
 /// nowhere, so they follow the pointer rather than jump.
-@Test @MainActor func aPressCarriesItsDragsAndRelease() throws {
+@Test @MainActor func aPressCarriesItsDragsAndRelease() async throws {
     let panel = BarPanel(contentRect: CGRect(x: -9000, y: -6000, width: 200, height: 37), styleMask: [.borderless, .nonactivatingPanel],
                          backing: .buffered, defer: false)
     defer { panel.close() }
@@ -877,6 +877,11 @@ func clicksBesideAWidgetReachIt(bar settings: String, at place: String, reach wi
     // The window hands mouse events only to views in a window that's ordered in.
     panel.alphaValue = 0
     panel.orderFrontRegardless()
+    // A press beside the tile is moved through the window server, which knows the window a moment after it's ordered in.
+    try await awaitCondition {
+        let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(panel.windowNumber)) as? [[String: Any]])?.first
+        return info?[kCGWindowIsOnscreen as String] as? Bool == true
+    }
     let presses: [[(NSEvent.EventType, CGPoint)]] = [
         [(.leftMouseDown, CGPoint(x: 50, y: 31)), (.leftMouseDragged, CGPoint(x: 50, y: 33)), (.leftMouseUp, CGPoint(x: 50, y: 33))],
         [(.leftMouseDown, CGPoint(x: 50, y: 37)), (.leftMouseDragged, CGPoint(x: 52, y: 35)), (.leftMouseUp, CGPoint(x: 52, y: 35))]
