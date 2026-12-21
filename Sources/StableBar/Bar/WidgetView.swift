@@ -455,7 +455,7 @@ struct WidgetView: View {
                               style: tooltipStyle(defaults: popupDefaults.popupStyle(over: defaults), widget: widget.tooltipStyle,
                                                   states: StyleStates(mode: store.barPresentation.modePresentation(on: screenKind))),
                               glass: bar.glass, gap: bar.popupGap(inPopup: false), position: bar.position, accent: appearance.accent,
-                              delay: .milliseconds(bar.hoverDelay), morphs: bar.morphPopups && bar.motion != .none, opens: {
+                              delay: .milliseconds(bar.hoverDelay), morphs: bar.morphPopups && bar.motion != .none, motion: bar.motion, opens: {
                                   guard !store.popup.pinned, store.barEditing.allowsWidgetActions else { return false }
                                   store.popup.close()
                                   return true

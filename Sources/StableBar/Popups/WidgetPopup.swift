@@ -320,18 +320,21 @@ final class WidgetPopup {
 
     func showTooltip(_ text: String, widget: WidgetConfiguration, defaults: WidgetStyle,
                      store: BarStore, anchor: NSView) {
-        if let bar = anchor.window as? BarPanel, let flow = bar.flow,
-           store.configuration!.bar(on: ScreenKind(BarDisplay(screen: bar.screen!))).morphPopups, !springClock.feel.reduced {
-            if panel !== flow.window {
-                handingOff = true
-                close()
-                handingOff = false
-                panel = flow.window
+        if let window = anchor.window as? BarPanel, let flow = window.flow {
+            let bar = store.configuration!.bar(on: ScreenKind(BarDisplay(screen: window.screen!)))
+            springClock.motion = bar.motion
+            if bar.morphPopups, !springClock.feel.reduced {
+                if panel !== flow.window {
+                    handingOff = self.bar?.flow === flow
+                    close()
+                    handingOff = false
+                    panel = flow.window
+                }
+                self.anchor = anchor
+                hoveredAnchor = anchor
+                flow.show(text, anchor: anchor)
+                return
             }
-            self.anchor = anchor
-            hoveredAnchor = anchor
-            flow.show(text, anchor: anchor)
-            return
         }
         openTooltip(id: widget.id, style: widget.tooltipStyle, defaults: defaults, store: store, anchor: anchor, ignoresMouseEvents: true) { _ in Text(text) }
     }
@@ -406,7 +409,7 @@ final class WidgetPopup {
         let animation = bar.motion.popupAnimation
         let flow = !bar.morphPopups || springClock.feel.reduced ? nil : (window as? BarPanel)?.flow
         let from = flow != nil ? nil : morphSource(on: window, bar: bar, animation: animation)
-        handingOff = flow != nil
+        handingOff = flow != nil && self.bar?.flow === flow
         close()
         handingOff = false
         parentPopup = window as? PopupPanel
@@ -490,7 +493,7 @@ final class WidgetPopup {
         let pinsAgain = !onHover && spots[widget.id]?.pinned == true
         let flow = pinsAgain || !bar.morphPopups || springClock.feel.reduced ? nil : (window as? BarPanel)?.flow
         let from = pinsAgain || flow != nil ? nil : morphSource(on: window, bar: bar, animation: animation)
-        handingOff = flow != nil
+        handingOff = flow != nil && self.bar?.flow === flow
         close()
         handingOff = false
         parentPopup = window as? PopupPanel

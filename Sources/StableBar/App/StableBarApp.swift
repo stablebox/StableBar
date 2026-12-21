@@ -628,7 +628,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             let host = panel.contentView as! NSHostingView<BarView>
             host.sizingOptions = []
-            let flows = store.configurationStore.selectedThemeKey == "melt" && bar.position == .top && !store.barEditing.isActive
+            let ownTheme = try? store.effectiveDocument["screens"]?.decoded([String: [String: ConfigurationValue]].self)[ScreenKind(display).rawValue]?["theme"]?
+                .decoded(WidgetPackageSelection.self)
+            let theme = ownTheme.map { $0.enabled ? $0.key : "built-in" } ?? store.configurationStore.selectedThemeKey
+            let flows = theme == "melt" && bar.position == .top && !store.barEditing.isActive
             host.rootView = BarView(store: store, display: display, nativeDecorations: true, drawsFlow: flows)
             let geometry = config.barGeometry(for: display)
             let wasEditing = panel.isEditingBar
@@ -668,9 +671,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if fadesIn { panel.alphaValue = 0 }
             panel.orderFrontRegardless()
             if flows {
-                if panel.flow == nil { panel.flow = FlowTooltip() }
+                if panel.flow == nil {
+                    panel.flow = FlowTooltip()
+                    if panel.hover != nil { panel.flow!.window.alphaValue = panel.alphaValue }
+                }
                 panel.flow!.place(behind: panel, style: store.barPresentation.barStyle(on: ScreenKind(display)))
             } else if let flow = panel.flow {
+                if store.popup.bar === panel { store.popup.close() }
+                if WorkspacePreviews.shown?.bar === panel { WorkspacePreviews.shown!.removed() }
                 panel.removeChildWindow(flow.window)
                 flow.close()
                 panel.flow = nil

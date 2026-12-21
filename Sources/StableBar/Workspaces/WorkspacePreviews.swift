@@ -14,6 +14,7 @@ struct WorkspacePreviewLook {
     let delay: Duration
     /// Whether the preview may grow out of the bar's flow surface, as popups that morph do.
     let morphs: Bool
+    let motion: BarMotion
     /// Closes a popup opened on hover and tells whether the preview may open: not over a popup opened by a click, or
     /// while the bar is edited.
     let opens: @MainActor () -> Bool
@@ -210,6 +211,8 @@ final class WorkspacePreviews {
         let visible = window.screen!.visibleFrame
         let edge = popupAttachmentEdge(anchor: cell, window: window.frame, geometry: (window as? BarPanel)?.barGeometry, position: look.position)
         flow = look.morphs && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? (window as? BarPanel)?.flow : nil
+        // The clock is shared, so the preview sets the motion the tongue springs with, as a popup does.
+        if flow != nil { SpringClock.shared.motion = look.motion }
         // On the flow surface the card hangs from the strip, within its ends.
         let (minX, span) = flow?.span ?? (visible.minX, visible.width)
         let gap = flow == nil ? look.gap : 0
@@ -288,6 +291,7 @@ final class WorkspacePreviews {
         timer = nil
         capture?.cancel()
         capture = nil
+        if let panel { flow?.letGo(card: panel) }
         panel?.orderOut(nil)
         panel?.close()
         panel = nil

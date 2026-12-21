@@ -136,11 +136,9 @@ final class FlowTooltip {
         motion.retract()
     }
 
-    /// Closes the surface and the popups still fading out on it, whose fades would otherwise outlive it, and stops clipping
-    /// a workspace preview's card to it.
+    /// Closes the surface and the popups still fading out on it, whose fades would otherwise outlive it.
     func close() {
         for popup in popups { popup.panel.close() }
-        card?.panel.contentView!.layer!.mask = nil
         window.close()
     }
 
