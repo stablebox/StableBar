@@ -92,6 +92,28 @@ func menuBarDelayReleasesAStationaryPointerAfterTheFullWait(milliseconds: Double
     #expect(originBelowBar(CGRect(x: 0, y: 0, width: 1440, height: 900), bannerTop: 16, displays: [display]) == nil)
 }
 
+@Test @MainActor func windowClearanceKeepsStableBarsOwnWindowClearOfTheBar() async throws {
+    let top = NSScreen.screens[0].frame.maxY
+    let clearance = WindowClearance()
+    defer { clearance.stop() }
+    // Far from any real display, so the other apps' windows that clearance reads stay where they are.
+    let display = CGRect(x: 50000, y: 0, width: 1440, height: 900)
+    clearance.update(windows: true, notifications: false, displays: [WindowClearanceDisplay(frame: display, visibleFrame: display,
+        barFrame: CGRect(x: 50000, y: 860, width: 1440, height: 40), position: .top, desktopTop: top)])
+    let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
+    window.setFrame(CGRect(x: 50100, y: 500, width: 600, height: 400), display: false)
+    clearance.keepClear(window)
+    #expect(window.frame == CGRect(x: 50100, y: 460, width: 600, height: 400))
+
+    window.setFrame(CGRect(x: 50200, y: 520, width: 600, height: 400), display: false)
+    try await awaitCondition { window.frame == CGRect(x: 50200, y: 460, width: 600, height: 400) }
+
+    clearance.update(windows: false, notifications: false, displays: [])
+    window.setFrame(CGRect(x: 50200, y: 520, width: 600, height: 400), display: false)
+    try await Task.sleep(for: .milliseconds(400))
+    #expect(window.frame == CGRect(x: 50200, y: 520, width: 600, height: 400))
+}
+
 @Test func windowClearanceUsesTheDisplayWithMostOfTheWindowAndKeepsItsHorizontalPosition() {
     let main = WindowClearanceDisplay(frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
         visibleFrame: CGRect(x: 0, y: 60, width: 1440, height: 802),

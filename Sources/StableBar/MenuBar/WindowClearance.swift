@@ -166,6 +166,7 @@ final class WindowClearance: NSObject {
     private var permissionTimer: Timer?
     private var pending: Set<pid_t> = []
     private var task: Task<Void, Never>?
+    private var ownWindowTask: Task<Void, Never>?
     private var retries: [pid_t: (at: Date, task: Task<Void, Never>)] = [:]
 
     var isRunning: Bool { permissionTimer != nil }
@@ -251,6 +252,36 @@ final class WindowClearance: NSObject {
     func requestAccess() {
         requestAccessibility()
         refreshPermission()
+    }
+
+    /// Keeps StableBar's own `window` clear of the bar once it's moved or resized. Accessibility can't do it, as for
+    /// other apps' windows: asking StableBar's own process from the main thread waits on itself.
+    func keepClear(_ window: NSWindow) {
+        for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(ownWindowChanged(_:)), name: name, object: window)
+        }
+        moveClearOfBar(window)
+    }
+
+    @objc private func ownWindowChanged(_ notification: Notification) {
+        let window = notification.object as! NSWindow
+        ownWindowTask?.cancel()
+        ownWindowTask = Task { [weak self, weak window] in
+            do {
+                repeat { try await Task.sleep(for: .milliseconds(150)) }
+                while NSEvent.pressedMouseButtons != 0
+                guard let self, let window else { return }
+                moveClearOfBar(window)
+            } catch {}
+        }
+    }
+
+    private func moveClearOfBar(_ window: NSWindow) {
+        let top = NSScreen.screens[0].frame.maxY
+        let frame = window.frame
+        guard keepsWindowsClear, let clear = frameClearOfBar(CGRect(x: frame.minX, y: top - frame.maxY, width: frame.width,
+                                                                    height: frame.height), displays: displays) else { return }
+        window.setFrame(CGRect(x: clear.minX, y: top - clear.maxY, width: clear.width, height: clear.height), display: true)
     }
 
     private func refreshPermission() {

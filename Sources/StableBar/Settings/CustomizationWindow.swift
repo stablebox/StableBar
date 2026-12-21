@@ -49,6 +49,7 @@ final class CustomizationWindow: NSObject, NSWindowDelegate {
                 applicationMove: applicationMove))
             window.center()
             window.setFrameAutosaveName("StableBarSettings")
+            store.windowClearance.keepClear(window)
             self.window = window
             awaitingInitialFocus = true
         }
