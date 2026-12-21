@@ -82,7 +82,6 @@ struct WorkspaceView: View {
                                     }
                                     .contentShape(Rectangle())
                                 }
-                                .help(showsHelp ? window.title : "")
                                 .accessibilityLabel("\(window.app.name): \(window.title)\(window.stackIndex > 0 ? ", stack position \(window.stackIndex)" : "")\(window.isFocused ? ", focused" : "")")
                                 .accessibilityAddTraits(window.isFocused ? .isSelected : [])
                                 .modifier(LiveWorkspaceBadgeAccessibility(badges: workspaceStore.dockBadges, enabled: configuration?.badges != nil, bundleID: window.app.bundleID))
@@ -103,7 +102,6 @@ struct WorkspaceView: View {
                                             .allowsHitTesting(false)
                                     }
                                 }
-                                .help(showsHelp ? app.name : "")
                                 .modifier(LiveWorkspaceBadgeAccessibility(badges: workspaceStore.dockBadges, enabled: configuration?.badges != nil, bundleID: app.bundleID))
                                 .accessibilityLabel("\(app.name)\(focused ? ", focused" : "")")
                                 .accessibilityAddTraits(focused ? .isSelected : [])
@@ -214,11 +212,11 @@ struct WorkspaceView: View {
             }
         }
         .contentShape(Rectangle())
-        .modifier(OptionalContinuousHover(enabled: !measuring && magnification != nil) { phase in
+        .modifier(OptionalContinuousHover(enabled: !measuring && tracksPointer) { phase in
             if workspaceStore.windowDrag.active == nil { magnifier.track(phase) }
         })
         .onChange(of: workspaceStore.windowDrag.active != nil) { _, dragging in
-            if dragging, magnification != nil { magnifier.track(.ended) }
+            if dragging, tracksPointer { magnifier.track(.ended) }
         }
         .modifier(WorkspacePreviewFollow(enabled: showsPreviews && !measuring, previews: previews, drag: workspaceStore.windowDrag,
                                          workspaces: workspaces))
@@ -232,8 +230,8 @@ struct WorkspaceView: View {
 
     private var showsPreviews: Bool { configuration?.previews == true && previewLook != nil }
 
-    /// An app's name or window's title under the pointer, which the magnifier's tooltip or the preview shows instead.
-    private var showsHelp: Bool { magnification == nil && !showsPreviews }
+    /// The magnifier follows the pointer to zoom the icons, or to name the app under it unless a preview names it.
+    private var tracksPointer: Bool { magnification != nil || !showsPreviews }
 
     private var canDragWindows: Bool {
         allowsWindowDragging && !measuring && workspaceStore.source.supportsWindowMoves
@@ -315,8 +313,10 @@ struct WorkspaceView: View {
                 // The preview names each window's app, and both would take the one popup.
                 .modifier(AppNameTooltip(name: app.name, magnifier: magnifier, spacing: spacing,
                                          hover: showsPreviews ? { _, _, _ in } : appNameTooltip))
-        } else {
+        } else if showsPreviews {
             icon
+        } else {
+            icon.modifier(AppNameTooltip(name: app.name, magnifier: magnifier, spacing: spacing, hover: appNameTooltip))
         }
     }
 }
