@@ -13,7 +13,7 @@
   "bar": {
     "height": 38,
     "margin": 0,
-    "inset": 8,
+    "inset": 16,
     "spacing": 2,
     "glass": {
       "enabled": true,

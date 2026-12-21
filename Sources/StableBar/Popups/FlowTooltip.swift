@@ -12,6 +12,11 @@ final class FlowTooltip {
     private var card: (panel: NSPanel, mask: CALayer, box: CGRect)?
     private let clock: SpringClock
     private var strip: CGFloat = 0
+    /// The strip's top left corner on screen, where the springs measure from.
+    private var stripOrigin = CGPoint.zero
+    /// The part of the strip on screen that tooltips, popups and workspace previews hang from: where the strip reaches
+    /// the screen's edge, it stops as far from it as the bar's widgets do.
+    private(set) var span: (x: CGFloat, width: CGFloat) = (0, 0)
 
     init(clock: SpringClock = .shared) {
         self.clock = clock
@@ -29,18 +34,24 @@ final class FlowTooltip {
     }
 
     /// Spans the bar's strip, with a margin, and everything under it down to the bottom of its screen, where a popup can reach.
-    func place(behind bar: BarPanel, style: WidgetStyle) {
+    /// It stops at the screen's edges, so glass past an edge the strip reaches doesn't show on the next screen.
+    func place(behind bar: BarPanel, style: WidgetStyle, inset: CGFloat) {
         let visible = bar.barGeometry!.visibleRect(width: bar.frame.width)
-        let top = bar.frame.maxY - visible.minY + FlowSurface.margin
-        let bottom = bar.screen!.visibleFrame.minY
+        let screen = bar.screen!
         strip = visible.height
+        stripOrigin = CGPoint(x: bar.frame.minX + visible.minX, y: bar.frame.maxY - visible.minY)
+        let frame = CGRect(x: stripOrigin.x - FlowSurface.margin, y: screen.visibleFrame.minY, width: visible.width + FlowSurface.margin * 2,
+                           height: stripOrigin.y + FlowSurface.margin - screen.visibleFrame.minY).intersection(screen.frame)
+        let room = EdgeInsets(top: frame.maxY - stripOrigin.y, leading: stripOrigin.x - frame.minX, bottom: 0,
+                              trailing: frame.maxX - stripOrigin.x - visible.width)
+        let leading = room.leading == 0 ? inset : 0, trailing = room.trailing == 0 ? inset : 0
+        span = (stripOrigin.x + leading, visible.width - leading - trailing)
         let host = NSHostingView(rootView: FlowSurface(motion: motion, strip: visible.height,
                                                        cornerRadius: min(visible.height / 2, style.cornerRadius.map { CGFloat($0) } ?? visible.height / 2),
-                                                       color: style.background?.firstColor.color ?? .clear))
+                                                       color: style.background?.firstColor.color ?? .clear, room: room))
         host.sizingOptions = []
         window.contentView = host
-        window.setFrame(CGRect(x: bar.frame.minX + visible.minX - FlowSurface.margin, y: bottom,
-                               width: visible.width + FlowSurface.margin * 2, height: top - bottom), display: true)
+        window.setFrame(frame, display: true)
         window.level = bar.level
         window.collectionBehavior = bar.collectionBehavior
         window.screenKind = ScreenKind(BarDisplay(screen: bar.screen!))
@@ -49,7 +60,7 @@ final class FlowTooltip {
 
     func show(_ text: String, anchor: NSView) {
         release()
-        motion.show(text, from: widget(anchor), width: window.frame.width - FlowSurface.margin * 2)
+        motion.show(text, from: widget(anchor), within: (span.x - stripOrigin.x, span.width))
     }
 
     /// Stretches the tongue into `panel`'s box and shows the popup inside it, clipped to the tongue while it grows.
@@ -96,12 +107,9 @@ final class FlowTooltip {
         motion.retract()
     }
 
-    /// The strip's left end on screen and its length, which a workspace preview's card stays within.
-    var span: (x: CGFloat, width: CGFloat) { (stripOrigin.x, window.frame.width - FlowSurface.margin * 2) }
-
     /// Where on screen a popup `width` wide that would start at `x` goes along the strip.
     func fit(_ x: CGFloat, width: CGFloat) -> CGFloat {
-        stripOrigin.x + FlowMotion.fit(x - stripOrigin.x, width: width, along: window.frame.width - FlowSurface.margin * 2)
+        span.x + FlowMotion.fit(x - span.x, width: width, along: span.width)
     }
 
     func holds(_ panel: PopupPanel?) -> Bool { popups.contains { $0.panel === panel } }
@@ -160,11 +168,6 @@ final class FlowTooltip {
         mask.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         mask.cornerCurve = .continuous
         return mask
-    }
-
-    /// The strip's top left corner on screen, where the springs measure from.
-    private var stripOrigin: CGPoint {
-        CGPoint(x: window.frame.minX + FlowSurface.margin, y: window.frame.maxY - FlowSurface.margin)
     }
 
     /// The widget under `anchor`, from the strip's left end.
@@ -284,13 +287,14 @@ final class FlowMotion {
         return smoothstep((deep * wide - 0.35) / 0.5)
     }
 
-    func show(_ text: String, from widget: CGRect, width: CGFloat) {
+    /// Hangs the tooltip's tongue under `widget`, within `span` along the strip.
+    func show(_ text: String, from widget: CGRect, within span: (x: CGFloat, width: CGFloat)) {
         let size = (text as NSString).boundingRect(with: CGSize(width: TooltipWidth.widgetMaxWidth - 32, height: .infinity),
                                                    options: [.usesLineFragmentOrigin, .usesFontLeading],
                                                    attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .medium)]).size
         let w = ceil(size.width) + 32
         let h = max(32, ceil(size.height) + 16)
-        let x = Self.fit(widget.midX - w / 2, width: w, along: width)
+        let x = span.x + Self.fit(widget.midX - w / 2 - span.x, width: w, along: span.width)
         let switching = label.target == 1 && depth.target > 0
         if !switching {
             previous = ""
@@ -357,9 +361,12 @@ private struct FlowShape: Shape {
     let cornerRadius: CGFloat
     let body: CGRect
     let radius: CGFloat
+    /// How far the strip runs on past each end and its top.
+    let past: EdgeInsets
 
     func path(in rect: CGRect) -> Path {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).path(in: CGRect(x: 0, y: 0, width: rect.width, height: strip))
+        let band = CGRect(x: -past.leading, y: -past.top, width: rect.width + past.leading + past.trailing, height: strip + past.top)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).path(in: band)
             .union(UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: .continuous).path(in: body))
         // About the size of the curves the glass draws.
         let flare: CGFloat = 12
@@ -407,14 +414,19 @@ struct FlowSurface: View {
     let cornerRadius: CGFloat
     /// The bar's background color, the first of a gradient's, which the strip's dark takes.
     let color: Color
+    /// The window's room around the strip: none on a side where the strip reaches the screen's edge.
+    let room: EdgeInsets
     @Environment(\.accessibilityReduceTransparency) private var solid
 
     var body: some View {
+        // The glass lights its rim all around, so where the strip reaches the screen's edge it runs on past it out of sight.
+        let past = EdgeInsets(top: room.top == 0 ? Self.margin : 0, leading: room.leading == 0 ? Self.margin : 0, bottom: 0,
+                              trailing: room.trailing == 0 ? Self.margin : 0)
         let tongue = motion.tongue
         // The tongue's body starts where the strip's lower corners do: one flush with an end of the strip continues its side.
         let body = CGRect(x: tongue.minX, y: strip - cornerRadius, width: tongue.width, height: max(0, cornerRadius + motion.hang))
         let r = min(motion.radius.value, body.width / 2, body.height)
-        let shape = FlowShape(strip: strip, cornerRadius: cornerRadius, body: body, radius: r)
+        let shape = FlowShape(strip: strip, cornerRadius: cornerRadius, body: body, radius: r, past: past)
         // Copies of the shape lifted further and further add up to cover all of it but a band along its lower edges, the
         // strip's and the tongue's alike, and nothing along its sides: the dark clears only toward where the shape ends below.
         let steps = 8
@@ -449,8 +461,9 @@ struct FlowSurface: View {
                 // all of its glass, while these leave the strip's glass alone and curve into each other like liquid.
                 GlassEffectContainer(spacing: 16) {
                     ZStack(alignment: .topLeading) {
-                        Color.clear.frame(height: strip)
+                        Color.clear.frame(height: strip + past.top)
                             .glassEffect(.clear.tint(.black.opacity(0.35)), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                            .padding(EdgeInsets(top: -past.top, leading: -past.leading, bottom: 0, trailing: -past.trailing))
                         Color.clear.frame(width: body.width, height: body.height)
                             .glassEffect(.clear.tint(.black.opacity(0.35)), in: TongueBody(radius: r, strip: strip))
                             .offset(x: body.minX, y: body.minY)
@@ -467,8 +480,7 @@ struct FlowSurface: View {
             }
         }
         .frame(height: strip + tongue.height + 30, alignment: .topLeading)
-        .padding(.horizontal, Self.margin)
-        .padding(.top, Self.margin)
+        .padding(room)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
