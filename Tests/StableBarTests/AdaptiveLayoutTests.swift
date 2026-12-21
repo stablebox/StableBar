@@ -98,8 +98,9 @@ func menuBarDelayReleasesAStationaryPointerAfterTheFullWait(milliseconds: Double
     defer { clearance.stop() }
     // Far from any real display, so the other apps' windows that clearance reads stay where they are.
     let display = CGRect(x: 50000, y: 0, width: 1440, height: 900)
-    clearance.update(windows: true, notifications: false, displays: [WindowClearanceDisplay(frame: display, visibleFrame: display,
-        barFrame: CGRect(x: 50000, y: 860, width: 1440, height: 40), position: .top, desktopTop: top)])
+    let displays = [WindowClearanceDisplay(frame: display, visibleFrame: display,
+        barFrame: CGRect(x: 50000, y: 860, width: 1440, height: 40), position: .top, desktopTop: top)]
+    clearance.update(windows: true, notifications: false, displays: displays)
     let window = NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true)
     window.setFrame(CGRect(x: 50100, y: 500, width: 600, height: 400), display: false)
     clearance.keepClear(window)
@@ -112,6 +113,9 @@ func menuBarDelayReleasesAStationaryPointerAfterTheFullWait(milliseconds: Double
     window.setFrame(CGRect(x: 50200, y: 520, width: 600, height: 400), display: false)
     try await Task.sleep(for: .milliseconds(400))
     #expect(window.frame == CGRect(x: 50200, y: 520, width: 600, height: 400))
+
+    clearance.update(windows: true, notifications: false, displays: displays)
+    try await awaitCondition { window.frame == CGRect(x: 50200, y: 460, width: 600, height: 400) }
 }
 
 @Test func windowClearanceUsesTheDisplayWithMostOfTheWindowAndKeepsItsHorizontalPosition() {

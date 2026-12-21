@@ -166,6 +166,7 @@ final class WindowClearance: NSObject {
     private var permissionTimer: Timer?
     private var pending: Set<pid_t> = []
     private var task: Task<Void, Never>?
+    private let ownWindows = NSHashTable<NSWindow>.weakObjects()
     private var ownWindowTask: Task<Void, Never>?
     private var retries: [pid_t: (at: Date, task: Task<Void, Never>)] = [:]
 
@@ -216,11 +217,13 @@ final class WindowClearance: NSObject {
     }
 
     func update(windows: Bool, notifications: Bool, displays: [WindowClearanceDisplay]) {
+        let recheckOwnWindows = windows && (!keepsWindowsClear || self.displays != displays)
         if self.displays != displays {
             self.displays = displays
             for pid in applications.keys { applications[pid]!.adjustments.removeAll() }
         }
         keepsWindowsClear = windows
+        if recheckOwnWindows { scheduleOwnWindows() }
         keepsNotificationsClear = notifications && macOSVersion.supportsNotificationClearance
         guard windows || keepsNotificationsClear else { stop(); return }
         if permissionTimer == nil {
@@ -257,31 +260,33 @@ final class WindowClearance: NSObject {
     /// Keeps StableBar's own `window` clear of the bar once it's moved or resized. Accessibility can't do it, as for
     /// other apps' windows: asking StableBar's own process from the main thread waits on itself.
     func keepClear(_ window: NSWindow) {
+        ownWindows.add(window)
         for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
-            NotificationCenter.default.addObserver(self, selector: #selector(ownWindowChanged(_:)), name: name, object: window)
+            NotificationCenter.default.addObserver(self, selector: #selector(scheduleOwnWindows), name: name, object: window)
         }
-        moveClearOfBar(window)
+        moveOwnWindowsClear()
     }
 
-    @objc private func ownWindowChanged(_ notification: Notification) {
-        let window = notification.object as! NSWindow
+    @objc private func scheduleOwnWindows() {
         ownWindowTask?.cancel()
-        ownWindowTask = Task { [weak self, weak window] in
+        ownWindowTask = Task { [weak self] in
             do {
                 repeat { try await Task.sleep(for: .milliseconds(150)) }
                 while NSEvent.pressedMouseButtons != 0
-                guard let self, let window else { return }
-                moveClearOfBar(window)
+                self?.moveOwnWindowsClear()
             } catch {}
         }
     }
 
-    private func moveClearOfBar(_ window: NSWindow) {
+    private func moveOwnWindowsClear() {
+        guard keepsWindowsClear else { return }
         let top = NSScreen.screens[0].frame.maxY
-        let frame = window.frame
-        guard keepsWindowsClear, let clear = frameClearOfBar(CGRect(x: frame.minX, y: top - frame.maxY, width: frame.width,
-                                                                    height: frame.height), displays: displays) else { return }
-        window.setFrame(CGRect(x: clear.minX, y: top - clear.maxY, width: clear.width, height: clear.height), display: true)
+        for window in ownWindows.allObjects {
+            let frame = window.frame
+            guard let clear = frameClearOfBar(CGRect(x: frame.minX, y: top - frame.maxY, width: frame.width, height: frame.height),
+                                              displays: displays) else { continue }
+            window.setFrame(CGRect(x: clear.minX, y: top - clear.maxY, width: clear.width, height: clear.height), display: true)
+        }
     }
 
     private func refreshPermission() {
