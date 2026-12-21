@@ -722,11 +722,14 @@ final class DropShelfStore {
     }
 
     /// Reconciles shelf items, Undo snapshots, and quit-cleanup sets after an owned file moves on disk (from promotion
-    /// into `Pinned/` or an in-place rename), even if the item was removed or cleared while moving.
+    /// into `Pinned/` or an in-place rename), even if the item was removed, re-added, or cleared while moving.
     @discardableResult
     private func reconcileMovedOwnedFile(itemID id: UUID, from oldStd: URL, to destination: URL) -> Bool {
         let destStd = destination.standardizedFileURL
         guard oldStd != destStd else { return true }
+        let updatedUndo = rewriteUndoSnapshot(from: oldStd, to: destination)
+        let updatedRetained = retainedUntilQuitFiles.remove(oldStd) != nil
+        if updatedRetained { retainedUntilQuitFiles.insert(destStd) }
         if let index = items.firstIndex(where: { $0.id == id && $0.fileURL?.standardizedFileURL == oldStd }) {
             ownedFiles.remove(oldStd)
             ownedFiles.insert(destStd)
@@ -736,30 +739,12 @@ final class DropShelfStore {
             if current.isPinned { savePersistedPinned() }
             return true
         }
-        if var snapshot = undoSnapshot,
-           snapshot.deferredOwned.contains(oldStd)
-            || snapshot.retainedUntilQuit.contains(oldStd)
-            || snapshot.removedEntries.contains(where: { $0.item.id == id && $0.item.fileURL?.standardizedFileURL == oldStd }) {
+        if updatedUndo {
             ownedFiles.remove(oldStd)
             ownedFiles.insert(destStd)
-            let updatedEntries = snapshot.removedEntries.map { entry -> (index: Int, item: ShelfItem) in
-                guard entry.item.id == id, entry.item.fileURL?.standardizedFileURL == oldStd else { return entry }
-                let updated = ShelfItem(.file(destination), id: entry.item.id, isPinned: entry.item.isPinned,
-                                        badge: entry.item.badge, detail: entry.item.detail, sourceURL: entry.item.sourceURL)
-                return (entry.index, updated)
-            }
-            var deferred = snapshot.deferredOwned
-            if deferred.remove(oldStd) != nil { deferred.insert(destStd) }
-            var retained = snapshot.retainedUntilQuit
-            if retained.remove(oldStd) != nil { retained.insert(destStd) }
-            snapshot = UndoSnapshot(label: snapshot.label, removedEntries: updatedEntries,
-                                    deferredOwned: deferred, retainedUntilQuit: retained,
-                                    removedUnavailablePinned: snapshot.removedUnavailablePinned)
-            undoSnapshot = snapshot
             return false
         }
-        if retainedUntilQuitFiles.remove(oldStd) != nil {
-            retainedUntilQuitFiles.insert(destStd)
+        if updatedRetained {
             return false
         }
         if adoptedPromotionURLs.contains(destStd)
@@ -774,6 +759,30 @@ final class DropShelfStore {
         try? FileManager.default.removeItem(at: destStd)
         removeEmptyShelfSubdirectory(containing: destStd)
         return false
+    }
+
+    @discardableResult
+    private func rewriteUndoSnapshot(from oldStd: URL, to destination: URL) -> Bool {
+        guard let snapshot = undoSnapshot else { return false }
+        let destStd = destination.standardizedFileURL
+        let matches = snapshot.deferredOwned.contains(oldStd)
+            || snapshot.retainedUntilQuit.contains(oldStd)
+            || snapshot.removedEntries.contains(where: { $0.item.fileURL?.standardizedFileURL == oldStd })
+        guard matches else { return false }
+        let updatedEntries = snapshot.removedEntries.map { entry -> (index: Int, item: ShelfItem) in
+            guard entry.item.fileURL?.standardizedFileURL == oldStd else { return entry }
+            let updated = ShelfItem(.file(destination), id: entry.item.id, isPinned: entry.item.isPinned,
+                                    badge: entry.item.badge, detail: entry.item.detail, sourceURL: entry.item.sourceURL)
+            return (entry.index, updated)
+        }
+        var deferred = snapshot.deferredOwned
+        if deferred.remove(oldStd) != nil { deferred.insert(destStd) }
+        var retained = snapshot.retainedUntilQuit
+        if retained.remove(oldStd) != nil { retained.insert(destStd) }
+        undoSnapshot = UndoSnapshot(label: snapshot.label, removedEntries: updatedEntries,
+                                    deferredOwned: deferred, retainedUntilQuit: retained,
+                                    removedUnavailablePinned: snapshot.removedUnavailablePinned)
+        return true
     }
 
     private func promoteSyncIfNeeded(_ item: ShelfItem, reservedDestination: URL?) -> ShelfItem? {

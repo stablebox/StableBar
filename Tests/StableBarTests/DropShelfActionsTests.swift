@@ -1089,6 +1089,33 @@ private func makeSampleVideo(in folder: URL, name: String = "clip.mov") async th
     #expect(!FileManager.default.fileExists(atPath: restoredURL.path))
 }
 
+@MainActor @Test func renamingReAddedOwnedFileUpdatesUndoSnapshotAndAvoidsDanglingDuplicate() async throws {
+    let temp = try makeTempFolder()
+    defer { try? FileManager.default.removeItem(at: temp) }
+
+    let file = temp.appending(path: "clip.txt")
+    try Data("hello".utf8).write(to: file)
+
+    let store = DropShelfStore(folder: temp)
+    store.add([ShelfItem(.file(file))], owned: [file])
+    let originalID = try #require(store.items.first?.id)
+    store.remove(originalID, allowUndo: true)
+
+    // Re-add the same file under a new item ID while Undo still holds the removed entry, then rename it.
+    store.add([ShelfItem(.file(file))])
+    let pastedID = try #require(store.items.first?.id)
+    #expect(pastedID != originalID)
+    let result = try await store.renameOwnedItem(pastedID, to: "renamed")
+    #expect(result.stillPresent)
+    #expect(result.newURL.lastPathComponent == "renamed.txt")
+
+    // Undoing must not resurrect a dangling item pointing to the old URL or duplicate the renamed item.
+    store.undo()
+    #expect(store.items.count == 1)
+    #expect(store.items.first?.fileURL?.lastPathComponent == "renamed.txt")
+    #expect(FileManager.default.fileExists(atPath: result.newURL.path))
+}
+
 @MainActor @Test func mergingPDFsFromShelfPreservesDropOrder() async throws {
     let src = try makeTempFolder()
     let out = try makeTempFolder()
