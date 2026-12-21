@@ -206,7 +206,7 @@ final class ThemeGalleryTests: XCTestCase {
         await gallery.loadStore()
         XCTAssertTrue(gallery.storeUnavailable)
         XCTAssertTrue(gallery.storeThemes.isEmpty)
-        XCTAssertEqual(gallery.choices.map(\.key), ["melt", "clear", "glass", "tonal", "slim", "dot", "gloss", "sticker", "built-in"])
+        XCTAssertEqual(gallery.choices.map(\.key), includedThemeIDs + ["built-in"])
         XCTAssertEqual(gallery.previews.count, 9)
         gallery.select(try XCTUnwrap(gallery.choices.first { $0.key == "glass" }))
         XCTAssertEqual(gallery.selectedKey, "glass")

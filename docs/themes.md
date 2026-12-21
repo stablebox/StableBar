@@ -5,7 +5,7 @@
   <img src="images/themes-light.webp" alt="One bar shown in each theme that ships with StableBar">
 </picture>
 
-StableBar includes eight themes, in this order. A new configuration starts with the first: Melt on macOS 26 and later, where it leads the list, and Clear on earlier versions, where Melt comes second. Themes follow the system's appearance, or the one `bar.appearance` sets. Clear follows the wallpaper instead, as the menu bar does.
+StableBar includes eight themes, in this order. A new configuration starts with the first: Melt on macOS 26 and later, where it leads the list, and Clear on earlier versions, where Melt comes second. Themes follow the system's appearance, or the one `bar.appearance` sets, except Melt, which is always dark. Clear follows the wallpaper instead, as the menu bar does.
 
 | Theme | ID | Look |
 | --- | --- | --- |

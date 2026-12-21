@@ -320,8 +320,8 @@ final class WidgetPopup {
 
     func showTooltip(_ text: String, widget: WidgetConfiguration, defaults: WidgetStyle,
                      store: BarStore, anchor: NSView) {
-        if let bar = anchor.window as? BarPanel, let flow = bar.flow, store.configuration!.bar.morphPopups,
-           !springClock.feel.reduced {
+        if let bar = anchor.window as? BarPanel, let flow = bar.flow,
+           store.configuration!.bar(on: ScreenKind(BarDisplay(screen: bar.screen!))).morphPopups, !springClock.feel.reduced {
             if panel !== flow.window {
                 handingOff = true
                 close()

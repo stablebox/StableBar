@@ -1204,7 +1204,7 @@ func aSharedReferenceBudgetRetainsThePerCallLimitAndCountsFailedCalls(prefix: St
     }
 }
 
-@Test @MainActor func uninstallDisablesInheritedSelectionsOrSelectsMeltAndKeepsOtherVersionsAndSettings() throws {
+@Test @MainActor func uninstallDisablesInheritedSelectionsOrSelectsTheFirstIncludedThemeAndKeepsOtherVersionsAndSettings() throws {
     for kind in ["widgets", "theme"] {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -1244,7 +1244,7 @@ func aSharedReferenceBudgetRetainsThePerCallLimitAndCountsFailedCalls(prefix: St
         #expect(store.configurationError == nil)
         #expect(store.configuration?.bar.height == 52)
         if kind == "theme" {
-            #expect(store.configurationStore.selectedThemeKey == "melt")
+            #expect(store.configurationStore.selectedThemeKey == includedThemeIDs[0])
         } else {
             let saved = try #require(store.effectiveDocument["packages"]).decoded([WidgetPackageSelection].self)[0]
             #expect(!saved.enabled)
@@ -1355,7 +1355,7 @@ func aSharedReferenceBudgetRetainsThePerCallLimitAndCountsFailedCalls(prefix: St
     #expect(try packages.list().map(\.version) == ["2"])
 }
 
-@Test @MainActor func uninstallSelectsMeltOnAnotherBarThatIncludesTheTheme() throws {
+@Test @MainActor func uninstallSelectsTheFirstIncludedThemeOnAnotherBarThatIncludesTheTheme() throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let source = directory.appending(path: "source")
@@ -1375,12 +1375,12 @@ func aSharedReferenceBudgetRetainsThePerCallLimitAndCountsFailedCalls(prefix: St
     try store.configurationStore.uninstallPackage(id: "sample", version: "1")
     var loader = ConfigurationLoader()
     loader.themesDirectory = bundledThemes
-    #expect(try loader.compose(laptopBar)["theme"]?.decoded(WidgetPackageSelection.self).key == "melt")
+    #expect(try loader.compose(laptopBar)["theme"]?.decoded(WidgetPackageSelection.self).key == includedThemeIDs[0])
     _ = try loader.load(laptopBar)
     #expect(try packages.list().isEmpty)
 }
 
-@Test @MainActor func uninstallTurnsMeltOnOverAnIncludeThatTurnsThemesOff() throws {
+@Test @MainActor func uninstallTurnsTheFirstIncludedThemeOnOverAnIncludeThatTurnsThemesOff() throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let source = directory.appending(path: "source")
@@ -1399,11 +1399,11 @@ func aSharedReferenceBudgetRetainsThePerCallLimitAndCountsFailedCalls(prefix: St
     var loader = ConfigurationLoader()
     loader.themesDirectory = bundledThemes
     let theme = try #require(loader.compose(url)["theme"]).decoded(WidgetPackageSelection.self)
-    #expect(theme.key == "melt")
+    #expect(theme.key == includedThemeIDs[0])
     #expect(theme.enabled)
 }
 
-@Test @MainActor func uninstallingATurnedOffThemeLeavesMeltTurnedOff() throws {
+@Test @MainActor func uninstallingATurnedOffThemeLeavesTheFirstIncludedThemeTurnedOff() throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let source = directory.appending(path: "source")
@@ -1421,7 +1421,7 @@ func aSharedReferenceBudgetRetainsThePerCallLimitAndCountsFailedCalls(prefix: St
     var loader = ConfigurationLoader()
     loader.themesDirectory = bundledThemes
     let theme = try #require(loader.compose(url)["theme"]).decoded(WidgetPackageSelection.self)
-    #expect(theme.key == "melt")
+    #expect(theme.key == includedThemeIDs[0])
     #expect(!theme.enabled)
 }
 

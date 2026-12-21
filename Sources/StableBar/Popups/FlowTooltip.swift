@@ -136,6 +136,12 @@ final class FlowTooltip {
         motion.retract()
     }
 
+    /// Closes the surface and the popups still fading out on it, whose fades would otherwise outlive it.
+    func close() {
+        for popup in popups { popup.panel.close() }
+        window.close()
+    }
+
     /// Clips a window to the tongue's body, its top corners square where the tongue meets the strip.
     private func tongueMask() -> CALayer {
         let mask = CALayer()
@@ -234,6 +240,10 @@ final class FlowMotion {
         }
     }
 
+    /// How far through a swap the leaving text has faded out, and the arriving text starts to show.
+    static let leaves = 0.55
+    static let arrives = 0.3
+
     /// Where the depth rests while the tongue is drawn in: inside the strip, far enough from its edge that the glass joins
     /// nothing to it there.
     static let inside: CGFloat = -10
@@ -272,14 +282,17 @@ final class FlowMotion {
         let h = max(32, ceil(size.height) + 16)
         let x = Self.fit(widget.midX - w / 2, width: w, along: width)
         let switching = label.target == 1 && depth.target > 0
-        previous = switching ? self.text : ""
-        self.text = text
-        if switching {
-            swap.jump(0)
-            swap.to(1)
-        } else {
+        if !switching {
+            previous = ""
             swap.jump(1)
+        } else if swap.value >= Self.arrives {
+            // The text arriving becomes the one leaving, as faint as it is now, so the crossfade carries on rather than
+            // restarting. Before it shows, the new text simply takes its place.
+            previous = self.text
+            swap.jump(Self.leaves * (1 - (swap.value - Self.arrives) / (1 - Self.arrives)))
         }
+        self.text = text
+        if switching { swap.to(1) }
         label.to(1)
         go(to: CGRect(x: x, y: 0, width: w, height: h), radius: min(h / 2, 16), from: widget)
     }
@@ -454,11 +467,11 @@ struct FlowSurface: View {
         let swap = motion.swap.value, direction = motion.direction
         return ZStack {
             Text(motion.previous)
-                .opacity(1 - smoothstep(swap / 0.55))
+                .opacity(1 - smoothstep(swap / FlowMotion.leaves))
                 .blur(radius: 4 * swap)
                 .offset(x: direction * 10 * swap)
             Text(motion.text)
-                .opacity(smoothstep((swap - 0.3) / 0.7))
+                .opacity(smoothstep((swap - FlowMotion.arrives) / (1 - FlowMotion.arrives)))
                 .blur(radius: 4 * (1 - swap))
                 .offset(x: -direction * 10 * (1 - swap))
         }

@@ -672,7 +672,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 panel.flow!.place(behind: panel, style: store.barPresentation.barStyle(on: ScreenKind(display)))
             } else if let flow = panel.flow {
                 panel.removeChildWindow(flow.window)
-                flow.window.close()
+                flow.close()
                 panel.flow = nil
             }
             if fadesIn {

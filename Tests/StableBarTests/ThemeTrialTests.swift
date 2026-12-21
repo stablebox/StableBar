@@ -16,7 +16,7 @@ final class ThemeTrialTests: XCTestCase {
             let gallery = ThemeGallery(store: store)
             await gallery.refresh()
             XCTAssertEqual(trial.choices.map(\.key), gallery.choices.map(\.key))
-            XCTAssertEqual(trial.choices.first?.key, "melt")
+            XCTAssertEqual(trial.choices.first?.key, includedThemeIDs[0])
             XCTAssertEqual(trial.choices.last?.key, installed.key)
             XCTAssertEqual(trial.choice?.key, gallery.selectedKey)
             XCTAssertEqual(trial.position, "\(trial.selectedIndex + 1) of \(trial.choices.count)")
@@ -24,7 +24,7 @@ final class ThemeTrialTests: XCTestCase {
     }
 
     @MainActor func testPreviousAndNextWrapAndPreviewWithoutWritingOrAddingHistory() throws {
-        let fixture = try ThemeGalleryFixture(#"{"theme":{"id":"melt"},"widgets":[]}"#)
+        let fixture = try ThemeGalleryFixture(#"{"theme":{"id":"\#(includedThemeIDs[0])"},"widgets":[]}"#)
         defer { fixture.close() }
         let store = try loadedStore(fixture)
         defer { store.stop() }
@@ -295,11 +295,11 @@ final class ThemeTrialTests: XCTestCase {
         let trial = ThemeTrial(store: store)
         XCTAssertEqual(trial.choice?.key, "phosphor")
         trial.next()
-        XCTAssertEqual(trial.choice?.key, "melt")
+        XCTAssertEqual(trial.choice?.key, includedThemeIDs[0])
         XCTAssertNotEqual(store.configuration?.defaults.cornerRadius, 0)
         trial.keep()
         XCTAssertNil(trial.error)
-        XCTAssertEqual(try fixture.document()["theme"], .object(["id": .string("melt")]))
+        XCTAssertEqual(try fixture.document()["theme"], .object(["id": .string(includedThemeIDs[0])]))
         XCTAssertEqual(try Data(contentsOf: includedURL), included)
         XCTAssertEqual(store.customizationHistory.undoSteps.count, 1)
         try store.customizationHistory.undo()
@@ -326,7 +326,7 @@ final class ThemeTrialTests: XCTestCase {
         XCTAssertEqual(trial.choice?.key, "test-theme/1")
         XCTAssertEqual(store.configuration?.bar.height, 48)
         trial.next()
-        XCTAssertEqual(trial.choice?.key, "melt")
+        XCTAssertEqual(trial.choice?.key, includedThemeIDs[0])
         trial.previous()
         XCTAssertEqual(store.configuration?.bar.height, 48)
         XCTAssertTrue(store.configuration?.widgets.contains { $0.content == .text("Package") } == true)
@@ -433,7 +433,7 @@ final class ThemeTrialTests: XCTestCase {
             XCTAssertEqual(store.configuration?.widgets.first?.content, .text("Temporary"))
             XCTAssertEqual(try encodedEdits(store), edits)
             XCTAssertNil(try fixture.document()["bar"])
-            XCTAssertEqual(try fixture.document()["theme"], keep ? .object(["id": .string("melt")]) : nil)
+            XCTAssertEqual(try fixture.document()["theme"], keep ? .object(["id": .string(includedThemeIDs[0])]) : nil)
         }
     }
 
@@ -509,7 +509,7 @@ final class ThemeTrialTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: fixture.url), original)
         XCTAssertTrue(store.customizationHistory.undoSteps.isEmpty)
         trial.next()
-        XCTAssertEqual(trial.choice?.key, "melt")
+        XCTAssertEqual(trial.choice?.key, includedThemeIDs[0])
         XCTAssertTrue(trial.canKeep)
         XCTAssertNil(trial.error)
         XCTAssertEqual(store.configuration?.defaults.cornerRadius, 13)
