@@ -1,6 +1,8 @@
 import AppKit
+import CryptoKit
+import UniformTypeIdentifiers
 
-/// Something on the shelf: a file, a link or text, to drag out again or copy.
+/// Something on the shelf: a file, a link or text, to drag out again, copy, or transform.
 struct ShelfItem: Identifiable, Equatable, Sendable {
     enum Content: Hashable, Sendable {
         case file(URL)
@@ -10,10 +12,57 @@ struct ShelfItem: Identifiable, Equatable, Sendable {
 
     let id: UUID
     let content: Content
+    var isPinned: Bool
+    /// Short status pill shown beside the title, such as "No BG", "-78%", "OCR", or "Zip".
+    var badge: String?
+    /// Secondary note shown under the title, such as "14.2 MB → 1.8 MB" or "From photo.png".
+    var detail: String?
+    /// Original file a transformed shelf file came from, so "Save Beside Original" knows where to put it.
+    var sourceURL: URL?
 
-    init(_ content: Content, id: UUID = UUID()) {
+    init(_ content: Content, id: UUID = UUID(), isPinned: Bool = false, badge: String? = nil,
+         detail: String? = nil, sourceURL: URL? = nil) {
         self.id = id
         self.content = content
+        self.isPinned = isPinned
+        self.badge = badge
+        self.detail = detail
+        self.sourceURL = sourceURL
+    }
+
+    var fileURL: URL? {
+        if case let .file(url) = content { url } else { nil }
+    }
+
+    var linkURL: URL? {
+        if case let .link(url) = content { url } else { nil }
+    }
+
+    var textValue: String? {
+        if case let .text(text) = content { text } else { nil }
+    }
+
+    var fileType: UTType? { fileURL.flatMap(DropPayload.type(of:)) }
+
+    var isDirectory: Bool {
+        guard let url = fileURL else { return false }
+        return (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+    }
+
+    var isImage: Bool { !isDirectory && fileType?.conforms(to: .image) == true }
+    var isPDF: Bool { !isDirectory && fileType?.conforms(to: .pdf) == true }
+
+    var isVideo: Bool {
+        guard !isDirectory, let type = fileType else { return false }
+        return type.conforms(to: .movie) || type.conforms(to: .video)
+    }
+
+    var isAudio: Bool { !isDirectory && fileType?.conforms(to: .audio) == true }
+    var isZip: Bool { !isDirectory && fileURL?.pathExtension.lowercased() == "zip" }
+
+    var canSaveBesideOriginal: Bool {
+        guard let fileURL, let sourceURL else { return false }
+        return fileURL.deletingLastPathComponent().standardizedFileURL != sourceURL.deletingLastPathComponent().standardizedFileURL
     }
 
     var title: String {
@@ -25,26 +74,179 @@ struct ShelfItem: Identifiable, Equatable, Sendable {
     }
 }
 
-/// The drop zone's shelf: what was dropped on it this session, newest first, kept until cleared or StableBar quits. An
-/// image without a file gets one in a folder of StableBar's own, which clearing the shelf empties.
+/// Persisted representation of a pinned shelf item.
+private struct PersistedShelfItem: Codable {
+    enum Kind: String, Codable { case file, link, text }
+    var kind: Kind
+    var value: String
+    var badge: String?
+    var detail: String?
+    var sourcePath: String?
+    var owned: Bool
+
+    init(_ item: ShelfItem, owned: Bool) {
+        switch item.content {
+        case let .file(url):
+            kind = .file
+            value = url.path
+        case let .link(url):
+            kind = .link
+            value = url.absoluteString
+        case let .text(text):
+            kind = .text
+            value = text
+        }
+        badge = item.badge
+        detail = item.detail
+        sourcePath = item.sourceURL?.path
+        self.owned = owned
+    }
+
+    func toItem() -> (item: ShelfItem, owned: URL?)? {
+        let source = sourcePath.map { URL(filePath: $0) }
+        switch kind {
+        case .file:
+            let url = URL(filePath: value)
+            guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+            return (ShelfItem(.file(url), isPinned: true, badge: badge, detail: detail, sourceURL: source),
+                    owned ? url.standardizedFileURL : nil)
+        case .link:
+            guard let url = URL(string: value) else { return nil }
+            return (ShelfItem(.link(url), isPinned: true, badge: badge, detail: detail), nil)
+        case .text:
+            return (ShelfItem(.text(value), isPinned: true, badge: badge, detail: detail), nil)
+        }
+    }
+}
+
+/// The drop zone's shelf: what was dropped on it this session, pinned items first then newest first, with optional
+/// per-configuration persistence for pinned items and single-step undo for interactive removal or clear.
 @MainActor @Observable
 final class DropShelfStore {
     static var shared = DropShelfStore()
     static let limit = 50
 
+    /// Isolated persistence folder scoped to `configurationURL`, so a scratch `--config` instance never reads or
+    /// overwrites the developer's own pinned items.
+    static func persistenceFolder(for configurationURL: URL?) -> URL {
+        let base = (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support", directoryHint: .isDirectory))
+            .appending(path: "StableBar/Shelf", directoryHint: .isDirectory)
+        guard let configurationURL else {
+            return base.appending(path: "default", directoryHint: .isDirectory)
+        }
+        let digest = SHA256.hash(data: Data(configurationURL.standardizedFileURL.path.utf8))
+        let key = digest.prefix(8).map { String(format: "%02x", $0) }.joined()
+        return base.appending(path: key, directoryHint: .isDirectory)
+    }
+
+    struct UndoState: Equatable {
+        let label: String
+    }
+
+    private struct UndoSnapshot {
+        let label: String
+        let removedEntries: [(index: Int, item: ShelfItem)]
+        let deferredOwned: Set<URL>
+        let retainedUntilQuit: Set<URL>
+        let removedUnavailablePinned: [PersistedShelfItem]
+    }
+
     private(set) var items: [ShelfItem] = []
     /// Hidden, such as while the screen is shared.
     private(set) var isMasked = false
+    /// Non-nil while an interactive remove or clear can be reversed.
+    private(set) var undoState: UndoState?
     @ObservationIgnored let folder: URL
-    /// Files created by StableBar itself this session, so cleanup never touches user-owned files.
+    @ObservationIgnored private(set) var persistenceFolder: URL?
+    @ObservationIgnored var persistPinned = true
+    /// Files created by StableBar itself, so cleanup never touches user-owned files.
     @ObservationIgnored private var ownedFiles: Set<URL> = []
+    /// Owned files auto-removed after drag-out, kept on disk until StableBar quits so receiving apps can finish reading/uploading.
+    @ObservationIgnored private var retainedUntilQuitFiles: Set<URL> = []
+    /// Pinned file records whose volume/path wasn't available at launch, preserved across saves so they aren't lost.
+    @ObservationIgnored private var unavailablePinnedRecords: [PersistedShelfItem] = []
+    @ObservationIgnored private var undoSnapshot: UndoSnapshot?
+    @ObservationIgnored private var undoCommitTask: Task<Void, Never>?
+    @ObservationIgnored private var promotionTasks: [UUID: Task<Void, Never>] = [:]
+    /// Reserved destination URLs in `Pinned/` for in-flight promotions, so `shutdown` can adopt a move that finished
+    /// before its main-actor continuation ran.
+    @ObservationIgnored private var pendingPromotionDestinations: [UUID: URL] = [:]
+    @ObservationIgnored private var loadedPersistenceFolder: URL?
     /// Called after `items` changes, with whether the shelf now holds any items.
     @ObservationIgnored var onItemsChange: (@MainActor (Bool) -> Void)?
 
     init(folder: URL = FileManager.default.temporaryDirectory
         .appending(path: "StableBar Shelf", directoryHint: .isDirectory)
-        .appending(path: UUID().uuidString, directoryHint: .isDirectory)) {
+        .appending(path: UUID().uuidString, directoryHint: .isDirectory),
+         persistenceFolder: URL? = nil) {
         self.folder = folder
+        self.persistenceFolder = persistenceFolder
+    }
+
+    var canUndo: Bool { undoState != nil }
+
+    var hasUnpinnedItems: Bool { items.contains { !$0.isPinned } }
+
+    func isOwned(_ url: URL) -> Bool {
+        ownedFiles.contains(url.standardizedFileURL)
+    }
+
+    /// Configures persistence folder (scoped per configuration) and whether pinned items persist across restarts.
+    func configurePersistence(folder: URL?, enabled: Bool) {
+        if let folder, persistenceFolder?.standardizedFileURL != folder.standardizedFileURL {
+            persistenceFolder = folder
+            loadedPersistenceFolder = nil
+            unavailablePinnedRecords = []
+        }
+        setPersistPinned(enabled)
+    }
+
+    /// Loads pinned items saved from an earlier session, once per persistence folder.
+    func loadPersistedPinnedIfNeeded() {
+        guard persistPinned, let persistenceFolder else { return }
+        guard loadedPersistenceFolder?.standardizedFileURL != persistenceFolder.standardizedFileURL else { return }
+        loadedPersistenceFolder = persistenceFolder
+        guard let file = pinnedFileURL,
+              let data = try? Data(contentsOf: file),
+              let records = try? JSONDecoder().decode([PersistedShelfItem].self, from: data) else { return }
+        var restored: [ShelfItem] = []
+        var owned: Set<URL> = []
+        var unavailable: [PersistedShelfItem] = []
+        for record in records {
+            if let entry = record.toItem() {
+                restored.append(entry.item)
+                if let url = entry.owned { owned.insert(url) }
+            } else if record.kind == .file, !record.owned {
+                // Keep user-owned file pins whose volume/path may currently be unmounted.
+                unavailable.append(record)
+            }
+        }
+        unavailablePinnedRecords = unavailable
+        guard !restored.isEmpty else { return }
+        add(restored.reversed(), owned: owned)
+    }
+
+    func setPersistPinned(_ enabled: Bool) {
+        let wasEnabled = persistPinned
+        persistPinned = enabled
+        if enabled {
+            loadPersistedPinnedIfNeeded()
+            for item in items where item.isPinned {
+                promoteOwnedFileForPersistenceIfNeeded(item)
+            }
+            savePersistedPinned()
+        } else if wasEnabled {
+            unavailablePinnedRecords = []
+            removePersistedStore()
+        }
+    }
+
+    /// Awaits any in-flight async file promotions into the persistent `Pinned` folder (primarily for tests).
+    func waitForPendingPromotions() async {
+        for task in Array(promotionTasks.values) {
+            await task.value
+        }
     }
 
     /// The items a drop adds, newest first, without one already on the shelf.
@@ -55,7 +257,7 @@ final class DropShelfStore {
         return contents.map { ShelfItem($0) }
     }
 
-    func add(_ payload: DropPayload) async throws {
+    func add(_ payload: DropPayload, badge: String? = nil, detail: String? = nil) async throws {
         var imageFile: URL?
         if let data = payload.imageData, payload.files.isEmpty {
             let file = folder.appending(path: "Image \(UUID().uuidString.prefix(8)).png")
@@ -68,33 +270,203 @@ final class DropShelfStore {
             }
         }
         if let imageFile { ownedFiles.insert(imageFile.standardizedFileURL) }
-        add(Self.items(for: payload, imageFile: imageFile))
+        var made = Self.items(for: payload, imageFile: imageFile)
+        if badge != nil || detail != nil {
+            for index in made.indices {
+                made[index].badge = badge
+                made[index].detail = detail
+            }
+        }
+        add(made)
+    }
+
+    /// Adds whatever is on `pasteboard` (files, links, images or text) to the shelf. Returns how many items were added.
+    @discardableResult
+    func paste(from pasteboard: NSPasteboard = .general) async throws -> Int {
+        let payload = DropZone.payload(from: pasteboard)
+        guard !payload.isEmpty else { return 0 }
+        let before = items.count
+        let beforeContents = Set(items.map(\.content))
+        try await add(payload)
+        let added = items.filter { !beforeContents.contains($0.content) }.count
+        return max(added, items.count - before)
     }
 
     func add(_ new: [ShelfItem], owned: Set<URL> = []) {
         for url in owned { ownedFiles.insert(url.standardizedFileURL) }
         var seen = Set(items.map(\.content))
         let fresh = new.filter { seen.insert($0.content).inserted }
-        let combined = fresh.reversed() + items
+        let freshPinned = fresh.filter(\.isPinned).reversed()
+        let freshUnpinned = fresh.filter { !$0.isPinned }.reversed()
+        let existingPinned = items.filter(\.isPinned)
+        let existingUnpinned = items.filter { !$0.isPinned }
+        let combined = Array(freshPinned) + existingPinned + Array(freshUnpinned) + existingUnpinned
         let kept = Array(combined.prefix(Self.limit))
         let evicted = combined.dropFirst(Self.limit)
         items = kept
         for item in evicted { deleteOwnFile(of: item) }
         onItemsChange?(!items.isEmpty)
+        if !freshPinned.isEmpty { savePersistedPinned() }
     }
 
-    func remove(_ id: UUID) {
-        guard let item = items.first(where: { $0.id == id }) else { return }
-        items.removeAll { $0.id == id }
-        deleteOwnFile(of: item)
+    /// Replaces `id` in place, keeping its slot and pinned status.
+    func replace(_ id: UUID, with updated: ShelfItem, owned: Set<URL> = []) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        let previous = items[index]
+        for url in owned { ownedFiles.insert(url.standardizedFileURL) }
+        var replacement = updated
+        replacement.isPinned = previous.isPinned
+        items[index] = replacement
+        if previous.content != replacement.content {
+            deleteOwnFile(of: previous)
+        }
+        if replacement.isPinned {
+            promoteOwnedFileForPersistenceIfNeeded(replacement)
+            savePersistedPinned()
+        }
+    }
+
+    /// Pins or unpins `id`, keeping pinned items at the top and promoting owned files off the main thread.
+    func togglePin(_ id: UUID) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        var item = items.remove(at: index)
+        item.isPinned.toggle()
+        if item.isPinned {
+            items.insert(item, at: 0)
+            promoteOwnedFileForPersistenceIfNeeded(item)
+        } else {
+            promotionTasks[id]?.cancel()
+            promotionTasks.removeValue(forKey: id)
+            let unpinnedStart = items.firstIndex(where: { !$0.isPinned }) ?? items.count
+            items.insert(item, at: unpinnedStart)
+        }
+        savePersistedPinned()
+    }
+
+    func remove(_ id: UUID, allowUndo: Bool = false) {
+        remove(Set([id]), allowUndo: allowUndo)
+    }
+
+    func remove(_ ids: Set<UUID>, allowUndo: Bool = false, retainOwnedFilesUntilQuit: Bool = false) {
+        let removedEntries = items.enumerated().compactMap { index, item -> (index: Int, item: ShelfItem)? in
+            ids.contains(item.id) ? (index, item) : nil
+        }
+        guard !removedEntries.isEmpty else { return }
+        commitUndo()
+        items.removeAll { ids.contains($0.id) }
+        if allowUndo {
+            let label = removedEntries.count == 1 ? "Removed \(removedEntries[0].item.title)" : "Removed \(removedEntries.count) items"
+            stageUndo(label: label, removedEntries: removedEntries, retainOwnedFilesUntilQuit: retainOwnedFilesUntilQuit)
+        } else if retainOwnedFilesUntilQuit {
+            for entry in removedEntries { retainOwnFileUntilQuit(of: entry.item) }
+        } else {
+            removedEntries.forEach { deleteOwnFile(of: $0.item) }
+        }
         onItemsChange?(!items.isEmpty)
+        if removedEntries.contains(where: { $0.item.isPinned }) { savePersistedPinned() }
     }
 
-    func clear() {
-        let removed = items
-        items = []
-        removed.forEach(deleteOwnFile)
-        onItemsChange?(false)
+    /// Clears unpinned items, keeping pinned ones. When `includePinned` is true, empties everything.
+    func clear(includePinned: Bool = false, allowUndo: Bool = false) {
+        let removedEntries = items.enumerated().compactMap { index, item -> (index: Int, item: ShelfItem)? in
+            (includePinned || !item.isPinned) ? (index, item) : nil
+        }
+        let clearedUnavailable = includePinned ? unavailablePinnedRecords : []
+        guard !removedEntries.isEmpty || !clearedUnavailable.isEmpty else { return }
+        commitUndo()
+        items = includePinned ? [] : items.filter(\.isPinned)
+        if includePinned {
+            unavailablePinnedRecords = []
+        }
+        if allowUndo && (!removedEntries.isEmpty || !clearedUnavailable.isEmpty) {
+            let totalCount = removedEntries.count + clearedUnavailable.count
+            let label = totalCount == 1 ? "Cleared 1 item" : "Cleared \(totalCount) items"
+            stageUndo(label: label, removedEntries: removedEntries, removedUnavailablePinned: clearedUnavailable)
+        } else {
+            removedEntries.forEach { deleteOwnFile(of: $0.item) }
+        }
+        onItemsChange?(!items.isEmpty)
+        if includePinned { savePersistedPinned() }
+    }
+
+    /// Reverses the most recent interactive remove or clear without clobbering pins, renames, or additions made since.
+    func undo() {
+        guard let snapshot = undoSnapshot else { return }
+        undoCommitTask?.cancel()
+        undoCommitTask = nil
+        undoSnapshot = nil
+        undoState = nil
+        for url in snapshot.deferredOwned { ownedFiles.insert(url) }
+        for url in snapshot.retainedUntilQuit {
+            retainedUntilQuitFiles.remove(url)
+            ownedFiles.insert(url)
+        }
+        if !snapshot.removedUnavailablePinned.isEmpty {
+            unavailablePinnedRecords.append(contentsOf: snapshot.removedUnavailablePinned)
+        }
+        let existingIDs = Set(items.map(\.id))
+        let existingContents = Set(items.map(\.content))
+        var next = items
+        for entry in snapshot.removedEntries.sorted(by: { $0.index < $1.index }) {
+            guard !existingIDs.contains(entry.item.id), !existingContents.contains(entry.item.content) else { continue }
+            let clamped = min(max(entry.index, 0), next.count)
+            next.insert(entry.item, at: clamped)
+        }
+        let pinned = next.filter(\.isPinned)
+        let unpinned = next.filter { !$0.isPinned }
+        let combined = pinned + unpinned
+        items = Array(combined.prefix(Self.limit))
+        for evicted in combined.dropFirst(Self.limit) {
+            deleteOwnFile(of: evicted)
+        }
+        onItemsChange?(!items.isEmpty)
+        if snapshot.removedEntries.contains(where: { $0.item.isPinned }) || !snapshot.removedUnavailablePinned.isEmpty {
+            savePersistedPinned()
+        }
+    }
+
+    /// Commits any staged undo deletion immediately and deletes deferred temporary files no longer on the shelf.
+    func commitUndo() {
+        undoCommitTask?.cancel()
+        undoCommitTask = nil
+        guard let snapshot = undoSnapshot else { return }
+        undoSnapshot = nil
+        undoState = nil
+        let activeFiles = Set(items.compactMap { $0.fileURL?.standardizedFileURL })
+        for url in snapshot.deferredOwned where !activeFiles.contains(url) {
+            removeOwnedURL(url)
+        }
+        for url in snapshot.retainedUntilQuit where !activeFiles.contains(url) {
+            ownedFiles.remove(url)
+            retainedUntilQuitFiles.insert(url)
+        }
+    }
+
+    /// Called when StableBar quits: cleans session temporary files while preserving persisted pinned items.
+    func shutdown() {
+        commitUndo()
+        let activeFiles = Set(items.compactMap { $0.fileURL?.standardizedFileURL })
+        for url in retainedUntilQuitFiles where !activeFiles.contains(url) {
+            try? FileManager.default.removeItem(at: url)
+            removeEmptyShelfSubdirectory(containing: url)
+        }
+        retainedUntilQuitFiles.removeAll()
+        if persistPinned, persistenceFolder != nil {
+            // Ensure any still-pending pinned temp file is moved or adopted before quit so it survives reboot.
+            for index in items.indices where items[index].isPinned {
+                let id = items[index].id
+                promotionTasks[id]?.cancel()
+                promotionTasks.removeValue(forKey: id)
+                let reserved = pendingPromotionDestinations.removeValue(forKey: id)
+                if let promoted = promoteSyncIfNeeded(items[index], reservedDestination: reserved) {
+                    items[index] = promoted
+                }
+            }
+            savePersistedPinned()
+            clear(includePinned: false, allowUndo: false)
+        } else {
+            clear(includePinned: true, allowUndo: false)
+        }
     }
 
     func setMasked(_ masked: Bool) {
@@ -102,20 +474,276 @@ final class DropShelfStore {
     }
 
     func copy(_ item: ShelfItem) {
+        copy([item])
+    }
+
+    func copy(_ selection: [ShelfItem]) {
+        guard !selection.isEmpty else { return }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        switch item.content {
-        case let .file(url): pasteboard.writeObjects([url as NSURL])
-        case let .link(url): pasteboard.writeObjects([url as NSURL])
-        case let .text(text): pasteboard.setString(text, forType: .string)
+        var urls: [NSURL] = []
+        var texts: [String] = []
+        for item in selection {
+            switch item.content {
+            case let .file(url): urls.append(url as NSURL)
+            case let .link(url): urls.append(url as NSURL)
+            case let .text(text): texts.append(text)
+            }
         }
+        if !urls.isEmpty {
+            pasteboard.writeObjects(urls)
+        } else if !texts.isEmpty {
+            pasteboard.setString(texts.joined(separator: "\n"), forType: .string)
+        }
+    }
+
+    func copyPaths(_ selection: [ShelfItem]) {
+        let lines = selection.map { item -> String in
+            switch item.content {
+            case let .file(url): url.path
+            case let .link(url): url.absoluteString
+            case let .text(text): text
+            }
+        }
+        guard !lines.isEmpty else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(lines.joined(separator: "\n"), forType: .string)
+    }
+
+    // MARK: Private
+
+    private var pinnedFileURL: URL? { persistenceFolder?.appending(path: "pinned.json") }
+    private var pinnedFilesFolder: URL? { persistenceFolder?.appending(path: "Pinned", directoryHint: .isDirectory) }
+
+    private func stageUndo(label: String, removedEntries: [(index: Int, item: ShelfItem)],
+                           retainOwnedFilesUntilQuit: Bool = false,
+                           removedUnavailablePinned: [PersistedShelfItem] = []) {
+        let ownedRemoved = Set(removedEntries.compactMap { entry -> URL? in
+            guard let url = entry.item.fileURL?.standardizedFileURL, ownedFiles.contains(url) else { return nil }
+            return url
+        })
+        let deferred = retainOwnedFilesUntilQuit ? Set<URL>() : ownedRemoved
+        let retained = retainOwnedFilesUntilQuit ? ownedRemoved : Set<URL>()
+        undoSnapshot = UndoSnapshot(label: label, removedEntries: removedEntries, deferredOwned: deferred,
+                                    retainedUntilQuit: retained, removedUnavailablePinned: removedUnavailablePinned)
+        undoState = UndoState(label: label)
+        undoCommitTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            guard !Task.isCancelled else { return }
+            self?.commitUndo()
+        }
+    }
+
+    /// Moves a session-owned temporary file into the persistent `Pinned` folder off the main actor so pinning large
+    /// videos or folders never blocks the bar. Always reconciles ownership after the move completes even if the item
+    /// was unpinned, removed, or replaced in flight.
+    private func promoteOwnedFileForPersistenceIfNeeded(_ item: ShelfItem) {
+        guard persistPinned, let destFolder = pinnedFilesFolder,
+              let url = item.fileURL else { return }
+        let standardized = url.standardizedFileURL
+        guard ownedFiles.contains(standardized),
+              url.deletingLastPathComponent().standardizedFileURL != destFolder.standardizedFileURL else { return }
+        let id = item.id
+        guard promotionTasks[id] == nil else { return }
+        let reserved = nextPersistentDestination(for: standardized, in: destFolder)
+        pendingPromotionDestinations[id] = reserved
+        promotionTasks[id] = Task { @MainActor [weak self] in
+            defer {
+                self?.promotionTasks.removeValue(forKey: id)
+                self?.pendingPromotionDestinations.removeValue(forKey: id)
+            }
+            let moved = try? await BlockingWork.run {
+                try Self.moveIntoPersistentFolder(standardized, preferredDestination: reserved, destFolder: destFolder)
+            }
+            guard let self, let destination = moved else { return }
+            let destStd = destination.standardizedFileURL
+            // Reconcile ownership unconditionally because the file already moved on disk.
+            if let index = self.items.firstIndex(where: { $0.id == id && $0.fileURL?.standardizedFileURL == standardized }) {
+                self.ownedFiles.remove(standardized)
+                self.ownedFiles.insert(destStd)
+                let current = self.items[index]
+                self.items[index] = ShelfItem(.file(destination), id: current.id, isPinned: current.isPinned,
+                                              badge: current.badge, detail: current.detail, sourceURL: current.sourceURL)
+                self.savePersistedPinned()
+            } else if var snapshot = self.undoSnapshot,
+                      snapshot.deferredOwned.contains(standardized) || snapshot.retainedUntilQuit.contains(standardized) {
+                self.ownedFiles.remove(standardized)
+                self.ownedFiles.insert(destStd)
+                let updatedEntries = snapshot.removedEntries.map { entry -> (index: Int, item: ShelfItem) in
+                    guard entry.item.id == id, entry.item.fileURL?.standardizedFileURL == standardized else { return entry }
+                    let updated = ShelfItem(.file(destination), id: entry.item.id, isPinned: entry.item.isPinned,
+                                            badge: entry.item.badge, detail: entry.item.detail, sourceURL: entry.item.sourceURL)
+                    return (entry.index, updated)
+                }
+                var deferred = snapshot.deferredOwned
+                if deferred.remove(standardized) != nil { deferred.insert(destStd) }
+                var retained = snapshot.retainedUntilQuit
+                if retained.remove(standardized) != nil { retained.insert(destStd) }
+                snapshot = UndoSnapshot(label: snapshot.label, removedEntries: updatedEntries,
+                                        deferredOwned: deferred, retainedUntilQuit: retained,
+                                        removedUnavailablePinned: snapshot.removedUnavailablePinned)
+                self.undoSnapshot = snapshot
+            } else if self.retainedUntilQuitFiles.remove(standardized) != nil {
+                self.retainedUntilQuitFiles.insert(destStd)
+            } else {
+                // Item was already permanently removed or replaced while moving: delete the moved copy cleanly.
+                self.ownedFiles.remove(standardized)
+                try? FileManager.default.removeItem(at: destStd)
+            }
+        }
+    }
+
+    private func promoteSyncIfNeeded(_ item: ShelfItem, reservedDestination: URL?) -> ShelfItem? {
+        guard persistPinned, let destFolder = pinnedFilesFolder,
+              let url = item.fileURL else { return nil }
+        let standardized = url.standardizedFileURL
+        guard ownedFiles.contains(standardized),
+              url.deletingLastPathComponent().standardizedFileURL != destFolder.standardizedFileURL else { return nil }
+        // If an in-flight background move already landed at its reserved destination, adopt it directly.
+        if !FileManager.default.fileExists(atPath: standardized.path),
+           let reserved = reservedDestination,
+           FileManager.default.fileExists(atPath: reserved.path) {
+            ownedFiles.remove(standardized)
+            ownedFiles.insert(reserved.standardizedFileURL)
+            return ShelfItem(.file(reserved), id: item.id, isPinned: item.isPinned,
+                             badge: item.badge, detail: item.detail, sourceURL: item.sourceURL)
+        }
+        guard let destination = try? Self.moveIntoPersistentFolder(standardized, preferredDestination: reservedDestination,
+                                                                   destFolder: destFolder) else { return nil }
+        ownedFiles.remove(standardized)
+        ownedFiles.insert(destination.standardizedFileURL)
+        return ShelfItem(.file(destination), id: item.id, isPinned: item.isPinned,
+                         badge: item.badge, detail: item.detail, sourceURL: item.sourceURL)
+    }
+
+    private func nextPersistentDestination(for source: URL, in destFolder: URL) -> URL {
+        let reserved = Set(pendingPromotionDestinations.values.map(\.standardizedFileURL))
+        let stem = source.deletingPathExtension().lastPathComponent
+        let ext = source.pathExtension
+        var index = 1
+        while true {
+            let name = index == 1
+                ? source.lastPathComponent
+                : (ext.isEmpty ? "\(stem) \(index)" : "\(stem) \(index).\(ext)")
+            let candidate = destFolder.appending(path: name)
+            if !reserved.contains(candidate.standardizedFileURL),
+               !FileManager.default.fileExists(atPath: candidate.path) {
+                return candidate
+            }
+            index += 1
+        }
+    }
+
+    private nonisolated static func moveIntoPersistentFolder(_ source: URL, preferredDestination: URL?, destFolder: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: destFolder, withIntermediateDirectories: true)
+        if let preferredDestination {
+            do {
+                try FileManager.default.moveItem(at: source, to: preferredDestination)
+                return preferredDestination
+            } catch CocoaError.fileWriteFileExists {
+                // Fall through to find the next free name.
+            } catch {
+                do {
+                    try FileManager.default.copyItem(at: source, to: preferredDestination)
+                    try? FileManager.default.removeItem(at: source)
+                    return preferredDestination
+                } catch CocoaError.fileWriteFileExists {
+                    // Fall through to find the next free name.
+                }
+            }
+        }
+        let stem = source.deletingPathExtension().lastPathComponent
+        let ext = source.pathExtension
+        var index = 1
+        while true {
+            let name = index == 1
+                ? source.lastPathComponent
+                : (ext.isEmpty ? "\(stem) \(index)" : "\(stem) \(index).\(ext)")
+            let destination = destFolder.appending(path: name)
+            do {
+                try FileManager.default.moveItem(at: source, to: destination)
+                return destination
+            } catch CocoaError.fileWriteFileExists {
+                index += 1
+            } catch {
+                // Cross-volume fallback when temporaryDirectory and Application Support sit on different volumes.
+                do {
+                    try FileManager.default.copyItem(at: source, to: destination)
+                    try? FileManager.default.removeItem(at: source)
+                    return destination
+                } catch CocoaError.fileWriteFileExists {
+                    index += 1
+                }
+            }
+        }
+    }
+
+    private func savePersistedPinned() {
+        guard persistPinned, let file = pinnedFileURL, let folder = persistenceFolder else { return }
+        let pinned = items.filter(\.isPinned)
+        let records = pinned.map { item in
+            let owned = item.fileURL.map { ownedFiles.contains($0.standardizedFileURL) } ?? false
+            return PersistedShelfItem(item, owned: owned)
+        } + unavailablePinnedRecords
+        if records.isEmpty {
+            try? FileManager.default.removeItem(at: file)
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let data = try JSONEncoder().encode(records)
+            try data.write(to: file, options: .atomic)
+        } catch {
+            FileHandle.standardError.write(Data("Drop shelf: couldn't save pinned items: \(errorMessage(error))\n".utf8))
+        }
+    }
+
+    private func removePersistedStore() {
+        if let file = pinnedFileURL {
+            try? FileManager.default.removeItem(at: file)
+        }
+        guard let pinnedFolder = pinnedFilesFolder else { return }
+        let activeFiles = Set(items.compactMap { $0.fileURL?.standardizedFileURL })
+        if let entries = try? FileManager.default.contentsOfDirectory(at: pinnedFolder, includingPropertiesForKeys: nil) {
+            for entry in entries where !activeFiles.contains(entry.standardizedFileURL) {
+                ownedFiles.remove(entry.standardizedFileURL)
+                try? FileManager.default.removeItem(at: entry)
+            }
+        }
+        // Remove the Pinned directory itself when empty.
+        if let remaining = try? FileManager.default.contentsOfDirectory(atPath: pinnedFolder.path), remaining.isEmpty {
+            try? FileManager.default.removeItem(at: pinnedFolder)
+        }
+    }
+
+    /// Moves an owned file to the quit-cleanup set without deleting it immediately (for auto-remove after drag-out).
+    private func retainOwnFileUntilQuit(of item: ShelfItem) {
+        guard case let .file(url) = item.content else { return }
+        let standardized = url.standardizedFileURL
+        guard ownedFiles.remove(standardized) != nil else { return }
+        retainedUntilQuitFiles.insert(standardized)
     }
 
     /// Deletes a file only when StableBar explicitly created and owns it.
     private func deleteOwnFile(of item: ShelfItem) {
         guard case let .file(url) = item.content else { return }
-        let standardized = url.standardizedFileURL
+        removeOwnedURL(url.standardizedFileURL)
+    }
+
+    private func removeOwnedURL(_ standardized: URL) {
         guard ownedFiles.remove(standardized) != nil else { return }
         try? FileManager.default.removeItem(at: standardized)
+        removeEmptyShelfSubdirectory(containing: standardized)
+    }
+
+    private func removeEmptyShelfSubdirectory(containing standardized: URL) {
+        // Clean up an empty extraction subdirectory created inside the shelf's own temp folder.
+        let parent = standardized.deletingLastPathComponent().standardizedFileURL
+        let shelfRoot = folder.standardizedFileURL
+        if parent != shelfRoot, parent.path.hasPrefix(shelfRoot.path + "/"),
+           let contents = try? FileManager.default.contentsOfDirectory(atPath: parent.path), contents.isEmpty {
+            try? FileManager.default.removeItem(at: parent)
+        }
     }
 }

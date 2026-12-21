@@ -822,9 +822,10 @@ enum SceneRenderer {
         for id in [sample.hover, sample.processing].compactMap(\.self) where !configuration.targets.contains(where: { $0.id == id }) {
             throw CommandFailure(message: "dropZone: The configuration's drop zone has no target \(id).")
         }
-        let (zone, shelf) = (DropZone.shared, DropShelfStore.shared)
-        defer { (DropZone.shared, DropShelfStore.shared) = (zone, shelf) }
+        let (zone, shelf, runner) = (DropZone.shared, DropShelfStore.shared, DropShelfActionRunner.shared)
+        defer { (DropZone.shared, DropShelfStore.shared, DropShelfActionRunner.shared) = (zone, shelf, runner) }
         // Filled before the zone exists, so its watch on the shelf never shows the tab's panel.
+        DropShelfActionRunner.shared = DropShelfActionRunner()
         DropShelfStore.shared = DropShelfStore()
         // The shelf puts the last item it's given on top.
         DropShelfStore.shared.add(sample.items.reversed().map { item in

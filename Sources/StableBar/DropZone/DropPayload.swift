@@ -14,6 +14,22 @@ struct DropPayload: Equatable, Sendable {
 
     var imageFiles: [URL] { files.filter { Self.type(of: $0)?.conforms(to: .image) == true } }
 
+    var pdfFiles: [URL] { files.filter { Self.type(of: $0)?.conforms(to: .pdf) == true } }
+
+    var videoFiles: [URL] {
+        files.filter {
+            guard let type = Self.type(of: $0) else { return false }
+            return type.conforms(to: .movie) || type.conforms(to: .video)
+        }
+    }
+
+    var ocrFiles: [URL] {
+        files.filter {
+            guard let type = Self.type(of: $0) else { return false }
+            return type.conforms(to: .image) || type.conforms(to: .pdf)
+        }
+    }
+
     /// The dropped text and links, one per line, for `copy` and a script's `STABLEBAR_DROP_TEXT`.
     var textLines: String? {
         let lines = links.map(\.absoluteString) + (text.map { [$0] } ?? [])
@@ -24,11 +40,15 @@ struct DropPayload: Equatable, Sendable {
         UTType(filenameExtension: file.pathExtension.lowercased())
     }
 
-    /// Whether `target` can take this drop, so the overlay dims the slots that can't.
+    /// Whether `target` can take this drop, so the overlay shows only slots that apply to what's being dragged.
     func accepts(_ target: DropTarget) -> Bool {
         switch target {
         case .builtIn(.shelf), .builtIn(.copy): !isEmpty
-        case .builtIn(.image): !imageFiles.isEmpty || imageData != nil
+        case .builtIn(.image), .builtIn(.removeBackground): !imageFiles.isEmpty || imageData != nil
+        case .builtIn(.reducePDF): !pdfFiles.isEmpty
+        case .builtIn(.extractText): !ocrFiles.isEmpty || imageData != nil
+        case .builtIn(.compressVideo): !videoFiles.isEmpty
+        case .builtIn(.zip): !files.isEmpty && !(files.count == 1 && files[0].pathExtension.lowercased() == "zip")
         case .builtIn(.share): !isEmpty
         case .builtIn(.airDrop): !files.isEmpty || !links.isEmpty || imageData != nil
         // A script gets paths and text, so an image with no file has nothing to give it.

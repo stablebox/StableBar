@@ -856,7 +856,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.barEditing.end()
         themeTrial.cancel()
         store.configurationStore.flushCustomization()
-        DropShelfStore.shared.clear()
+        DropShelfStore.shared.shutdown()
         QuitLog.recordQuit(pauses: store.widgetScripts.pauses, history: quitHistory)
         let reply: @MainActor () -> Void = { sender.reply(toApplicationShouldTerminate: true) }
         let notesSaved: @MainActor () -> Void = { if !FloatingNotes.shared.finishSaving(done: reply) { reply() } }

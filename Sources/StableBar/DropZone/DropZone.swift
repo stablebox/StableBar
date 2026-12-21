@@ -20,6 +20,8 @@ final class DropZone {
     private(set) var edgeTabTopInset: CGFloat = 0
     /// Whether an external drag is hovering the tucked bar-edge shelf tab.
     private(set) var edgeTabTargeted = false
+    /// Non-nil when macOS denied access to the screenshot folder while `autoCatchScreenshots` is on.
+    private(set) var screenshotWatcherError: String?
     /// Whether the shelf panel currently opens above a bottom bar.
     private(set) var shelfAtBottom = false
     @ObservationIgnored weak var store: BarStore?
@@ -52,6 +54,8 @@ final class DropZone {
     @ObservationIgnored private var bulgeLook: DropZoneLook?
     /// The bar a drag from another app is nearing.
     @ObservationIgnored private var approach: Approach?
+    @ObservationIgnored private let screenshotWatcher = DropShelfScreenshotWatcher()
+    @ObservationIgnored private var isShowingShelfSharePicker = false
 
     private struct Approach {
         /// The bar's visible rect on screen.
@@ -74,16 +78,41 @@ final class DropZone {
             self?.bulgeEdge = nil
             self?.bulgeLook = nil
         }
+        screenshotWatcher.onScreenshot = { [weak self] url in
+            guard let self, !DropShelfStore.shared.isMasked else { return }
+            DropShelfStore.shared.add([ShelfItem(.file(url), badge: "Screenshot")])
+            FeedbackToast.shared.show("Screenshot added to Shelf", detail: url.lastPathComponent,
+                                      symbol: "camera.viewfinder", tone: .positive, bar: self.shelfToastBar)
+        }
+        screenshotWatcher.onAccessChange = { [weak self] error in
+            self?.screenshotWatcherError = error
+        }
+        screenshotWatcher.onAccessDenied = { [weak self] folder in
+            guard let self else { return }
+            self.screenshotWatcherError = self.screenshotWatcher.accessError
+            FeedbackToast.shared.show("Couldn't watch screenshots",
+                                      detail: "Allow StableBar to access \(folder.lastPathComponent) in Privacy & Security › Files and Folders.",
+                                      symbol: "exclamationmark.triangle.fill", tone: .warning, duration: 3.5, bar: self.shelfToastBar)
+        }
     }
 
     func configure(_ configuration: DropZoneConfiguration) {
         self.configuration = configuration
         watchShelfStore()
+        if NSApp != nil {
+            // Hash the stable launch configuration path so switching screen-setup bars doesn't fork pinned storage.
+            let folder = DropShelfStore.persistenceFolder(for: store?.configurationStore.sharedConfigurationURL)
+            DropShelfStore.shared.configurePersistence(folder: folder, enabled: configuration.shelf.persistPinned)
+        } else {
+            DropShelfStore.shared.setPersistPinned(configuration.shelf.persistPinned)
+        }
         perform(machine.handle(.configure(overlay: configuration.enabled)))
         perform(machine.handle(.shelfWidgetChanged(hasShelfWidgetOnScreen(edgeTabScreen))))
         perform(machine.handle(.shelfItemsChanged(!DropShelfStore.shared.items.isEmpty)))
         if machine.edgeTabOut { showEdgeTab() }
         if configuration.enabled, NSApp != nil { sensor.start() } else { sensor.stop() }
+        screenshotWatcher.setEnabled(configuration.shelf.autoCatchScreenshots && NSApp != nil)
+        screenshotWatcherError = screenshotWatcher.accessError
     }
 
     /// Registers the Shelf pill's view so CLI (`--shelf --open`) and palette open directly under the pill.
@@ -97,7 +126,7 @@ final class DropZone {
         perform(machine.handle(.mask(masked)))
     }
 
-    func clearShelf() { DropShelfStore.shared.clear() }
+    func clearShelf() { DropShelfStore.shared.clear(includePinned: true) }
 
     /// Shows a scene's drag and tab without a panel: the scene draws the views. The machine handles the drag's events, and
     /// its effects, which would open panels and run targets, are dropped.
@@ -251,16 +280,21 @@ final class DropZone {
             // The edge tab follows the bar dragged over, so judge that display's Shelf widget.
             perform(machine.handle(.shelfWidgetChanged(hasShelfWidgetOnScreen(bar.screen))))
         }
+        let previousCount = targets.count
         payload = Self.payload(from: info.draggingPasteboard)
         let accepted = slot.flatMap { accepts($0) ? $0 : nil }
-        perform(machine.handle(.dragMoved(accepted)))
+        let effects = machine.handle(.dragMoved(accepted))
+        perform(effects)
+        if targets.count != previousCount, !effects.contains(.showOverlay), overlay?.isVisible == true { showOverlay() }
         return canAcceptDrop && accepted != nil ? .copy : []
     }
 
     func overlayDragUpdated(_ info: any NSDraggingInfo, slot: DropSlot?) -> NSDragOperation {
+        let previousCount = targets.count
         payload = Self.payload(from: info.draggingPasteboard)
         let accepted = slot.flatMap { accepts($0) ? $0 : nil }
         perform(machine.handle(.dragMoved(accepted)))
+        if targets.count != previousCount, overlay?.isVisible == true { showOverlay() }
         return canAcceptDrop && accepted != nil ? .copy : []
     }
 
@@ -334,9 +368,12 @@ final class DropZone {
         configuration.targets.first { $0.id == id } ?? (id == DropTarget.BuiltIn.shelf.rawValue ? .builtIn(.shelf) : nil)
     }
 
-    /// The targets the overlay shows, without the shelf while it's masked.
+    /// The targets the overlay shows: only those that accept the current drag, without the shelf while it's masked.
     var targets: [DropTarget] {
-        configuration.targets.filter { !(DropShelfStore.shared.isMasked && $0 == .builtIn(.shelf)) }
+        let available = configuration.targets.filter { !(DropShelfStore.shared.isMasked && $0 == .builtIn(.shelf)) }
+        guard !payload.isEmpty else { return available }
+        let matching = available.filter { payload.accepts($0) }
+        return matching.isEmpty ? available : matching
     }
 
     var processing: DropSlot? {
@@ -431,6 +468,92 @@ final class DropZone {
                         FeedbackToast.shared.show("AirDrop unavailable", symbol: "exclamationmark.triangle.fill", tone: .warning, bar: bar)
                     }
                     return false
+                case .builtIn(.removeBackground):
+                    let folder = DropShelfStore.shared.folder
+                    let files = payload.imageFiles
+                    let imageData = payload.imageData
+                    let count = max(files.count, imageData != nil ? 1 : 0)
+                    // Hand off to the shelf runner so the overlay morphs straight into the shelf with progress and Cancel.
+                    DropShelfActionRunner.shared.runBatch(status: count == 1 ? "Removing background…" : "Removing \(count) backgrounds…") {
+                        if files.isEmpty, let data = imageData {
+                            return try await DropShelfActions.removeBackground(data: data, into: folder)
+                        }
+                        return try await DropShelfActionRunner.collectPerFile(
+                            files,
+                            toastTitle: { $0 == 1 ? "Removed background" : "Removed \($0) backgrounds" },
+                            toastSymbol: "wand.and.stars"
+                        ) { file in
+                            try await DropShelfActions.removeBackground(file: file, into: folder)
+                        }
+                    }
+                    perform(machine.handle(.shelfWidgetChanged(hasShelfWidgetOnScreen(bar?.screen))))
+                    return true
+                case .builtIn(.reducePDF):
+                    let folder = DropShelfStore.shared.folder
+                    let quality = configuration.shelf.pdfQuality
+                    let files = payload.pdfFiles
+                    DropShelfActionRunner.shared.runBatch(status: files.count == 1 ? "Reducing PDF size…" : "Reducing \(files.count) PDFs…") {
+                        try await DropShelfActionRunner.collectPerFile(
+                            files,
+                            toastTitle: { $0 == 1 ? "Reduced PDF size" : "Reduced \($0) PDFs" },
+                            toastSymbol: "arrow.down.right.and.arrow.up.left"
+                        ) { file in
+                            try await DropShelfActions.reducePDFSize(file: file, quality: quality, into: folder)
+                        }
+                    }
+                    perform(machine.handle(.shelfWidgetChanged(hasShelfWidgetOnScreen(bar?.screen))))
+                    return true
+                case .builtIn(.extractText):
+                    let files = payload.ocrFiles
+                    let imageData = payload.imageData
+                    DropShelfActionRunner.shared.runBatch(status: "Extracting text…", copyTextResult: true) {
+                        if files.isEmpty, let data = imageData {
+                            return try await DropShelfActions.extractText(from: data)
+                        }
+                        let batch = try await DropShelfActionRunner.collectPerFile(
+                            files,
+                            toastTitle: { _ in "Extracted text" },
+                            toastSymbol: "text.viewfinder"
+                        ) { file in
+                            try await DropShelfActions.extractText(from: file)
+                        }
+                        let texts = batch.items.compactMap(\.textValue)
+                        if batch.items.count > 1, !texts.isEmpty {
+                            let merged = ShelfItem(.text(texts.joined(separator: "\n\n")),
+                                                   badge: "OCR", detail: "\(batch.items.count) files · copied")
+                            return ShelfActionOutput(items: [merged], toastTitle: "Extracted text",
+                                                     toastDetail: batch.toastDetail ?? "Copied to clipboard",
+                                                     toastSymbol: "text.viewfinder")
+                        }
+                        return ShelfActionOutput(items: batch.items, toastTitle: "Extracted text",
+                                                 toastDetail: batch.toastDetail ?? "Copied to clipboard",
+                                                 toastSymbol: "text.viewfinder")
+                    }
+                    perform(machine.handle(.shelfWidgetChanged(hasShelfWidgetOnScreen(bar?.screen))))
+                    return true
+                case .builtIn(.compressVideo):
+                    let folder = DropShelfStore.shared.folder
+                    let preset = configuration.shelf.videoPreset
+                    let files = payload.videoFiles
+                    DropShelfActionRunner.shared.runBatch(status: files.count == 1 ? "Compressing video…" : "Compressing \(files.count) videos…") {
+                        try await DropShelfActionRunner.collectPerFile(
+                            files,
+                            toastTitle: { $0 == 1 ? "Compressed video" : "Compressed \($0) videos" },
+                            toastSymbol: "film"
+                        ) { file in
+                            try await DropShelfActions.compressVideo(file: file, preset: preset, into: folder)
+                        }
+                    }
+                    perform(machine.handle(.shelfWidgetChanged(hasShelfWidgetOnScreen(bar?.screen))))
+                    return true
+                case .builtIn(.zip):
+                    let folder = DropShelfStore.shared.folder
+                    let files = payload.files
+                    DropShelfActionRunner.shared.runBatch(status: files.count == 1 ? "Zipping \(files[0].lastPathComponent)…" : "Zipping \(files.count) items…") {
+                        try await DropShelfActions.zipFiles(files, into: folder)
+                    }
+                    perform(machine.handle(.shelfWidgetChanged(hasShelfWidgetOnScreen(bar?.screen))))
+                    return true
                 case let .script(script):
                     try await DropPipes.run(script, payload: payload)
                     FeedbackToast.shared.show("Ran \(script.title)", symbol: script.symbol ?? "terminal.fill", tone: .positive, bar: bar)
@@ -488,7 +611,7 @@ final class DropZone {
         }
         let shelf = shelf ?? DropShelfPanel()
         self.shelf = shelf
-        let size = DropShelfPanel.size(itemCount: DropShelfStore.shared.items.count)
+        let size = currentShelfSize()
         let mouse = NSEvent.mouseLocation
         let dropBar = drop.map { $0.bar?.isVisible == true ? $0.bar : nil } ?? (bar?.isVisible == true ? bar : nil)
         let visibleAnchor = shelfAnchor?.window?.isVisible == true ? shelfAnchor : nil
@@ -529,12 +652,19 @@ final class DropZone {
         outsideClicks = [
             NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .rightMouseDown]) { event in
                 let type = event.type
-                MainActor.assumeIsolated { DropZone.shared.clickedOutside(type, at: NSEvent.mouseLocation) }
+                MainActor.assumeIsolated {
+                    guard !DropZone.shared.isShowingShelfSharePicker else { return }
+                    DropZone.shared.clickedOutside(type, at: NSEvent.mouseLocation)
+                }
             },
             NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { event in
                 MainActor.assumeIsolated {
                     let zone = DropZone.shared
-                    if event.window !== zone.shelf, event.window !== zone.shelfAnchor?.window, event.window !== zone.edgeTab {
+                    guard !zone.isShowingShelfSharePicker else { return }
+                    let inQuickLook = DropShelfQuickLookPanel.shared.window.map { $0 === event.window } ?? false
+                    let inPopupMenu = (event.window?.level.rawValue ?? 0) >= NSWindow.Level.popUpMenu.rawValue
+                    if event.window !== zone.shelf, event.window !== zone.shelfAnchor?.window,
+                       event.window !== zone.edgeTab, !inQuickLook, !inPopupMenu {
                         zone.closeShelf()
                     }
                 }
@@ -543,9 +673,63 @@ final class DropZone {
         ].compactMap { $0 }
     }
 
+    /// Bar window best suited for anchoring shelf action feedback toasts.
+    var shelfToastBar: NSWindow? {
+        if let screen = shelf?.screen, let panel = store?.barPanel(BarDisplay(screen: screen).id), panel.isVisible {
+            return panel
+        }
+        return bar?.isVisible == true ? bar : nil
+    }
+
+    func setShelfAcceptsKeyboard(_ accepts: Bool) {
+        shelf?.acceptsKeyboard = accepts
+        if accepts, let shelf, shelf.isVisible {
+            shelf.makeKey()
+        }
+    }
+
+    func toggleQuickLook(for url: URL) {
+        guard let shelf, shelf.isVisible else { return }
+        DropShelfQuickLookPanel.shared.toggle(url: url, beside: shelf.frame, level: shelf.level)
+    }
+
+    func shareShelfItems(_ items: [ShelfItem]) {
+        guard let shelf, let view = shelf.contentView else { return }
+        let payload = DropShelfView.payload(for: items)
+        let shareItems = DropPipes.shareItems(payload)
+        guard !shareItems.isEmpty else { return }
+        isShowingShelfSharePicker = true
+        let picker = NSSharingServicePicker(items: shareItems)
+        let delegate = SharePickerDelegate()
+        picker.delegate = delegate
+        let anchor = NSRect(x: view.bounds.midX - 20, y: 24, width: 40, height: 24)
+        Task { @MainActor [weak self] in
+            await withCheckedContinuation { continuation in
+                delegate.chosen = { continuation.resume() }
+                picker.show(relativeTo: anchor, of: view, preferredEdge: .minY)
+            }
+            _ = delegate
+            self?.isShowingShelfSharePicker = false
+        }
+    }
+
+    func refreshShelfPanelSize() {
+        resizeShelfIfNeeded()
+    }
+
+    private func currentShelfSize() -> CGSize {
+        let store = DropShelfStore.shared
+        let runner = DropShelfActionRunner.shared
+        let hasFooter = store.items.count >= 2 || !runner.selectedIDs.isEmpty || runner.batchStatus != nil
+        return DropShelfPanel.size(itemCount: store.items.count,
+                                   hasFooter: hasFooter,
+                                   hasUndo: store.undoState != nil,
+                                   hasPrompt: runner.prompt != nil)
+    }
+
     private func resizeShelfIfNeeded() {
         guard let shelf, shelf.isVisible else { return }
-        let targetSize = DropShelfPanel.size(itemCount: DropShelfStore.shared.items.count)
+        let targetSize = currentShelfSize()
         guard abs(shelf.frame.height - targetSize.height) > 0.5 || abs(shelf.frame.width - targetSize.width) > 0.5 else { return }
         var frame = shelf.frame
         // Keep the edge closest to the bar anchored while items are added or removed.
@@ -610,6 +794,9 @@ final class DropZone {
     }
 
     private func hideShelf() {
+        DropShelfQuickLookPanel.shared.hide()
+        DropShelfActionRunner.shared.prompt = nil
+        shelf?.acceptsKeyboard = false
         outsideClicks.forEach(NSEvent.removeMonitor)
         outsideClicks = []
         if let shelf { shelfMotion.hide(shelf, travel: shelfAtBottom ? -8 : 8, duration: 0.15) }
@@ -687,10 +874,9 @@ struct DropZoneOverlayContent: View {
 
     var body: some View {
         HStack(spacing: DropZoneLayout.gap) {
-            ForEach(Array(zone.targets.enumerated()), id: \.offset) { _, target in
+            ForEach(zone.targets, id: \.id) { target in
                 let slot = DropSlot.target(target.id)
-                let accepts = zone.payload.accepts(target)
-                let active = zone.machine.slot == slot && accepts
+                let active = zone.machine.slot == slot
                 let busy = zone.processing == slot
                 let look = Self.look(of: target, payload: zone.payload, image: zone.configuration.image)
                 VStack(spacing: 6) {
@@ -719,7 +905,6 @@ struct DropZoneOverlayContent: View {
                         .pixelBorder(active ? Color.accentColor.opacity(0.7) : Color.primary.opacity(0.06))
                 )
                 .scaleEffect(active && !reduceMotion ? 1.05 : 1)
-                .opacity(accepts ? 1 : 0.34)
                 .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18), value: active)
                 .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18), value: busy)
             }
@@ -737,204 +922,12 @@ struct DropZoneOverlayContent: View {
         case .builtIn(.image): ("photo.badge.arrow.down", "Save \(image.format.displayName)")
         case .builtIn(.share): ("square.and.arrow.up", "Share…")
         case .builtIn(.airDrop): ("dot.radiowaves.up.forward", "AirDrop")
+        case .builtIn(.removeBackground): ("wand.and.stars", "Remove BG")
+        case .builtIn(.reducePDF): ("arrow.down.right.and.arrow.up.left", "Reduce PDF")
+        case .builtIn(.extractText): ("text.viewfinder", "Read Text")
+        case .builtIn(.compressVideo): ("film", "Compress")
+        case .builtIn(.zip): ("doc.zipper", "Zip")
         case let .script(script): (script.symbol ?? "terminal", script.title)
-        }
-    }
-}
-
-/// The shelf's window, under its widget's pill or morphed in place from the drop zone.
-final class DropShelfPanel: NSPanel {
-    static let width: CGFloat = 320
-    static let emptyHeight: CGFloat = 184
-    static let maxHeight: CGFloat = 360
-
-    static func size(itemCount: Int) -> CGSize {
-        let height: CGFloat = itemCount == 0 ? emptyHeight : min(max(43 + 16 + CGFloat(itemCount) * 39, 118), maxHeight)
-        return CGSize(width: width, height: height)
-    }
-
-    init() {
-        super.init(contentRect: NSRect(origin: .zero, size: Self.size(itemCount: 0)), styleMask: [.nonactivatingPanel, .borderless],
-                   backing: .buffered, defer: true)
-        backgroundColor = .clear
-        isOpaque = false
-        hasShadow = true
-        hidesOnDeactivate = false
-        isReleasedWhenClosed = false
-        animationBehavior = .none
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-        contentView = NSHostingView(rootView: DropShelfView())
-    }
-
-    override var canBecomeKey: Bool { false }
-    override var canBecomeMain: Bool { false }
-
-    // Allow the panel to reach the top edge of the screen so it fuses seamlessly with the notch.
-    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
-}
-
-/// The shelf's items, to drag out, copy or remove, and a drop area for more.
-struct DropShelfView: View {
-    private var shelf: DropShelfStore { .shared }
-    private var zone: DropZone { .shared }
-    @State private var targeted = false
-    @State private var hoveredID: UUID?
-    @State private var copiedID: UUID?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        let size = DropShelfPanel.size(itemCount: shelf.items.count)
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Text("Shelf").font(.headline)
-                if !shelf.items.isEmpty {
-                    Text("\(shelf.items.count)")
-                        .font(.system(size: 11, weight: .semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 6.5)
-                        .padding(.vertical, 1.5)
-                        .background(Capsule().fill(Color.primary.opacity(0.08)))
-                        .contentTransition(.numericText())
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.85)))
-                }
-                Spacer()
-                if zone.showsTuckButton {
-                    Button {
-                        zone.closeShelf()
-                    } label: {
-                        Image(systemName: zone.shelfAtBottom ? "chevron.down" : "chevron.up")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 24, height: 22)
-                            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.06)))
-                    }
-                    .buttonStyle(.plain)
-                    .help("Tuck to bar edge")
-                }
-                Button("Clear") {
-                    withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.22)) {
-                        shelf.clear()
-                    }
-                }
-                .disabled(shelf.items.isEmpty)
-            }
-            .padding(.horizontal, 14)
-            .frame(height: 42)
-            Divider().opacity(0.45)
-            if shelf.items.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: targeted ? "tray.and.arrow.down.fill" : "tray.and.arrow.down")
-                        .font(.system(size: 26, weight: .light))
-                        .foregroundStyle(targeted ? Color.accentColor : .secondary)
-                        .scaleEffect(targeted && !reduceMotion ? 1.12 : 1)
-                    Text(targeted ? "Drop to add to Shelf" : "Drop files or links here, or anything at the top of the screen.")
-                        .font(.callout)
-                        .foregroundStyle(targeted ? .primary : .secondary)
-                        .multilineTextAlignment(.center)
-                }
-                .padding(20)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(targeted ? Color.accentColor.opacity(0.1) : Color.primary.opacity(0.03))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(targeted ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.12),
-                                style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-                )
-                .padding(12)
-                .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2), value: targeted)
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 3) {
-                        ForEach(shelf.items) { item in
-                            row(item)
-                                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
-                        }
-                    }
-                    .padding(8)
-                }
-                .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.22), value: shelf.items)
-            }
-        }
-        .frame(width: size.width, height: size.height)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .pixelBorder(targeted ? Color.accentColor.opacity(0.55) : Color.primary.opacity(0.14))
-        )
-        .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18), value: targeted)
-        .dropDestination(for: URL.self) { urls, _ in
-            shelf.add(urls.map { ShelfItem($0.isFileURL ? .file($0) : .link($0)) })
-            return !urls.isEmpty
-        } isTargeted: { targeted = $0 }
-    }
-
-    private func row(_ item: ShelfItem) -> some View {
-        let hovered = hoveredID == item.id
-        let copied = copiedID == item.id
-        return HStack(spacing: 8) {
-            icon(item).frame(width: 24, height: 24)
-            Text(item.title).font(.system(size: 12.5)).lineLimit(1).truncationMode(.middle)
-            Spacer(minLength: 4)
-            Button {
-                shelf.copy(item)
-                withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18)) { copiedID = item.id }
-                Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(1.2))
-                    if copiedID == item.id {
-                        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18)) { copiedID = nil }
-                    }
-                }
-            } label: {
-                Image(systemName: copied ? "checkmark.circle.fill" : "doc.on.doc")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(copied ? Color.green : .secondary)
-                    .contentTransition(.symbolEffect(.replace))
-            }
-            .buttonStyle(.plain)
-            .help(copied ? "Copied" : "Copy")
-            Button {
-                withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2)) {
-                    shelf.remove(item.id)
-                }
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(.secondary)
-                    .opacity(hovered ? 0.9 : 0.45)
-            }
-            .buttonStyle(.plain)
-            .help("Remove")
-        }
-        .padding(.horizontal, 9)
-        .frame(height: 36)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(hovered ? Color.primary.opacity(0.08) : .clear)
-        )
-        .contentShape(Rectangle())
-        .onHover { isOver in hoveredID = isOver ? item.id : (hoveredID == item.id ? nil : hoveredID) }
-        .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.15), value: hovered)
-        .onDrag { provider(item) }
-    }
-
-    @ViewBuilder
-    private func icon(_ item: ShelfItem) -> some View {
-        switch item.content {
-        case let .file(url): Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().scaledToFit()
-        case .link: Image(systemName: "link").foregroundStyle(.secondary)
-        case .text: Image(systemName: "text.alignleft").foregroundStyle(.secondary)
-        }
-    }
-
-    private func provider(_ item: ShelfItem) -> NSItemProvider {
-        switch item.content {
-        case let .file(url): NSItemProvider(contentsOf: url) ?? NSItemProvider(object: url as NSURL)
-        case let .link(url): NSItemProvider(object: url as NSURL)
-        case let .text(text): NSItemProvider(object: text as NSString)
         }
     }
 }

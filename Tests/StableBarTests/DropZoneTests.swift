@@ -409,9 +409,10 @@ private func proximity(_ effects: [DropZoneStateMachine.Effect]) -> Double? {
 
 private let photo = URL(filePath: "/tmp/a photo.JPG")
 private let report = URL(filePath: "/tmp/report.pdf")
+private let clip = URL(filePath: "/tmp/clip.mp4")
 
 @Test func eachTargetTakesWhatItCanUse() {
-    let files = DropPayload(files: [photo, report])
+    let files = DropPayload(files: [photo, report, clip])
     let text = DropPayload(text: "hello")
     let link = DropPayload(links: [URL(string: "https://example.com")!])
     #expect(files.imageFiles == [photo])
@@ -598,7 +599,7 @@ private let report = URL(filePath: "/tmp/report.pdf")
     #expect(zone.image == DropImageSettings(format: .webp, quality: 0.6, maxSize: 2000))
     #expect(configuration.widgets[0].content == .dropShelf)
     let defaults = try JSONDecoder().decode(Configuration.self, from: Data(#"{"widgets":[]}"#.utf8)).dropZone
-    #expect(!defaults.enabled && defaults.targets.count == 5 && defaults.image == DropImageSettings())
+    #expect(!defaults.enabled && defaults.targets.count == DropTarget.BuiltIn.defaults.count && defaults.image == DropImageSettings())
 }
 
 @Test func theDropZoneRefusesWhatItCantUse() {
