@@ -177,6 +177,9 @@ final class DropShelfStore {
     @ObservationIgnored private var pendingPromotionDestinations: [UUID: URL] = [:]
     /// Destinations adopted synchronously during shutdown so a cancelled promotion task's late continuation won't delete them.
     @ObservationIgnored private var adoptedPromotionURLs: Set<URL> = []
+    /// Monotonic addition order per item ID, so PDF merges and image-to-PDF follow drop order even when items are pinned.
+    @ObservationIgnored private var insertionOrder: [UUID: UInt64] = [:]
+    @ObservationIgnored private var nextInsertionOrder: UInt64 = 0
     @ObservationIgnored private var loadedPersistenceFolder: URL?
     /// Folder whose existing `pinned.json` failed to load, blocking automatic saves from overwriting or deleting it.
     @ObservationIgnored private var loadFailedFolder: URL?
@@ -347,6 +350,10 @@ final class DropShelfStore {
         for url in owned { ownedFiles.insert(url.standardizedFileURL) }
         var seen = Set(items.map(\.content))
         let fresh = new.filter { seen.insert($0.content).inserted }
+        for item in fresh where insertionOrder[item.id] == nil {
+            nextInsertionOrder += 1
+            insertionOrder[item.id] = nextInsertionOrder
+        }
         let freshPinned = fresh.filter(\.isPinned).reversed()
         let freshUnpinned = fresh.filter { !$0.isPinned }.reversed()
         let existingPinned = items.filter(\.isPinned)
@@ -355,9 +362,17 @@ final class DropShelfStore {
         let kept = Array(combined.prefix(Self.limit))
         let evicted = combined.dropFirst(Self.limit)
         items = kept
-        for item in evicted { deleteOwnFile(of: item) }
+        for item in evicted {
+            insertionOrder.removeValue(forKey: item.id)
+            deleteOwnFile(of: item)
+        }
         onItemsChange?(!items.isEmpty)
         if !freshPinned.isEmpty { savePersistedPinned() }
+    }
+
+    /// Orders `selection` by when each item was added (first dropped first), independent of visual pin grouping.
+    func orderedByAddition(_ selection: [ShelfItem]) -> [ShelfItem] {
+        selection.sorted { (insertionOrder[$0.id] ?? .max) < (insertionOrder[$1.id] ?? .max) }
     }
 
     /// Replaces `id` in place, keeping its slot and pinned status.
@@ -367,6 +382,10 @@ final class DropShelfStore {
         for url in owned { ownedFiles.insert(url.standardizedFileURL) }
         var replacement = updated
         replacement.isPinned = previous.isPinned
+        if let order = insertionOrder[previous.id] {
+            insertionOrder[replacement.id] = order
+            if replacement.id != previous.id { insertionOrder.removeValue(forKey: previous.id) }
+        }
         items[index] = replacement
         if previous.content != replacement.content {
             deleteOwnFile(of: previous)
@@ -442,9 +461,15 @@ final class DropShelfStore {
             let label = removedEntries.count == 1 ? "Removed \(removedEntries[0].item.title)" : "Removed \(removedEntries.count) items"
             stageUndo(label: label, removedEntries: removedEntries, retainOwnedFilesUntilQuit: retainOwnedFilesUntilQuit)
         } else if retainOwnedFilesUntilQuit {
-            for entry in removedEntries { retainOwnFileUntilQuit(of: entry.item) }
+            for entry in removedEntries {
+                insertionOrder.removeValue(forKey: entry.item.id)
+                retainOwnFileUntilQuit(of: entry.item)
+            }
         } else {
-            removedEntries.forEach { deleteOwnFile(of: $0.item) }
+            removedEntries.forEach {
+                insertionOrder.removeValue(forKey: $0.item.id)
+                deleteOwnFile(of: $0.item)
+            }
         }
         onItemsChange?(!items.isEmpty)
         if removedEntries.contains(where: { $0.item.isPinned }) { savePersistedPinned() }
@@ -471,7 +496,10 @@ final class DropShelfStore {
             let label = totalCount == 1 ? "Cleared 1 item" : "Cleared \(totalCount) items"
             stageUndo(label: label, removedEntries: removedEntries, removedUnavailablePinned: clearedUnavailable)
         } else {
-            removedEntries.forEach { deleteOwnFile(of: $0.item) }
+            removedEntries.forEach {
+                insertionOrder.removeValue(forKey: $0.item.id)
+                deleteOwnFile(of: $0.item)
+            }
         }
         onItemsChange?(!items.isEmpty)
         if includePinned { savePersistedPinned() }
@@ -505,6 +533,7 @@ final class DropShelfStore {
         let combined = pinned + unpinned
         items = Array(combined.prefix(Self.limit))
         for evicted in combined.dropFirst(Self.limit) {
+            insertionOrder.removeValue(forKey: evicted.id)
             deleteOwnFile(of: evicted)
         }
         onItemsChange?(!items.isEmpty)
@@ -525,6 +554,10 @@ final class DropShelfStore {
         guard let snapshot = undoSnapshot else { return }
         undoSnapshot = nil
         undoState = nil
+        let activeIDs = Set(items.map(\.id))
+        for entry in snapshot.removedEntries where !activeIDs.contains(entry.item.id) {
+            insertionOrder.removeValue(forKey: entry.item.id)
+        }
         let activeFiles = Set(items.compactMap { $0.fileURL?.standardizedFileURL })
         for url in snapshot.deferredOwned where !activeFiles.contains(url) {
             removeOwnedURL(url)

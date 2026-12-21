@@ -1118,8 +1118,10 @@ private func makeSampleVideo(in folder: URL, name: String = "clip.mov") async th
 
     let store = DropShelfStore(folder: out)
     store.add([ShelfItem(.file(ch1)), ShelfItem(.file(ch2)), ShelfItem(.file(ch3))])
-    let shelfPDFs = store.items.filter(\.isPDF).compactMap(\.fileURL)
-    let ordered = DropShelfView.orderedForDocumentCombine(shelfPDFs)
+    // Pinning the first chapter moves it visually above unpinned items, but merge order must still follow drop order.
+    let ch1ID = try #require(store.items.first(where: { $0.fileURL == ch1 })?.id)
+    store.togglePin(ch1ID)
+    let ordered = store.orderedByAddition(store.items.filter(\.isPDF)).compactMap(\.fileURL)
     let merged = try await DropShelfActions.mergePDFs(files: ordered, into: out)
     let mergedURL = try #require(merged.items.first?.fileURL)
     let doc = try #require(PDFDocument(url: mergedURL))
@@ -1175,8 +1177,10 @@ private func makeSampleVideo(in folder: URL, name: String = "clip.mov") async th
     let runner = DropShelfActionRunner()
     let id = UUID()
     runner.run(itemID: id, status: "Working…") {
-        try await withTaskCancellationHandler {
-            try await Task.sleep(for: .seconds(30))
+        let (stream, _) = AsyncStream<Void>.makeStream()
+        return try await withTaskCancellationHandler {
+            for await _ in stream {}
+            try Task.checkCancellation()
             return ShelfActionOutput()
         } onCancel: {
             Task { @MainActor in flag.cancelled = true }
