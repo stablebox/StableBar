@@ -5,8 +5,12 @@ let themeTokens: [(name: String, title: String)] = [
     ("accent", "Accent"), ("track", "Track"), ("hairline", "Hairline"), ("warning", "Warning"), ("critical", "Critical")
 ]
 
-/// The included themes, in the order the gallery, setup and Try Themes show them.
-let includedThemeIDs = ["clear", "glass", "tonal", "slim", "dot", "gloss", "sticker"]
+/// The included themes, in the order the gallery, setup and Try Themes show them. The first is the one a new
+/// configuration starts with: Melt where macOS draws Liquid Glass, Clear before.
+let includedThemeIDs: [String] = {
+    if #available(macOS 26, *) { ["melt", "clear", "glass", "tonal", "slim", "dot", "gloss", "sticker"] }
+    else { ["clear", "melt", "glass", "tonal", "slim", "dot", "gloss", "sticker"] }
+}()
 
 /// Themes retired before retired themes moved to the Store: an update installs a copy of the one a configuration selects.
 let legacyThemeIDs: Set<String> = [

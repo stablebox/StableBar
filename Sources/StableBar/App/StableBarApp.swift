@@ -190,6 +190,7 @@ extension NSWindow.CollectionBehavior {
 
 @MainActor
 class BarPanel: NSPanel, Observable {
+    var flow: FlowTooltip?
     var barGeometry: BarGeometry?
     var hover: BarHover? {
         willSet { hover?.stop() }
@@ -627,7 +628,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             let host = panel.contentView as! NSHostingView<BarView>
             host.sizingOptions = []
-            host.rootView = BarView(store: store, display: display, nativeDecorations: true)
+            let flows = store.configurationStore.selectedThemeKey == "melt" && bar.position == .top && !store.barEditing.isActive
+            host.rootView = BarView(store: store, display: display, nativeDecorations: true, drawsFlow: flows)
             let geometry = config.barGeometry(for: display)
             let wasEditing = panel.isEditingBar
             panel.isEditingBar = store.barEditing.isActive
@@ -665,6 +667,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let fadesIn = returning.contains(id) && panel.hover == nil
             if fadesIn { panel.alphaValue = 0 }
             panel.orderFrontRegardless()
+            if flows {
+                if panel.flow == nil { panel.flow = FlowTooltip() }
+                panel.flow!.place(behind: panel, style: store.barPresentation.barStyle(on: ScreenKind(display)))
+            } else if let flow = panel.flow {
+                panel.removeChildWindow(flow.window)
+                flow.window.close()
+                panel.flow = nil
+            }
             if fadesIn {
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = bar.animation.duration

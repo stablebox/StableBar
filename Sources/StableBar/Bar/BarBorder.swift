@@ -5,12 +5,13 @@ struct BarSurface: ViewModifier {
     let store: BarStore
     let settings: BarSettings
     let kind: ScreenKind
+    var drawsFlow = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     func body(content: Content) -> some View {
         let style = store.barPresentation.barStyle(on: kind)
-        let fill = style.background ?? settings.background
+        let fill = drawsFlow ? BackgroundFill.color(HexColor(0)) : style.background ?? settings.background
         content
             .modifier(FollowsBackground(fill: settings.glass.painted(fill, on: \.bar, reduceTransparency: reduceTransparency)))
             .clipShape(RoundedRectangle(cornerRadius: max(0, style.cornerRadius ?? 0)))
@@ -18,13 +19,13 @@ struct BarSurface: ViewModifier {
                                       shape: RoundedRectangle(cornerRadius: max(0, style.cornerRadius ?? 0))))
             .background {
                 // A see-through strip shows the popups' surface, which the theme pairs with its text.
-                if reduceTransparency {
+                if reduceTransparency && !drawsFlow {
                     let look = store.configuration!.look(on: kind)
                     Color.clear.modifier(GlassBackground(fill: look.popupDefaults.popupStyle(over: look.defaults).background, glass: settings.glass,
                                                          surface: \.popups, shape: RoundedRectangle(cornerRadius: max(0, style.cornerRadius ?? 0))))
                 }
             }
-            .overlay { BarBorder(style: style) }
+            .overlay { if !drawsFlow { BarBorder(style: style) } }
             .animation(reduceMotion ? nil : settings.animation.value, value: style)
     }
 }

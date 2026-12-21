@@ -42,6 +42,7 @@ struct BarView: View {
     let store: BarStore
     let display: BarDisplay
     var nativeDecorations = false
+    var drawsFlow = false
     var preview = false
     /// Last measured resting widths, read only when entering edit mode so layout measurement
     /// never invalidates `BarView.body`.
@@ -81,7 +82,7 @@ struct BarView: View {
                             .allowsHitTesting(false)
                     }
                 }
-                .modifier(BarSurface(store: store, settings: config.bar, kind: ScreenKind(display)))
+                .modifier(BarSurface(store: store, settings: config.bar, kind: ScreenKind(display), drawsFlow: drawsFlow))
                 .overlay(alignment: .topTrailing) {
                     if let error = store.configurationError {
                         Button { store.onWindowRequest?(.customize) } label: {

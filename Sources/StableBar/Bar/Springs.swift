@@ -15,6 +15,7 @@ func smoothstep(_ x: Double) -> Double {
 /// What a spring is for. Each role scales the feel's response and damping.
 enum SpringRole: Hashable {
     case snap, press, morph, lead, trail, draw, roll, quick, close, shake, twang, follow
+    case liquidLead, liquidTrail, liquidDrop, liquidRetract
 
     /// `response` multiplies the feel's response, `damping` adds to its damping, `fixedDamping` replaces it.
     fileprivate var scale: (response: Double, damping: Double, fixedDamping: Double?) {
@@ -31,6 +32,19 @@ enum SpringRole: Hashable {
         case .shake: (0.45, 0, 0.2)
         case .twang: (0.28, 0, 0.09)
         case .follow: (1, 0, 1)
+        case .liquidLead, .liquidTrail, .liquidDrop, .liquidRetract: (1, 0, nil)
+        }
+    }
+
+    /// The response and damping of a role that moves the same whatever the bar's motion: the flow surface's, whose
+    /// glass should always wobble a little as it settles.
+    fileprivate var fixed: (response: Double, damping: Double)? {
+        switch self {
+        case .liquidLead: (0.3, 0.8)
+        case .liquidTrail: (0.44, 0.72)
+        case .liquidDrop: (0.4, 0.66)
+        case .liquidRetract: (0.3, 0.92)
+        default: nil
         }
     }
 }
@@ -64,6 +78,9 @@ struct SpringFeel: Equatable {
         if role == .follow {
             response = reduced ? 0.06 : 0.05 + self.response * 0.1
             zeta = 1
+        } else if let fixed = role.fixed {
+            response = reduced ? self.response : fixed.response
+            zeta = reduced ? 1 : fixed.damping
         } else if reduced {
             response = role == .quick ? 0.1 : self.response
             zeta = 1

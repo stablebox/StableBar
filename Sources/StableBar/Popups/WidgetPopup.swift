@@ -149,6 +149,9 @@ final class WidgetPopup {
     /// The popup a morph sets off from, where its card starts, and where the card may still swing through.
     private typealias MorphSource = (panel: PopupPanel, shadow: NSPanel?, box: NSRect, cornerRadius: CGFloat, reach: NSRect)
     private var morphPopups = false
+    /// Set while the next tooltip or popup takes over the flow surface from the one closing: the tongue stays out, and the
+    /// closing popup stays until the next one is built, to fade out as it fades in.
+    private var handingOff = false
     private var pinnedPopups: [String: PinnedPopup] = [:]
     /// Pinned popups faded out of the way of an app that took their display, by widget ID.
     private var asidePins: Set<String> = []
@@ -317,6 +320,19 @@ final class WidgetPopup {
 
     func showTooltip(_ text: String, widget: WidgetConfiguration, defaults: WidgetStyle,
                      store: BarStore, anchor: NSView) {
+        if let bar = anchor.window as? BarPanel, let flow = bar.flow, store.configuration!.bar.morphPopups,
+           !springClock.feel.reduced {
+            if panel !== flow.window {
+                handingOff = true
+                close()
+                handingOff = false
+                panel = flow.window
+            }
+            self.anchor = anchor
+            hoveredAnchor = anchor
+            flow.show(text, anchor: anchor)
+            return
+        }
         openTooltip(id: widget.id, style: widget.tooltipStyle, defaults: defaults, store: store, anchor: anchor, ignoresMouseEvents: true) { _ in Text(text) }
     }
 
@@ -464,8 +480,11 @@ final class WidgetPopup {
         springClock.motion = bar.motion
         let animation = popup.animation ?? bar.motion.popupAnimation
         let pinsAgain = !onHover && spots[widget.id]?.pinned == true
-        let from = pinsAgain ? nil : morphSource(on: window, bar: bar, animation: animation)
+        let flow = pinsAgain || !bar.morphPopups || springClock.feel.reduced ? nil : (window as? BarPanel)?.flow
+        let from = pinsAgain || flow != nil ? nil : morphSource(on: window, bar: bar, animation: animation)
+        handingOff = flow != nil
         close()
+        handingOff = false
         parentPopup = window as? PopupPanel
         pinned = !onHover
         hoveredAnchor = onHover ? anchor : nil
@@ -474,21 +493,25 @@ final class WidgetPopup {
         let upward = bar.position == .bottom
         let style = popup.baseStyle(widget: widget, defaults: defaults)
         let appearance = WidgetAppearance(style, defaults: WidgetStyle())
-        let shadowInset = CGFloat(appearance.shadowRadius * 2 + 1 + max(abs(appearance.shadowOffsetX), abs(appearance.shadowOffsetY)))
+        // On the flow surface the popup draws no shadow, and a margin for one would take clicks meant for the bar above it.
+        let shadowInset = flow == nil ? CGFloat(appearance.shadowRadius * 2 + 1 + max(abs(appearance.shadowOffsetX), abs(appearance.shadowOffsetY))) : 0
         let width = min(sizes[widget.id]?.width ?? CGFloat(popup.style.width ?? 360), screen.visibleFrame.width - shadowInset * 2 - 16)
-        let gap = CGFloat(popup.gap(below: bar, inPopup: parentPopup != nil))
+        // On the flow surface the popup hangs from the strip, as part of its glass.
+        let gap = flow == nil ? CGFloat(popup.gap(below: bar, inPopup: parentPopup != nil)) : 0
         let maximumHeight = (upward ? screen.visibleFrame.maxY - edge : edge - screen.visibleFrame.minY) - shadowInset * 2 - 8 - gap
         let alignedX: CGFloat = switch popup.alignment {
         case .leading: frame.minX
         case .center: frame.midX - width / 2
         case .trailing: frame.maxX - width
         }
-        let x = min(max(alignedX, screen.visibleFrame.minX + 8), screen.visibleFrame.maxX - width - 8)
+        let x = flow?.fit(alignedX, width: width) ?? min(max(alignedX, screen.visibleFrame.minX + 8), screen.visibleFrame.maxX - width - 8)
         let panel = PopupPanel(contentRect: NSRect(x: x - shadowInset, y: upward ? edge + gap - shadowInset : edge - gap + shadowInset,
                                                   width: width + shadowInset * 2, height: 0),
                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.opensUpward = upward
         if case .appMenu = popup.layout.content { panel.leavesKeyboard = !window.isKeyWindow }
+        let backgrounds = flow == nil ? self.backgrounds : PopupBackgrounds()
+        if flow != nil { backgrounds.hidden = true }
         let host = NSHostingView(rootView: PopupCanvas(size: panel.size, inset: shadowInset, upward: upward) {
             PopupView(popup: popup, style: style, store: store, widget: widget, backgrounds: backgrounds, navigation: panel.navigation,
                       size: panel.size)
@@ -548,9 +571,14 @@ final class WidgetPopup {
         panel.appearance = store.configuration?.bar(on: ScreenKind(BarDisplay(screen: screen))).appearance
             .flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
         panel.contentView = PopupRevealView(content: host, size: panel.frame.size)
+        if flow != nil {
+            // The flow surface draws its glass and shadow. With nothing drawn, the window would pass clicks through.
+            panel.hasShadow = false
+            panel.ignoresMouseEvents = false
+        }
         self.panel = panel
         shown = (shadowInset, CGFloat(appearance.cornerRadius))
-        let shadow = makeShadowWindow(behind: panel, style: style, inset: shadowInset)
+        let shadow = flow == nil ? makeShadowWindow(behind: panel, style: style, inset: shadowInset) : nil
         shadowWindow = shadow
         if popup.pinnable {
             panel.minSize = NSSize(width: 240 + shadowInset * 2, height: 140 + shadowInset * 2)
@@ -581,7 +609,11 @@ final class WidgetPopup {
         source = frame.midX - panel.frame.minX
         morphPopups = bar.morphPopups
         watchEvents(anchor: anchor, pinnable: popup.pinnable)
-        if let from {
+        if let flow {
+            flow.open(panel, inset: shadowInset, cornerRadius: CGFloat(appearance.cornerRadius), backgrounds: backgrounds, anchor: anchor)
+            present(panel, onHover || leavesKeyboard)
+            if userInitiated { Haptic.pop(springClock) }
+        } else if let from {
             morph(from, into: panel, inset: shadowInset, shadow: shadow, style: style, glass: bar.glass,
                   leavesKeyboard: onHover || leavesKeyboard)
         } else {
@@ -807,6 +839,10 @@ final class WidgetPopup {
         let id = widgetID!
         let panel = panel!
         finishMorph()
+        if let flow = bar?.flow, flow.holds(panel) {
+            flow.detach(panel)
+            panel.hasShadow = true
+        }
         stopWatching()
         // Record the pin before clearing `popupWidgetID` so `updateSuspension()` never sees the widget as closed in between.
         pins.ids.insert(id)
@@ -1059,7 +1095,11 @@ final class WidgetPopup {
         parentPopup = nil
         store = nil
         finishMorph()
-        dismiss([panel, shadowWindow].compactMap { $0 }, transition: transition, source: source, upward: panel?.opensUpward == true, animation: animation)
+        if let flow = bar?.flow, panel === flow.window || flow.holds(panel) {
+            if !handingOff { flow.retract() }
+        } else {
+            dismiss([panel, shadowWindow].compactMap { $0 }, transition: transition, source: source, upward: panel?.opensUpward == true, animation: animation)
+        }
         panel = nil
         shadowWindow = nil
         shown = nil
