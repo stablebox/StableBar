@@ -258,7 +258,8 @@ class BarPanel: NSPanel, Observable {
             let point = tilePoint(for: event.locationInWindow)
             pressOffset = point.map { CGSize(width: $0.x - event.locationInWindow.x, height: $0.y - event.locationInWindow.y) } ?? .zero
             super.sendEvent(point.map(event.moved(to:)) ?? event)
-        } else if [.leftMouseDragged, .leftMouseUp, .rightMouseUp, .otherMouseUp].contains(event.type), pressOffset != .zero {
+        } else if [.leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .leftMouseUp, .rightMouseUp, .otherMouseUp]
+                    .contains(event.type), pressOffset != .zero {
             let location = event.locationInWindow
             super.sendEvent(event.moved(to: CGPoint(x: location.x + pressOffset.width, y: location.y + pressOffset.height)))
         } else {
