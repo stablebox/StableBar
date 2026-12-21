@@ -569,9 +569,7 @@ struct FoundMenuBarItem {
         self.element = element
         frame = StableBar.frame(of: element, readAttribute)
         description = readAttribute(kAXDescriptionAttribute, element) as? String
-        // A Live Activity's identifier, such as the camera's `av-module-pill-<UUID>`, ends in a UUID that can change each time.
-        identifier = (readAttribute(kAXIdentifierAttribute, element) as? String)?
-            .replacing(#/-[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/#.ignoresCase(), with: "")
+        identifier = readAttribute(kAXIdentifierAttribute, element) as? String
         let children = readAttribute(kAXChildrenAttribute, element) as? [AXUIElement] ?? []
         let menu = children.first { child in
             AXUIElementSetMessagingTimeout(child, 0.1)
@@ -579,7 +577,7 @@ struct FoundMenuBarItem {
         }
         let rows = menu.flatMap { readAttribute(kAXChildrenAttribute, $0) as? [AXUIElement] } ?? []
         // StableBar can't draw a row with neither a title nor text, such as a row of buttons, so its menu opens as the app's own.
-        hasMenu = menu != nil && rows.allSatisfy { row in
+        hasMenu = !children.isEmpty && rows.allSatisfy { row in
             AXUIElementSetMessagingTimeout(row, 0.1)
             return (readAttribute(kAXTitleAttribute, row) as? String ?? text(in: row, readAttribute)) != nil
         }
@@ -592,6 +590,19 @@ struct FoundMenuBarItem {
         frame = StableBar.frame(of: slot, readAttribute)
         description = nil
         identifier = nil
+        hasMenu = false
+    }
+
+    /// A Live Activity, such as the camera's video controls, which is MenuBarAgent's slot itself. Its identifier, such as
+    /// `av-module-pill-<UUID>`, ends in a UUID that can change each time, and its menu isn't one StableBar can draw.
+    init(liveActivity slot: AXUIElement, pid: pid_t, _ readAttribute: (String, AXUIElement) -> CFTypeRef?) {
+        AXUIElementSetMessagingTimeout(slot, 0.1)
+        self.pid = pid
+        element = slot
+        frame = StableBar.frame(of: slot, readAttribute)
+        description = readAttribute(kAXDescriptionAttribute, slot) as? String
+        identifier = (readAttribute(kAXIdentifierAttribute, slot) as? String)?
+            .replacing(#/-[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/#.ignoresCase(), with: "")
         hasMenu = false
     }
 }
@@ -675,7 +686,7 @@ private func menuBarAgentItem(in slot: AXUIElement, agent: pid_t, _ readAttribut
                               _ hasNoAccessibility: (pid_t, (String, AXUIElement) -> CFTypeRef?) -> Bool) -> (item: FoundMenuBarItem, isFallback: Bool)? {
     AXUIElementSetMessagingTimeout(slot, 0.1)
     if readAttribute(kAXRoleAttribute, slot) as? String == kAXMenuBarItemRole {
-        return (FoundMenuBarItem(slot, pid: agent, readAttribute), false)
+        return (FoundMenuBarItem(liveActivity: slot, pid: agent, readAttribute), false)
     }
     guard let child = (readAttribute(kAXChildrenAttribute, slot) as? [AXUIElement])?.first else { return nil }
     AXUIElementSetMessagingTimeout(child, 0.1)
