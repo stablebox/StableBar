@@ -35,7 +35,8 @@ final class FlowTooltip {
         let bottom = bar.screen!.visibleFrame.minY
         strip = visible.height
         let host = NSHostingView(rootView: FlowSurface(motion: motion, strip: visible.height,
-                                                       cornerRadius: min(visible.height / 2, style.cornerRadius.map { CGFloat($0) } ?? visible.height / 2)))
+                                                       cornerRadius: min(visible.height / 2, style.cornerRadius.map { CGFloat($0) } ?? visible.height / 2),
+                                                       color: style.background?.firstColor.color ?? .clear))
         host.sizingOptions = []
         window.contentView = host
         window.setFrame(CGRect(x: bar.frame.minX + visible.minX - FlowSurface.margin, y: bottom,
@@ -74,6 +75,8 @@ final class FlowTooltip {
         if card?.panel !== panel {
             release()
             let mask = tongueMask()
+            // The preview's hosting view is flipped, so the tongue's lower corners are its layer's maxY ones.
+            mask.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
             panel.contentView!.layer!.mask = mask
             card = (panel, mask, .zero)
         }
@@ -190,7 +193,7 @@ final class FlowTooltip {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if let card {
-            card.mask.frame = body.offsetBy(dx: -card.panel.frame.minX, dy: -card.panel.frame.minY)
+            card.mask.frame = card.panel.contentView!.convert(card.panel.convertFromScreen(body), from: nil)
             card.mask.cornerRadius = radius
         }
         for popup in popups {
@@ -395,6 +398,8 @@ struct FlowSurface: View {
     let motion: FlowMotion
     let strip: CGFloat
     let cornerRadius: CGFloat
+    /// The bar's background color, the first of a gradient's, which the strip's dark takes.
+    let color: Color
     @Environment(\.accessibilityReduceTransparency) private var solid
 
     var body: some View {
@@ -417,7 +422,7 @@ struct FlowSurface: View {
         .blur(radius: 1.5)
         // Over the glass, stopping short of its lit edge: glass over the dark would bend it into its lower edge, which
         // would then stay grey instead of clearing.
-        let dark = shape.fill(Color(white: 0.1).opacity(0.93))
+        let dark = shape.fill(color.opacity(0.93))
             .mask { cover }
             .mask {
                 shape.overlay { shape.stroke(lineWidth: 3).blendMode(.destinationOut) }
