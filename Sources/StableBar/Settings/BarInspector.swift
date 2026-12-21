@@ -33,6 +33,7 @@ struct BarInspector: View {
     @Bindable var editor: ConfigurationEditor
     let screen: ScreenKind
     @Environment(\.fixedDate) private var fixedDate
+    @Environment(\.macOSVersion) private var macOSVersion
     let kinds: [ScreenKind]
     let names: [String: String]
     let provenance: GroupProvenance
@@ -357,7 +358,7 @@ struct BarInspector: View {
         }
         let status = store.widgetScripts.widgetStatus(for: widget)
         if status.needsAttention {
-            SettingsCallout(systemImage: status.symbol, text: Text("**\(status.title).** \(status.detail)")) {
+            SettingsCallout(systemImage: status.symbol, text: Text("**\(status.title).** \(status.detail(on: macOSVersion))")) {
                 Button("Troubleshoot…") { editor.troubleshoot(widget.id) }.controlSize(.small)
             }
             .padding(.top, 12)

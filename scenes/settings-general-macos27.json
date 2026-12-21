@@ -26,5 +26,6 @@
   "draw": "settings",
   "section": "general",
   "height": 1840,
-  "macOSMajorVersion": 27
+  "macOSMajorVersion": 27,
+  "macOSMinorVersion": 3
 }

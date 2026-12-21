@@ -93,7 +93,7 @@ struct AppMenuView: View {
                     Image(systemName: "exclamationmark.triangle").padding(padding).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Allow StableBar in Privacy & Security → \(macOSVersion.accessibilityName) to show the app's menus. Click to open System Settings and drag StableBar into the list.")
+                .help("Allow StableBar in Privacy & Security → \(macOSVersion.accessibilityName) to show the app's menus. Click to open System Settings, where a panel shows how.")
             }
             ForEach(Array(items.prefix(count).enumerated()), id: \.offset) { index, item in
                 let anchor = anchors[index].map(ObjectIdentifier.init)

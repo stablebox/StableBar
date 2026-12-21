@@ -16,9 +16,10 @@ enum WidgetStatus: Equatable {
         }
     }
 
-    var detail: String {
+    func detail(on macOS: MacOSVersion) -> String {
         switch self {
         case .failed(let error): error
+        case .accessNeeded(.accessibility): "Allow StableBar in Privacy & Security → \(macOS.accessibilityName) to use this widget."
         case .accessNeeded(let permission): "Allow \(permission.title) access to use this widget."
         case .paused: "Updates are paused while this widget is hidden or your Mac is asleep."
         case .disabled: "This widget is turned off. Enable it in its settings to show it on your bar."
@@ -126,6 +127,7 @@ struct DiagnosticsSidebarRows: View {
 }
 
 struct DiagnosticsView: View {
+    @Environment(\.macOSVersion) private var macOSVersion
     @Bindable var editor: ConfigurationEditor
     @State private var event = "manual"
     @State private var notice: String?
@@ -216,7 +218,7 @@ struct DiagnosticsView: View {
                                 Circle().fill(status.color).frame(width: 8, height: 8)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(names[widget.id]!)
-                                    Text(status.detail).font(.caption).foregroundStyle(.secondary)
+                                    Text(status.detail(on: macOSVersion)).font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -273,7 +275,7 @@ struct DiagnosticsView: View {
         let script = store.widgetScripts.scripts[widget.id]
         return Form {
             Section {
-                Text(status.detail).textSelection(.enabled)
+                Text(status.detail(on: macOSVersion)).textSelection(.enabled)
                 if case let .accessNeeded(permission) = status {
                     SourcePermissionList(permissions: [permission])
                     if permission == .accessibility {

@@ -167,7 +167,7 @@ enum PaletteWindowCommands {
     /// Moves the front window of `target` to the frame `place` gives from its frame and the screens' visible frames.
     private static func move(_ target: NSRunningApplication?, _ title: String,
                              to place: @escaping @Sendable (CGRect, [CGRect]) -> CGRect) {
-        guard AXIsProcessTrusted() else { return PaletteSystemCommands.warn(title, "Allow StableBar under Privacy & Security › Accessibility.") }
+        guard AXIsProcessTrusted() else { return PaletteSystemCommands.warnWithoutAccess(title) }
         guard let target else { return PaletteSystemCommands.warn(title, "No app is in front.") }
         let pid = target.processIdentifier
         let screens = visibleFrames()
@@ -226,7 +226,7 @@ enum PaletteWindowCommands {
     /// Saves where every visible window of every app is, replacing a layout of the same name.
     private static func saveLayout(_ name: String) {
         guard AXIsProcessTrusted() else {
-            return PaletteSystemCommands.warn("Save Window Layout", "Allow StableBar under Privacy & Security › Accessibility.")
+            return PaletteSystemCommands.warnWithoutAccess("Save Window Layout")
         }
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && !$0.isHidden }
             .compactMap { app in app.bundleIdentifier.map { (pid: app.processIdentifier, bundleID: $0, name: app.localizedName ?? $0) } }
@@ -262,7 +262,7 @@ enum PaletteWindowCommands {
     /// Puts each window of `layout` back, skipping the apps that aren't running.
     private static func restore(_ layout: WindowLayout) {
         guard AXIsProcessTrusted() else {
-            return PaletteSystemCommands.warn("Restore Layout", "Allow StableBar under Privacy & Security › Accessibility.")
+            return PaletteSystemCommands.warnWithoutAccess("Restore Layout")
         }
         let apps = Dictionary(grouping: layout.windows, by: \.bundleID).map { bundleID, saved in
             (pids: NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).map(\.processIdentifier), saved: saved)

@@ -46,6 +46,20 @@ private func scene(_ json: String) throws -> SceneFile {
     #expect(try scene(#"{"configuration": "config.json", "draw": "bar"}"#).configuration == .file("config.json"))
 }
 
+@Test func sceneDrawsAGuideStepOnlyWhereTheGuideHasSteps() throws {
+    func guide(_ properties: String) throws -> SceneFile { try scene(#"{"configuration": {}, "# + properties + "}") }
+    let limited = try guide(#""draw": "accessibilityGuide", "macOSMajorVersion": 27, "macOSMinorVersion": 3, "guideStep": "limited""#)
+    #expect(limited.guideStep.mode == .limited)
+    #expect(limited.macOSVersion.addsAppsFromMenu)
+    for properties in [#""draw": "accessibilityGuide", "macOSMajorVersion": 27, "guideStep": "add""#,
+                       #""draw": "bar", "macOSMajorVersion": 27, "macOSMinorVersion": 3, "guideStep": "add""#] {
+        let error = #expect(throws: DecodingError.self) { try guide(properties) }
+        #expect(error.map { "\($0)" }?.contains("guideStep draws accessibilityGuide") == true)
+    }
+    let error = #expect(throws: DecodingError.self) { try guide(#""draw": "bar", "macOSMinorVersion": -1"#) }
+    #expect(error.map { "\($0)" }?.contains("minor version is 0 or later") == true)
+}
+
 @Test func sceneDefaultsToBothAppearances() throws {
     let decoded = try scene(#"{"configuration": {"widgets": []}, "draw": "bar"}"#)
     #expect(decoded.appearances == [.dark, .light])

@@ -361,7 +361,7 @@ enum SceneRenderer {
         guard let configuration = store.configuration else { throw CommandFailure(message: "The scene has no configuration.") }
         let dark = appearance == .dark
         let width = CGFloat(scene.width ?? 1100)
-        let macOSVersion = MacOSVersion(major: scene.macOSMajorVersion)
+        let macOSVersion = scene.macOSVersion
         switch scene.draw {
         case .bar:
             let approach = scene.dropZone?.approach
@@ -501,6 +501,11 @@ enum SceneRenderer {
             guard !candidate.reviews.isEmpty else { throw CommandFailure(message: "barLink: No package the link needs asks for a review.") }
             try await OffscreenSnapshot.write(BarLinkReview(candidate: candidate, store: store).background(Color(nsColor: .windowBackgroundColor)),
                                               size: NSSize(width: 540, height: CGFloat(scene.height ?? 540)), dark: dark, to: url)
+        case .accessibilityGuide where macOSVersion.addsAppsFromMenu:
+            let cardWidth = min(AccessibilityGuideState.cardWidth, CGFloat(scene.width ?? 360) - 48)
+            try await OffscreenSnapshot.write(AccessibilityStepsView(mode: scene.guideStep.mode, width: cardWidth) {}
+                .padding(8).background(Color(nsColor: .windowBackgroundColor)),
+                                              size: NSSize(width: CGFloat(scene.width ?? 360), height: CGFloat(scene.height ?? 420)), dark: dark, to: url)
         case .accessibilityGuide:
             try await OffscreenSnapshot.write(AccessibilityGuideView {}
                 .padding(24).background(Color(nsColor: .windowBackgroundColor)),

@@ -31,7 +31,7 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
                        "labs experimental claude code codex ai agent session hook approve deny permission request worktree open popup")
         case .sound: ("Sound ducking", .labs, "Labs › Sound", "labs experimental audio duck music lower call microphone volume mixer")
         case .workspaces: ("Workspace manager", .general, "General", "aerospace yabai omniwm rift kiwidesk spaces mission control desktops source rescan reconnect connection")
-        case .access: ("Permissions and setup", .general, "General › Access", "access accessibility calendar location automation denied desktop shortcuts keyboard spaces setup onboarding getting started run again")
+        case .access: ("Permissions and setup", .general, "General › Access", "access accessibility device control data system app protection override privacy security calendar location automation denied desktop shortcuts keyboard spaces setup onboarding getting started run again")
         case .configuration: ("Configuration file", .general, "General", "json path reload finder temporary icloud sync macs")
         case .commandLine: ("Install the stablebar command", .general, "General › Command line", "terminal shell path cli script usr local bin")
         case .updates: ("Updates", .general, "General", "version release beta stable automatic download about package notification")
