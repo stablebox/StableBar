@@ -65,6 +65,13 @@ struct DropPayload: Equatable, Sendable {
                 || Self.type(of: file).map { type in types.contains { type.conforms(to: $0) } } == true
         }
     }
+
+    /// What `script` gets from a shelf selection, where files, links and text are separate rows: one that takes only
+    /// some files gets those alone.
+    func limited(to script: DropScript) -> DropPayload {
+        guard !script.types.isEmpty || !script.extensions.isEmpty else { return self }
+        return DropPayload(files: matching(script))
+    }
 }
 
 /// Where the image target writes: beside the original with a suffix, numbered when that name is taken.

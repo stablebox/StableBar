@@ -32,7 +32,8 @@ final class DropShelfActionRunner {
     private struct PendingBatch {
         let status: String
         let copyTextResult: Bool
-        let operation: @MainActor () async throws -> ShelfActionOutput
+        let files: [DropFileReference]
+        let operation: @MainActor ([DropFileReference]) async throws -> ShelfActionOutput
     }
 
     @ObservationIgnored private var itemTasks: [UUID: Task<Void, Never>] = [:]
@@ -147,10 +148,11 @@ final class DropShelfActionRunner {
     }
 
     /// Runs a batch action over multiple shelf items, queueing behind any active batch so concurrent drops never
-    /// silently discard in-progress work.
-    func runBatch(status: String, copyTextResult: Bool = false,
-                  operation: @escaping @MainActor () async throws -> ShelfActionOutput) {
-        let job = PendingBatch(status: status, copyTextResult: copyTextResult, operation: operation)
+    /// silently discard in-progress work. `operation` gets references to `files`, to look up when their turn comes.
+    func runBatch(status: String, files: [URL], copyTextResult: Bool = false,
+                  operation: @escaping @MainActor ([DropFileReference]) async throws -> ShelfActionOutput) {
+        let job = PendingBatch(status: status, copyTextResult: copyTextResult,
+                               files: files.map(DropFileReference.init), operation: operation)
         if batchTask != nil {
             batchQueue.append(job)
             updateBatchStatus()
@@ -162,7 +164,7 @@ final class DropShelfActionRunner {
     /// Runs `perFile` over every URL, preserving partial successes when individual files fail and deleting partial
     /// owned files if the task is cancelled mid-loop.
     static func collectPerFile(
-        _ files: [URL],
+        _ files: [DropFileReference],
         toastTitle: (Int) -> String,
         toastSymbol: String,
         perFile: @escaping @MainActor (URL) async throws -> ShelfActionOutput
@@ -176,7 +178,7 @@ final class DropShelfActionRunner {
                 throw CancellationError()
             }
             do {
-                let res = try await perFile(file)
+                let res = try await perFile(try file.resolve())
                 outputs.append(contentsOf: res.items)
                 owned.formUnion(res.ownedFiles)
             } catch is CancellationError {
@@ -210,7 +212,7 @@ final class DropShelfActionRunner {
         let bar = DropZone.shared.shelfToastBar
         batchTask = Task { @MainActor [weak self] in
             do {
-                let output = try await job.operation()
+                let output = try await job.operation(job.files)
                 guard !Task.isCancelled, self?.batchToken == token else {
                     Self.discardOwnedFiles(output.ownedFiles)
                     self?.finishBatch(token: token)
@@ -955,23 +957,23 @@ struct DropShelfView: View {
                 if !fileURLs.isEmpty {
                     footerActionButton(title: "Zip", symbol: "doc.zipper") {
                         let folder = shelf.folder
-                        runner.runBatch(status: "Zipping \(fileURLs.count) items…") {
-                            try await DropShelfActions.zipFiles(fileURLs, into: folder)
+                        runner.runBatch(status: "Zipping \(fileURLs.count) items…", files: fileURLs) { files in
+                            try await DropShelfActions.zipFiles(files.resolved(), into: folder)
                         }
                     }
                 }
                 if pdfURLs.count >= 2 {
                     footerActionButton(title: "Merge", symbol: "doc.on.doc") {
                         let folder = shelf.folder
-                        runner.runBatch(status: "Merging \(pdfURLs.count) PDFs…") {
-                            try await DropShelfActions.mergePDFs(files: pdfURLs, into: folder)
+                        runner.runBatch(status: "Merging \(pdfURLs.count) PDFs…", files: pdfURLs) { files in
+                            try await DropShelfActions.mergePDFs(files: files.resolved(), into: folder)
                         }
                     }
                 } else if imageURLs.count >= 2 {
                     footerActionButton(title: "PDF", symbol: "doc.richtext") {
                         let folder = shelf.folder
-                        runner.runBatch(status: "Creating PDF…") {
-                            try await DropShelfActions.imagesToPDF(files: imageURLs, into: folder)
+                        runner.runBatch(status: "Creating PDF…", files: imageURLs) { files in
+                            try await DropShelfActions.imagesToPDF(files: files.resolved(), into: folder)
                         }
                     }
                 }
@@ -1361,16 +1363,16 @@ struct DropShelfView: View {
 
         if !fileURLs.isEmpty {
             Button {
-                runner.runBatch(status: "Zipping \(fileURLs.count) items…") {
-                    try await DropShelfActions.zipFiles(fileURLs, into: folder)
+                runner.runBatch(status: "Zipping \(fileURLs.count) items…", files: fileURLs) { files in
+                    try await DropShelfActions.zipFiles(files.resolved(), into: folder)
                 }
             } label: { Label("Zip \(fileURLs.count) Files", systemImage: "doc.zipper") }
         }
 
         if pdfURLs.count >= 2 {
             Button {
-                runner.runBatch(status: "Merging \(pdfURLs.count) PDFs…") {
-                    try await DropShelfActions.mergePDFs(files: pdfURLs, into: folder)
+                runner.runBatch(status: "Merging \(pdfURLs.count) PDFs…", files: pdfURLs) { files in
+                    try await DropShelfActions.mergePDFs(files: files.resolved(), into: folder)
                 }
             } label: { Label("Merge \(pdfURLs.count) PDFs", systemImage: "doc.on.doc") }
         }
@@ -1378,9 +1380,9 @@ struct DropShelfView: View {
         if !pdfURLs.isEmpty {
             Button {
                 let quality = zone.configuration.shelf.pdfQuality
-                runner.runBatch(status: "Reducing \(pdfURLs.count) PDF\(pdfURLs.count == 1 ? "" : "s")…") {
+                runner.runBatch(status: "Reducing \(pdfURLs.count) PDF\(pdfURLs.count == 1 ? "" : "s")…", files: pdfURLs) { files in
                     try await DropShelfActionRunner.collectPerFile(
-                        pdfURLs,
+                        files,
                         toastTitle: { "Reduced \($0) PDF\($0 == 1 ? "" : "s")" },
                         toastSymbol: "arrow.down.right.and.arrow.up.left"
                     ) { url in
@@ -1392,9 +1394,9 @@ struct DropShelfView: View {
 
         if !imageURLs.isEmpty {
             Button {
-                runner.runBatch(status: "Removing background (\(imageURLs.count))…") {
+                runner.runBatch(status: "Removing background (\(imageURLs.count))…", files: imageURLs) { files in
                     try await DropShelfActionRunner.collectPerFile(
-                        imageURLs,
+                        files,
                         toastTitle: { "Removed \($0) background\($0 == 1 ? "" : "s")" },
                         toastSymbol: "wand.and.stars"
                     ) { url in
@@ -1405,17 +1407,17 @@ struct DropShelfView: View {
 
             if imageURLs.count >= 2 {
                 Button {
-                    runner.runBatch(status: "Combining \(imageURLs.count) images…") {
-                        try await DropShelfActions.imagesToPDF(files: imageURLs, into: folder)
+                    runner.runBatch(status: "Combining \(imageURLs.count) images…", files: imageURLs) { files in
+                        try await DropShelfActions.imagesToPDF(files: files.resolved(), into: folder)
                     }
                 } label: { Label("Combine Images to PDF", systemImage: "doc.richtext") }
             }
 
             Button {
                 let settings = zone.configuration.image
-                runner.runBatch(status: "Optimizing \(imageURLs.count) images…") {
+                runner.runBatch(status: "Optimizing \(imageURLs.count) images…", files: imageURLs) { files in
                     try await DropShelfActionRunner.collectPerFile(
-                        imageURLs,
+                        files,
                         toastTitle: { "Optimized \($0) image\($0 == 1 ? "" : "s")" },
                         toastSymbol: "photo.badge.arrow.down"
                     ) { url in
@@ -1566,15 +1568,16 @@ struct DropShelfView: View {
     }
 
     private func runCustomScript(_ script: DropScript, items: [ShelfItem], itemID: UUID?) {
-        let payload = Self.payload(for: items)
-        let work: @MainActor () async throws -> ShelfActionOutput = {
-            try await DropPipes.run(script, payload: payload)
+        let payload = Self.payload(for: items).limited(to: script)
+        let work: @MainActor ([DropFileReference]) async throws -> ShelfActionOutput = { files in
+            try await DropPipes.runWhenDue(script, payload: payload, files: files, targets: zone.configuration.targets)
             return ShelfActionOutput(toastTitle: "Ran \(script.title)", toastSymbol: script.symbol ?? "terminal.fill")
         }
         if let itemID {
-            runner.run(itemID: itemID, status: "Running \(script.title)…", operation: work)
+            let files = payload.files.map(DropFileReference.init)
+            runner.run(itemID: itemID, status: "Running \(script.title)…") { try await work(files) }
         } else {
-            runner.runBatch(status: "Running \(script.title)…", operation: work)
+            runner.runBatch(status: "Running \(script.title)…", files: payload.files, operation: work)
         }
     }
 

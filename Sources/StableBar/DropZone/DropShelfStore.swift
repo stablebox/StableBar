@@ -83,12 +83,15 @@ private struct PersistedShelfItem: Codable {
     var detail: String?
     var sourcePath: String?
     var owned: Bool
+    /// Finds a shelf-owned file in `Pinned/` when StableBar stopped after moving it and before saving its new path.
+    var fileNumber: UInt64?
 
     init(_ item: ShelfItem, owned: Bool) {
         switch item.content {
         case let .file(url):
             kind = .file
             value = url.path
+            if owned { fileNumber = FileID(of: url)?.number }
         case let .link(url):
             kind = .link
             value = url.absoluteString
@@ -100,6 +103,16 @@ private struct PersistedShelfItem: Codable {
         detail = item.detail
         sourcePath = item.sourceURL?.path
         self.owned = owned
+    }
+
+    /// This record with the path its file has now, when the file was moved within or into `pinnedFolder`.
+    func relocated(in pinnedFolder: URL) -> PersistedShelfItem {
+        guard kind == .file, owned, let fileNumber, !FileManager.default.fileExists(atPath: value),
+              let files = try? FileManager.default.contentsOfDirectory(at: pinnedFolder, includingPropertiesForKeys: nil),
+              let file = files.first(where: { FileID(of: $0)?.number == fileNumber }) else { return self }
+        var record = self
+        record.value = pinnedFolder.appending(path: file.lastPathComponent).path
+        return record
     }
 
     func toItem() -> (item: ShelfItem, owned: URL?)? {
@@ -157,7 +170,7 @@ final class DropShelfStore {
     private(set) var isMasked = false
     /// Non-nil while an interactive remove or clear can be reversed.
     private(set) var undoState: UndoState?
-    /// Non-nil when saving pinned items to disk failed, cleared once a later save succeeds or persistence turns off.
+    /// What went wrong with the pinned items on disk, until a later attempt succeeds.
     private(set) var persistenceError: String?
     @ObservationIgnored let folder: URL
     @ObservationIgnored private(set) var persistenceFolder: URL?
@@ -185,10 +198,14 @@ final class DropShelfStore {
     @ObservationIgnored private var loadFailedFolder: URL?
     @ObservationIgnored private var loadError: String?
     @ObservationIgnored private var saveError: String?
+    /// Why saved pins are still on disk though persistence is off.
+    @ObservationIgnored private var removalError: String?
+    /// Where a list of pins that couldn't be read went when persistence was turned off.
+    @ObservationIgnored private var unreadableListNote: String?
     @ObservationIgnored private var failedPromotionErrors: [UUID: String] = [:]
     /// Called after `items` changes, with whether the shelf now holds any items.
     @ObservationIgnored var onItemsChange: (@MainActor (Bool) -> Void)?
-    /// Called when loading, promoting, or saving pinned items fails, with the error detail to surface on screen.
+    /// Called when loading, promoting, saving or deleting pinned items fails, with the message to show on screen.
     @ObservationIgnored var onPersistenceError: (@MainActor (String) -> Void)?
 
     init(folder: URL = FileManager.default.temporaryDirectory
@@ -216,6 +233,8 @@ final class DropShelfStore {
             unavailablePinnedRecords = []
             loadError = nil
             saveError = nil
+            removalError = nil
+            unreadableListNote = nil
             failedPromotionErrors = [:]
             refreshPersistenceError()
         }
@@ -237,14 +256,13 @@ final class DropShelfStore {
         }
         let records: [PersistedShelfItem]
         do {
-            let data = try Data(contentsOf: file)
-            records = try JSONDecoder().decode([PersistedShelfItem].self, from: data)
+            records = try Self.savedRecords(in: file)
         } catch {
             loadFailedFolder = persistenceFolder
             let detail = errorMessage(error)
             FileHandle.standardError.write(Data("Drop shelf: couldn't load pinned items: \(detail)\n".utf8))
             loadError = "Couldn't load pinned items: \(detail)"
-            refreshPersistenceError(notifyDetail: detail)
+            refreshPersistenceError(notify: true)
             return
         }
         loadedPersistenceFolder = persistenceFolder
@@ -254,7 +272,7 @@ final class DropShelfStore {
         var restored: [ShelfItem] = []
         var owned: Set<URL> = []
         var unavailable: [PersistedShelfItem] = []
-        for record in records {
+        for record in records.map(relocated) {
             if let entry = record.toItem() {
                 restored.append(entry.item)
                 if let url = entry.owned { owned.insert(url) }
@@ -272,25 +290,31 @@ final class DropShelfStore {
         let wasEnabled = persistPinned
         persistPinned = enabled
         if enabled {
+            unreadableListNote = nil
+            if removalError != nil {
+                removePersistedStore()
+                // Pins that were to be deleted don't come back, even while macOS won't delete their list.
+                if removalError != nil { loadedPersistenceFolder = persistenceFolder }
+                removalError = nil
+            }
+            refreshPersistenceError()
             loadPersistedPinnedIfNeeded()
             for item in items where item.isPinned {
                 promoteOwnedFileForPersistenceIfNeeded(item)
             }
             savePersistedPinned()
-        } else if wasEnabled {
-            unavailablePinnedRecords = []
-            loadedPersistenceFolder = nil
-            loadFailedFolder = nil
-            loadError = nil
-            saveError = nil
-            failedPromotionErrors = [:]
-            refreshPersistenceError()
-            removePersistedStore()
         } else {
+            if wasEnabled {
+                unavailablePinnedRecords = []
+                loadedPersistenceFolder = nil
+                loadFailedFolder = nil
+            }
             loadError = nil
             saveError = nil
             failedPromotionErrors = [:]
-            refreshPersistenceError()
+            // Also while it was off already, to retry a deletion that failed.
+            removePersistedStore()
+            refreshPersistenceError(notify: true)
         }
     }
 
@@ -918,30 +942,65 @@ final class DropShelfStore {
         let detail = errorMessage(error)
         FileHandle.standardError.write(Data("Drop shelf: couldn't save pinned items: \(detail)\n".utf8))
         saveError = "Couldn't save pinned items: \(detail)"
-        refreshPersistenceError(notifyDetail: detail)
+        refreshPersistenceError(notify: true)
     }
 
     private func reportPromotionFailure(_ error: any Error, for itemID: UUID) {
         let detail = errorMessage(error)
         FileHandle.standardError.write(Data("Drop shelf: couldn't persist pinned file: \(detail)\n".utf8))
         failedPromotionErrors[itemID] = "Couldn't keep pinned file on disk: \(detail)"
-        refreshPersistenceError(notifyDetail: detail)
+        refreshPersistenceError(notify: true)
     }
 
-    private func refreshPersistenceError(notifyDetail: String? = nil) {
-        let next = loadError ?? failedPromotionErrors.values.first ?? saveError
-        let changed = persistenceError != next
+    private func refreshPersistenceError(notify: Bool = false) {
+        let next = loadError ?? failedPromotionErrors.values.first ?? saveError ?? removalError ?? unreadableListNote
+        guard persistenceError != next else { return }
         persistenceError = next
-        if changed, let notifyDetail {
-            onPersistenceError?(notifyDetail)
-        }
+        if notify, let next { onPersistenceError?(next) }
     }
 
-    private func removePersistedStore() {
-        if let file = pinnedFileURL {
-            try? FileManager.default.removeItem(at: file)
+    private nonisolated static func savedRecords(in file: URL) throws -> [PersistedShelfItem] {
+        try JSONDecoder().decode([PersistedShelfItem].self, from: Data(contentsOf: file))
+    }
+
+    private func relocated(_ record: PersistedShelfItem) -> PersistedShelfItem {
+        pinnedFilesFolder.map(record.relocated) ?? record
+    }
+
+    /// Moves a list of pins that can't be read beside itself, so turning persistence off never destroys the only copy.
+    private func setAsideUnreadableList(_ file: URL) throws {
+        var copy = file.deletingLastPathComponent().appending(path: "pinned-unreadable.json")
+        var number = 2
+        while FileManager.default.fileExists(atPath: copy.path) {
+            copy = file.deletingLastPathComponent().appending(path: "pinned-unreadable \(number).json")
+            number += 1
         }
-        guard let pinnedFolder = pinnedFilesFolder else { return }
+        try FileManager.default.moveItem(at: file, to: copy)
+        unreadableListNote = "StableBar couldn't read the saved pins, so it kept them in \((copy.path as NSString).abbreviatingWithTildeInPath)."
+    }
+
+    /// Deletes the saved pins and the files StableBar made for them, except those the shelf still uses.
+    private func removePersistedStore() {
+        removalError = nil
+        guard let list = pinnedFileURL, let pinnedFolder = pinnedFilesFolder else { return }
+        if FileManager.default.fileExists(atPath: list.path) {
+            do {
+                if let records = try? Self.savedRecords(in: list) {
+                    // Turned off before this launch, the saved pins were never loaded, so their files aren't known yet.
+                    for record in records.map(relocated) where record.kind == .file && record.owned {
+                        let file = URL(filePath: record.value).standardizedFileURL
+                        if file.deletingLastPathComponent() == pinnedFolder.standardizedFileURL { ownedFiles.insert(file) }
+                    }
+                    try FileManager.default.removeItem(at: list)
+                } else {
+                    try setAsideUnreadableList(list)
+                }
+            } catch {
+                let detail = errorMessage(error)
+                FileHandle.standardError.write(Data("Drop shelf: couldn't delete saved pins: \(detail)\n".utf8))
+                removalError = "Couldn't delete the saved pins: \(detail)"
+            }
+        }
         var protectedFiles = Set(items.compactMap { $0.fileURL?.standardizedFileURL })
         protectedFiles.formUnion(retainedUntilQuitFiles)
         protectedFiles.formUnion(pendingPromotionDestinations.values.map(\.standardizedFileURL))

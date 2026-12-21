@@ -264,9 +264,9 @@ final class DropZone {
         DropShelfStore.shared.onItemsChange = { [weak self] hasItems in
             self?.shelfItemsChanged(hasItems)
         }
-        DropShelfStore.shared.onPersistenceError = { [weak self] detail in
+        DropShelfStore.shared.onPersistenceError = { [weak self] message in
             guard let self else { return }
-            FeedbackToast.shared.show("Couldn't save pinned items", detail: detail,
+            FeedbackToast.shared.show("Problem with pinned items", detail: message,
                                       symbol: "exclamationmark.triangle.fill", tone: .warning,
                                       duration: 3.5, bar: self.shelfToastBar)
         }
@@ -623,7 +623,7 @@ final class DropZone {
                     let imageData = payload.imageData
                     let count = max(files.count, imageData != nil ? 1 : 0)
                     // Hand off to the shelf runner so the overlay morphs straight into the shelf with progress and Cancel.
-                    DropShelfActionRunner.shared.runBatch(status: count == 1 ? "Removing background…" : "Removing \(count) backgrounds…") {
+                    DropShelfActionRunner.shared.runBatch(status: count == 1 ? "Removing background…" : "Removing \(count) backgrounds…", files: files) { files in
                         if files.isEmpty, let data = imageData {
                             return try await DropShelfActions.removeBackground(data: data, into: folder)
                         }
@@ -641,7 +641,7 @@ final class DropZone {
                     let folder = DropShelfStore.shared.folder
                     let quality = configuration.shelf.pdfQuality
                     let files = payload.pdfFiles
-                    DropShelfActionRunner.shared.runBatch(status: files.count == 1 ? "Reducing PDF size…" : "Reducing \(files.count) PDFs…") {
+                    DropShelfActionRunner.shared.runBatch(status: files.count == 1 ? "Reducing PDF size…" : "Reducing \(files.count) PDFs…", files: files) { files in
                         try await DropShelfActionRunner.collectPerFile(
                             files,
                             toastTitle: { $0 == 1 ? "Reduced PDF size" : "Reduced \($0) PDFs" },
@@ -655,7 +655,7 @@ final class DropZone {
                 case .builtIn(.extractText):
                     let files = payload.ocrFiles
                     let imageData = payload.imageData
-                    DropShelfActionRunner.shared.runBatch(status: "Extracting text…", copyTextResult: true) {
+                    DropShelfActionRunner.shared.runBatch(status: "Extracting text…", files: files, copyTextResult: true) { files in
                         if files.isEmpty, let data = imageData {
                             return try await DropShelfActions.extractText(from: data)
                         }
@@ -684,7 +684,7 @@ final class DropZone {
                     let folder = DropShelfStore.shared.folder
                     let preset = configuration.shelf.videoPreset
                     let files = payload.videoFiles
-                    DropShelfActionRunner.shared.runBatch(status: files.count == 1 ? "Compressing video…" : "Compressing \(files.count) videos…") {
+                    DropShelfActionRunner.shared.runBatch(status: files.count == 1 ? "Compressing video…" : "Compressing \(files.count) videos…", files: files) { files in
                         try await DropShelfActionRunner.collectPerFile(
                             files,
                             toastTitle: { $0 == 1 ? "Compressed video" : "Compressed \($0) videos" },
@@ -698,8 +698,8 @@ final class DropZone {
                 case .builtIn(.zip):
                     let folder = DropShelfStore.shared.folder
                     let files = payload.files
-                    DropShelfActionRunner.shared.runBatch(status: files.count == 1 ? "Zipping \(files[0].lastPathComponent)…" : "Zipping \(files.count) items…") {
-                        try await DropShelfActions.zipFiles(files, into: folder)
+                    DropShelfActionRunner.shared.runBatch(status: files.count == 1 ? "Zipping \(files[0].lastPathComponent)…" : "Zipping \(files.count) items…", files: files) { files in
+                        try await DropShelfActions.zipFiles(files.resolved(), into: folder)
                     }
                     perform(machine.handle(.shelfWidgetChanged(suppressesEdgeTabs())))
                     return true

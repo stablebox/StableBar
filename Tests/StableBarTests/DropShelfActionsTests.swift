@@ -619,7 +619,7 @@ private func makeSampleVideo(in folder: URL, name: String = "clip.mov") async th
     try Data("fail".utf8).write(to: bad)
 
     let result = try await DropShelfActionRunner.collectPerFile(
-        [good, bad],
+        [good, bad].map(DropFileReference.init),
         toastTitle: { "Processed \($0)" },
         toastSymbol: "checkmark"
     ) { url in

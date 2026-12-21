@@ -138,19 +138,12 @@ enum DropShelfActions {
             let finalName = (!existingExt.isEmpty && !keepsTypedExtension) ? "\(trimmed).\(existingExt)" : trimmed
             let destination = folder.appending(path: finalName)
             guard destination.standardizedFileURL != file.standardizedFileURL else { return file }
-            if FileManager.default.fileExists(atPath: destination.path), !sameFileOnDisk(file, destination) {
+            if let taken = FileID(of: destination), taken != FileID(of: file) {
                 throw CommandFailure(message: "\(finalName) already exists.")
             }
             try FileManager.default.moveItem(at: file, to: destination)
             return destination
         }
-    }
-
-    private static func sameFileOnDisk(_ lhs: URL, _ rhs: URL) -> Bool {
-        var a = stat()
-        var b = stat()
-        guard lstat(lhs.path, &a) == 0, lstat(rhs.path, &b) == 0 else { return false }
-        return a.st_dev == b.st_dev && a.st_ino == b.st_ino
     }
 
     // MARK: Images
