@@ -559,6 +559,10 @@ struct SceneFile: Decodable {
         if iCloudFiles != nil, draw != .settings || section != .general || widget != nil {
             throw DecodingError.dataCorruptedError(forKey: .iCloudFiles, in: values, debugDescription: "iCloudFiles draws Settings General.")
         }
+        if iCloudFiles?.contains(where: { $0.hasPrefix("/") || $0.split(separator: "/").contains("..") }) == true {
+            throw DecodingError.dataCorruptedError(forKey: .iCloudFiles, in: values,
+                debugDescription: "iCloudFiles are paths inside the sample iCloud Drive folder.")
+        }
         shareScreen = try values.decodeIfPresent(BarShareScreen.self, forKey: .shareScreen) ?? .this
         if values.contains(.shareScreen), !Draw.shares.contains(draw) {
             throw DecodingError.dataCorruptedError(forKey: .shareScreen, in: values, debugDescription: "shareScreen draws share, shareLink, sharePost or shareDock.")

@@ -45,11 +45,13 @@ struct ICloudSync {
         let root = synced.resolvingSymlinksInPath().path + "/"
         var listings: [String: [String]] = [:]
         var copies: [String] = []
-        for file in Set(files.map { $0.resolvingSymlinksInPath() }) {
+        // Foundation leaves a missing file's path unresolved, so resolve its folder.
+        for file in Set(files.map { $0.deletingLastPathComponent().resolvingSymlinksInPath().appending(path: $0.lastPathComponent) }) {
             let directory = file.deletingLastPathComponent().path + "/"
             guard directory.hasPrefix(root) else { continue }
             let names = listings[directory] ?? (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []
             listings[directory] = names
+            guard names.contains(file.lastPathComponent) else { continue }
             for name in names {
                 guard let match = name.wholeMatch(of: /(.+) [0-9]+(\.[^.]+)?/),
                       String(match.1) + String(match.2 ?? "") == file.lastPathComponent else { continue }

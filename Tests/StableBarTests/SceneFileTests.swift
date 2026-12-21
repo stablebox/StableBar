@@ -262,6 +262,11 @@ func sceneRejectsASetupItCannotDraw(json: String) {
     #expect(throws: (any Error).self) {
         try scene(#"{"configuration": {}, "draw": "settings", "section": "general", "widget": "clock", "iCloudFiles": []}"#)
     }
+    for path in ["../config.json", "includes/../../config.json", "/tmp/config.json"] {
+        #expect(throws: (any Error).self) {
+            try scene(#"{"configuration": {}, "draw": "settings", "section": "general", "iCloudFiles": ["\#(path)"]}"#)
+        }
+    }
 }
 
 @Test func sceneSchemaListsTheSamePropertiesAsTheDecoder() throws {

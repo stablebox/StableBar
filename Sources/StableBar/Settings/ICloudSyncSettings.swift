@@ -77,9 +77,10 @@ struct ICloudSyncSettings: View {
                 self.error = errorMessage(error)
             }
             working = false
-            refresh()
             NotificationCenter.default.post(name: RuntimeControl.configurationFolderMoved, object: nil)
+            // The conflicts depend on the files the reloaded bar reads.
             store.reloadMovedFolder()
+            refresh()
         }
     }
 }
