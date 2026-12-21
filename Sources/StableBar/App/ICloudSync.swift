@@ -44,18 +44,22 @@ struct ICloudSync {
         guard state == .on else { return [] }
         let root = synced.resolvingSymlinksInPath().path + "/"
         var listings: [String: [String]] = [:]
-        var copies: [String] = []
+        var copies: Set<String> = []
         // Foundation leaves a missing file's path unresolved, so resolve its folder.
         for file in Set(files.map { $0.deletingLastPathComponent().resolvingSymlinksInPath().appending(path: $0.lastPathComponent) }) {
             let directory = file.deletingLastPathComponent().path + "/"
             guard directory.hasPrefix(root) else { continue }
             let names = listings[directory] ?? (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []
             listings[directory] = names
-            guard names.contains(file.lastPathComponent) else { continue }
+            // Where names ignore case, as they do by default on macOS, `Colors.json` reads `colors.json`.
+            let wanted = file.lastPathComponent
+            guard let original = names.contains(wanted) ? wanted : names.first(where: {
+                $0.caseInsensitiveCompare(wanted) == .orderedSame && FileManager.default.fileExists(atPath: file.path)
+            }) else { continue }
             for name in names {
                 guard let match = name.wholeMatch(of: /(.+) [0-9]+(\.[^.]+)?/),
-                      String(match.1) + String(match.2 ?? "") == file.lastPathComponent else { continue }
-                copies.append(String(directory.dropFirst(root.count)) + name)
+                      String(match.1) + String(match.2 ?? "") == original else { continue }
+                copies.insert(String(directory.dropFirst(root.count)) + name)
             }
         }
         return copies.sorted()

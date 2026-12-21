@@ -125,7 +125,8 @@ func turningICloudSyncOnKeepsTheChosenConfigurationWhenICloudDriveHasOne(keep: I
     defer { fixture.remove() }
     let folder = fixture.sync.folder, outside = fixture.root.appending(path: "dotfiles")
     let read = [folder.appending(path: "config.json"), folder.appending(path: "includes/colors.json"),
-                fixture.sync.synced.appending(path: "missing.json"), outside.appending(path: "theme.json")]
+                fixture.sync.synced.appending(path: "missing.json"), folder.appending(path: "Palette.json"),
+                outside.appending(path: "theme.json")]
     #expect(fixture.sync.conflicts(of: read).isEmpty)
     try fixture.sync.turnOn()
     for directory in [folder.appending(path: "includes"), outside] {
@@ -133,11 +134,15 @@ func turningICloudSyncOnKeepsTheChosenConfigurationWhenICloudDriveHasOne(keep: I
     }
     // A widget script's cache, copies without an original, and a file outside the synced folder aren't listed.
     for name in ["config 2.json", "includes/colors.json", "includes/colors 3.json", "ai-usage-claude.json",
-                 "ai-usage-claude 2.json", "notes 2.json", "missing 2.json"] {
+                 "ai-usage-claude 2.json", "notes 2.json", "missing 2.json", "palette.json", "palette 2.json"] {
         try Data().write(to: folder.appending(path: name))
     }
     for name in ["theme.json", "theme 2.json"] { try Data().write(to: outside.appending(path: name)) }
-    #expect(fixture.sync.conflicts(of: read) == ["config 2.json", "includes/colors 3.json"])
+    // An include written `Palette.json` reads `palette.json` where names ignore case, as they do by default on macOS.
+    let caseSensitive = try fixture.sync.synced.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey])
+        .volumeSupportsCaseSensitiveNames == true
+    #expect(fixture.sync.conflicts(of: read)
+        == ["config 2.json", "includes/colors 3.json"] + (caseSensitive ? [] : ["palette 2.json"]))
 }
 
 @Test @MainActor func theBarsFilesAreEveryBarAndWhatTheShownBarIncludes() throws {
