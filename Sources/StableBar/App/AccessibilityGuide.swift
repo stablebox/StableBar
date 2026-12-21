@@ -66,14 +66,17 @@ final class AccessibilityGuide: NSObject {
         let frame = CGRect(x: window.minX, y: NSScreen.screens[0].frame.maxY - window.maxY, width: window.width, height: window.height)
         if let steps {
             let screen = NSScreen.screens.first { $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) } ?? NSScreen.screens[0]
-            let changes = state.handle(.sheets(windows.filter { $0 != window }.map(\.size)))
-            let width = AccessibilityGuideState.cardWidth(beside: frame, on: screen.visibleFrame)
+            let sheets = windows.filter { $0 != window }
+            let changes = state.handle(.sheets(sheets.map(\.size)))
+            let fitting = AccessibilityGuideState.cardWidth(beside: frame, on: screen.visibleFrame)
+            let width = fitting ?? AccessibilityGuideState.narrowestCard
             if width != self.width {
                 self.width = width
                 panel.setContentSize(AccessibilityStepsView.largestSize(width: width))
                 steps.rootView = stepsView
             }
             for case .show in changes { steps.rootView = stepsView }
+            if fitting == nil, !sheets.isEmpty { return panel.orderOut(nil) }
             let margin = AccessibilityStepsView.shadowMargin
             let origin = AccessibilityGuideState.origin(of: CGSize(width: panel.frame.width - margin * 2, height: panel.frame.height - margin * 2),
                                                         beside: frame, on: screen.visibleFrame)

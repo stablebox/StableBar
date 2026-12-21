@@ -76,13 +76,17 @@ extension AccessibilityGuideState {
     /// Between the card and the window or a sheet, which the card's shadow fills.
     private static let gap = 16.0
     static let cardWidth = 312.0
+    /// Its longest words still fit.
+    static let narrowestCard = 170.0
 
     /// `cardWidth`, unless a small screen has less room beside the window: then the card covers the window's edge, and is
-    /// as wide as the space beside the sheets, which macOS centers in the window, 540 points wide at most.
-    static func cardWidth(beside window: CGRect, on screen: CGRect) -> CGFloat {
+    /// as wide as the space beside the sheets, which macOS centers in the window, 540 points wide at most. Nil when even
+    /// the narrowest card would cover a sheet's buttons, on screens less than 912 points wide.
+    static func cardWidth(beside window: CGRect, on screen: CGRect) -> CGFloat? {
         let besideWindow = max(screen.maxX - window.maxX, window.minX - screen.minX) - gap
         let besideSheets = max(screen.maxX - window.midX, window.midX - screen.minX) - 270 - gap
-        return besideWindow >= cardWidth ? cardWidth : min(max(besideSheets, 170), cardWidth)
+        if besideWindow >= cardWidth { return cardWidth }
+        return besideSheets >= narrowestCard ? min(besideSheets, cardWidth) : nil
     }
 
     /// Where a card of `size` goes, in AppKit's coordinates: level with the window's top, on its right or else its left,

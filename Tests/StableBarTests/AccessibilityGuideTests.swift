@@ -77,7 +77,7 @@ private let withoutSheets = Array(repeating: [CGSize](), count: AccessibilityGui
     #expect(mode(after: [[Sheet.choice], [CGSize(width: 540, height: 488)]]) == .step(.review))
 }
 
-@Test func accessibilityGuideNeverCoversASheet() {
+@Test func accessibilityGuideNeverCoversASheet() throws {
     // System Settings, 740 points wide, centered on the widths of MacBooks' scaled sizes, and off center.
     // 928 is 1024 with the Dock on the side.
     for screenWidth in [928, 1024, 1147, 1200, 1280, 1352, 1440, 1512, 1920] as [CGFloat] {
@@ -85,13 +85,16 @@ private let withoutSheets = Array(repeating: [CGSize](), count: AccessibilityGui
         for shift in [-140, -60, 0, 60, 140] as [CGFloat] {
             let window = CGRect(x: (screenWidth - 740) / 2 + shift, y: 5, width: 740, height: 625)
             guard window.minX >= 0, window.maxX <= screenWidth else { continue }
-            let width = AccessibilityGuideState.cardWidth(beside: window, on: screen)
+            let width = try #require(AccessibilityGuideState.cardWidth(beside: window, on: screen), "\(screenWidth) \(shift)")
             let x = AccessibilityGuideState.origin(of: CGSize(width: width, height: 340), beside: window, on: screen).x
             // With the 16 points of shadow around the card, which take clicks too.
             #expect(x - 16 >= window.midX + 270 || x + width + 16 <= window.midX - 270, "\(screenWidth) \(shift)")
             #expect(x >= 0 && x + width <= screenWidth)
         }
     }
+    // Too small for the card beside a sheet, which then has the screen for itself.
+    let tiny = CGRect(x: 0, y: 0, width: 800, height: 600)
+    #expect(AccessibilityGuideState.cardWidth(beside: CGRect(x: 30, y: 5, width: 740, height: 560), on: tiny) == nil)
     let wide = CGRect(x: 0, y: 0, width: 1440, height: 870)
     #expect(AccessibilityGuideState.cardWidth(beside: CGRect(x: 350, y: 186, width: 740, height: 625), on: wide) == 312)
 }

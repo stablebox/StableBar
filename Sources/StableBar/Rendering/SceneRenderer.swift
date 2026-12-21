@@ -502,7 +502,7 @@ enum SceneRenderer {
             try await OffscreenSnapshot.write(BarLinkReview(candidate: candidate, store: store).background(Color(nsColor: .windowBackgroundColor)),
                                               size: NSSize(width: 540, height: CGFloat(scene.height ?? 540)), dark: dark, to: url)
         case .accessibilityGuide where macOSVersion.addsAppsFromMenu:
-            let cardWidth = min(AccessibilityGuideState.cardWidth, CGFloat(scene.width ?? 360) - 48)
+            let cardWidth = min(max(CGFloat(scene.width ?? 360) - 48, AccessibilityGuideState.narrowestCard), AccessibilityGuideState.cardWidth)
             try await OffscreenSnapshot.write(AccessibilityStepsView(mode: scene.guideStep.mode, width: cardWidth) {}
                 .padding(8).background(Color(nsColor: .windowBackgroundColor)),
                                               size: NSSize(width: CGFloat(scene.width ?? 360), height: CGFloat(scene.height ?? 420)), dark: dark, to: url)
