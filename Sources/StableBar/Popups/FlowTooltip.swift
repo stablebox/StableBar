@@ -55,6 +55,7 @@ final class FlowTooltip {
     /// Stretches the tongue into `panel`'s box and shows the popup inside it, clipped to the tongue while it grows.
     func open(_ panel: PopupPanel, inset: CGFloat, cornerRadius: CGFloat, backgrounds: PopupBackgrounds, anchor: NSView) {
         release()
+        panel.level = heldLevel
         let mask = tongueMask()
         panel.contentView!.layer!.mask = mask
         // Fades in as the one it takes over from fades out, even when the tongue already covers its box.
@@ -74,6 +75,7 @@ final class FlowTooltip {
     func hold(card box: CGRect, in panel: NSPanel, cornerRadius: CGFloat, anchor: NSView) {
         if card?.panel !== panel {
             release()
+            panel.level = heldLevel
             let mask = tongueMask()
             // The preview's hosting view is flipped, so the tongue's lower corners are its layer's maxY ones.
             mask.maskedCorners = [.layerMinXMaxYCorner, .layerMaxXMaxYCorner]
@@ -134,6 +136,7 @@ final class FlowTooltip {
         guard let index = popups.firstIndex(where: { $0.panel === panel }) else { return }
         let popup = popups.remove(at: index)
         popup.backgrounds.hidden = false
+        panel.level = window.level
         panel.contentView!.layer!.mask = nil
         panel.contentView!.alphaValue = 1
         motion.retract()
@@ -144,6 +147,10 @@ final class FlowTooltip {
         for popup in popups { popup.panel.close() }
         window.close()
     }
+
+    /// Above the bar's level for the windows the tongue holds: the surface moves with the bar's windows, which a click or a
+    /// context menu on the bar brings to the front, and would draw over them at the same level.
+    private var heldLevel: NSWindow.Level { NSWindow.Level(rawValue: window.level.rawValue + 1) }
 
     /// Clips a window to the tongue's body, its top corners square where the tongue meets the strip.
     private func tongueMask() -> CALayer {
