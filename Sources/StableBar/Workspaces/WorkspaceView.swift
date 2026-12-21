@@ -23,12 +23,13 @@ struct WorkspaceView: View {
     @State private var appIcons = WorkspaceAppIcons()
     @State private var magnifier = WorkspaceMagnifier()
     @State private var previews = WorkspacePreviews()
+    /// Whether a drag shows the empty workspaces it can drop on. Set in an animation, so the widgets beside this one
+    /// in its group slide aside as the cells come and go, not only the cells.
+    @State private var showsDropTargets = false
 
     var body: some View {
         let workspaces = workspaceStore.workspaces(on: monitor,
-            showEmpty: configuration?.showEmpty == true
-                || (workspaceStore.source.supportsWindowMoves
-                    && (workspaceStore.windowDrag.active != nil || workspaceStore.windowDrag.isSettling)),
+            showEmpty: configuration?.showEmpty == true || showsDropTargets,
             hideApps: (configuration?.hideApps ?? []) + DockedApps.shared.bundleIDs, hideWorkspaces: configuration?.hideWorkspaces ?? [],
             order: configuration?.order ?? [])
         let indicator = configuration?.indicator ?? .background
@@ -217,6 +218,10 @@ struct WorkspaceView: View {
         })
         .onChange(of: workspaceStore.windowDrag.active != nil) { _, dragging in
             if dragging, tracksPointer { magnifier.track(.ended) }
+        }
+        .onChange(of: workspaceStore.source.supportsWindowMoves
+                  && (workspaceStore.windowDrag.active != nil || workspaceStore.windowDrag.isSettling)) { _, shows in
+            withAnimation(reduceMotion || measuring ? nil : animation.value) { showsDropTargets = shows }
         }
         .modifier(WorkspacePreviewFollow(enabled: showsPreviews && !measuring, previews: previews, drag: workspaceStore.windowDrag,
                                          workspaces: workspaces))
