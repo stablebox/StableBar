@@ -404,15 +404,20 @@ final class WidgetPopup {
         // The clock is shared, so the popup opened last sets the motion for every spring.
         springClock.motion = bar.motion
         let animation = bar.motion.popupAnimation
-        let from = morphSource(on: window, bar: bar, animation: animation)
+        let flow = !bar.morphPopups || springClock.feel.reduced ? nil : (window as? BarPanel)?.flow
+        let from = flow != nil ? nil : morphSource(on: window, bar: bar, animation: animation)
+        handingOff = flow != nil
         close()
+        handingOff = false
         parentPopup = window as? PopupPanel
         let frame = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
         let edge = popupAttachmentEdge(anchor: frame, window: window.frame, geometry: (window as? BarPanel)?.barGeometry, position: bar.position)
         let style = tooltipStyle(defaults: defaults, widget: widgetStyle, states: StyleStates(mode: store.barPresentation.modePresentation(on: kind)),
                                  sidePadding: sidePadding)
         let appearance = WidgetAppearance(style, defaults: WidgetStyle())
-        let shadowInset = CGFloat(appearance.shadowRadius * 2 + 1 + max(abs(appearance.shadowOffsetX), abs(appearance.shadowOffsetY)))
+        let shadowInset = flow == nil ? CGFloat(appearance.shadowRadius * 2 + 1 + max(abs(appearance.shadowOffsetX), abs(appearance.shadowOffsetY))) : 0
+        let backgrounds = flow == nil ? self.backgrounds : PopupBackgrounds()
+        if flow != nil { backgrounds.hidden = true }
         let panel = PopupPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         let host = NSHostingView(rootView: TooltipWidth(maxWidth: maxWidth - shadowInset * 2) {
                 content(style)
@@ -430,27 +435,27 @@ final class WidgetPopup {
             })
         let size = host.fittingSize
         let alignedX = alignment == .leading ? frame.minX - shadowInset : frame.midX - size.width / 2
-        let x = min(max(alignedX, screen.visibleFrame.minX + 8), screen.visibleFrame.maxX - size.width - 8)
-        let gap = CGFloat(bar.popupGap(inPopup: parentPopup != nil))
+        let x = flow?.fit(alignedX, width: size.width) ?? min(max(alignedX, screen.visibleFrame.minX + 8), screen.visibleFrame.maxX - size.width - 8)
+        let gap = flow == nil ? CGFloat(bar.popupGap(inPopup: parentPopup != nil)) : 0
         let y = bar.position == .bottom ? edge + gap - shadowInset : edge - size.height - gap + shadowInset
         panel.setFrame(NSRect(x: x, y: y, width: size.width, height: size.height), display: false)
         panel.opensUpward = bar.position == .bottom
         panel.title = "\(id) tooltip"
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = flow == nil
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         // Left unset, the window passes clicks through where it's transparent, such as the margin kept for the shadow, which
         // reaches over the widget. Set to false, it takes every click in its frame.
-        if ignoresMouseEvents { panel.ignoresMouseEvents = true }
+        if ignoresMouseEvents { panel.ignoresMouseEvents = true } else if flow != nil { panel.ignoresMouseEvents = false }
         panel.animationBehavior = .none
         panel.level = .floating
         panel.collectionBehavior = .bar(showOnFullScreen: bar.showOnFullScreen)
         panel.screenKind = kind
         panel.appearance = windowAppearance ?? window.appearance
         panel.contentView = PopupRevealView(content: host, size: size)
-        let shadow = makeShadowWindow(behind: panel, style: style, inset: shadowInset)
+        let shadow = flow == nil ? makeShadowWindow(behind: panel, style: style, inset: shadowInset) : nil
         self.panel = panel
         shadowWindow = shadow
         shown = (shadowInset, CGFloat(appearance.cornerRadius))
@@ -459,7 +464,10 @@ final class WidgetPopup {
         self.animation = animation
         transition = bar.popupTransition ?? bar.motion.popupTransition
         source = frame.midX - x
-        if let from {
+        if let flow {
+            flow.open(panel, inset: shadowInset, cornerRadius: CGFloat(appearance.cornerRadius), backgrounds: backgrounds, anchor: anchor)
+            present(panel, true)
+        } else if let from {
             morph(from, into: panel, inset: shadowInset, shadow: shadow, style: style, glass: bar.glass, leavesKeyboard: true)
         } else {
             reveal(panel, shadow: shadow, leavesKeyboard: true, with: animation)
