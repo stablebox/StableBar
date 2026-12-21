@@ -386,6 +386,7 @@ final class DropShelfStore {
     ) async throws -> (oldURL: URL, newURL: URL, stillPresent: Bool) {
         if let pendingPromotion = promotionTasks[id] {
             await pendingPromotion.value
+            try Task.checkCancellation()
         }
         guard let current = items.first(where: { $0.id == id }),
               let currentURL = current.fileURL else {
@@ -397,6 +398,9 @@ final class DropShelfStore {
         }
         let renamed = try await performRename(currentURL, proposedName)
         let stillPresent = reconcileMovedOwnedFile(itemID: id, from: oldStd, to: renamed)
+        if stillPresent, let updated = items.first(where: { $0.id == id && $0.isPinned }) {
+            promoteOwnedFileForPersistenceIfNeeded(updated)
+        }
         return (currentURL, renamed, stillPresent)
     }
 

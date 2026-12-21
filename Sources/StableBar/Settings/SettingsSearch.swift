@@ -24,7 +24,7 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
         case .contextualHUD: ("Contextual HUD strips", .labs, "Labs › Contextual HUD",
                               "labs experimental hud widget strip buttons call browser editor app in front settle delay")
         case .dropZone: ("Drop zone and shelf", .labs, "Labs › Drop zone",
-                         "labs experimental drag drop files images shelf airdrop share convert jpeg png webp exif metadata")
+                         "labs experimental drag drop files images shelf airdrop share convert jpeg png webp heic exif metadata pdf video compress zip ocr screenshot pinned")
         case .autopilot: ("Autopilot reflexes", .labs, "Labs › Autopilot",
                           "labs experimental reflex automation call meeting zoom presets screen share shield presentation battery desk external display portable")
         case .agents: ("Coding agents", .labs, "Labs › Coding agents",

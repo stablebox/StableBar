@@ -60,6 +60,9 @@ final class DropShelfActionRunner {
     }
 
     func pruneSelection(keeping validIDs: Set<UUID>) {
+        for id in Array(itemTasks.keys) where !validIDs.contains(id) {
+            cancel(itemID: id)
+        }
         let filtered = selectedIDs.intersection(validIDs)
         if filtered != selectedIDs { selectedIDs = filtered }
         if validIDs.count < 2, selectedIDs.isEmpty, isSelecting {
@@ -755,8 +758,8 @@ struct DropShelfView: View {
                 itemActionMenu(for: item)
             }
         }
-        .onAppear {
-            if !offscreen, let url = item.fileURL {
+        .onChange(of: item.fileURL, initial: true) { _, url in
+            if !offscreen, let url {
                 metadata.loadIfNeeded(for: url)
             }
         }
@@ -960,15 +963,17 @@ struct DropShelfView: View {
                 if pdfURLs.count >= 2 {
                     footerActionButton(title: "Merge", symbol: "doc.on.doc") {
                         let folder = shelf.folder
-                        runner.runBatch(status: "Merging \(pdfURLs.count) PDFs…") {
-                            try await DropShelfActions.mergePDFs(files: pdfURLs, into: folder)
+                        let ordered = Self.orderedForDocumentCombine(pdfURLs)
+                        runner.runBatch(status: "Merging \(ordered.count) PDFs…") {
+                            try await DropShelfActions.mergePDFs(files: ordered, into: folder)
                         }
                     }
                 } else if imageURLs.count >= 2 {
                     footerActionButton(title: "PDF", symbol: "doc.richtext") {
                         let folder = shelf.folder
+                        let ordered = Self.orderedForDocumentCombine(imageURLs)
                         runner.runBatch(status: "Creating PDF…") {
-                            try await DropShelfActions.imagesToPDF(files: imageURLs, into: folder)
+                            try await DropShelfActions.imagesToPDF(files: ordered, into: folder)
                         }
                     }
                 }
@@ -1366,8 +1371,9 @@ struct DropShelfView: View {
 
         if pdfURLs.count >= 2 {
             Button {
-                runner.runBatch(status: "Merging \(pdfURLs.count) PDFs…") {
-                    try await DropShelfActions.mergePDFs(files: pdfURLs, into: folder)
+                let ordered = Self.orderedForDocumentCombine(pdfURLs)
+                runner.runBatch(status: "Merging \(ordered.count) PDFs…") {
+                    try await DropShelfActions.mergePDFs(files: ordered, into: folder)
                 }
             } label: { Label("Merge \(pdfURLs.count) PDFs", systemImage: "doc.on.doc") }
         }
@@ -1402,8 +1408,9 @@ struct DropShelfView: View {
 
             if imageURLs.count >= 2 {
                 Button {
-                    runner.runBatch(status: "Combining \(imageURLs.count) images…") {
-                        try await DropShelfActions.imagesToPDF(files: imageURLs, into: folder)
+                    let ordered = Self.orderedForDocumentCombine(imageURLs)
+                    runner.runBatch(status: "Combining \(ordered.count) images…") {
+                        try await DropShelfActions.imagesToPDF(files: ordered, into: folder)
                     }
                 } label: { Label("Combine Images to PDF", systemImage: "doc.richtext") }
             }
@@ -1583,6 +1590,11 @@ struct DropShelfView: View {
         withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2)) {
             shelf.remove(removable, allowUndo: true, retainOwnedFilesUntilQuit: true)
         }
+    }
+
+    /// Reverses shelf top-down (newest-first) order so merged PDFs and image PDFs follow the order items were added.
+    static func orderedForDocumentCombine(_ urls: [URL]) -> [URL] {
+        Array(urls.reversed())
     }
 
     static func payload(for items: [ShelfItem]) -> DropPayload {

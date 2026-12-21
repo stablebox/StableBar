@@ -878,8 +878,14 @@ final class DropZone {
 
     func setShelfAcceptsKeyboard(_ accepts: Bool) {
         shelf?.acceptsKeyboard = accepts
-        if accepts, let shelf, shelf.isVisible {
+        guard let shelf, shelf.isVisible else { return }
+        if accepts {
             shelf.makeKey()
+        } else if shelf.isKeyWindow {
+            // Re-order without key eligibility so keyboard focus returns immediately to the frontmost app.
+            shelf.makeFirstResponder(nil)
+            shelf.orderOut(nil)
+            shelf.orderFront(nil)
         }
     }
 

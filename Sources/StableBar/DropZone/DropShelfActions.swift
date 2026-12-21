@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import CoreImage
 import CoreImage.CIFilterBuiltins
+import Darwin
 import ImageIO
 import PDFKit
 import UniformTypeIdentifiers
@@ -129,20 +130,27 @@ enum DropShelfActions {
         return try await BlockingWork.run {
             let folder = file.deletingLastPathComponent()
             let existingExt = file.pathExtension
-            let finalName: String
-            if URL(filePath: trimmed).pathExtension.isEmpty, !existingExt.isEmpty {
-                finalName = "\(trimmed).\(existingExt)"
-            } else {
-                finalName = trimmed
-            }
+            let proposedExt = URL(filePath: trimmed).pathExtension
+            let keepsTypedExtension = !proposedExt.isEmpty && (
+                proposedExt.caseInsensitiveCompare(existingExt) == .orderedSame
+                || UTType(filenameExtension: proposedExt)?.isDynamic == false
+            )
+            let finalName = (!existingExt.isEmpty && !keepsTypedExtension) ? "\(trimmed).\(existingExt)" : trimmed
             let destination = folder.appending(path: finalName)
             guard destination.standardizedFileURL != file.standardizedFileURL else { return file }
-            guard !FileManager.default.fileExists(atPath: destination.path) else {
+            if FileManager.default.fileExists(atPath: destination.path), !sameFileOnDisk(file, destination) {
                 throw CommandFailure(message: "\(finalName) already exists.")
             }
             try FileManager.default.moveItem(at: file, to: destination)
             return destination
         }
+    }
+
+    private static func sameFileOnDisk(_ lhs: URL, _ rhs: URL) -> Bool {
+        var a = stat()
+        var b = stat()
+        guard lstat(lhs.path, &a) == 0, lstat(rhs.path, &b) == 0 else { return false }
+        return a.st_dev == b.st_dev && a.st_ino == b.st_ino
     }
 
     // MARK: Images
@@ -538,7 +546,7 @@ enum DropShelfActions {
         guard let consumer = CGDataConsumer(url: destination as CFURL) else {
             throw CommandFailure(message: "Couldn't create compressed PDF.")
         }
-        var defaultBox = document.page(at: 0)?.bounds(for: .mediaBox) ?? CGRect(x: 0, y: 0, width: 612, height: 792)
+        var defaultBox = document.page(at: 0)?.bounds(for: .cropBox) ?? CGRect(x: 0, y: 0, width: 612, height: 792)
         guard let pdfContext = CGContext(consumer: consumer, mediaBox: &defaultBox, nil) else {
             throw CommandFailure(message: "Couldn't initialize PDF writer.")
         }
@@ -549,7 +557,7 @@ enum DropShelfActions {
                 pdfContext.closePDF()
                 throw CommandFailure(message: "Couldn't render page \(index + 1) of \(fileName).")
             }
-            let pageBox = page.bounds(for: .mediaBox)
+            let pageBox = page.bounds(for: .cropBox)
             let rotation = ((page.rotation % 360) + 360) % 360
             let outputBox = (rotation == 90 || rotation == 270)
                 ? CGRect(x: 0, y: 0, width: pageBox.height, height: pageBox.width)
@@ -563,7 +571,7 @@ enum DropShelfActions {
     }
 
     private static func renderPDFPage(_ page: PDFPage, dpi: CGFloat) -> CGImage? {
-        let bounds = page.bounds(for: .mediaBox)
+        let bounds = page.bounds(for: .cropBox)
         let rotation = ((page.rotation % 360) + 360) % 360
         let rotatedSize = (rotation == 90 || rotation == 270)
             ? CGSize(width: bounds.height, height: bounds.width)
@@ -581,8 +589,8 @@ enum DropShelfActions {
         ctx.fill(CGRect(x: 0, y: 0, width: pixelWidth, height: pixelHeight))
         ctx.interpolationQuality = .high
         ctx.scaleBy(x: CGFloat(pixelWidth) / rotatedSize.width, y: CGFloat(pixelHeight) / rotatedSize.height)
-        // `PDFPage.draw(with:to:)` applies page rotation and mediaBox origin translation internally.
-        page.draw(with: .mediaBox, to: ctx)
+        // `PDFPage.draw(with:to:)` applies page rotation and cropBox origin translation internally, falling back to mediaBox when uncropped.
+        page.draw(with: .cropBox, to: ctx)
         return ctx.makeImage()
     }
 
@@ -1167,15 +1175,79 @@ enum DropShelfActions {
         return (try? JSONSerialization.jsonObject(with: data)) != nil
     }
 
+    /// Pretty-prints validated JSON by re-indenting tokens verbatim so numbers keep exact decimal precision and slashes stay unescaped.
     static func formatJSON(_ text: String) throws -> String {
-        guard let data = text.trimmingCharacters(in: .whitespacesAndNewlines).data(using: .utf8) else {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let data = trimmed.data(using: .utf8) else {
             throw CommandFailure(message: "Text isn't valid UTF-8.")
         }
-        let object = try JSONSerialization.jsonObject(with: data)
-        let formatted = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys])
-        guard let string = String(data: formatted, encoding: .utf8) else {
-            throw CommandFailure(message: "Couldn't encode formatted JSON.")
+        _ = try JSONSerialization.jsonObject(with: data)
+        var result = ""
+        result.reserveCapacity(trimmed.count + trimmed.count / 4)
+        var depth = 0
+        var inString = false
+        var escaped = false
+        let scalars = Array(trimmed.unicodeScalars)
+        var index = 0
+        while index < scalars.count {
+            let scalar = scalars[index]
+            if inString {
+                result.unicodeScalars.append(scalar)
+                if escaped {
+                    escaped = false
+                } else if scalar == "\\" {
+                    escaped = true
+                } else if scalar == "\"" {
+                    inString = false
+                }
+                index += 1
+                continue
+            }
+            switch scalar {
+            case "\"":
+                inString = true
+                result.unicodeScalars.append(scalar)
+                index += 1
+            case " ", "\t", "\r", "\n":
+                index += 1
+            case "{", "[":
+                let close: UnicodeScalar = scalar == "{" ? "}" : "]"
+                var lookahead = index + 1
+                while lookahead < scalars.count,
+                      scalars[lookahead] == " " || scalars[lookahead] == "\t"
+                        || scalars[lookahead] == "\r" || scalars[lookahead] == "\n" {
+                    lookahead += 1
+                }
+                if lookahead < scalars.count, scalars[lookahead] == close {
+                    result.unicodeScalars.append(scalar)
+                    result.unicodeScalars.append(close)
+                    index = lookahead + 1
+                } else {
+                    depth += 1
+                    result.unicodeScalars.append(scalar)
+                    result.append("\n")
+                    result.append(String(repeating: "  ", count: depth))
+                    index += 1
+                }
+            case "}", "]":
+                depth = max(depth - 1, 0)
+                result.append("\n")
+                result.append(String(repeating: "  ", count: depth))
+                result.unicodeScalars.append(scalar)
+                index += 1
+            case ",":
+                result.unicodeScalars.append(scalar)
+                result.append("\n")
+                result.append(String(repeating: "  ", count: depth))
+                index += 1
+            case ":":
+                result.append(": ")
+                index += 1
+            default:
+                result.unicodeScalars.append(scalar)
+                index += 1
+            }
         }
-        return string
+        return result
     }
 }

@@ -885,11 +885,13 @@ private func makeSampleVideo(in folder: URL, name: String = "clip.mov") async th
     let w = cgImage.width
     let h = cgImage.height
     var rgba = [UInt8](repeating: 0, count: w * h * 4)
-    let bitmap = try #require(CGContext(
-        data: &rgba, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-    ))
-    bitmap.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+    try rgba.withUnsafeMutableBytes { buffer in
+        let bitmap = try #require(CGContext(
+            data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        bitmap.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+    }
     // Bitmap buffer row 0 is the TOP of the image.
     func pixel(_ xFrac: Double, _ yFrac: Double) -> (r: UInt8, g: UInt8, b: UInt8) {
         let px = Int(Double(w) * xFrac)
@@ -1085,4 +1087,152 @@ private func makeSampleVideo(in folder: URL, name: String = "clip.mov") async th
     // Removing without Undo now deletes the renamed owned file cleanly.
     store.remove(id, allowUndo: false)
     #expect(!FileManager.default.fileExists(atPath: restoredURL.path))
+}
+
+@MainActor @Test func mergingPDFsFromShelfPreservesDropOrder() async throws {
+    let src = try makeTempFolder()
+    let out = try makeTempFolder()
+    defer {
+        try? FileManager.default.removeItem(at: src)
+        try? FileManager.default.removeItem(at: out)
+    }
+
+    // Give each chapter distinct text by writing single-page PDFs with chapter markers.
+    func makeLabeledPDF(name: String, label: String) throws -> URL {
+        let url = src.appending(path: name)
+        var box = CGRect(x: 0, y: 0, width: 200, height: 100)
+        let consumer = try #require(CGDataConsumer(url: url as CFURL))
+        let ctx = try #require(CGContext(consumer: consumer, mediaBox: &box, nil))
+        ctx.beginPDFPage(nil)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        (label as NSString).draw(at: NSPoint(x: 20, y: 40), withAttributes: [.font: NSFont.systemFont(ofSize: 20)])
+        NSGraphicsContext.restoreGraphicsState()
+        ctx.endPDFPage()
+        ctx.closePDF()
+        return url
+    }
+    let ch1 = try makeLabeledPDF(name: "chapter1.pdf", label: "FIRST")
+    let ch2 = try makeLabeledPDF(name: "chapter2.pdf", label: "SECOND")
+    let ch3 = try makeLabeledPDF(name: "chapter3.pdf", label: "THIRD")
+
+    let store = DropShelfStore(folder: out)
+    store.add([ShelfItem(.file(ch1)), ShelfItem(.file(ch2)), ShelfItem(.file(ch3))])
+    let shelfPDFs = store.items.filter(\.isPDF).compactMap(\.fileURL)
+    let ordered = DropShelfView.orderedForDocumentCombine(shelfPDFs)
+    let merged = try await DropShelfActions.mergePDFs(files: ordered, into: out)
+    let mergedURL = try #require(merged.items.first?.fileURL)
+    let doc = try #require(PDFDocument(url: mergedURL))
+    #expect(doc.pageCount == 3)
+    #expect(doc.page(at: 0)?.string?.contains("FIRST") == true)
+    #expect(doc.page(at: 1)?.string?.contains("SECOND") == true)
+    #expect(doc.page(at: 2)?.string?.contains("THIRD") == true)
+}
+
+@Test func pdfExportAndReduceRespectCropBox() async throws {
+    let src = try makeTempFolder()
+    let out = try makeTempFolder()
+    defer {
+        try? FileManager.default.removeItem(at: src)
+        try? FileManager.default.removeItem(at: out)
+    }
+
+    // Create a 300x300 page with a crop box of 100x80 inside it.
+    let pdfURL = src.appending(path: "cropped.pdf")
+    var media = CGRect(x: 0, y: 0, width: 300, height: 300)
+    var crop = CGRect(x: 50, y: 60, width: 100, height: 80)
+    let consumer = try #require(CGDataConsumer(url: pdfURL as CFURL))
+    let ctx = try #require(CGContext(consumer: consumer, mediaBox: &media, nil))
+    let pageInfo: [CFString: Any] = [
+        kCGPDFContextMediaBox: Data(bytes: &media, count: MemoryLayout<CGRect>.size),
+        kCGPDFContextCropBox: Data(bytes: &crop, count: MemoryLayout<CGRect>.size),
+    ]
+    ctx.beginPDFPage(pageInfo as CFDictionary)
+    ctx.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
+    ctx.fill(media)
+    ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+    ctx.fill(crop)
+    ctx.endPDFPage()
+    ctx.closePDF()
+
+    let exported = try await DropShelfActions.exportPDFPagesAsImages(file: pdfURL, into: out)
+    let pngURL = try #require(exported.items.first?.fileURL)
+    let imgSource = try #require(CGImageSourceCreateWithURL(pngURL as CFURL, nil))
+    let cgImage = try #require(CGImageSourceCreateImageAtIndex(imgSource, 0, nil))
+    // 100x80 pt at 144 dpi (2x) == 200x160 px, never uncropped 600x600.
+    #expect(cgImage.width == 200 && cgImage.height == 160)
+
+    let reduced = try await DropShelfActions.reducePDFSize(file: pdfURL, quality: .small, into: out)
+    let reducedURL = try #require(reduced.items.first?.fileURL)
+    let reducedDoc = try #require(PDFDocument(url: reducedURL))
+    let reducedCrop = try #require(reducedDoc.page(at: 0)?.bounds(for: .cropBox))
+    #expect(Int(reducedCrop.width.rounded()) == 100 && Int(reducedCrop.height.rounded()) == 80)
+}
+
+@MainActor @Test func removingShelfItemCancelsRunningItemAction() async throws {
+    @MainActor final class Flag { var cancelled = false }
+    let flag = Flag()
+    let runner = DropShelfActionRunner()
+    let id = UUID()
+    runner.run(itemID: id, status: "Working…") {
+        try await withTaskCancellationHandler {
+            try await Task.sleep(for: .seconds(30))
+            return ShelfActionOutput()
+        } onCancel: {
+            Task { @MainActor in flag.cancelled = true }
+        }
+    }
+    #expect(runner.runningItems[id] == "Working…")
+    runner.pruneSelection(keeping: [])
+    #expect(runner.runningItems[id] == nil)
+    try await awaitCondition { flag.cancelled }
+}
+
+@Test func renameAllowsCaseOnlyChangeAndKeepsExtensionForDottedNames() async throws {
+    let dir = try makeTempFolder()
+    defer { try? FileManager.default.removeItem(at: dir) }
+
+    let orig = dir.appending(path: "report.pdf")
+    try Data("pdf".utf8).write(to: orig)
+
+    // Case-only rename succeeds even on case-insensitive APFS.
+    let upper = try await DropShelfActions.renameOwnedFile(orig, to: "Report.pdf")
+    #expect(upper.lastPathComponent == "Report.pdf")
+    #expect(FileManager.default.fileExists(atPath: upper.path))
+
+    // Version numbers with dots preserve the original `.pdf` extension.
+    let versioned = try await DropShelfActions.renameOwnedFile(upper, to: "Report v1.2")
+    #expect(versioned.lastPathComponent == "Report v1.2.pdf")
+
+    // Changing to another known extension uses the requested extension.
+    let changed = try await DropShelfActions.renameOwnedFile(versioned, to: "Notes.txt")
+    #expect(changed.lastPathComponent == "Notes.txt")
+
+    // Renaming onto a different existing file still fails.
+    let other = dir.appending(path: "other.txt")
+    try Data("other".utf8).write(to: other)
+    await #expect(throws: (any Error).self) {
+        _ = try await DropShelfActions.renameOwnedFile(changed, to: "other.txt")
+    }
+}
+
+@Test func formatJSONPreservesExactNumbersSlashesAndKeyOrder() throws {
+    let raw = #"{"price":0.1,"id":9007199254740993,"url":"https://example.com/a/b","empty":{},"list":[]}"#
+    let pretty = try DropShelfActions.formatJSON(raw)
+    #expect(pretty.contains(#""price": 0.1,"#))
+    #expect(!pretty.contains("0.10000000000000001"))
+    #expect(pretty.contains(#""id": 9007199254740993,"#))
+    #expect(pretty.contains(#""url": "https://example.com/a/b""#))
+    #expect(!pretty.contains(#"\/"#))
+    #expect(pretty.contains(#""empty": {},"#))
+    #expect(pretty.contains(#""list": []"#))
+    #expect(throws: (any Error).self) {
+        _ = try DropShelfActions.formatJSON("{invalid}")
+    }
+}
+
+@Test func settingsSearchFindsNewDropZoneAndShelfSettings() {
+    for query in ["screenshot", "pdf", "video", "pinned", "heic", "compress"] {
+        #expect(SettingsSearchResult.dropZone.matches(query), "Expected Drop zone search to match \(query)")
+    }
 }

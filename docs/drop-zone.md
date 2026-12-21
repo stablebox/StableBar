@@ -31,7 +31,7 @@ Only targets that can handle what you're dragging appear—for example, with the
 - `shelf.pdfQuality` sets the default preset for **Reduce PDF Size** (`light`, `balanced` or `small`, default `balanced`).
 - `shelf.videoPreset` sets the default preset for **Compress Video** (`hd1080`, `hd720` or `hevc`, default `hd1080`).
 - `shelf.autoCatchScreenshots` watches macOS's screenshot folder and adds new screenshots to the shelf automatically. Turning it on prompts macOS once for access to your screenshot folder (Desktop by default).
-- `shelf.persistPinned` keeps pinned shelf items across restarts (on by default).
+- `shelf.persistPinned` keeps pinned shelf items across restarts (on by default), stored under `~/Library/Application Support/StableBar/Shelf`. Turning it off deletes the saved pins, and so does [Uninstall](getting-started.md#uninstall).
 - `shelf.autoRemoveAfterDrag` removes unpinned items once you drop them into another app (off by default).
 
 ## Shelf
