@@ -128,6 +128,9 @@ struct SceneFile: Decodable {
     var windowsUnderBar: WorkspaceSource?
     /// The window managers Settings General finds; every one when nil, whatever the Mac that draws has.
     var workspaceManagers: [WorkspaceSource]?
+    /// The files of a sample iCloud Drive folder that the configuration folder syncs with, for Settings General: Sync
+    /// with iCloud shows on, with a warning for the conflict copies of the bar's files among them.
+    var iCloudFiles: [String]?
     /// The screen Share My Bar draws the bar on.
     var shareScreen = BarShareScreen.this
     /// The shape of the image Share My Bar draws.
@@ -148,7 +151,7 @@ struct SceneFile: Decodable {
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, appMenus, menu, menuBarItems, mixer, dock, quickToggles, agents, palette, notes, dropZone, draw, widget, group, view, section, tab, package, uninstall,
-             themeLink, barLink, untickedWidgets, xray, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, shareScreen, sharePreset, macOSMajorVersion, macOSMinorVersion, guideStep, appearances,
+             themeLink, barLink, untickedWidgets, xray, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, iCloudFiles, shareScreen, sharePreset, macOSMajorVersion, macOSMinorVersion, guideStep, appearances,
              accessibilityDisplay, wallpaper, width, height
     }
 
@@ -570,6 +573,14 @@ struct SceneFile: Decodable {
                 throw DecodingError.dataCorruptedError(forKey: .workspaceManagers, in: values,
                     debugDescription: "workspaceManagers lists window managers; macOS Spaces is always listed.")
             }
+        }
+        iCloudFiles = try values.decodeIfPresent([String].self, forKey: .iCloudFiles)
+        if iCloudFiles != nil, draw != .settings || section != .general || widget != nil {
+            throw DecodingError.dataCorruptedError(forKey: .iCloudFiles, in: values, debugDescription: "iCloudFiles draws Settings General.")
+        }
+        if iCloudFiles?.contains(where: { $0.hasPrefix("/") || $0.split(separator: "/").contains("..") }) == true {
+            throw DecodingError.dataCorruptedError(forKey: .iCloudFiles, in: values,
+                debugDescription: "iCloudFiles are paths inside the sample iCloud Drive folder.")
         }
         shareScreen = try values.decodeIfPresent(BarShareScreen.self, forKey: .shareScreen) ?? .this
         if values.contains(.shareScreen), !Draw.shares.contains(draw) {

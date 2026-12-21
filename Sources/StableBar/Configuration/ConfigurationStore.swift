@@ -266,6 +266,11 @@ final class ConfigurationStore {
         return names.sorted().compactMap(ScreenSetup.init(fileName:))
     }
 
+    /// Every bar's own file, and what the shown bar reads besides: its includes, packages and theme.
+    var files: Set<URL> {
+        configurationLoader.dependencies.union([sharedConfigurationURL] + screenSetupsWithOwnBars.map(ownBarURL(for:)))
+    }
+
     func ownBarURL(for setup: ScreenSetup) -> URL {
         sharedConfigurationURL.deletingLastPathComponent().appending(path: setup.fileName)
     }

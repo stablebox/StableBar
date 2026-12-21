@@ -37,13 +37,32 @@ struct ICloudSync {
     /// Whether iCloud Drive already has a configuration, such as one another Mac synced.
     var hasSyncedConfiguration: Bool { FileManager.default.fileExists(atPath: synced.path) }
 
-    /// Copies iCloud Drive keeps when two Macs save a file at once, such as `config 2.json` beside `config.json`.
-    var conflicts: [String] {
-        guard state == .on, let names = try? FileManager.default.contentsOfDirectory(atPath: synced.path) else { return [] }
-        return names.filter { name in
-            guard let match = name.wholeMatch(of: /(.+) [0-9]+(\.[^.]+)?/) else { return false }
-            return names.contains(String(match.1) + String(match.2 ?? ""))
-        }.sorted()
+    /// Copies iCloud Drive keeps when two Macs save one of `files` at once, such as `config 2.json` beside
+    /// `config.json`, as paths inside the synced folder. Only the bar's files count: widget scripts also write to the
+    /// folder, and their copies are harmless.
+    func conflicts(of files: some Sequence<URL>) -> [String] {
+        guard state == .on else { return [] }
+        let root = synced.resolvingSymlinksInPath().path + "/"
+        var listings: [String: [String]] = [:]
+        var copies: Set<String> = []
+        // Foundation leaves a missing file's path unresolved, so resolve its folder.
+        for file in Set(files.map { $0.deletingLastPathComponent().resolvingSymlinksInPath().appending(path: $0.lastPathComponent) }) {
+            let directory = file.deletingLastPathComponent().path + "/"
+            guard directory.hasPrefix(root) else { continue }
+            let names = listings[directory] ?? (try? FileManager.default.contentsOfDirectory(atPath: directory)) ?? []
+            listings[directory] = names
+            // Where names ignore case, as they do by default on macOS, `Colors.json` reads `colors.json`.
+            let wanted = file.lastPathComponent
+            guard let original = names.contains(wanted) ? wanted : names.first(where: {
+                $0.caseInsensitiveCompare(wanted) == .orderedSame && FileManager.default.fileExists(atPath: file.path)
+            }) else { continue }
+            for name in names {
+                guard let match = name.wholeMatch(of: /(.+) [0-9]+(\.[^.]+)?/),
+                      String(match.1) + String(match.2 ?? "") == original else { continue }
+                copies.insert(String(directory.dropFirst(root.count)) + name)
+            }
+        }
+        return copies.sorted()
     }
 
     /// Moves the folder into iCloud Drive and links it back. The configuration not kept goes to the Trash.

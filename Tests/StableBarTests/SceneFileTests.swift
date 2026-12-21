@@ -269,6 +269,20 @@ func sceneRejectsASetupItCannotDraw(json: String) {
     }
 }
 
+@Test func iCloudFilesDrawSettingsGeneral() throws {
+    let decoded = try scene(#"{"configuration": {}, "draw": "settings", "section": "general", "iCloudFiles": ["config 2.json"]}"#)
+    #expect(decoded.iCloudFiles == ["config 2.json"])
+    #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "bar", "iCloudFiles": ["config 2.json"]}"#) }
+    #expect(throws: (any Error).self) {
+        try scene(#"{"configuration": {}, "draw": "settings", "section": "general", "widget": "clock", "iCloudFiles": []}"#)
+    }
+    for path in ["../config.json", "includes/../../config.json", "/tmp/config.json"] {
+        #expect(throws: (any Error).self) {
+            try scene(#"{"configuration": {}, "draw": "settings", "section": "general", "iCloudFiles": ["\#(path)"]}"#)
+        }
+    }
+}
+
 @Test func sceneSchemaListsTheSamePropertiesAsTheDecoder() throws {
     let schema = try JSONDecoder().decode([String: ConfigurationValue].self,
                                           from: Data(contentsOf: repository.appending(path: "scene.schema.json")))
