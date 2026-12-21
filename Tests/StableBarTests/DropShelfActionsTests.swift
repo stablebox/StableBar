@@ -988,9 +988,22 @@ private func makeSampleVideo(in folder: URL, name: String = "clip.mov") async th
     store.togglePin(textID)
     #expect(store.persistenceError != nil)
 
-    // Unpinning the failed item clears the promotion error.
-    store.togglePin(id)
+    // Removing with Undo clears the error while gone; Undo retries promotion and re-surfaces the failure while still blocked.
+    store.remove(id, allowUndo: true)
     #expect(store.persistenceError == nil)
+    store.undo()
+    await store.waitForPendingPromotions()
+    #expect(store.persistenceError != nil)
+
+    // Unblocking Pinned and undoing again retries promotion into Pinned/ and clears the error.
+    try FileManager.default.removeItem(at: pinnedBlocker)
+    store.remove(id, allowUndo: true)
+    store.undo()
+    await store.waitForPendingPromotions()
+    #expect(store.persistenceError == nil)
+    let promoted = try #require(store.items.first(where: { $0.id == id })?.fileURL)
+    #expect(promoted.deletingLastPathComponent().lastPathComponent == "Pinned")
+    #expect(FileManager.default.fileExists(atPath: promoted.path))
 }
 
 @MainActor @Test func disablingPersistencePreservesUndoRetainedAndNonOwnedPinnedFiles() async throws {

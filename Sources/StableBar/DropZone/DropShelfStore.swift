@@ -504,6 +504,11 @@ final class DropShelfStore {
             deleteOwnFile(of: evicted)
         }
         onItemsChange?(!items.isEmpty)
+        if snapshot.removedEntries.contains(where: { $0.item.isPinned }) {
+            for item in items where item.isPinned {
+                promoteOwnedFileForPersistenceIfNeeded(item)
+            }
+        }
         if snapshot.removedEntries.contains(where: { $0.item.isPinned }) || !snapshot.removedUnavailablePinned.isEmpty {
             savePersistedPinned()
         }
@@ -670,8 +675,10 @@ final class DropShelfStore {
                 self.reconcileMovedOwnedFile(itemID: id, from: standardized, to: destination)
             } catch {
                 guard let self, !Task.isCancelled else { return }
-                // Report only if the item is still pinned and waiting at its temporary path.
-                guard self.items.contains(where: { $0.id == id && $0.isPinned && $0.fileURL?.standardizedFileURL == standardized }) else { return }
+                // Report only if persistence is still enabled for this folder and the item is still pinned at its temp path.
+                guard self.persistPinned,
+                      self.persistenceFolder?.standardizedFileURL == destFolder.deletingLastPathComponent().standardizedFileURL,
+                      self.items.contains(where: { $0.id == id && $0.isPinned && $0.fileURL?.standardizedFileURL == standardized }) else { return }
                 self.reportPromotionFailure(error, for: id)
             }
         }
