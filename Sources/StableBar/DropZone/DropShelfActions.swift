@@ -921,12 +921,14 @@ enum DropShelfActions {
             }
         }
         let finalPreset = chosenPreset ?? AVAssetExportPresetMediumQuality
+        guard let session = AVAssetExportSession(asset: asset, presetName: finalPreset) else {
+            throw CommandFailure(message: "Couldn't start video export.")
+        }
+        guard let (fileType, ext) = chooseVideoOutputType(from: session.supportedFileTypes, preferred: .mp4) else {
+            throw CommandFailure(message: "No supported video export container is available for \(file.lastPathComponent).")
+        }
         let stem = file.deletingPathExtension().lastPathComponent
-        let output = try await writeUniqueAsync(in: folder, stem: stem, suffix: preset.rawValue, extension: "mp4") { destination in
-            guard let session = AVAssetExportSession(asset: asset, presetName: finalPreset) else {
-                throw CommandFailure(message: "Couldn't start video export.")
-            }
-            let fileType: AVFileType = session.supportedFileTypes.contains(.mp4) ? .mp4 : (session.supportedFileTypes.first ?? .mov)
+        let output = try await writeUniqueAsync(in: folder, stem: stem, suffix: preset.rawValue, extension: ext) { destination in
             session.outputURL = destination
             session.outputFileType = fileType
             session.shouldOptimizeForNetworkUse = true
@@ -1014,15 +1016,17 @@ enum DropShelfActions {
                 dest.preferredTransform = transform
             }
         }
-        let ext = file.pathExtension.lowercased() == "mov" ? "mov" : "mp4"
+        guard let session = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
+            throw CommandFailure(message: "Couldn't start audio removal.")
+        }
+        let preferred: AVFileType = file.pathExtension.lowercased() == "mov" ? .mov : .mp4
+        guard let (fileType, ext) = chooseVideoOutputType(from: session.supportedFileTypes, preferred: preferred) else {
+            throw CommandFailure(message: "No supported video export container is available for \(file.lastPathComponent).")
+        }
         let output = try await writeUniqueAsync(in: folder, stem: file.deletingPathExtension().lastPathComponent,
                                                 suffix: "muted", extension: ext) { destination in
-            guard let session = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
-                throw CommandFailure(message: "Couldn't start audio removal.")
-            }
-            let preferred: AVFileType = ext == "mov" ? .mov : .mp4
             session.outputURL = destination
-            session.outputFileType = session.supportedFileTypes.contains(preferred) ? preferred : (session.supportedFileTypes.first ?? .mov)
+            session.outputFileType = fileType
             try await export(session)
         }
         let size = fileSize(of: output).map(formatBytes)
@@ -1053,6 +1057,28 @@ enum DropShelfActions {
         return ShelfActionOutput(items: [item], ownedFiles: [output.standardizedFileURL],
                                  toastTitle: "Extracted audio", toastDetail: output.lastPathComponent,
                                  toastSymbol: "waveform")
+    }
+
+    /// Chooses an `AVFileType` supported by the export session together with its matching filename extension.
+    static func chooseVideoOutputType(from supported: [AVFileType], preferred: AVFileType) -> (fileType: AVFileType, extension: String)? {
+        let fallbacks: [AVFileType] = preferred == .mov ? [.mov, .mp4, .m4v] : [.mp4, .mov, .m4v]
+        let ordered = fallbacks.filter { supported.contains($0) } + supported.filter { !fallbacks.contains($0) }
+        for fileType in ordered {
+            if let ext = fileExtension(for: fileType) {
+                return (fileType, ext)
+            }
+        }
+        return nil
+    }
+
+    private static func fileExtension(for fileType: AVFileType) -> String? {
+        switch fileType {
+        case .mp4: "mp4"
+        case .mov: "mov"
+        case .m4v: "m4v"
+        case .m4a: "m4a"
+        default: UTType(fileType.rawValue)?.preferredFilenameExtension
+        }
     }
 
     private static func export(_ session: AVAssetExportSession) async throws {

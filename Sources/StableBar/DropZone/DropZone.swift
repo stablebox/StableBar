@@ -171,6 +171,12 @@ final class DropZone {
         DropShelfStore.shared.onItemsChange = { [weak self] hasItems in
             self?.shelfItemsChanged(hasItems)
         }
+        DropShelfStore.shared.onPersistenceError = { [weak self] detail in
+            guard let self else { return }
+            FeedbackToast.shared.show("Couldn't save pinned items", detail: detail,
+                                      symbol: "exclamationmark.triangle.fill", tone: .warning,
+                                      duration: 3.5, bar: self.shelfToastBar)
+        }
     }
 
     private func shelfItemsChanged(_ hasItems: Bool) {
@@ -372,8 +378,7 @@ final class DropZone {
     var targets: [DropTarget] {
         let available = configuration.targets.filter { !(DropShelfStore.shared.isMasked && $0 == .builtIn(.shelf)) }
         guard !payload.isEmpty else { return available }
-        let matching = available.filter { payload.accepts($0) }
-        return matching.isEmpty ? available : matching
+        return available.filter { payload.accepts($0) }
     }
 
     var processing: DropSlot? {
@@ -584,6 +589,12 @@ final class DropZone {
 
     private func showOverlay() {
         guard NSApp != nil, !NSScreen.screens.isEmpty else { return }
+        guard !targets.isEmpty else {
+            if let overlay, overlay.isVisible {
+                overlayMotion.hide(overlay, travel: overlayAtBottom ? -8 : 8, duration: 0.16)
+            }
+            return
+        }
         let overlay = overlay ?? DropZoneOverlayPanel()
         self.overlay = overlay
         let mouse = NSEvent.mouseLocation

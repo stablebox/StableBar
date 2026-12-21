@@ -6,16 +6,16 @@ Drag files, images, links or text from another app to the bar, and the drop zone
 
 - **Shelf** (`shelf`) keeps what you dropped on the [shelf](#shelf) and opens it right away, ready to drag out or transform.
 - **Copy Path** (`copy`) puts the files' paths on the clipboard, one per line, or **Copy Text** the text or link.
-- **Save as JPEG** (`image`) converts each image to JPEG, PNG, WebP or HEIC and writes it beside the original as *name optimized.jpg*, shrunk to the longest side you choose and without its metadata, such as the camera, the date or where a photo was taken. An image with no file, such as one dragged from a browser, or one in a folder StableBar can't write to, is written to the shelf's folder. If some images can't be converted, the others still are. The new files go on the shelf and open it.
+- **Save Image** (`image`) converts each image to the selected JPEG, PNG, WebP or HEIC format (labeled **Save JPEG**, **Save PNG**, **Save WebP**, or **Save HEIC** in the overlay) and writes it beside the original as *name optimized* with that format's extension, shrunk to the longest side you choose and without its metadata, such as the camera, the date or where a photo was taken. An image with no file, such as one dragged from a browser, or one in a folder StableBar can't write to, is written to the shelf's folder. If some images can't be converted, the others still are. The new files go on the shelf and open it.
 - **Share…** (`share`) opens the macOS share menu, and **AirDrop** (`airDrop`) sends the files or links with AirDrop.
 - **Remove BG** (`removeBackground`) isolates the foreground subject of dropped images on-device using macOS Vision and places transparent PNG cutouts on the shelf.
-- **Reduce PDF** (`reducePDF`) compresses dropped PDFs using `dropZone.shelf.pdfQuality` (`light`, `balanced`, or `small`) and places the smaller files on the shelf.
+- **Reduce PDF** (`reducePDF`) creates compressed PDF copies using `dropZone.shelf.pdfQuality` (`light`, `balanced`, or `small`) and places the results on the shelf; already-compact PDFs may not shrink.
 - **Read Text** (`extractText`) extracts text from dropped images or PDFs using Vision OCR, copies it to the clipboard, and adds it to the shelf.
 - **Compress** (`compressVideo`) shrinks dropped videos using `dropZone.shelf.videoPreset` (`hd1080`, `hd720`, or `hevc`) and places them on the shelf.
 - **Zip** (`zip`) archives dropped files or folders into a `.zip` file on the shelf.
 - Scripts of your own, below.
 
-Only targets that can handle what you're dragging appear—for example, dragging a PDF shows **Reduce PDF** and **Read Text** without image targets like **Remove BG** or **Save JPEG**, and dragging plain text shows only **Shelf**, **Copy Text**, and **Share…**. Dragging back off the bar and the targets closes them. Dropping files or links on a [docked app](widgets.md#docked-apps)'s icon opens them in that app and slides it out, whether the drop zone is on or not. StableBar's own drags, such as moving widgets while you edit the bar or windows between workspaces, work as before.
+Only targets that can handle what you're dragging appear—for example, with the default built-in targets, dragging a PDF shows **Reduce PDF** and **Read Text** without image targets like **Remove BG** or **Save Image**, and dragging plain text shows **Shelf**, **Copy Text**, and **Share…** (plus any custom script whose filters accept text). If none of your configured targets match what you're dragging, the overlay stays hidden. Dragging back off the bar and the targets closes them. Dropping files or links on a [docked app](widgets.md#docked-apps)'s icon opens them in that app and slides it out, whether the drop zone is on or not. StableBar's own drags, such as moving widgets while you edit the bar or windows between workspaces, work as before.
 
 ```json
 { "dropZone": { "enabled": true,
@@ -38,7 +38,7 @@ Only targets that can handle what you're dragging appear—for example, dragging
 
 Dropping on **Shelf** (or running a built-in drop target) opens the shelf directly where you dropped. You can also drop files, images, links or text straight onto the open shelf, or press the clipboard button in the header to paste what's on the clipboard.
 
-Each item shows a live thumbnail (with a checkerboard behind transparent cutouts) and metadata such as file size, dimensions, PDF page count, or video duration. Click a thumbnail to toggle **Quick Look** beside the shelf without leaving your current app.
+Each item shows a live thumbnail (with a checkerboard behind transparent cutouts) and metadata such as file size, dimensions, PDF page count, or video duration. Click a file's thumbnail to toggle **Quick Look** beside the shelf without leaving your current app.
 
 ### Quick actions on shelf items
 

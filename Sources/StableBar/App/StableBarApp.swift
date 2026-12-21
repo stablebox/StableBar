@@ -856,14 +856,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.barEditing.end()
         themeTrial.cancel()
         store.configurationStore.flushCustomization()
-        DropShelfStore.shared.shutdown()
         QuitLog.recordQuit(pauses: store.widgetScripts.pauses, history: quitHistory)
         let reply: @MainActor () -> Void = { sender.reply(toApplicationShouldTerminate: true) }
-        let notesSaved: @MainActor () -> Void = { if !FloatingNotes.shared.finishSaving(done: reply) { reply() } }
+        let shelfDone: @MainActor () -> Void = { if !DropShelfStore.shared.finishShuttingDown(done: reply) { reply() } }
+        let notesSaved: @MainActor () -> Void = { if !FloatingNotes.shared.finishSaving(done: shelfDone) { shelfDone() } }
         let saved: @MainActor () -> Void = { if !ClipboardHistory.shared.finishSaving(done: notesSaved) { notesSaved() } }
         if Autopilot.shared.stopBeforeQuitting(done: saved) { return .terminateLater }
         if ClipboardHistory.shared.finishSaving(done: notesSaved) { return .terminateLater }
-        if FloatingNotes.shared.finishSaving(done: reply) { return .terminateLater }
+        if FloatingNotes.shared.finishSaving(done: shelfDone) { return .terminateLater }
+        if DropShelfStore.shared.finishShuttingDown(done: reply) { return .terminateLater }
         return .terminateNow
     }
 

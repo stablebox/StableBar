@@ -195,6 +195,12 @@ private func makeSampleVideo(in folder: URL, name: String = "clip.mov") async th
 
     zone.showSample(SceneFile.DropZone(payload: .text), configuration: config, tabTopInset: 0)
     #expect(zone.targets.map(\.id) == ["shelf", "copy", "share"])
+
+    // When none of the configured targets match the payload, return empty instead of showing impossible actions.
+    var pdfOnly = DropZoneConfiguration()
+    pdfOnly.targets = [.builtIn(.reducePDF)]
+    zone.showSample(SceneFile.DropZone(payload: .text), configuration: pdfOnly, tabTopInset: 0)
+    #expect(zone.targets.isEmpty)
 }
 
 @Test func aShelfEditPreservesSiblingShelfSettings() throws {
@@ -686,4 +692,142 @@ private func makeSampleVideo(in folder: URL, name: String = "clip.mov") async th
     #expect(DropShelfScreenshotWatcher.isScreenshotFile(capture))
     // An older screenshot renamed or moved later must not re-trigger capture.
     #expect(!DropShelfScreenshotWatcher.isScreenshotFile(capture, now: Date().addingTimeInterval(120)))
+}
+
+@Test func videoOutputTypeMatchesExtensionToSelectedContainer() {
+    let mp4 = DropShelfActions.chooseVideoOutputType(from: [.mp4, .mov], preferred: .mp4)
+    #expect(mp4?.fileType == .mp4 && mp4?.extension == "mp4")
+
+    let fallbackMov = DropShelfActions.chooseVideoOutputType(from: [.mov], preferred: .mp4)
+    #expect(fallbackMov?.fileType == .mov && fallbackMov?.extension == "mov")
+
+    let fallbackM4v = DropShelfActions.chooseVideoOutputType(from: [.m4v], preferred: .mov)
+    #expect(fallbackM4v?.fileType == .m4v && fallbackM4v?.extension == "m4v")
+
+    #expect(DropShelfActions.chooseVideoOutputType(from: [], preferred: .mp4) == nil)
+}
+
+@MainActor @Test func pinnedPersistenceFailureSurfacesErrorAndClearsOnRecovery() throws {
+    let temp = try makeTempFolder()
+    let validPersist = try makeTempFolder()
+    defer {
+        try? FileManager.default.removeItem(at: temp)
+        try? FileManager.default.removeItem(at: validPersist)
+    }
+    // A regular file at the persistence folder path forces directory creation and writes to fail.
+    let blocker = temp.appending(path: "not-a-directory")
+    try Data("block".utf8).write(to: blocker)
+
+    let store = DropShelfStore(folder: temp, persistenceFolder: blocker)
+    var reported: [String] = []
+    store.onPersistenceError = { reported.append($0) }
+    store.add([ShelfItem(.text("Keep me"))])
+    let id = try #require(store.items.first?.id)
+    store.togglePin(id)
+
+    #expect(store.persistenceError != nil)
+    #expect(reported.count == 1)
+
+    // Switching to a writable folder and saving clears the error.
+    store.configurePersistence(folder: validPersist, enabled: true)
+    #expect(store.persistenceError == nil)
+}
+
+@MainActor @Test func shutdownKeepsAdoptedPinnedFileEvenWhenPromotionContinuationRunsLate() async throws {
+    let sessionDir = try makeTempFolder()
+    let persistDir = try makeTempFolder()
+    defer {
+        try? FileManager.default.removeItem(at: sessionDir)
+        try? FileManager.default.removeItem(at: persistDir)
+    }
+
+    let file = sessionDir.appending(path: "clip.dat")
+    try Data(repeating: 0xAB, count: 4096).write(to: file)
+
+    let store = DropShelfStore(folder: sessionDir, persistenceFolder: persistDir)
+    store.add([ShelfItem(.file(file))], owned: [file])
+    let id = try #require(store.items.first?.id)
+    store.togglePin(id)
+    // Quit immediately while the background promotion may be in flight or just finished on disk.
+    store.shutdown()
+    // Let any cancelled promotion task continuation run on the main actor.
+    for _ in 0..<10 { await Task.yield() }
+
+    let reloaded = DropShelfStore(folder: sessionDir, persistenceFolder: persistDir)
+    reloaded.loadPersistedPinnedIfNeeded()
+    let restoredURL = try #require(reloaded.items.first?.fileURL)
+    #expect(FileManager.default.fileExists(atPath: restoredURL.path))
+    #expect(try Data(contentsOf: restoredURL) == Data(repeating: 0xAB, count: 4096))
+}
+
+@MainActor @Test func finishShuttingDownWaitsForPendingPromotions() async throws {
+    let sessionDir = try makeTempFolder()
+    let persistDir = try makeTempFolder()
+    defer {
+        try? FileManager.default.removeItem(at: sessionDir)
+        try? FileManager.default.removeItem(at: persistDir)
+    }
+
+    let file = sessionDir.appending(path: "promo.dat")
+    try Data("payload".utf8).write(to: file)
+
+    let store = DropShelfStore(folder: sessionDir, persistenceFolder: persistDir)
+    store.add([ShelfItem(.file(file))], owned: [file])
+    let id = try #require(store.items.first?.id)
+    store.togglePin(id)
+
+    var finished = false
+    let deferred = store.finishShuttingDown { finished = true }
+    if deferred {
+        try await awaitCondition { finished }
+    }
+    let reloaded = DropShelfStore(folder: sessionDir, persistenceFolder: persistDir)
+    reloaded.loadPersistedPinnedIfNeeded()
+    let restoredURL = try #require(reloaded.items.first?.fileURL)
+    #expect(FileManager.default.fileExists(atPath: restoredURL.path))
+}
+
+@MainActor @Test func screenshotWatcherDistinguishesMissingFolderAndReopensAfterDirectoryReplacement() async throws {
+    #expect(DropShelfScreenshotWatcher.classifyError(NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))) == .permissionDenied)
+    #expect(DropShelfScreenshotWatcher.classifyError(NSError(domain: NSPOSIXErrorDomain, code: Int(EPERM))) == .permissionDenied)
+    #expect(DropShelfScreenshotWatcher.classifyError(NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoPermissionError)) == .permissionDenied)
+    #expect(DropShelfScreenshotWatcher.classifyError(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOENT))) == .missingFolder)
+    #expect(DropShelfScreenshotWatcher.classifyError(NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoSuchFileError)) == .missingFolder)
+    #expect(DropShelfScreenshotWatcher.classifyError(NSError(domain: NSPOSIXErrorDomain, code: Int(EIO))) == .other)
+    let wrapped = NSError(domain: NSCocoaErrorDomain, code: 0,
+                          userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))])
+    #expect(DropShelfScreenshotWatcher.classifyError(wrapped) == .permissionDenied)
+
+    let root = try makeTempFolder()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let target = root.appending(path: "Shots", directoryHint: .isDirectory)
+
+    let watcher = DropShelfScreenshotWatcher()
+    defer { watcher.stop() }
+    var deniedCount = 0
+    watcher.onAccessDenied = { _ in deniedCount += 1 }
+
+    // Missing folder reports a non-permission message and never triggers the Privacy & Security denial path.
+    watcher.setEnabled(true, folder: target)
+    try await awaitCondition { watcher.accessError != nil }
+    #expect(deniedCount == 0)
+    #expect(watcher.accessError?.contains("Privacy & Security") == false)
+
+    // Creating the folder and refreshing recovers cleanly.
+    try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+    watcher.refresh()
+    try await awaitCondition { watcher.isWatching && watcher.accessError == nil }
+    let originalInode = try #require(watcher.currentInode)
+
+    // Replacing the folder at the same path triggers rename/delete handling and reopens on the new inode.
+    var caught: [URL] = []
+    watcher.onScreenshot = { caught.append($0) }
+    let backup = root.appending(path: "Shots-old", directoryHint: .isDirectory)
+    try FileManager.default.moveItem(at: target, to: backup)
+    try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+    try await awaitCondition { watcher.isWatching && watcher.currentInode != nil && watcher.currentInode != originalInode }
+
+    // Writing a new screenshot into the replaced directory fires the write event and delivers it.
+    let shot = try makeImageFile(in: target, name: "Screenshot 2026-01-01 at 12.00.00.png", width: 20, height: 20)
+    try await awaitCondition { caught.contains { $0.standardizedFileURL == shot.standardizedFileURL } }
 }

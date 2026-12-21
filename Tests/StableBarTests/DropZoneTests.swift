@@ -599,7 +599,7 @@ private let clip = URL(filePath: "/tmp/clip.mp4")
     #expect(zone.image == DropImageSettings(format: .webp, quality: 0.6, maxSize: 2000))
     #expect(configuration.widgets[0].content == .dropShelf)
     let defaults = try JSONDecoder().decode(Configuration.self, from: Data(#"{"widgets":[]}"#.utf8)).dropZone
-    #expect(!defaults.enabled && defaults.targets.count == DropTarget.BuiltIn.defaults.count && defaults.image == DropImageSettings())
+    #expect(!defaults.enabled && defaults.targets.map(\.id) == ["shelf", "removeBackground", "reducePDF", "extractText", "compressVideo", "image", "zip", "copy", "share", "airDrop"] && defaults.image == DropImageSettings())
 }
 
 @Test func theDropZoneRefusesWhatItCantUse() {

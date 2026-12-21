@@ -66,8 +66,10 @@ struct DropZoneSettings: View {
             ?? "Adds new macOS screenshots to the shelf automatically so you can drag them out, remove backgrounds or optimize them. macOS asks once for access to your screenshot folder (Desktop by default)."
         shelf.toggle("Catch new screenshots", "autoCatchScreenshots", default: false,
                      hint: screenshotHint)
+        let persistenceHint = DropShelfStore.shared.persistenceError
+            ?? "Pinned shelf items stay when you clear the shelf and come back the next time StableBar opens."
         shelf.toggle("Keep pinned items across restarts", "persistPinned", default: true,
-                     hint: "Pinned shelf items stay when you clear the shelf and come back the next time StableBar opens.")
+                     hint: persistenceHint)
         shelf.toggle("Remove after dragging out", "autoRemoveAfterDrag", default: false,
                      hint: "Clears unpinned items from the shelf once you drop them into another app.")
     }

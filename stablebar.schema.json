@@ -3381,6 +3381,7 @@
         "targets": {
           "type": "array",
           "minItems": 1,
+          "uniqueItems": true,
           "description": "The overlay's slots in order: shelf, copy, image, share, airDrop, removeBackground, reducePDF, extractText, compressVideo and zip, or scripts of your own. Only targets matching the dragged payload are shown.",
           "items": {
             "anyOf": [
