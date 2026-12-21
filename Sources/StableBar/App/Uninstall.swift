@@ -100,7 +100,7 @@ enum UninstallStep: Hashable {
         case let .agentHooks(installer): "Remove StableBar’s hooks from \(abbreviated(installer.file))"
         case let .configuration(url): "Move \(abbreviated(url)) to the Trash"
         case .permissions: "Reset StableBar’s permissions in Privacy & Security"
-        case .files: "Delete StableBar’s caches, preferences, saved clipboard history and pinned shelf items"
+        case .files: "Delete StableBar’s caches, preferences, clipboard history and shelf"
         case let .app(url): "Move \(abbreviated(url)) to the Trash"
         }
     }
