@@ -72,8 +72,8 @@ struct WorkspaceView: View {
                             ForEach(workspace.windows) { window in
                                 windowButton(windows: [window], in: workspace, below: zoomedBelow, action: { workspaceStore.focus(window) }) {
                                     HStack(spacing: style.spacing ?? 4) {
-                                        appIcon(window.app, style: glyph, color: textColor, spacing: style.spacing ?? 4,
-                                                highlight: window.isFocused ? highlight : nil)
+                                        appIcon(window.app, named: window.title.isEmpty ? window.app.name : window.title, style: glyph,
+                                                color: textColor, spacing: style.spacing ?? 4, highlight: window.isFocused ? highlight : nil)
                                         if window.stackIndex > 0 {
                                             Text(String(window.stackIndex)).magnified(.label, by: magnifier, upTo: magnification)
                                         }
@@ -92,7 +92,7 @@ struct WorkspaceView: View {
                                 let windows = workspace.windows.filter { $0.app.bundleID == app.bundleID }
                                 let focused = windows.contains(where: \.isFocused)
                                 windowButton(windows: windows, in: workspace, below: zoomedBelow, action: { workspaceStore.select(workspace) }) {
-                                    appIcon(app, style: glyph, color: textColor, spacing: style.spacing ?? 4, highlight: focused ? highlight : nil)
+                                    appIcon(app, named: app.name, style: glyph, color: textColor, spacing: style.spacing ?? 4, highlight: focused ? highlight : nil)
                                 }
                                 .padding(.leading, room?.place == .before(bundleID: app.bundleID) ? room?.width ?? 0 : 0)
                                 // Over the padding, the slot sits in the gap; with no gap, it's the app's own icon.
@@ -285,7 +285,8 @@ struct WorkspaceView: View {
         return "\(layout) layout"
     }
 
-    @ViewBuilder private func appIcon(_ app: WorkspaceApp, style: WidgetStyle, color: Color, spacing: CGFloat,
+    /// An app's icon, named `name` in its tooltip: the app's name, or a window's title.
+    @ViewBuilder private func appIcon(_ app: WorkspaceApp, named name: String, style: WidgetStyle, color: Color, spacing: CGFloat,
                                       highlight: FocusedWindowHighlight? = nil) -> some View {
         let zoom = magnification ?? 1
         let style = highlight.map { $0.style.inheriting(style) } ?? style
@@ -316,12 +317,12 @@ struct WorkspaceView: View {
             icon
                 .modifier(WorkspaceMagnification(magnifier: magnifier, part: .icon, maximum: magnification))
                 // The preview names each window's app, and both would take the one popup.
-                .modifier(AppNameTooltip(name: app.name, magnifier: magnifier, spacing: spacing,
+                .modifier(AppNameTooltip(name: name, magnifier: magnifier, spacing: spacing,
                                          hover: showsPreviews ? { _, _, _ in } : appNameTooltip))
         } else if showsPreviews {
             icon
         } else {
-            icon.modifier(AppNameTooltip(name: app.name, magnifier: magnifier, spacing: spacing, hover: appNameTooltip))
+            icon.modifier(AppNameTooltip(name: name, magnifier: magnifier, spacing: spacing, hover: appNameTooltip))
         }
     }
 }
