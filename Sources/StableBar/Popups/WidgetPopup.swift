@@ -50,11 +50,12 @@ private struct PinnedPopup {
     let onClose: (command: String, widget: WidgetConfiguration)?
 }
 
-/// A morph on its way: the card's window, the popups it travels between, and the layers that shape the card in each of
-/// their windows.
+/// A morph on its way: the card's window, the window behind it that draws the card's shadow, the popups it travels
+/// between, and the layers that shape the card in each of their windows.
 @MainActor
 private struct Morph {
     let window: PopupPanel
+    let shadow: (window: NSWindow, inset: CGFloat)?
     let link: CADisplayLink
     let from: PopupPanel
     let into: PopupPanel
@@ -308,6 +309,7 @@ final class WidgetPopup {
         // Closed once the next card has drawn over this one.
         Task { @MainActor in
             oldCard.close()
+            running.shadow?.window.close()
             dropped.close()
         }
         return (source, shadow, card, running.cornerRadius(at: card), card.union(running.boxes.to))
@@ -607,10 +609,11 @@ final class WidgetPopup {
         if !morphFrame.isMoving { morphFrame.jump(from.box) }
         morphFrame.to(toBox, from: from.box)
         // The card overshoots on bouncier motion, and one taken over mid-flight swings on toward where it was going, so
-        // its window leaves room around them and holds everywhere the springs take the card from here.
+        // its window leaves room around them and holds everywhere the springs take the card from here, its shadow included.
         let travel = [toBox.minX - from.box.minX, toBox.minY - from.box.minY, toBox.maxX - from.box.maxX,
                       toBox.maxY - from.box.maxY].map(abs).max()!
         let union = from.reach.union(toBox).insetBy(dx: -travel * 0.3, dy: -travel * 0.3).union(morphFrame.reach)
+            .insetBy(dx: -inset, dy: -inset)
         let morph = PopupPanel(contentRect: union, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         morph.title = "\(panel.title) morph"
         morph.isOpaque = false
@@ -625,6 +628,9 @@ final class WidgetPopup {
         morph.appearance = panel.appearance
         morph.contentView = PopupRevealView(content: NSHostingView(rootView: Color.clear.modifier(
             GlassBackground(fill: style.background, glass: glass, surface: \.popups, shape: Rectangle()))), size: union.size)
+        let cardShadow = makeShadowWindow(behind: morph, style: style, inset: inset)
+        cardShadow?.alphaValue = 1
+        cardShadow?.contentView!.subviews[0].frame = from.box.insetBy(dx: -inset, dy: -inset).offsetBy(dx: -union.minX, dy: -union.minY)
         let outline = CALayer()
         outline.borderWidth = appearance.borderWidth
         // The fill's layer, which AppKit adds when the window first draws, would otherwise cover the outline.
@@ -648,8 +654,8 @@ final class WidgetPopup {
         let link = morph.displayLink(target: morph, selector: #selector(NSWindow.invalidateShadow))
         link.add(to: .main, forMode: .common)
         morphFade.jump(0)
-        self.morph = Morph(window: morph, link: link, from: from.panel, into: panel, layers: layers, boxes: (from.box, toBox),
-                           radii: radii, fromOpacity: from.panel.contentView!.alphaValue)
+        self.morph = Morph(window: morph, shadow: cardShadow.map { ($0, inset) }, link: link, from: from.panel, into: panel,
+                           layers: layers, boxes: (from.box, toBox), radii: radii, fromOpacity: from.panel.contentView!.alphaValue)
         backgrounds.hidden = true
         from.shadow?.close()
         from.panel.hasShadow = false
@@ -660,8 +666,9 @@ final class WidgetPopup {
         if panel.isVisible {
             shadow?.order(.below, relativeTo: panel.windowNumber)
             morph.order(.below, relativeTo: from.panel.windowNumber)
+            cardShadow?.order(.below, relativeTo: morph.windowNumber)
         }
-        for window in [morph, from.panel, panel] { window.displayIfNeeded() }
+        for window in [morph, cardShadow, from.panel, panel].compactMap({ $0 }) { window.displayIfNeeded() }
         CATransaction.flush()
         if MorphFade.isStill(from: from.box, to: toBox) { morphFade.to(1) }
         // Springs that jump, as while StableBar draws stills, have already settled.
@@ -679,6 +686,10 @@ final class WidgetPopup {
         for (layer, window) in morph.layers {
             layer.frame = frame.offsetBy(dx: -window.frame.minX, dy: -window.frame.minY)
             layer.cornerRadius = radius
+        }
+        if let shadow = morph.shadow {
+            shadow.window.contentView!.subviews[0].frame = frame.insetBy(dx: -shadow.inset, dy: -shadow.inset)
+                .offsetBy(dx: -shadow.window.frame.minX, dy: -shadow.window.frame.minY)
         }
         morph.from.contentView!.alphaValue = morph.fromOpacity * fade.outgoing
         morph.into.contentView!.alphaValue = fade.incoming
@@ -993,6 +1004,7 @@ final class WidgetPopup {
         }
         morph.window.contentView!.isHidden = true
         shadowWindow?.alphaValue = 1
+        morph.shadow?.window.close()
         CATransaction.flush()
         morph.window.hasShadow = false
         panel?.hasShadow = true
