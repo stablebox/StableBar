@@ -182,12 +182,27 @@ extension AgentToolCall {
     }
 }
 
-/// Tracks the current step and chosen options across one or more questions in an AskUserQuestion prompt.
-struct AgentQuestionStepper: Equatable {
+/// Decides step navigation and chosen options across one or more questions in an AskUserQuestion prompt.
+struct AgentQuestionStepper: StateMachine, Equatable {
+    enum Event: Equatable {
+        case pick(String)
+        case go(to: Int)
+        case next
+        case back
+    }
+
+    enum Effect: Equatable {
+        /// Advance after a short beat so a single-select pick lights up before sliding to the next step.
+        case scheduleAdvance(to: Int)
+        case cancelPendingAdvance
+    }
+
     let questions: [AgentToolCall.Question]
-    var step = 0
+    private(set) var step = 0
+    /// Direction of the latest step change (+1 forward, -1 backward) for directional slide transitions.
+    private(set) var direction = 1
     /// The labels picked for each question, keyed by question text.
-    var picks: [String: Set<String>] = [:]
+    private(set) var picks: [String: Set<String>] = [:]
 
     var currentIndex: Int { min(max(step, 0), max(questions.count - 1, 0)) }
     var current: AgentToolCall.Question? { questions.isEmpty ? nil : questions[currentIndex] }
@@ -208,16 +223,27 @@ struct AgentQuestionStepper: Equatable {
             ?? (0..<index).first { !isAnswered(at: $0) }
     }
 
-    /// Records `label` on `question`, returning the step to advance to when a single-select pick leaves another
-    /// question unanswered.
-    @discardableResult mutating func pick(_ label: String, in question: AgentToolCall.Question) -> Int? {
-        if question.multiSelect {
-            picks[question.question, default: []].formSymmetricDifference([label])
-            return nil
+    mutating func handle(_ event: Event) -> [Effect] {
+        switch event {
+        case let .pick(label):
+            guard let question = current else { return [] }
+            if question.multiSelect {
+                picks[question.question, default: []].formSymmetricDifference([label])
+                return [.cancelPendingAdvance]
+            }
+            picks[question.question] = [label]
+            guard isMultiStep, let next = nextUnanswered(after: currentIndex) else { return [.cancelPendingAdvance] }
+            return [.scheduleAdvance(to: next)]
+        case let .go(target):
+            guard questions.indices.contains(target), target != currentIndex else { return [.cancelPendingAdvance] }
+            direction = target > currentIndex ? 1 : -1
+            step = target
+            return [.cancelPendingAdvance]
+        case .next:
+            return handle(.go(to: currentIndex + 1))
+        case .back:
+            return handle(.go(to: currentIndex - 1))
         }
-        picks[question.question] = [label]
-        guard isMultiStep else { return nil }
-        return nextUnanswered(after: currentIndex)
     }
 
     /// Each question's picks in the order the agent offers them, joined with commas as Claude Code reads them.

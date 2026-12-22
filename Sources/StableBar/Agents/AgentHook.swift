@@ -329,13 +329,18 @@ struct ClaudeTranscriptWatcher {
                 let matches = blocks.filter { $0.type == "tool_use" && $0.name == call.name && $0.input == call.input }
                 guard !matches.isEmpty else { continue }
                 let entryTS = parseTimestamp(entry.timestamp)
-                // Prefer an unresolved match if parallel identical tool calls exist in the same message.
-                if let unresolved = matches.reversed().first(where: { $0.id.map { resolvedResults[$0] == nil } == true }),
-                   let id = unresolved.id {
+                let matchIDs = matches.compactMap(\.id)
+                let unresolved = matchIDs.filter { resolvedResults[$0] == nil }
+                if unresolved.count == 1, let id = unresolved.first {
                     if let entryTS, abs(started.timeIntervalSince(entryTS)) > pendingUseWindow { return .unknown(scannedOffset: completeOffset) }
                     return .pending(toolUseID: id, scannedOffset: completeOffset)
                 }
-                if let resolved = matches.reversed().compactMap(\.id).first, let result = resolvedResults[resolved] {
+                if unresolved.count > 1 {
+                    // Several identical calls in the same message are still waiting; without `tool_use_id` in the hook
+                    // payload we can't tell which belongs to this hook, so avoid binding two hooks to the same call.
+                    return .unknown(scannedOffset: completeOffset)
+                }
+                if !matchIDs.isEmpty, let latestID = matchIDs.last, let result = resolvedResults[latestID] {
                     if let promptID, let resultPrompt = result.promptID, resultPrompt != promptID {
                         return .unknown(scannedOffset: completeOffset)
                     }

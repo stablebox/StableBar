@@ -593,7 +593,7 @@ private struct AgentApprovalCard: View {
                             .lineLimit(1)
                             .padding(.horizontal, 9).padding(.vertical, 1)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(tint(line.kind))
+                            .background(tint(line.kind), in: Rectangle())
                     }
                     if lines.count > Self.lineLimit {
                         Text("\(lines.count - Self.lineLimit) more lines")
@@ -682,7 +682,6 @@ private struct AgentQuestionsForm: View {
     let answer: ([String: String]) -> Void
     let terminal: () -> Void
     @State private var stepper: AgentQuestionStepper
-    @State private var direction = 1
     @State private var pendingAdvance: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -714,11 +713,11 @@ private struct AgentQuestionsForm: View {
                     .help("Answer in the terminal instead, such as with an answer of your own")
                 Spacer(minLength: 4)
                 if stepper.isMultiStep, stepper.canGoBack {
-                    AgentSecondaryButton(title: "Back", appearance: appearance) { jump(to: stepper.currentIndex - 1) }
+                    AgentSecondaryButton(title: "Back", appearance: appearance) { send(.back) }
                         .help("Previous question")
                 }
                 if stepper.isMultiStep, !stepper.complete, stepper.canGoNext {
-                    AccentButton(title: "Next", appearance: appearance) { jump(to: stepper.currentIndex + 1) }
+                    AccentButton(title: "Next", appearance: appearance) { send(.next) }
                         .keyboardShortcut(takesShortcuts ? KeyboardShortcut(.return, modifiers: .command) : nil)
                         .help("Next question (⌘↩)")
                 } else {
@@ -741,7 +740,7 @@ private struct AgentQuestionsForm: View {
                     let active = index == stepper.currentIndex
                     let answered = stepper.isAnswered(at: index)
                     let pillShape = RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    Button { jump(to: index) } label: {
+                    Button { send(.go(to: index)) } label: {
                         HStack(spacing: 3) {
                             if answered {
                                 Image(systemName: "checkmark")
@@ -779,7 +778,7 @@ private struct AgentQuestionsForm: View {
                 .padding(.bottom, 1)
             ForEach(question.options, id: \.label) { option in
                 let picked = stepper.picks[question.question, default: []].contains(option.label)
-                Button { pick(option.label, in: question) } label: {
+                Button { send(.pick(option.label)) } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         Image(systemName: question.multiSelect ? (picked ? "checkmark.square.fill" : "square")
                                                                : (picked ? "largecircle.fill.circle" : "circle"))
@@ -807,34 +806,40 @@ private struct AgentQuestionsForm: View {
 
     private var stepTransition: AnyTransition {
         if reduceMotion { return .opacity }
-        let insertion: Edge = direction >= 0 ? .trailing : .leading
-        let removal: Edge = direction >= 0 ? .leading : .trailing
+        let insertion: Edge = stepper.direction >= 0 ? .trailing : .leading
+        let removal: Edge = stepper.direction >= 0 ? .leading : .trailing
         return .asymmetric(insertion: .move(edge: insertion).combined(with: .opacity),
                            removal: .move(edge: removal).combined(with: .opacity))
     }
 
-    private func pick(_ label: String, in question: AgentToolCall.Question) {
-        pendingAdvance?.cancel()
+    private func send(_ event: AgentQuestionStepper.Event) {
         let origin = stepper.currentIndex
-        guard let next = stepper.pick(label, in: question) else { return }
-        if reduceMotion {
-            jump(to: next)
-            return
+        let effects: [AgentQuestionStepper.Effect]
+        switch event {
+        case .go, .next, .back:
+            effects = withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.25)) {
+                stepper.handle(event)
+            }
+        case .pick:
+            effects = stepper.handle(event)
         }
-        // Hold briefly so the chosen option lights up before gliding to the next question.
-        pendingAdvance = Task {
-            try? await Task.sleep(for: .milliseconds(180))
-            guard !Task.isCancelled, stepper.currentIndex == origin else { return }
-            jump(to: next)
-        }
-    }
-
-    private func jump(to target: Int) {
-        pendingAdvance?.cancel()
-        guard questions.indices.contains(target), target != stepper.currentIndex else { return }
-        direction = target > stepper.currentIndex ? 1 : -1
-        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.25)) {
-            stepper.step = target
+        for effect in effects {
+            switch effect {
+            case .cancelPendingAdvance:
+                pendingAdvance?.cancel()
+            case let .scheduleAdvance(target):
+                pendingAdvance?.cancel()
+                if reduceMotion {
+                    send(.go(to: target))
+                } else {
+                    // Hold briefly so the chosen option lights up before gliding to the next question.
+                    pendingAdvance = Task {
+                        try? await Task.sleep(for: .milliseconds(180))
+                        guard !Task.isCancelled, stepper.currentIndex == origin else { return }
+                        send(.go(to: target))
+                    }
+                }
+            }
         }
     }
 }

@@ -240,20 +240,24 @@ func eachAgentsHooksReadAsEvents(agent: AgentKind, json: String, event: AgentHoo
     #expect(!stepper.complete)
     #expect(!stepper.canGoBack)
     #expect(stepper.canGoNext)
-    // Single-select advances to the next unanswered step.
-    #expect(stepper.pick("Blue", in: questions[0]) == 1)
-    stepper.step = 1
+    // Single-select schedules advancing to the next unanswered step.
+    #expect(stepper.handle(.pick("Blue")) == [.scheduleAdvance(to: 1)])
+    #expect(stepper.handle(.go(to: 1)) == [.cancelPendingAdvance])
+    #expect(stepper.currentIndex == 1)
+    #expect(stepper.direction == 1)
     // Multi-select stays on the current step so the user can toggle several options.
-    #expect(stepper.pick("L", in: questions[1]) == nil)
-    #expect(stepper.pick("S", in: questions[1]) == nil)
+    #expect(stepper.handle(.pick("L")) == [.cancelPendingAdvance])
+    #expect(stepper.handle(.pick("S")) == [.cancelPendingAdvance])
     #expect(stepper.isAnswered(at: 1))
-    stepper.step = 2
+    #expect(stepper.handle(.next) == [.cancelPendingAdvance])
+    #expect(stepper.currentIndex == 2)
     // Answering the last remaining question leaves no unanswered step to jump to.
-    #expect(stepper.pick("Now", in: questions[2]) == nil)
+    #expect(stepper.handle(.pick("Now")) == [.cancelPendingAdvance])
     #expect(stepper.complete)
     // Going back to edit an earlier answer doesn't bounce away once everything is answered.
-    stepper.step = 0
-    #expect(stepper.pick("Red", in: questions[0]) == nil)
+    #expect(stepper.handle(.go(to: 0)) == [.cancelPendingAdvance])
+    #expect(stepper.direction == -1)
+    #expect(stepper.handle(.pick("Red")) == [.cancelPendingAdvance])
     #expect(stepper.answers == ["Color?": "Red", "Sizes?": "S, L", "Ship?": "Now"])
 }
 
@@ -331,6 +335,30 @@ func eachAgentsHooksReadAsEvents(agent: AgentKind, json: String, event: AgentHoo
     try handle.close()
     let afterMatch = watcher.isResolved()
     #expect(afterMatch)
+
+    // 4. Two identical unresolved tool calls in one assistant message stay unbound until unambiguous, so denying one
+    //    doesn't dismiss the other's card.
+    let duplicate = """
+        {"type":"assistant","timestamp":"\(ts)","message":{"content":[{"type":"tool_use","id":"toolu_a","name":"Bash","input":{"command":"rm -f html/*"}},{"type":"tool_use","id":"toolu_b","name":"Bash","input":{"command":"rm -f html/*"}}]}}
+        """ + "\n"
+    try Data(duplicate.utf8).write(to: file)
+    let ambiguous = ClaudeTranscriptWatcher.inspect(file.path, call: command, promptID: "p1", started: started)
+    guard case .unknown = ambiguous else {
+        Issue.record("Expected unknown state for ambiguous parallel identical calls, got \(ambiguous)")
+        return
+    }
+    var dupWatcher = ClaudeTranscriptWatcher(path: file.path, call: command, promptID: "p1", started: started, initial: ambiguous)
+    let dupHandle = try FileHandle(forWritingTo: file)
+    try dupHandle.seekToEnd()
+    // Resolving toolu_b leaves toolu_a pending, so the watcher binds to toolu_a instead of exiting.
+    try dupHandle.write(contentsOf: Data((#"{"type":"user","promptId":"p1","timestamp":"2026-12-22T08:47:08.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_b","content":"denied","is_error":true}]}}"# + "\n").utf8))
+    let afterFirstDenied = dupWatcher.isResolved()
+    #expect(!afterFirstDenied)
+    // Once toolu_a also resolves, the watcher clears it.
+    try dupHandle.write(contentsOf: Data((#"{"type":"user","promptId":"p1","timestamp":"2026-12-22T08:47:09.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_a","content":"denied","is_error":true}]}}"# + "\n").utf8))
+    try dupHandle.close()
+    let afterSecondDenied = dupWatcher.isResolved()
+    #expect(afterSecondDenied)
 }
 
 @Test func t3ApprovalWatchMachineReleasesAnsweredApprovalsAndBacksOff() {
