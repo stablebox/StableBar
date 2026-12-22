@@ -833,7 +833,7 @@ struct BarSettings: Decodable, Sendable {
     var followsWallpaper = false
     var textFollowsBackground = false
     var glass = GlassSettings()
-    /// Whether the bar is a sheet of Liquid Glass, dark whatever the system's appearance, as in Melt and Melt Edge.
+    /// Whether the bar is a sheet of Liquid Glass, as in Melt and Melt Edge.
     var flow = false
     /// Whether tooltips and popups grow out of that sheet. It hangs from the screen's top edge only.
     var flows: Bool { flow && position == .top }

@@ -237,7 +237,7 @@ final class WorkspacePreviews {
         // The bar's level, so a tile dragged out of it rides above the bar into a cell.
         panel.level = window.level
         panel.collectionBehavior = window.collectionBehavior
-        panel.appearance = window.appearance
+        panel.appearance = flow?.appearance ?? window.appearance
         preview.anchor = cell.midX - minX
         preview.presented = false
         let backgrounds = PopupBackgrounds()

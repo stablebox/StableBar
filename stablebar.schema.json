@@ -2499,7 +2499,7 @@
         },
         "flow": {
           "$ref": "#/definitions/boolean",
-          "description": "Draws a bar at the top edge, its tooltips and its popups as one sheet of Liquid Glass, as Melt does. The bar and its popups are dark whatever the system's appearance. Off by default."
+          "description": "Draws a bar at the top edge, its tooltips and its popups as one sheet of Liquid Glass, as Melt does. Off by default."
         },
         "inset": {
           "$ref": "#/definitions/number"

@@ -453,7 +453,9 @@ struct SetupTourView: View {
                 }
                 BarView(store: session.store, display: flown ? display : BarDisplay(id: display.id, isBuiltIn: display.isBuiltIn, isMain: display.isMain,
                                                                                  notch: notch.map { (pose.width - $0) / 2...(pose.width + $0) / 2 },
-                                                                                 isPortrait: display.isPortrait), preview: true)
+                                                                                 isPortrait: display.isPortrait),
+                        // While the strip above draws the sheet, the bar leaving it mustn't draw a second one.
+                        drawsFlow: departed != nil && demo.clearing(trying: demoLooks.count) == 0, preview: true)
                     .environment(\.colorScheme, macScheme)
                     .environment(\.sampleAppMenus, session.sampleAppMenus)
                     .opacity(demo.ownShown)

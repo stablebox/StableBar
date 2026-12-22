@@ -617,3 +617,27 @@ final class ThemeTrialTests: XCTestCase {
     #expect(gallery.selectedKey == "my-melt/1.0.0")
     #expect(flows() == [true, true, true])
 }
+
+/// The strip is a window behind the bar, so trying another theme has to take that window away and bring it back after.
+@Test @MainActor func tryingAnotherThemeTakesMeltsStripOffTheBar() async throws {
+    let fixture = try ThemeGalleryFixture(#"{"theme":{"id":"melt"},"widgets":[]}"#)
+    defer { fixture.close() }
+    let store = BarStore(configurationURL: fixture.url, themesDirectory: fixture.themes)
+    defer { store.stop() }
+    store.configurationStore.reloadConfiguration()
+    let app = AppDelegate(store: store)
+    let earlier = Set(NSApp.windows.map(ObjectIdentifier.init))
+    let windows = { (title: String) in NSApp.windows.filter { !earlier.contains(ObjectIdentifier($0)) && $0.title == title && $0.isVisible } }
+    store.onConfigurationChange = { app.updatePanels() }
+    app.updatePanels()
+    defer { for bar in windows("StableBar") { bar.close() } }
+    let bars = windows("StableBar").count
+    #expect(bars > 0)
+    #expect(windows("Melt").count == bars)
+
+    let trial = ThemeTrial(store: store)
+    while trial.choice?.key != "clear" { trial.next() }
+    try await awaitCondition { windows("Melt").isEmpty }
+    trial.cancel()
+    #expect(windows("Melt").count == bars)
+}

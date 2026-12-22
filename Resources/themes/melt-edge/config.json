@@ -1,18 +1,44 @@
 {
   "tokens": {
-    "surface": "#101114",
-    "surfaceRaised": "#ffffff20",
-    "text": "#ffffff",
-    "textMuted": "#ffffffbf",
-    "accent": "#8ad8ff",
-    "track": "#ffffff30",
-    "hairline": "#ffffff26",
-    "warning": "#ffd077",
-    "critical": "#ff857e"
+    "surface": {
+      "light": "#f4f5f8",
+      "dark": "#101114"
+    },
+    "surfaceRaised": {
+      "light": "#00000014",
+      "dark": "#ffffff20"
+    },
+    "text": {
+      "light": "#16181d",
+      "dark": "#ffffff"
+    },
+    "textMuted": {
+      "light": "#16181db8",
+      "dark": "#ffffffbf"
+    },
+    "accent": {
+      "light": "#0068c9",
+      "dark": "#8ad8ff"
+    },
+    "track": {
+      "light": "#00000024",
+      "dark": "#ffffff30"
+    },
+    "hairline": {
+      "light": "#0000001f",
+      "dark": "#ffffff26"
+    },
+    "warning": {
+      "light": "#995200",
+      "dark": "#ffd077"
+    },
+    "critical": {
+      "light": "#c4202e",
+      "dark": "#ff857e"
+    }
   },
   "bar": {
     "flow": true,
-    "textFollowsBackground": true,
     "height": 38,
     "margin": 0,
     "inset": 16,
@@ -27,12 +53,30 @@
       "background": {
         "gradient": {
           "colors": [
-            "#1a1a1a",
-            "#1a1a1afa",
-            "#020305df",
-            "#080a0ea3",
-            "#12142045",
-            "#22233105"
+            {
+              "light": "#ffffff",
+              "dark": "#1a1a1a"
+            },
+            {
+              "light": "#fffffffa",
+              "dark": "#1a1a1afa"
+            },
+            {
+              "light": "#fdfdfedf",
+              "dark": "#020305df"
+            },
+            {
+              "light": "#f8f9fca3",
+              "dark": "#080a0ea3"
+            },
+            {
+              "light": "#eef1f745",
+              "dark": "#12142045"
+            },
+            {
+              "light": "#e6eaf205",
+              "dark": "#22233105"
+            }
           ],
           "locations": [
             0,
@@ -55,7 +99,10 @@
     "borderColor": null,
     "shadowColor": null,
     "accent": "@token.accent",
-    "accentText": "#04111d",
+    "accentText": {
+      "light": "#ffffff",
+      "dark": "#04111d"
+    },
     "height": 26,
     "cornerRadius": 13,
     "paddingHorizontal": 8,
@@ -86,9 +133,18 @@
     "background": {
       "gradient": {
         "colors": [
-          "#030405fa",
-          "#090a0edb",
-          "#181a20ad"
+          {
+            "light": "#fffffffa",
+            "dark": "#030405fa"
+          },
+          {
+            "light": "#fafbfddb",
+            "dark": "#090a0edb"
+          },
+          {
+            "light": "#f1f3f7ad",
+            "dark": "#181a20ad"
+          }
         ],
         "locations": [
           0,

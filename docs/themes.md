@@ -5,11 +5,11 @@
   <img src="images/themes-light.webp" alt="One bar shown in each theme that ships with StableBar">
 </picture>
 
-StableBar includes nine themes, in this order. A new configuration starts with the first: Melt on macOS 26 and later, where it leads the list, and Clear on earlier versions, where Melt comes second. Themes follow the system's appearance, or the one `bar.appearance` sets, except Melt and Melt Edge, which are always dark. Clear follows the wallpaper instead, as the menu bar does.
+StableBar includes nine themes, in this order. A new configuration starts with the first: Melt on macOS 26 and later, where it leads the list, and Clear on earlier versions, where Melt comes second. Themes follow the system's appearance, or the one `bar.appearance` sets. Clear follows the wallpaper instead, as the menu bar does.
 
 | Theme | ID | Look |
 | --- | --- | --- |
-| **Melt** | `melt` | A black capsule that clears to [Liquid Glass](#liquid-glass) along its lower edge, with tooltips and popups that [flow out of it](#melt). |
+| **Melt** | `melt` | A capsule, black in dark mode and white in light mode, that clears to [Liquid Glass](#liquid-glass) along its lower edge, with tooltips and popups that [flow out of it](#melt). |
 | **Melt Edge** | `melt-edge` | Melt as a band across the top of the screen, with no gap and square corners. |
 | **Clear** | `clear` | Text and symbols straight on the wallpaper with a soft halo, and a white capsule for the focused workspace. |
 | **Glass** | `glass` | One sheet of lightly tinted [Liquid Glass](#liquid-glass), with frosted wells inside it and a solid blue pill for the focused workspace. |
@@ -148,15 +148,15 @@ Glass in a background window renders flat, without refraction. StableBar's bar a
 
 ## Melt
 
-With the bar at the top edge, Melt and Melt Edge draw the strip, its tooltips, its popups and the Workspaces widget's window previews as one sheet of Liquid Glass. Each grows out of the strip under its widget or cell, follows the pointer from widget to widget, and melts back into the strip when it closes. Pinning a popup, or resizing it by hand, lifts it off the strip into a window of its own. On the bottom edge they draw a strip and popups like any other theme. The bar and its popups are dark whatever the system's appearance.
+With the bar at the top edge, Melt and Melt Edge draw the strip, its tooltips, its popups and the Workspaces widget's window previews as one sheet of Liquid Glass. Each grows out of the strip under its widget or cell, follows the pointer from widget to widget, and melts back into the strip when it closes. Pinning a popup, or resizing it by hand, lifts it off the strip into a window of its own. On the bottom edge they draw a strip and popups like any other theme. The sheet is white glass in light mode and black glass in dark mode, and what opens on it takes the bar's appearance, also when the bar follows the wallpaper.
 
-The two themes turn the sheet on with `bar.flow`, so a copy saved with **Save as Theme…**, or a theme or bar link made from one, draws it too. A theme of your own can set it as well:
+The two themes turn the sheet on with `bar.flow`, so a copy saved with **Save as Theme…**, or a theme or bar link made from one, draws it too. A theme of your own can set it as well, or turn on **Popups flow out of the bar** in **Settings → Appearance → Bar**:
 
 ```json
 "bar": { "flow": true }
 ```
 
-The dark that clears into the glass takes the bar's **Background** color in **Settings → Appearance**, or the first color of a gradient; with no background, only the glass shows. The glass moves with springs of its own at every `bar.motion` but `none`. With `none`, with **Morph between popups** (`bar.morphPopups`) off or with Reduce motion on, tooltips, popups and previews open below the strip as in other themes. With Reduce transparency on, or before macOS 26, the glass is solid black.
+The color that clears into the glass takes the bar's **Background** color in **Settings → Appearance**, or the first color of a gradient; with no background, only the glass shows. The glass moves with springs of its own at every `bar.motion` but `none`. With `none`, with **Morph between popups** (`bar.morphPopups`) off or with Reduce motion on, tooltips, popups and previews open below the strip as in other themes. With Reduce transparency on, or before macOS 26, the glass is solid black, or white in light mode.
 
 ## Reduce Transparency and Increase Contrast
 

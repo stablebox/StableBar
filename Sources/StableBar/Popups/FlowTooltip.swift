@@ -17,6 +17,12 @@ final class FlowTooltip {
     /// The part of the strip on screen that tooltips, popups and workspace previews hang from: where the strip reaches
     /// the screen's edge, it stops as far from it as the bar's widgets do.
     private(set) var span: (x: CGFloat, width: CGFloat) = (0, 0)
+    private var settings = BarSettings()
+    private var display = 0
+    /// The appearance of what opens on the sheet: the bar's own, which can follow the wallpaper, or nil for the system's.
+    var appearance: NSAppearance? {
+        settings.ownColorScheme(menuBar: MenuBarAppearance.shared.schemes[display]).flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
+    }
 
     init(clock: SpringClock = .shared) {
         self.clock = clock
@@ -42,6 +48,8 @@ final class FlowTooltip {
         let screen = bar.screen!
         let display = BarDisplay(screen: screen)
         let kind = ScreenKind(display)
+        self.settings = settings
+        self.display = display.id
         strip = visible.height
         stripOrigin = CGPoint(x: bar.frame.minX + visible.minX, y: bar.frame.maxY - visible.minY)
         let frame = CGRect(x: stripOrigin.x - FlowSurface.margin, y: screen.visibleFrame.minY, width: visible.width + FlowSurface.margin * 2,
@@ -52,11 +60,11 @@ final class FlowTooltip {
         span = (stripOrigin.x + leading, visible.width - leading - trailing)
         let surface = FlowSurface(motion: motion, strip: visible.height, presentation: store.barPresentation, screen: kind, room: room,
                                   animation: settings.animation.value)
-        let host = NSHostingView(rootView: FlowWindowView(editing: store.barEditing, display: display.id, surface: surface))
+        let host = NSHostingView(rootView: FlowWindowView(editing: store.barEditing, settings: settings, display: display.id, surface: surface))
         host.sizingOptions = []
         window.contentView = host
         window.setFrame(frame, display: true)
-        window.appearance = bar.appearance
+        window.appearance = appearance
         window.level = bar.level
         window.collectionBehavior = bar.collectionBehavior
         window.screenKind = kind
@@ -420,11 +428,15 @@ private struct TongueBody: Shape {
 /// The bar's surface in its window, which draws nothing while setup covers the bar, as the bar itself.
 private struct FlowWindowView: View {
     let editing: BarEditing
+    let settings: BarSettings
     let display: Int
     let surface: FlowSurface
+    @Environment(\.colorScheme) private var system
 
     var body: some View {
-        if editing.setupCoversDisplay != display { surface }
+        if editing.setupCoversDisplay != display {
+            surface.environment(\.colorScheme, settings.colorScheme(menuBar: MenuBarAppearance.shared.schemes[display], system: system))
+        }
     }
 }
 
@@ -439,9 +451,10 @@ struct FlowSurface: View {
     /// The window's room around the strip: none on a side where the strip reaches the screen's edge, or under a strip
     /// whose window ends there, which casts no shadow.
     let room: EdgeInsets
-    /// How the strip's dark changes color, such as when another theme replaces it while the sheet fades out.
+    /// How the strip's fill changes color, such as when another theme replaces it while the sheet fades out.
     let animation: Animation
     @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         // The glass lights its rim all around, so where the strip reaches the screen's edge it runs on past it out of sight.
@@ -449,7 +462,8 @@ struct FlowSurface: View {
                               trailing: room.trailing == 0 ? Self.margin : 0)
         let style = presentation.barStyle(on: screen)
         let cornerRadius = min(strip / 2, style.cornerRadius.map { CGFloat($0) } ?? strip / 2)
-        // The strip's dark takes the bar's background color, the first of a gradient's.
+        let sheet = scheme == .dark ? Color.black : .white
+        // The strip's fill takes the bar's background color, the first of a gradient's.
         let color = style.background?.firstColor.color ?? .clear
         let tongue = motion.tongue
         // The tongue's body starts where the strip's lower corners do: one flush with an end of the strip continues its side.
@@ -457,7 +471,7 @@ struct FlowSurface: View {
         let r = min(motion.radius.value, body.width / 2, body.height)
         let shape = FlowShape(strip: strip, cornerRadius: cornerRadius, body: body, radius: r, past: past)
         // Copies of the shape lifted further and further add up to cover all of it but a band along its lower edges, the
-        // strip's and the tongue's alike, and nothing along its sides: the dark clears only toward where the shape ends below.
+        // strip's and the tongue's alike, and nothing along its sides: the fill clears only toward where the shape ends below.
         let steps = 8
         let cover = ZStack {
             ForEach(0..<steps, id: \.self) { step in
@@ -468,9 +482,9 @@ struct FlowSurface: View {
         }
         .compositingGroup()
         .blur(radius: 1.5)
-        // Over the glass, stopping short of its lit edge: glass over the dark would bend it into its lower edge, which
+        // Over the glass, stopping short of its lit edge: glass over the fill would bend it into its lower edge, which
         // would then stay grey instead of clearing.
-        let dark = shape.fill(color.opacity(0.93))
+        let fill = shape.fill(color.opacity(0.93))
             .animation(animation, value: color)
             .mask { cover }
             .mask {
@@ -492,18 +506,18 @@ struct FlowSurface: View {
                 GlassEffectContainer(spacing: 16) {
                     ZStack(alignment: .topLeading) {
                         Color.clear.frame(height: strip + past.top)
-                            .glassEffect(.clear.tint(.black.opacity(0.35)), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                            .glassEffect(.clear.tint(sheet.opacity(0.35)), in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                             .padding(EdgeInsets(top: -past.top, leading: -past.leading, bottom: 0, trailing: -past.trailing))
                         Color.clear.frame(width: body.width, height: body.height)
-                            .glassEffect(.clear.tint(.black.opacity(0.35)), in: TongueBody(radius: r, strip: strip))
+                            .glassEffect(.clear.tint(sheet.opacity(0.35)), in: TongueBody(radius: r, strip: strip))
                             .offset(x: body.minX, y: body.minY)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
             } else {
-                shape.fill(.black)
+                shape.fill(sheet)
             }
-            dark
+            fill
             if tongue.height > 1, motion.label.value > 0.001 {
                 label(in: tongue.offsetBy(dx: 0, dy: strip))
                     .clipShape(shape)
@@ -530,7 +544,7 @@ struct FlowSurface: View {
                 .offset(x: -direction * 10 * (1 - swap))
         }
         .font(.system(size: 13, weight: .medium))
-        .foregroundStyle(.white)
+        .foregroundStyle(scheme == .dark ? .white : .black)
         .multilineTextAlignment(.center)
         .frame(width: TooltipWidth.widgetMaxWidth - 32)
         .fixedSize(horizontal: false, vertical: true)

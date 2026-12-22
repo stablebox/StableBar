@@ -4,6 +4,6 @@
   "version": "1.0.0",
   "kind": "theme",
   "entry": "config.json",
-  "description": "A black capsule that clears to Liquid Glass along its lower edge, with tooltips and popups that flow out of it.",
+  "description": "A black or white capsule that clears to Liquid Glass along its lower edge, with tooltips and popups that flow out of it.",
   "author": "StableBar"
 }

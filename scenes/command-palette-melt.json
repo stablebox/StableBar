@@ -6,7 +6,7 @@
       { "id": "time", "type": "clock", "format": "HH:mm", "position": "right" }
     ]
   },
-  "appearances": ["light"],
+  "appearances": ["light", "dark"],
   "draw": "palette",
   "palette": {
     "query": "term",

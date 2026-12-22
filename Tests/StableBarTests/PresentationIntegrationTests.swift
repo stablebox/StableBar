@@ -1101,7 +1101,7 @@ func popupResizesWithItsContentAndKeepsItsWidthAndTopEdge(fixedHeight: Bool, ani
     try await waitForPopup { closed.contains(ObjectIdentifier(reopened)) }
     #expect(closed.contains(ObjectIdentifier(reopened)))
 
-    // A popup from Melt's sheet has no margin for a shadow, and one that opens pinned has: the card covers the same spot.
+    // One with more room around it for its shadow puts its card on the same spot, not its window.
     let shadowed = try JSONDecoder().decode(StableBar.PopupConfiguration.self, from: Data(#"""
     {"pinnable":true,"style":{"width":300,"shadowRadius":12},"layout":{"type":"text","text":"Answer"}}
     """#.utf8))

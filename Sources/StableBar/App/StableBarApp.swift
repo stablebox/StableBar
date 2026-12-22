@@ -333,6 +333,7 @@ class BarPanel: NSPanel, Observable {
     override func close() {
         hover = nil
         setDecorations(nil)
+        if WorkspacePreviews.shown?.bar === self { WorkspacePreviews.shown!.removed() }
         flow?.close()
         super.close()
     }
@@ -573,7 +574,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return id
     }
 
-    private func updatePanels() {
+    func updatePanels() {
         if !store.barEditing.isActive { editingControls.close() }
         guard let config = store.configuration else { return }
         store.popup.close { $0.hasEarlierSpaceBehavior(in: config) }
@@ -647,8 +648,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             let host = panel.contentView as! NSHostingView<BarView>
             host.sizingOptions = []
-            // The windows that open from the bar take its appearance.
-            panel.appearance = bar.flow ? NSAppearance(named: .darkAqua) : nil
             let flows = bar.flows && !store.barEditing.isActive
             host.rootView = BarView(store: store, display: display, nativeDecorations: true, drawsFlow: flows)
             let geometry = config.barGeometry(for: display)
@@ -684,7 +683,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             let fadesIn = returning.contains(id) && panel.hover == nil
             // Melt's sheet comes with the bar, or fades in as another theme's strip fades out. The edit bar draws one of its own.
-            let sheetFadesIn = flows && (fadesIn || panel.isVisible && panel.flow == nil && panel.hover == nil && !wasEditing)
+            let sheetFadesIn = flows && (fadesIn || panel.isVisible && panel.flow == nil && panel.alphaValue == 1 && !wasEditing)
             if fadesIn { panel.alphaValue = 0 }
             panel.orderFrontRegardless()
             if flows {

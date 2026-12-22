@@ -16,7 +16,7 @@ struct PaletteLook: Equatable {
         let look = configuration.look(on: kind)
         style = look.popupDefaults.popupStyle(over: look.defaults).resolved(for: StyleStates(mode: mode))
         glass = look.bar.glass
-        appearance = look.bar.flow ? .dark : look.bar.appearance
+        appearance = look.bar.appearance
     }
 
     var resolved: WidgetAppearance { WidgetAppearance(style, defaults: WidgetStyle()) }

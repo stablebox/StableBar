@@ -458,7 +458,7 @@ final class WidgetPopup {
         panel.level = .floating
         panel.collectionBehavior = .bar(showOnFullScreen: bar.showOnFullScreen)
         panel.screenKind = kind
-        panel.appearance = windowAppearance ?? window.appearance
+        panel.appearance = windowAppearance ?? flow?.appearance ?? window.appearance
         panel.contentView = PopupRevealView(content: host, size: size)
         let shadow = flow == nil ? makeShadowWindow(behind: panel, style: style, inset: shadowInset) : nil
         self.panel = panel
@@ -581,7 +581,7 @@ final class WidgetPopup {
         panel.level = .floating
         panel.collectionBehavior = .bar(showOnFullScreen: bar.showOnFullScreen)
         panel.screenKind = ScreenKind(BarDisplay(screen: screen))
-        panel.appearance = window.appearance ?? store.configuration?.bar(on: ScreenKind(BarDisplay(screen: screen))).appearance
+        panel.appearance = flow?.appearance ?? store.configuration?.bar(on: ScreenKind(BarDisplay(screen: screen))).appearance
             .flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
         panel.contentView = PopupRevealView(content: host, size: panel.frame.size)
         if flow != nil {

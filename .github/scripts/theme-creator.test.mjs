@@ -1550,9 +1550,9 @@ test("linked bar properties are restricted at the root and in every profile", ()
 test("linked bar properties are the app's", () => {
   const gallery = read("Sources/StableBar/Themes/ThemeGallery.swift").toString();
   const properties = gallery.match(/let savedThemeBarProperties: Set<String> = \[([^\]]+)\]/)[1];
-  for (const [, name] of properties.matchAll(/"([^"]+)"/g)) {
-    assert.doesNotThrow(() => encodeLink({ manifestText: "{}", configText: JSON.stringify({ bar: { [name]: null } }) }), name);
-  }
+  const site = read("site/creator/files.mjs").toString().match(/const barProperties = new Set\(\[([^\]]+)\]/)[1];
+  const names = list => [...list.matchAll(/"([^"]+)"/g)].map(match => match[1]).sort();
+  assert.deepEqual(names(site), names(properties));
 });
 
 test("linked bar numbers stay within the app's ranges", () => {

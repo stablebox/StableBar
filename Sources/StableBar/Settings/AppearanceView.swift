@@ -138,7 +138,7 @@ struct AppearanceView: View {
         let paths = switch tab {
         case .themes: [String]()
         case .colors: ["tokens", "bar.textFollowsBackground"]
-        case .bar: ["bar.style", "bar.glass", "bar.divider"] + ["height", "inset", "spacing", "margin", "marginHorizontal", "marginVertical"].map { "bar.\($0)" }
+        case .bar: ["bar.style", "bar.glass", "bar.flow", "bar.divider"] + ["height", "inset", "spacing", "margin", "marginHorizontal", "marginVertical"].map { "bar.\($0)" }
         case .widgets: ["defaults", "workspaceDefaults"]
         case .groups: ["groupDefaults"]
         case .popups: ["popupDefaults", "bar.popupOffset"]
@@ -392,7 +392,11 @@ struct AppearanceView: View {
             }
             style.number("Corner radius", "cornerRadius", default: 0, in: 0...40, slider: true)
         }
-        lookGroup("Liquid Glass", paths: [glass.path]) { self.glass(glass) }
+        lookGroup("Liquid Glass", paths: [glass.path, "\(bar.path).flow"]) {
+            bar.toggle("Popups flow out of the bar", "flow", default: false,
+                       hint: "Draws a bar at the top edge, its tooltips and its popups as one sheet of Liquid Glass, as Melt does.")
+            self.glass(glass)
+        }
         lookGroup("Size", paths: ["height", "inset", "spacing", "margin", "marginHorizontal", "marginVertical"].map { "\(bar.path).\($0)" }) {
             bar.number("Height", "height", default: 40, in: 16...100, slider: true)
             bar.number("Side inset", "inset", default: 12, in: 0...100, hint: "Space between the bar’s ends and its first and last widgets")
