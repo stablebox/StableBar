@@ -75,6 +75,21 @@ enum DropPipes {
         _ = try await runCommand("/bin/sh", arguments: ["-c", script.command, "stablebar-drop"] + files.map(\.path), timeout: 300,
                                  environment: environment)
     }
+
+    /// Runs a script chosen on the shelf, which may have waited its turn: only while it's still one of `targets`, as it
+    /// was when it was chosen, and on the very `files` chosen for it.
+    static func runWhenDue(_ script: DropScript, payload: DropPayload, files: [DropFileReference], targets: [DropTarget]) async throws {
+        guard targets.contains(.script(script)) else {
+            throw CommandFailure(message: "\(script.title) was changed or removed before its turn.")
+        }
+        var payload = payload
+        payload.files = try files.resolved()
+        let matching = payload.matching(script)
+        if let other = payload.files.first(where: { !matching.contains($0) }) {
+            throw CommandFailure(message: "\(script.title) doesn't take \(other.lastPathComponent).")
+        }
+        try await run(script, payload: payload)
+    }
 }
 
 /// Converts images with ImageIO: it decodes the image with its orientation applied, shrinks it, and writes it in the

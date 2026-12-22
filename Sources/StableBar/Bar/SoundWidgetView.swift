@@ -40,6 +40,7 @@ struct SoundWidgetView: View {
                         .controlSize(.mini)
                         .allowsHitTesting(expanded)
                         .accessibilityHidden(!expanded)
+                        .hoverExpansionControls()
                     WidgetBlocks(widget: widget, store: store, style: style, block: expanded ? Self.icon : nil, motion: motion, runAction: runAction)
                 }
                 .clipped()

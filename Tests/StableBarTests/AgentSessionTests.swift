@@ -155,10 +155,29 @@ func hookEventsReadByName(name: String, kind: AgentHookEvent.Kind) {
      AgentHookEvent(session: "copilot:p1", cwd: "/repo", kind: .stop(reply: nil))),
     (.droid, #"{"session_id":"d1","cwd":"/repo","hook_event_name":"Notification","notification_type":"permission_prompt"}"#,
      AgentHookEvent(session: "droid:d1", cwd: "/repo", kind: .needsInput)),
+    (.antigravity, #"{"conversationId":"a1","cwd":"/repo","hookEventName":"SessionStart"}"#,
+     AgentHookEvent(session: "antigravity:a1", cwd: "/repo", kind: .sessionStart)),
+    (.antigravity, #"{"conversationId":"a1","workspacePaths":["/ws"],"hookEventName":"PreInvocation","invocationNum":0,"lastUserInput":"Fix tests"}"#,
+     AgentHookEvent(session: "antigravity:a1", cwd: "/ws", kind: .prompt("Fix tests"))),
+    (.antigravity, #"{"conversationId":"a1","cwd":"/repo","hookEventName":"PreToolUse","toolCall":{"id":"t0","name":"ask_question","args":{}}}"#,
+     AgentHookEvent(session: "antigravity:a1", cwd: "/repo", kind: .needsInput)),
+    (.antigravity, #"{"conversationId":"a1","cwd":"/repo","hookEventName":"PostToolUse","toolCall":{"id":"t1","name":"read_file","args":{"Path":"/repo/a.swift"}}}"#,
+     AgentHookEvent(session: "antigravity:a1", cwd: "/repo", kind: .toolFinished(AgentToolCall(name: "read_file", input: .object(["Path": .string("/repo/a.swift")]))))),
+    (.antigravity, #"{"conversationId":"a1","cwd":"/repo","hookEventName":"Stop","terminationReason":"NO_TOOL_CALL"}"#,
+     AgentHookEvent(session: "antigravity:a1", cwd: "/repo", kind: .stop(reply: nil))),
+    (.antigravity, #"{"conversationId":"a1","cwd":"/repo","hookEventName":"Stop","terminationReason":"ERROR","error":"Timed out"}"#,
+     AgentHookEvent(session: "antigravity:a1", cwd: "/repo", kind: .failure("Timed out"))),
 ])
 func eachAgentsHooksReadAsEvents(agent: AgentKind, json: String, event: AgentHookEvent) throws {
     let payload = try JSONDecoder().decode(ConfigurationValue.self, from: Data(json.utf8))
     #expect(agent.event(from: payload, directory: "/here") == event)
+}
+
+@Test func antigravityIgnoresFollowUpInvocationsAndNonQuestionPreToolUse() throws {
+    let followUp = #"{"conversationId":"a1","cwd":"/repo","hookEventName":"PreInvocation","invocationNum":1,"lastUserInput":"Fix tests"}"#
+    let readTool = #"{"conversationId":"a1","cwd":"/repo","hookEventName":"PreToolUse","toolCall":{"id":"t1","name":"read_file","args":{}}}"#
+    #expect(try AgentKind.antigravity.event(from: JSONDecoder().decode(ConfigurationValue.self, from: Data(followUp.utf8)), directory: "/here") == nil)
+    #expect(try AgentKind.antigravity.event(from: JSONDecoder().decode(ConfigurationValue.self, from: Data(readTool.utf8)), directory: "/here") == nil)
 }
 
 @Test func questionsReadAsTheAnswersTheAgentOffers() throws {
@@ -507,12 +526,73 @@ private let app = "/Applications/StableBar.app/Contents/MacOS/StableBar"
     #expect(AgentHook.childThread(in: .string("Started.")) == nil)
 }
 
+@Test func antigravityHooksSitUnderNamedStablebarBlockAndTitleReadsFromList() throws {
+    let file = URL(filePath: "/Users/me/.gemini/config/hooks.json")
+    let installer = AgentHookInstaller(.antigravity, file: file, executable: app, configuration: nil)
+    let existing = Data(#"{"lint":{"PostToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"./lint.sh"}]}]}}"#.utf8)
+    let added = try installer.adding(to: existing)
+    #expect(installer.isInstalled(in: added))
+    #expect(installer.holdsStableBarHooks(in: added))
+    let root = try #require(JSONSerialization.jsonObject(with: added) as? [String: Any])
+    #expect(root["lint"] != nil)
+    let block = try #require(root["stablebar"] as? [String: [[String: Any]]])
+    #expect(Set(block.keys) == Set(AgentKind.antigravity.events))
+    #expect(block["PreToolUse"]?.first?["matcher"] as? String == "ask_question")
+    #expect(block["PostToolUse"]?.first?["matcher"] as? String == "*")
+    #expect((block["PostToolUse"]?.first?["hooks"] as? [[String: Any]])?.first?["command"] as? String == installer.command)
+    #expect(block["Stop"]?.first?["command"] as? String == installer.command)
+    // Connecting again is idempotent, and removing preserves other named hooks.
+    #expect(try installer.adding(to: added) == added)
+    let removed = try #require(try installer.removing(from: added))
+    #expect(try JSONSerialization.jsonObject(with: removed) as? NSDictionary
+            == JSONSerialization.jsonObject(with: existing) as? NSDictionary)
+
+    let agyList = """
+        ID                                    SIZE     MODIFIED          STATUS  TITLE
+        60d03aab-6e8f-4b4a-a6fb-a445a49de8fc  12.4 MB  2026-12-20 22:06  active  Configuring Agy With Zed And Stablebar
+        """
+    #expect(AgentSessions.antigravityTitle(for: "60d03aab-6e8f-4b4a-a6fb-a445a49de8fc", in: agyList)
+            == "Configuring Agy With Zed And Stablebar")
+}
+
 @Test func anAgentsTabIsFoundByItsTerminal() {
     #expect(AgentTerminalTab.tmuxPane(on: "/dev/ttys004", in: "/dev/ttys003 %1\n/dev/ttys004 %7\n") == "%7")
     #expect(AgentTerminalTab.tmuxPane(on: "/dev/ttys040", in: "/dev/ttys004 %7\n") == nil)
     // As `wezterm cli list --format json` lists panes, shortened.
     let panes = Data(#"[{"window_id":0,"tab_id":0,"pane_id":0,"tty_name":"/dev/ttys001"},{"window_id":0,"tab_id":1,"pane_id":3,"tty_name":"/dev/ttys004"}]"#.utf8)
     #expect(AgentTerminalTab.weztermPane(on: "/dev/ttys004", in: panes) == 3)
+}
+
+@Test func rexBlockLocationAndLocalAppClientReadFromCLIJSON() {
+    let inspected = Data(#"{"session_id":"session:s1","block":{"block_id":"block:b1","window_id":"window:w1"}}"#.utf8)
+    let location = AgentTerminalTab.rexBlockLocation(from: inspected)
+    #expect(location?.sessionID == "session:s1")
+    #expect(location?.windowID == "window:w1")
+
+    let clients = Data(#"""
+        {"clients":[
+          {"client_id":"client:cli","connection_state":"connected","info":{"kind":"cli"},"principal":{"pid":100}},
+          {"client_id":"client:remote","connection_state":"connected","info":{"kind":"app"},"principal":{"pid":200}},
+          {"client_id":"client:local","connection_state":"connected","info":{"kind":"app"},"principal":{"pid":300}}
+        ]}
+        """#.utf8)
+    #expect(AgentTerminalTab.rexAppClient(in: clients, pid: 300) == "client:local")
+    #expect(AgentTerminalTab.rexAppClient(in: clients, pid: 999) == nil)
+}
+
+@Test func enclosingBundleIDFindsDaemonAppBundle() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "rex-bundle-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let macOS = root.appending(path: "Rex Server.app/Contents/MacOS")
+    try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+    let plist = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.superlogical.rex.server</string></dict></plist>
+        """
+    try plist.write(to: root.appending(path: "Rex Server.app/Contents/Info.plist"), atomically: true, encoding: .utf8)
+    #expect(AgentSessions.bundleID(forExecutablePath: macOS.appending(path: "rex").path) == "com.superlogical.rex.server")
+    #expect(AgentSessions.bundleID(forExecutablePath: "/usr/bin/zsh") == nil)
 }
 
 @Test func theWindowAnAgentWasPromptedInIsItsAppsFocusedOne() {

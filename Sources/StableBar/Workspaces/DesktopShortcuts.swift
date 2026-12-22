@@ -73,7 +73,7 @@ extension Configuration {
     }
 }
 
-/// General → Access uses the same status and action as setup's permissions step.
+/// Settings › Permissions uses the same status and action as setup's permissions step.
 struct DesktopShortcutSettings: View {
     let workspaces: WorkspaceStore
     @State private var error: String?

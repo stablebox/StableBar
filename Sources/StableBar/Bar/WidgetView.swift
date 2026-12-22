@@ -3,16 +3,9 @@ import SwiftUI
 @MainActor
 func widgetPopup(_ widget: WidgetConfiguration, store: BarStore) -> PopupConfiguration? {
     if widget.id == AppUpdate.widgetID { return AppUpdate.popup }
-    return widgetPopup(widget, popups: store.configuration?.popups ?? [:], chrome: store.widgetScripts.scripts[widget.id]?.chrome,
-                       providerType: store.configuration?.providerType(of: widget))
-}
-
-/// `widget`'s popup from its configuration. `chrome`, from its script's latest output, can bring its own menu or click.
-func widgetPopup(_ widget: WidgetConfiguration, popups: [String: PopupConfiguration], chrome: WidgetChrome?,
-                 providerType: String?) -> PopupConfiguration? {
     if let popup = widget.popup { return popup }
-    if let name = widget.popupName { return popups[name] }
-    if let menu = chrome?.menu ?? widget.menu, !menu.isEmpty {
+    if let name = widget.popupName { return store.configuration?.popups[name] }
+    if let menu = store.widgetScripts.scripts[widget.id]?.chrome.menu ?? widget.menu, !menu.isEmpty {
         return PopupConfiguration(
             style: WidgetStyle(fontSize: 12, spacing: 4),
             layout: PopupBlock(content: .menu)
@@ -30,8 +23,8 @@ func widgetPopup(_ widget: WidgetConfiguration, popups: [String: PopupConfigurat
         popup.animation = WidgetAnimation()
         return popup
     }
-    if widget.details, widget.onClick == nil, widget.open == nil, chrome?.onClick == nil,
-       let kind = EssentialsPopup.kind(for: widget, providerType: providerType) {
+    if widget.details, widget.onClick == nil, widget.open == nil, store.widgetScripts.scripts[widget.id]?.chrome.onClick == nil,
+       let kind = EssentialsPopup.kind(for: widget, providerType: store.configuration?.providerType(of: widget)) {
         return kind.popup(timeZone: widget.timeZone, weekNumbers: widget.weekNumbers)
     }
     return nil
@@ -137,8 +130,8 @@ struct WidgetView: View {
         } else if widget.content == .stableBar, !hasOwnClick {
             let click = { if store.barEditing.allowsWidgetActions { store.onWindowRequest?(.customize) } }
             pressable(Button(action: click) { tile }.buttonStyle(.plain), click: click)
-        } else if case let .menuBarItems(_, _, _, hidden) = widget.content, !widget.drawsMenuBarItems {
-            let click = { toggleMenuBarItems(leavingOut: hidden.references, anchor: clickAnchor) }
+        } else if case let .menuBarItems(_, _, _, hidden, columns) = widget.content, !widget.drawsMenuBarItems {
+            let click = { toggleMenuBarItems(leavingOut: hidden.references, columns: columns, anchor: clickAnchor) }
             pressable(Button(action: click) { tile }.buttonStyle(.plain), click: click, popupOpen: isOpen)
         } else {
             pressable(tile)
@@ -207,9 +200,9 @@ struct WidgetView: View {
                 store.popup.open(popup, widget: widget, defaults: popupDefaults.popupStyle(over: defaults),
                                  store: store, anchor: popupAnchor, onHover: true)
             }
-        } else if case let .menuBarItems(openOnHover: true, _, _, hidden) = widget.content, !widget.drawsMenuBarItems,
+        } else if case let .menuBarItems(openOnHover: true, _, _, hidden, columns) = widget.content, !widget.drawsMenuBarItems,
                   widgetPopup(widget, store: store) == nil, widget.onClick == nil, widget.open == nil {
-            hoverMenuBarItems(inside, leavingOut: hidden.references, anchor: popupAnchor)
+            hoverMenuBarItems(inside, leavingOut: hidden.references, columns: columns, anchor: popupAnchor)
         } else if !inlineHoverControls, widget.hoverLayout != nil || (isSound && store.widgetScripts.scripts[widget.id]?.value("volume") != nil) {
             store.popup.hover(inside, store: store, anchor: popupAnchor) {
                 store.popup.showControls(widget: widget, defaults: popupDefaults.popupStyle(over: defaults), store: store,
@@ -255,9 +248,16 @@ struct WidgetView: View {
         let tooltip = script?.error ?? widget.tooltip ?? chrome?.tooltip
         let resolution = self.resolution
         let isOpen = store.barPresentation.presentations[widget.id]?.popupAnchor == ObjectIdentifier(popupAnchor)
-            || widget.content == .dropShelf && DropZone.shared.isShelfOpen
+            || widget.content == .dropShelf && DropZone.shared.isShelfOpen(at: popupAnchor)
         let isStation = widget.dockedApps != nil && widget.layout == nil
-        let style = stationStyle(resolution.style(hovered: hovered || barFocus?.wrappedValue == widget.id, open: isOpen))
+        // The menus and drawn menu bar items highlight the one under the pointer, which would sit inside a highlighted tile.
+        let highlightsItems = switch widget.content {
+        case .appMenu: widget.layout == nil
+        case .appleMenu: widget.layout == nil && !hasOwnClick
+        case .menuBarItems: widget.drawsMenuBarItems
+        default: false
+        }
+        let style = stationStyle(resolution.style(hovered: hovered && !highlightsItems || barFocus?.wrappedValue == widget.id, open: isOpen))
         let appearance = WidgetAppearance(style, defaults: WidgetStyle())
         let animation = chrome?.animation ?? widget.animation ?? defaultAnimation
         let sidePadding: Double = isStation ? 0 : appearance.paddingHorizontal
@@ -349,7 +349,10 @@ struct WidgetView: View {
             }
         }
         .background {
-            if !measuring && store.barEditing.allowsWidgetActions { PopupAnchor(view: popupAnchor, popup: store.popup, id: widget.id) }
+            if !measuring && store.barEditing.allowsWidgetActions {
+                PopupAnchor(view: popupAnchor, popup: store.popup, id: widget.id)
+                WidgetTile(position: widget.position)
+            }
         }
         .transformAnchorPreference(key: BarAnchorPreference.self, value: .bounds) { anchors, bounds in
             if !measuring { anchors.widgets[widget.id] = BarWidgetAnchor(bounds: bounds, unit: unitID) }
@@ -373,7 +376,12 @@ struct WidgetView: View {
             }
         }
         .onChange(of: expanded) { _, expanded in if !expanded { hold.expansionRevoked() } }
-        .onDisappear { hold.reset() }
+        .onDisappear {
+            hold.reset()
+            if widget.content == .dropShelf, !measuring {
+                DropZone.shared.unregister(shelfAnchor: popupAnchor)
+            }
+        }
     }
 
     private func showMenuRow(appearance: WidgetAppearance, padding: EdgeInsets) {
@@ -388,17 +396,17 @@ struct WidgetView: View {
         }
     }
 
-    private func toggleMenuBarItems(leavingOut references: [MenuBarItemReference], anchor: NSView) {
+    private func toggleMenuBarItems(leavingOut references: [MenuBarItemReference], columns: Int?, anchor: NSView) {
         guard store.barEditing.allowsWidgetActions, !store.popup.toggleIfOpen(widget.id, anchor: anchor) else { return }
         Task {
-            guard let popup = await store.appMenu.menuBarItemsPopup(leavingOut: references) else { return }
+            guard let popup = await store.appMenu.menuBarItemsPopup(leavingOut: references, columns: columns) else { return }
             store.popup.toggle(popup, widget: widget, defaults: popupDefaults.popupStyle(over: defaults), store: store, anchor: anchor)
         }
     }
 
-    private func hoverMenuBarItems(_ inside: Bool, leavingOut references: [MenuBarItemReference], anchor: NSView) {
+    private func hoverMenuBarItems(_ inside: Bool, leavingOut references: [MenuBarItemReference], columns: Int?, anchor: NSView) {
         store.popup.hover(inside, store: store, anchor: anchor) {
-            guard let popup = await store.appMenu.menuBarItemsPopup(leavingOut: references, requestingAccess: false), !Task.isCancelled else { return }
+            guard let popup = await store.appMenu.menuBarItemsPopup(leavingOut: references, columns: columns, requestingAccess: false), !Task.isCancelled else { return }
             store.popup.open(popup, widget: widget, defaults: popupDefaults.popupStyle(over: defaults),
                              store: store, anchor: anchor, onHover: true)
         }
@@ -462,7 +470,7 @@ struct WidgetView: View {
                               style: tooltipStyle(defaults: popupDefaults.popupStyle(over: defaults), widget: widget.tooltipStyle,
                                                   states: StyleStates(mode: store.barPresentation.modePresentation(on: screenKind))),
                               glass: bar.glass, gap: bar.popupGap(inPopup: false), position: bar.position, accent: appearance.accent,
-                              delay: .milliseconds(bar.hoverDelay), opens: {
+                              delay: .milliseconds(bar.hoverDelay), morphs: bar.morphPopups && bar.motion != .none, motion: bar.motion, opens: {
                                   guard !store.popup.pinned, store.barEditing.allowsWidgetActions else { return false }
                                   store.popup.close()
                                   return true
@@ -502,7 +510,7 @@ struct WidgetView: View {
                             open: openAppMenu, requestAccess: store.windowClearance.requestAccess)
             } else {
                 AppleLogoButton(logo: logo, appearance: appearance, padding: padding, label: click.title,
-                                help: click == .menu && !store.appMenu.isTrusted ? "Allow StableBar in Privacy & Security → \(macOSVersion.accessibilityName) to open the Apple menu. Click to open System Settings and drag StableBar into the list." : nil) {
+                                help: click == .menu && !store.appMenu.isTrusted ? "Allow StableBar in Privacy & Security → \(macOSVersion.accessibilityName) to open the Apple menu. Click to open System Settings, where a panel shows how." : nil) {
                     clickAppleLogo(click, anchor: clickAnchor)
                 } hover: {
                     if click == .menu { store.appMenu.refresh() }
@@ -519,15 +527,15 @@ struct WidgetView: View {
                         .foregroundStyle(appearance.foreground)
                 }
             }
-        case let .menuBarItems(openOnHover, rightClickInMenuBar, _, hidden) where widget.drawsMenuBarItems:
+        case let .menuBarItems(openOnHover, rightClickInMenuBar, _, hidden, columns) where widget.drawsMenuBarItems:
             let leftOut = widget.shownMenuBarItems.references + hidden.references
             MenuBarItemsView(widget: widget, store: store, display: monitor, defaults: popupDefaults.popupStyle(over: defaults),
                              rightClickInMenuBar: rightClickInMenuBar,
                              appearance: WidgetAppearance(resolution.style(hovered: false, open: open), defaults: WidgetStyle()),
                              padding: padding, symbol: store.label(for: widget).icon!) { anchor in
-                toggleMenuBarItems(leavingOut: leftOut, anchor: anchor)
+                toggleMenuBarItems(leavingOut: leftOut, columns: columns, anchor: anchor)
             } hoverRow: { inside, anchor in
-                if openOnHover { hoverMenuBarItems(inside, leavingOut: leftOut, anchor: anchor) }
+                if openOnHover { hoverMenuBarItems(inside, leavingOut: leftOut, columns: columns, anchor: anchor) }
             }
         case .provider where isSound && inlineHoverControls:
             SoundWidgetView(widget: widget, store: store, monitor: monitor,
@@ -619,7 +627,7 @@ struct HoverControls: View {
             }
         }
         .controlSize(.small)
-        .labelsHidden()
+        .controlLabelsHidden()
     }
 }
 
@@ -825,10 +833,11 @@ private struct AppleLogoButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: logo).accessibilityLabel(label)
-                .foregroundStyle(appearance.foreground)
+                .foregroundStyle(hovered ? appearance.hoverForeground : appearance.foreground)
                 .padding(padding)
+                .frame(height: appearance.height)
                 .background {
-                    if hovered { RoundedRectangle(cornerRadius: max(appearance.cornerRadius - 4, 0)).fill(appearance.hoverBackground) }
+                    if hovered { RoundedRectangle(cornerRadius: appearance.cornerRadius).fill(appearance.hoverBackground) }
                 }
                 .contentShape(Rectangle())
         }

@@ -105,6 +105,20 @@ enum SceneRenderer {
         store.workspaceStore.dockBadges.labels = scene.dockBadges
         store.workspaceStore.refreshDesktopShortcuts()
         store.appWatcher.activeApp = SampleApp(bundleIdentifier: scene.activeApp ?? "com.apple.finder")
+        if let items = scene.menuBarItems {
+            store.appMenu.showSampleMenuBarItems(items.map { item in
+                let image = NSImage(systemSymbolName: item.symbol, accessibilityDescription: nil)
+                    ?? NSImage(systemSymbolName: "menubar.rectangle", accessibilityDescription: nil)!
+                image.isTemplate = true
+                return MenuBarItem(entry: AppMenuEntry(title: item.title, element: AXUIElementCreateSystemWide(), isEnabled: true,
+                                                       isChecked: false, hasSubmenu: false, icon: image),
+                                   bundleID: item.bundleID, appName: item.app ?? item.title, identifier: item.identifier)
+            })
+        }
+        if let appMenus = scene.appMenus {
+            store.barEditing.setupAppMenus = appMenus.titles
+            store.appMenu.hidesAccessWarning = true
+        }
         store.windowClearance.checkManagerGap = { configuration in
             let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
             return scene.windowsUnderBar.flatMap {
@@ -135,7 +149,6 @@ enum SceneRenderer {
         if scene.section == .quits { writeQuitSamples(to: quits, now: now) }
         store.crashReports = CrashReports(directories: [crashes], defaults: crashDefaults, quitHistory: quits, now: { now })
         try DocsImages.offline(store, in: directory)
-        try JSONEncoder().encode(ConfigurationValue.object(["packages": .array(scene.storeIndex)])).write(to: directory.appending(path: "index.json"))
         store.barPresentation.preparePresentations()
         if let path = scene.themeLink {
             let source = URL(filePath: path, relativeTo: folder).standardizedFileURL
@@ -348,7 +361,7 @@ enum SceneRenderer {
         guard let configuration = store.configuration else { throw CommandFailure(message: "The scene has no configuration.") }
         let dark = appearance == .dark
         let width = CGFloat(scene.width ?? 1100)
-        let macOSVersion = MacOSVersion(major: scene.macOSMajorVersion)
+        let macOSVersion = scene.macOSVersion
         switch scene.draw {
         case .bar:
             let approach = scene.dropZone?.approach
@@ -361,6 +374,7 @@ enum SceneRenderer {
                 AnyView(bar(store))
             }
             let content = view.background { backdrop(wallpaper, dark: dark) }
+                .environment(\.sampleHoveredAppMenu, scene.appMenus?.hovered)
             try await OffscreenSnapshot.write(drawn(content, with: scene.accessibilityDisplay),
                                               size: NSSize(width: width, height: height), dark: dark, to: url)
         case .editBar:
@@ -374,7 +388,14 @@ enum SceneRenderer {
             guard let widget = look.widgets.first(where: { $0.id == id }) else {
                 throw CommandFailure(message: "widget: The configuration has no widget \(id).")
             }
-            guard let popup = scene.menu.map({ AppMenu.popup($0.map(menuEntry)) }) ?? widgetPopup(widget, store: store) else {
+            var samplePopup: PopupConfiguration?
+            if scene.menu == nil, scene.menuBarItems != nil,
+               case let .menuBarItems(_, _, _, hidden, columns) = widget.content {
+                let leftOut = (widget.drawsMenuBarItems ? widget.shownMenuBarItems.references : []) + hidden.references
+                let filtered = store.appMenu.menuBarItems.filter { item in !leftOut.contains { $0.matches(item) } }
+                samplePopup = AppMenu.menuBarItemsPopup(filtered, columns: columns)
+            }
+            guard let popup = scene.menu.map({ AppMenu.popup($0.map(menuEntry)) }) ?? widgetPopup(widget, store: store) ?? samplePopup else {
                 throw CommandFailure(message: "widget: \(id) has no popup.")
             }
             let navigation = PopupNavigation()
@@ -455,6 +476,9 @@ enum SceneRenderer {
                 (scene.tab ?? .content) == .content && !store.builtInWidgetIDs.contains(id) ? store.widgetPackageIDs[id] : nil
             }
             let move = settingsApplicationMove(for: scene)
+            let iCloud = FileManager.default.temporaryDirectory.appending(path: "stablebar-icloud-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: iCloud) }
+            let iCloudSample = try scene.iCloudFiles.map { try sampleICloudSync(holding: $0, in: iCloud, store: store) }
             store.barEditing.setupIsOpen = scene.applicationMove == .setupOpen
             let settings = SettingsView(store: store, editor: editor, applicationMove: move)
                 .environment(\.macOSVersion, macOSVersion).background(Color(nsColor: .windowBackgroundColor))
@@ -463,6 +487,7 @@ enum SceneRenderer {
                 .environment(\.calendarsSample, calendarsSample)
                 .environment(\.sceneWallpaper, wallpaper)
                 .environment(\.workspaceManagersSample, Set(scene.workspaceManagers ?? WorkspaceSource.windowManagers))
+                .environment(\.iCloudSyncSample, iCloudSample)
             try await OffscreenSnapshot.write(drawn(settings, with: []),
                                               size: NSSize(width: CGFloat(scene.width ?? 1080), height: CGFloat(scene.height ?? 760)),
                                               dark: dark, ready: {
@@ -487,6 +512,11 @@ enum SceneRenderer {
             guard !candidate.reviews.isEmpty else { throw CommandFailure(message: "barLink: No package the link needs asks for a review.") }
             try await OffscreenSnapshot.write(BarLinkReview(candidate: candidate, store: store).background(Color(nsColor: .windowBackgroundColor)),
                                               size: NSSize(width: 540, height: CGFloat(scene.height ?? 540)), dark: dark, to: url)
+        case .accessibilityGuide where macOSVersion.addsAppsFromMenu:
+            let cardWidth = min(max(CGFloat(scene.width ?? 360) - 48, AccessibilityGuideState.narrowestCard), AccessibilityGuideState.cardWidth)
+            try await OffscreenSnapshot.write(AccessibilityStepsView(mode: scene.guideStep.mode, width: cardWidth) {}
+                .padding(8).background(Color(nsColor: .windowBackgroundColor)),
+                                              size: NSSize(width: CGFloat(scene.width ?? 360), height: CGFloat(scene.height ?? 420)), dark: dark, to: url)
         case .accessibilityGuide:
             try await OffscreenSnapshot.write(AccessibilityGuideView {}
                 .padding(24).background(Color(nsColor: .windowBackgroundColor)),
@@ -808,9 +838,10 @@ enum SceneRenderer {
         for id in [sample.hover, sample.processing].compactMap(\.self) where !configuration.targets.contains(where: { $0.id == id }) {
             throw CommandFailure(message: "dropZone: The configuration's drop zone has no target \(id).")
         }
-        let (zone, shelf) = (DropZone.shared, DropShelfStore.shared)
-        defer { (DropZone.shared, DropShelfStore.shared) = (zone, shelf) }
+        let (zone, shelf, runner) = (DropZone.shared, DropShelfStore.shared, DropShelfActionRunner.shared)
+        defer { (DropZone.shared, DropShelfStore.shared, DropShelfActionRunner.shared) = (zone, shelf, runner) }
         // Filled before the zone exists, so its watch on the shelf never shows the tab's panel.
+        DropShelfActionRunner.shared = DropShelfActionRunner()
         DropShelfStore.shared = DropShelfStore()
         // The shelf puts the last item it's given on top.
         DropShelfStore.shared.add(sample.items.reversed().map { item in
@@ -825,7 +856,7 @@ enum SceneRenderer {
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
         let bar = sample.tab == .bottomAttached ? CGRect(x: 0, y: 0, width: 1512, height: 32) : CGRect(x: 0, y: 950, width: 1512, height: 32)
         let notch: ClosedRange<CGFloat>? = sample.tab == .underNotch ? 656...856 : nil
-        DropZone.shared.showSample(sample, configuration: configuration, tabTopInset: sample.tab == .underNotch ? bar.height : 0)
+        DropZone.shared.showSample(sample, configuration: configuration)
         let size: CGSize
         let content: AnyView
         switch scene.draw {
@@ -836,11 +867,12 @@ enum SceneRenderer {
             size = DropShelfPanel.size(itemCount: sample.items.count)
             content = AnyView(DropShelfView())
         default:
-            let measured = NSHostingView(rootView: DropShelfEdgeTabContent()).fittingSize
+            let state = DropShelfEdgeTabState(style: sample.tab, topInset: sample.tab == .underNotch ? bar.height : 0)
+            let measured = NSHostingView(rootView: DropShelfEdgeTabContent(state: state)).fittingSize
             size = DropShelfEdgeTabLayout.place(size: CGSize(width: measured.width, height: DropShelfEdgeTabLayout.height), screenFrame: screen,
                                                 visibleFrame: screen, barFrame: bar, notch: notch, notchHeight: bar.height,
                                                 barIsFloating: sample.tab == .floating).frame.size
-            content = AnyView(DropShelfEdgeTabContent().frame(width: size.width, height: size.height))
+            content = AnyView(DropShelfEdgeTabContent(state: state).frame(width: size.width, height: size.height))
         }
         try await OffscreenSnapshot.write(content.padding(24).background { backdrop(wallpaper, dark: dark) },
                                           size: NSSize(width: CGFloat(scene.width ?? size.width + 48), height: CGFloat(scene.height ?? size.height + 48)),
@@ -878,6 +910,26 @@ enum SceneRenderer {
                           live: BugReport.Live(access: ["Accessibility allowed", "Calendars allowed"], workspaces: "",
                                                profiles: [], problems: [])),
         account: "octocat", agents: [.claude])
+
+    /// A folder linked to a sample iCloud Drive holding `names`, with the bar's files moved into that folder, so Settings
+    /// shows sync on and the conflict copies among `names`.
+    private static func sampleICloudSync(holding names: [String], in directory: URL,
+                                         store: BarStore) throws -> (sync: ICloudSync, files: Set<URL>) {
+        let sync = ICloudSync(folder: directory.appending(path: "stablebar"), drive: directory.appending(path: "iCloud Drive"))
+        try FileManager.default.createDirectory(at: sync.synced, withIntermediateDirectories: true)
+        for name in names {
+            let file = sync.synced.appending(path: name)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: file)
+        }
+        try FileManager.default.createSymbolicLink(at: sync.folder, withDestinationURL: sync.synced)
+        let root = store.configurationStore.configurationURL.deletingLastPathComponent().standardizedFileURL.path + "/"
+        let files = store.configurationStore.files.compactMap { url -> URL? in
+            let path = url.standardizedFileURL.path
+            return path.hasPrefix(root) ? sync.folder.appending(path: String(path.dropFirst(root.count))) : nil
+        }
+        return (sync, Set(files))
+    }
 
     /// The Calendars control's sample Mac: an iCloud account, and a Google account whose main calendar takes its address.
     private static let calendarsSample = ["iCloud": ["Family", "Home", "Work"], "jane@example.com": ["Holidays", "jane@example.com"]]

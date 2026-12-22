@@ -86,6 +86,7 @@ try {
   <symbol id="i-sun" viewBox="0 0 20 20"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="10" cy="10" r="3.6"/><path d="M10 1.8v1.8M10 16.4v1.8M1.8 10h1.8M16.4 10h1.8M4.2 4.2l1.3 1.3M14.5 14.5l1.3 1.3M4.2 15.8l1.3-1.3M14.5 5.5l1.3-1.3"/></g></symbol>
 
   <symbol id="i-note" viewBox="0 0 16 16"><path d="M6 12.2V3.6l7-1.6v8.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><circle cx="4.4" cy="12.2" r="1.9" fill="currentColor"/><circle cx="11.4" cy="10.4" r="1.9" fill="currentColor"/></symbol>
+  <symbol id="i-video" viewBox="0 0 16 16"><rect x="1.5" y="4" width="9" height="8" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 7.1 14.5 5v6l-4-2.1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
   <symbol id="i-open" viewBox="0 0 16 16"><path d="M5 11 11 5M6 4.6h5.4V10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-shuffle" viewBox="0 0 16 16"><path d="M1.5 4.5h2.6c3.4 0 4.4 7 7.8 7h2.6M1.5 11.5h2.6c1.4 0 2.3-1.2 3-2.6M8.9 7.1c.7-1.4 1.6-2.6 3-2.6h2.6M12.6 2.8l1.9 1.7-1.9 1.7M12.6 9.8l1.9 1.7-1.9 1.7" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-repeat" viewBox="0 0 16 16"><path d="M2.5 8V6.8a2.3 2.3 0 0 1 2.3-2.3h8.5M11.4 2.6l1.9 1.9-1.9 1.9M13.5 8v1.2a2.3 2.3 0 0 1-2.3 2.3H2.7M4.6 13.4l-1.9-1.9 1.9-1.9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -174,8 +175,8 @@ try {
     <div class="g" id="gr">
       <button class="w more" data-key="more" data-pop="more" aria-expanded="false" aria-label="More widgets" hidden>•••</button>
       <button class="w np" data-key="np" data-pri="3" data-pop="np" aria-expanded="false" aria-label="Now playing: Midnight City · M83"><i class="art"></i><span class="track">Midnight City · M83</span><span class="eq"><i></i><i></i><i></i><i></i></span></button>
-      <button class="w" data-key="meeting" data-pri="1" data-pop="agenda" aria-expanded="false"><svg><use href="#i-cal"/></svg>Design review&nbsp;&nbsp;10:30</button>
-      <button class="w" data-key="system" data-pri="0" data-pop="system" aria-expanded="false"><svg><use href="#i-cpu"/></svg><span class="vh">CPU </span>18%<span class="vh">,</span>&nbsp;&nbsp;<svg><use href="#i-mem"/></svg><span class="vh">memory </span>54%</button>
+      <button class="w" data-key="meeting" data-pri="1" data-pop="agenda" aria-expanded="false"><svg aria-hidden="true"><use href="#i-cal"/></svg><span class="vh">Next meeting: </span>Design review · in 49m</button>
+      <button class="w met" data-key="system" data-pri="0" data-pop="system" aria-expanded="false" aria-label="CPU 18%, memory 42%"><span class="mc" style="--p:18%"><b>CPU</b><span class="num">18%</span><i></i></span><span class="mc" style="--p:42%"><b>MEM</b><span class="num">42%</span><i></i></span></button>
       <button class="w" data-key="sound" data-pri="0" data-pop="sound" aria-label="Sound" aria-expanded="false"><svg aria-hidden="true"><use href="#i-snd"/></svg></button>
       <div class="w" data-key="battery" data-pri="1"><svg style="width:19px"><use href="#i-bat"/></svg><span class="vh">Battery </span>82%</div>
       <div class="w num clock" data-key="clock" data-pri="5" data-format="full">Thu 22 Oct&nbsp;&nbsp;09:41</div>
@@ -188,8 +189,8 @@ try {
     <div class="pane menu" data-id="more">
       <p>More widgets</p>
       <button data-for="np" data-open="np"><i class="art"></i>Midnight City · M83</button>
-      <button data-for="meeting" data-open="agenda"><svg><use href="#i-cal"/></svg>Design review&nbsp;&nbsp;10:30</button>
-      <button data-for="system" data-open="system"><svg><use href="#i-cpu"/></svg>CPU 18%&nbsp;&nbsp;Memory 54%</button>
+      <button data-for="meeting" data-open="agenda"><svg><use href="#i-cal"/></svg>Design review · in 49m</button>
+      <button data-for="system" data-open="system"><svg><use href="#i-cpu"/></svg>CPU 18%&nbsp;&nbsp;Memory 42%</button>
       <button data-for="sound" data-open="sound"><svg><use href="#i-snd"/></svg>Sound</button>
       <button data-for="battery"><svg><use href="#i-bat"/></svg>Battery 82%</button>
       <button data-for="clock" class="clock" data-format="full">Thu 22 Oct&nbsp;&nbsp;09:41</button>
@@ -217,15 +218,21 @@ try {
       </div>
       <label class="vol"><svg><use href="#i-vol"/></svg><input type="range" min="0" max="100" value="64" aria-label="Volume"><svg><use href="#i-snd"/></svg></label>
     </div>
-    <div class="pane" data-id="agenda">
-      <p class="hd">Today</p>
-      <div class="row"><span>09:15</span><span>Standup</span></div>
-      <div class="row"><span>10:30</span><span>Design review</span></div>
-      <div class="row"><span>12:30</span><span>Lunch with Ana</span></div>
-      <div class="row"><span>15:00</span><span>1:1 with Sam</span></div>
-      <div class="row"><span>16:30</span><span>Release planning</span></div>
+    <div class="pane cal-pop" data-id="agenda">
+      <div class="next">
+        <p class="ph"><b>UP NEXT</b><span>· in 49m</span></p>
+        <p class="tt">Design review</p>
+        <p class="tm num">10:30 – 11:15</p>
+        <span class="lnk"><svg><use href="#i-video"/></svg>Join meeting</span>
+      </div>
+      <div class="later">
+        <p class="ph">LATER TODAY</p>
+        <p class="ev"><span class="num">12:30</span><span>Lunch with Ana</span></p>
+        <p class="ev"><span class="num">15:00</span><span>1:1 with Sam</span><svg role="img" aria-label="Video call"><use href="#i-video"/></svg></p>
+        <p class="ev"><span class="num">16:30</span><span>Release planning</span></p>
+      </div>
       <div class="sep"></div>
-      <div>Calendar</div>
+      <span class="lnk"><svg><use href="#i-cal"/></svg>Open Calendar</span>
     </div>
     <div class="pane sys-pop" data-id="system">
       <div class="cols">
@@ -238,10 +245,10 @@ try {
           <p class="kv"><span>Thermal</span><span>Nominal</span></p>
         </div>
         <div>
-          <p class="big"><span><svg><use href="#i-mem"/></svg>Memory</span><b class="num">54%</b></p>
-          <div class="bar-m"><div class="meter"><i style="width:54%"></i></div></div>
-          <p class="kv"><span>Used</span><span>8.6 GB</span></p>
-          <p class="kv"><span>Compressed</span><span>1.2 GB</span></p>
+          <p class="big"><span><svg><use href="#i-mem"/></svg>Memory</span><b class="num">42%</b></p>
+          <div class="bar-m"><div class="meter"><i style="width:42%"></i></div></div>
+          <p class="kv"><span>Used</span><span>6.7 GB</span></p>
+          <p class="kv"><span>Compressed</span><span>0.9 GB</span></p>
           <p class="kv"><span>Swap</span><span>Zero KB</span></p>
           <p class="kv"><span>Pressure</span><span>Normal</span></p>
         </div>
@@ -344,7 +351,7 @@ try {
         <span class="trays">
           <span class="tray"><span class="tile"><span class="w apple"><svg style="width:13px;height:15px;fill:currentColor"><use href="#i-apple"/></svg></span><span class="minus"></span></span><span class="tile"><span class="w ws"><span class="wsi on">1</span><span class="wsi">2</span><span class="wsi">3</span></span><span class="minus"></span></span><span class="add"><svg><use href="#i-plus"/></svg></span></span>
           <span class="tray center"><span class="add"><svg><use href="#i-plus"/></svg></span></span>
-          <span class="tray"><span class="add"><svg><use href="#i-plus"/></svg></span><span class="tile cal"><span class="w"><svg><use href="#i-cal"/></svg>Design review&nbsp;&nbsp;10:30</span><span class="minus"></span></span><span class="tile"><span class="w num clock" data-format="time">09:41</span><span class="minus"></span></span></span>
+          <span class="tray"><span class="add"><svg><use href="#i-plus"/></svg></span><span class="tile cal"><span class="w"><svg><use href="#i-cal"/></svg><span class="tt">Design review</span>· in 49m</span><span class="minus"></span></span><span class="tile"><span class="w num clock" data-format="time">09:41</span><span class="minus"></span></span></span>
         </span>
         <svg class="arrow" viewBox="0 0 160 40" preserveAspectRatio="none"><use href="#k-arrow"/></svg>
         <span class="drag-note">drag</span>
@@ -358,7 +365,7 @@ try {
   <section class="sec themes" id="themes" data-state="themes" data-dusk="0.4" aria-labelledby="h-themes">
     <div class="note line-note" data-ink>
       <h2 id="h-themes">Themes</h2>
-      <p>Seven themes come built in (Clear, Glass, Tonal, Slim, Dot, Gloss and Sticker), and more live in the Store, including the seven below. Cycle through them on your own bar with <strong>Try&nbsp;Themes…</strong>, or use <strong>Save&nbsp;as&nbsp;Theme…</strong> to turn your own look into one.</p>
+      <p>Nine themes come built in (Melt, Melt Edge, Clear, Glass, Tonal, Slim, Dot, Gloss and Sticker), and more live in the Store, including the seven below. Cycle through them on your own bar with <strong>Try&nbsp;Themes…</strong>, or use <strong>Save&nbsp;as&nbsp;Theme…</strong> to turn your own look into one.</p>
       <div class="line" role="group" aria-label="Theme for the bar at the top">
         <button class="tag" type="button" data-theme-pick="built-in" aria-pressed="true"><span class="shot ws-fill" data-theme="built-in" aria-hidden="true"><span class="mini"><span class="strip"></span><span class="g"><span class="t ws"><span class="wsi on">1</span><span class="wsi">2</span><span class="wsi">3</span></span><span class="t">Finder</span></span><span class="g"><span class="t"><svg style="width:17px;height:14px"><use href="#i-bat"/></svg>82%</span><span class="t num">9:41</span></span></span></span><span class="nm">Classic</span></button>
         <button class="tag" type="button" data-theme-pick="catppuccin" aria-pressed="false"><span class="shot ws-fill" data-theme="catppuccin" aria-hidden="true"><span class="mini"><span class="strip"></span><span class="g"><span class="t ws"><span class="wsi on">1</span><span class="wsi">2</span><span class="wsi">3</span></span><span class="t">Finder</span></span><span class="g"><span class="t"><svg style="width:17px;height:14px"><use href="#i-bat"/></svg>82%</span><span class="t num">9:41</span></span></span></span><span class="nm">Catppuccin</span></button>

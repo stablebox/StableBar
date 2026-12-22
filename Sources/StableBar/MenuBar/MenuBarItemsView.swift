@@ -146,8 +146,9 @@ private struct MenuBarItemCell<Label: View>: View {
                 label()
             }
             .padding(padding)
+            .frame(height: appearance.height)
             .background {
-                if highlighted { RoundedRectangle(cornerRadius: max(appearance.cornerRadius - 4, 0)).fill(appearance.hoverBackground) }
+                if highlighted { RoundedRectangle(cornerRadius: appearance.cornerRadius).fill(appearance.hoverBackground) }
             }
             .background(MenuAnchor(view: anchor))
             .contentShape(Rectangle())

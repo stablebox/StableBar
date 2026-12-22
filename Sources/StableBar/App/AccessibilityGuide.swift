@@ -8,20 +8,36 @@ import SwiftUI
 final class AccessibilityGuide: NSObject {
     private var panel: NSPanel?
     private var timer: Timer?
+    /// The steps' card, from macOS 27.3; the panel holds the tile to drag before that.
+    private var steps: NSHostingView<AccessibilityStepsView>?
+    private var state = AccessibilityGuideState()
+    private var width = AccessibilityGuideState.cardWidth
+    private var settingsWasFront = false
 
     func show() {
         guard panel == nil else { return }
         let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces]
-        let host = NSHostingView(rootView: AccessibilityGuideView { [weak self] in self?.close() })
-        panel.setContentSize(host.fittingSize)
-        panel.contentView = host
+        if MacOSVersion().addsAppsFromMenu {
+            state = AccessibilityGuideState()
+            let host = NSHostingView(rootView: stepsView)
+            // The card's height follows its step, so the panel is as tall as the tallest and the card draws its own shadow.
+            // The panel's would trace a line around that one.
+            panel.hasShadow = false
+            panel.setContentSize(AccessibilityStepsView.largestSize(width: width))
+            panel.contentView = host
+            steps = host
+        } else {
+            panel.hasShadow = true
+            let host = NSHostingView(rootView: AccessibilityGuideView { [weak self] in self?.close() })
+            panel.setContentSize(host.fittingSize)
+            panel.contentView = host
+        }
         self.panel = panel
         // Polled because System Settings' window can only be watched through Accessibility, which StableBar lacks here.
         let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
@@ -33,12 +49,43 @@ final class AccessibilityGuide: NSObject {
                                                           name: NSWorkspace.didTerminateApplicationNotification, object: nil)
     }
 
+    private var stepsView: AccessibilityStepsView {
+        AccessibilityStepsView(mode: state.mode, width: width) { [weak self] in self?.close() }
+    }
+
     private func follow() {
         guard let panel else { return }
-        guard let settings = NSWorkspace.shared.frontmostApplication, settings.bundleIdentifier == "com.apple.systempreferences",
-              let window = largestWindow(of: settings.processIdentifier) else { return panel.orderOut(nil) }
+        let front = NSWorkspace.shared.frontmostApplication, isFront = front?.bundleIdentifier == "com.apple.systempreferences"
+        // Access is checked once more as System Settings leaves the front: setup takes its place when access is allowed,
+        // and System Settings can stay open behind it.
+        defer { settingsWasFront = isFront }
+        guard isFront || settingsWasFront else { return }
         if AXIsProcessTrusted() { return close() }
-        panel.setFrameOrigin(NSPoint(x: window.midX - panel.frame.width / 2, y: NSScreen.screens[0].frame.maxY - window.maxY + 16))
+        guard isFront, let settings = front,
+              case let windows = windows(of: settings.processIdentifier),
+              let window = windows.max(by: { $0.width * $0.height < $1.width * $1.height }) else { return panel.orderOut(nil) }
+        // In AppKit's coordinates, which start at the first screen's bottom.
+        let frame = CGRect(x: window.minX, y: NSScreen.screens[0].frame.maxY - window.maxY, width: window.width, height: window.height)
+        if let steps {
+            let screen = NSScreen.screens.first { $0.frame.contains(CGPoint(x: frame.midX, y: frame.midY)) } ?? NSScreen.screens[0]
+            let sheets = windows.filter { $0 != window }
+            let changes = state.handle(.sheets(sheets.map(\.size)))
+            let fitting = AccessibilityGuideState.cardWidth(beside: frame, on: screen.visibleFrame)
+            let width = fitting ?? AccessibilityGuideState.narrowestCard
+            if width != self.width {
+                self.width = width
+                panel.setContentSize(AccessibilityStepsView.largestSize(width: width))
+                steps.rootView = stepsView
+            }
+            for case .show in changes { steps.rootView = stepsView }
+            if fitting == nil, !sheets.isEmpty { return panel.orderOut(nil) }
+            let margin = AccessibilityStepsView.shadowMargin
+            let origin = AccessibilityGuideState.origin(of: CGSize(width: panel.frame.width - margin * 2, height: panel.frame.height - margin * 2),
+                                                        beside: frame, on: screen.visibleFrame)
+            panel.setFrameOrigin(CGPoint(x: origin.x - margin, y: origin.y - margin))
+        } else {
+            panel.setFrameOrigin(CGPoint(x: frame.midX - panel.frame.width / 2, y: frame.minY + 16))
+        }
         panel.orderFrontRegardless()
     }
 
@@ -53,17 +100,19 @@ final class AccessibilityGuide: NSObject {
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         panel?.close()
         panel = nil
+        steps = nil
+        settingsWasFront = false
     }
 }
 
-/// The main window, in window server coordinates: the password prompt is a smaller window of System Settings.
-private func largestWindow(of pid: pid_t) -> CGRect? {
+/// Its window and the sheets over it, in window server coordinates. The password prompt is a window of System Settings too.
+private func windows(of pid: pid_t) -> [CGRect] {
     let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as! [[String: Any]]
     return windows.filter { $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as! Int == 0 }
         .map { CGRect(dictionaryRepresentation: $0[kCGWindowBounds as String] as! CFDictionary)! }
-        .max { $0.width * $0.height < $1.width * $1.height }
 }
 
+/// The tile to drag into the list, through macOS 27.2.
 struct AccessibilityGuideView: View {
     let close: () -> Void
 

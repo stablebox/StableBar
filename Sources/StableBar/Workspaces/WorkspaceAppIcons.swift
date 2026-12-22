@@ -18,16 +18,19 @@ final class WorkspaceAppIcons {
     /// `load` finds an app by its bundle identifier, or by its path when it starts with a slash, such as for an app
     /// LaunchServices doesn't know by its identifier. Callers that only ever draw one size can set `retainArtwork`
     /// to false so 256pt intermediate bitmaps aren't kept alongside the scaled thumbnails.
-    init(retainArtwork: Bool = true, maxCachedImages: Int? = nil, load: @escaping (String) -> NSImage? = { app in
+    init(retainArtwork: Bool = true, maxCachedImages: Int? = nil, load: @escaping (String) -> NSImage? = loadIcon(for:)) {
+        self.retainArtwork = retainArtwork
+        self.maxCachedImages = maxCachedImages
+        self.load = load
+    }
+
+    /// The icon of the app with bundle identifier `app`, or at path `app` when it starts with a slash.
+    nonisolated static func loadIcon(for app: String) -> NSImage? {
         if app.hasPrefix("/") {
             return FileManager.default.fileExists(atPath: app) ? NSWorkspace.shared.icon(forFile: app) : nil
         }
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app) else { return nil }
         return NSWorkspace.shared.icon(forFile: url.path)
-    }) {
-        self.retainArtwork = retainArtwork
-        self.maxCachedImages = maxCachedImages
-        self.load = load
     }
 
     func image(for bundleID: String, size: NSSize = NSSize(width: 14, height: 14), scale: CGFloat = 1) -> NSImage? {

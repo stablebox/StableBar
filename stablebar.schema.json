@@ -1871,6 +1871,21 @@
           },
           "description": "Menu bar items a menuBarItems widget leaves out of its row, and \"symbol\" to leave out its symbol."
         },
+        "columns": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1
+            },
+            {
+              "$ref": "#/definitions/reference"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Wrap a menuBarItems widget's row onto a new line after this many items, in menu bar order. Omit or null for one line."
+        },
         "tiles": {
           "type": [
             "array",
@@ -3366,7 +3381,8 @@
         "targets": {
           "type": "array",
           "minItems": 1,
-          "description": "The overlay's slots in order: shelf, copy, image, share and airDrop, or scripts of your own. Omitted, the five built-in ones.",
+          "uniqueItems": true,
+          "description": "The overlay's slots in order: shelf, copy, image, share, airDrop, removeBackground, reducePDF, extractText, compressVideo and zip, or scripts of your own. Only targets matching the dragged payload are shown.",
           "items": {
             "anyOf": [
               {
@@ -3375,7 +3391,12 @@
                   "copy",
                   "image",
                   "share",
-                  "airDrop"
+                  "airDrop",
+                  "removeBackground",
+                  "reducePDF",
+                  "extractText",
+                  "compressVideo",
+                  "zip"
                 ]
               },
               {
@@ -3386,6 +3407,44 @@
         },
         "image": {
           "$ref": "#/definitions/dropImage"
+        },
+        "shelf": {
+          "$ref": "#/definitions/dropShelf"
+        }
+      }
+    },
+    "dropShelf": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Shelf behavior and defaults for built-in PDF and video actions.",
+      "properties": {
+        "pdfQuality": {
+          "enum": [
+            "light",
+            "balanced",
+            "small"
+          ],
+          "description": "Default preset for Reduce PDF Size. balanced when omitted."
+        },
+        "videoPreset": {
+          "enum": [
+            "hd1080",
+            "hd720",
+            "hevc"
+          ],
+          "description": "Default preset for Compress Video. hd1080 when omitted."
+        },
+        "autoCatchScreenshots": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether new macOS screenshots are added to the shelf automatically. Off when omitted."
+        },
+        "persistPinned": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether pinned shelf items persist across restarts. On when omitted."
+        },
+        "autoRemoveAfterDrag": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether unpinned items are removed after dragging them out of the shelf. Off when omitted."
         }
       }
     },
@@ -3430,9 +3489,10 @@
           "enum": [
             "png",
             "jpeg",
-            "webp"
+            "webp",
+            "heic"
           ],
-          "description": "jpeg when omitted. WebP needs a macOS that writes it."
+          "description": "jpeg when omitted. WebP and HEIC need a macOS that writes them."
         },
         "quality": {
           "anyOf": [

@@ -190,6 +190,7 @@ extension NSWindow.CollectionBehavior {
 
 @MainActor
 class BarPanel: NSPanel, Observable {
+    var flow: FlowTooltip?
     var barGeometry: BarGeometry?
     var hover: BarHover? {
         willSet { hover?.stop() }
@@ -216,9 +217,15 @@ class BarPanel: NSPanel, Observable {
     private(set) var decorationPanel: PassiveBarPanel?
     /// The workspace cell under the current drag, which the bar takes on its cells' behalf.
     weak var workspaceDropTarget: WorkspaceWindowDropTargetView?
+    /// How far the press under way went into the tile beside it. Its drags and release go the same way, so they move with
+    /// the pointer rather than jump.
+    private var pressOffset = CGSize.zero
 
     override init(contentRect: NSRect, styleMask style: NSWindow.StyleMask, backing: NSWindow.BackingStoreType, defer flag: Bool) {
         super.init(contentRect: contentRect, styleMask: style, backing: backing, defer: flag)
+        // Left unset, macOS passes clicks through wherever the bar draws nothing. The whole strip takes them, as the menu bar
+        // does, so those beside a widget can reach it.
+        ignoresMouseEvents = false
         registerForDraggedTypes([WorkspaceWindowDragSourceView.pasteboardType] + DropZone.pasteboardTypes)
     }
 
@@ -246,7 +253,19 @@ class BarPanel: NSPanel, Observable {
     }
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, event.keyCode == 53, focusesWidgets { releaseKeyboard() } else { super.sendEvent(event) }
+        if event.type == .keyDown, event.keyCode == 53, focusesWidgets {
+            releaseKeyboard()
+        } else if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
+            let point = tilePoint(for: event.locationInWindow)
+            pressOffset = point.map { CGSize(width: $0.x - event.locationInWindow.x, height: $0.y - event.locationInWindow.y) } ?? .zero
+            super.sendEvent(point.map(event.moved(to:)) ?? event)
+        } else if [.leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .leftMouseUp, .rightMouseUp, .otherMouseUp]
+                    .contains(event.type), pressOffset != .zero {
+            let location = event.locationInWindow
+            super.sendEvent(event.moved(to: CGPoint(x: location.x + pressOffset.width, y: location.y + pressOffset.height)))
+        } else {
+            super.sendEvent(event)
+        }
     }
 
     /// Ordering out releases a nonactivating panel's keyboard grab and restores
@@ -621,13 +640,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 panel.autorecalculatesKeyViewLoop = true
                 panel.level = .floating
                 panel.collectionBehavior = behavior
-                panel.contentView = NSHostingView(rootView: BarView(store: store, display: display, nativeDecorations: true))
+                panel.contentView = BarHostingView(rootView: BarView(store: store, display: display, nativeDecorations: true))
                 panels[id] = panel
                 if let retired { replaced.append((retired, panel)) }
             }
             let host = panel.contentView as! NSHostingView<BarView>
             host.sizingOptions = []
-            host.rootView = BarView(store: store, display: display, nativeDecorations: true)
+            let ownTheme = try? store.effectiveDocument["screens"]?.decoded([String: [String: ConfigurationValue]].self)[ScreenKind(display).rawValue]?["theme"]?
+                .decoded(WidgetPackageSelection.self)
+            let theme = ownTheme.map { $0.enabled ? $0.key : "built-in" } ?? store.configurationStore.selectedThemeKey
+            let flows = (theme == "melt" || theme == "melt-edge") && bar.position == .top && !store.barEditing.isActive
+            host.rootView = BarView(store: store, display: display, nativeDecorations: true, drawsFlow: flows)
             let geometry = config.barGeometry(for: display)
             let wasEditing = panel.isEditingBar
             panel.isEditingBar = store.barEditing.isActive
@@ -665,6 +688,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let fadesIn = returning.contains(id) && panel.hover == nil
             if fadesIn { panel.alphaValue = 0 }
             panel.orderFrontRegardless()
+            if flows {
+                if panel.flow == nil {
+                    panel.flow = FlowTooltip()
+                    if panel.hover != nil { panel.flow!.window.alphaValue = panel.alphaValue }
+                }
+                panel.flow!.place(behind: panel, presentation: store.barPresentation, inset: bar.inset)
+            } else if let flow = panel.flow {
+                if store.popup.bar === panel { store.popup.close() }
+                if WorkspacePreviews.shown?.bar === panel { WorkspacePreviews.shown!.removed() }
+                panel.removeChildWindow(flow.window)
+                flow.close()
+                panel.flow = nil
+            }
             if fadesIn {
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = bar.animation.duration
@@ -686,6 +722,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menuBarStrip.update(panels: panels)
         editingControls.update(store: store, bars: panels, visibleFrames: visibleFrames)
+        DropZone.shared.barsUpdated()
         let reservesSpace = clearanceDisplays.contains { !$0.autoHides }
         store.windowClearance.update(windows: reservesSpace && store.configurationStore.clearanceConfiguration?.bar.keepWindowsClear == true,
                                      notifications: reservesSpace && store.configurationStore.clearanceConfiguration?.bar.keepNotificationsClear == true,
@@ -808,7 +845,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !store.widgetScripts.inspectorOpen, barShare.window != nil { barShare.bringBack() } else { showCustomization() }
+        if !store.widgetScripts.inspectorOpen, barShare.window != nil {
+            barShare.bringBack()
+        } else {
+            StartupReopen.handle { [weak self] in self?.showCustomization() }
+        }
         return false
     }
 
@@ -816,14 +857,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.barEditing.end()
         themeTrial.cancel()
         store.configurationStore.flushCustomization()
-        DropShelfStore.shared.clear()
         QuitLog.recordQuit(pauses: store.widgetScripts.pauses, history: quitHistory)
         let reply: @MainActor () -> Void = { sender.reply(toApplicationShouldTerminate: true) }
-        let notesSaved: @MainActor () -> Void = { if !FloatingNotes.shared.finishSaving(done: reply) { reply() } }
+        let shelfDone: @MainActor () -> Void = { if !DropShelfStore.shared.finishShuttingDown(done: reply) { reply() } }
+        let notesSaved: @MainActor () -> Void = { if !FloatingNotes.shared.finishSaving(done: shelfDone) { shelfDone() } }
         let saved: @MainActor () -> Void = { if !ClipboardHistory.shared.finishSaving(done: notesSaved) { notesSaved() } }
         if Autopilot.shared.stopBeforeQuitting(done: saved) { return .terminateLater }
         if ClipboardHistory.shared.finishSaving(done: notesSaved) { return .terminateLater }
-        if FloatingNotes.shared.finishSaving(done: reply) { return .terminateLater }
+        if FloatingNotes.shared.finishSaving(done: shelfDone) { return .terminateLater }
+        if DropShelfStore.shared.finishShuttingDown(done: reply) { return .terminateLater }
         return .terminateNow
     }
 

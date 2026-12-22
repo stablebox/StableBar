@@ -187,8 +187,9 @@ private let app = URL(filePath: "/Applications/StableBar.app", directoryHint: .i
     let home = try temporaryDirectory()
     let caches = home.appending(path: "Library/Caches/org.stablebar.app", directoryHint: .isDirectory)
     let storage = home.appending(path: "Library/HTTPStorages/org.stablebar.app", directoryHint: .isDirectory)
-    for directory in [caches, storage] { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
-    #expect(UninstallSnapshot.files(home: home, bundleID: "org.stablebar.app").map(\.path) == [caches.path, storage.path])
+    let shelf = home.appending(path: "Library/Application Support/StableBar/Shelf", directoryHint: .isDirectory)
+    for directory in [caches, storage, shelf] { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
+    #expect(UninstallSnapshot.files(home: home, bundleID: "org.stablebar.app").map(\.path) == [caches.path, storage.path, shelf.path])
 }
 
 @Test func uninstallFindsAHomebrewInstall() throws {

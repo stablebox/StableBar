@@ -77,7 +77,7 @@ private func looksUpTheIcon(_ code: String) -> Bool {
     let files = try swiftSources()
     #expect(files.count > 100)
     for file in files where file.path != "StableBar/Bar/PixelBorder.swift" {
-        #expect(code(file.text).firstMatch(of: #/\bstrokeBorder\s*\(/#) == nil, """
+        #expect(code(file.text).firstMatch(of: #/\bstrokeBorder\s*\(/#.wordBoundaryKind(.simple)) == nil, """
             \(file.path) calls strokeBorder, whose width can fall between pixels on a 1x screen: call pixelBorder
             """)
     }

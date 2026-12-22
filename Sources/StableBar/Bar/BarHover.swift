@@ -21,6 +21,7 @@ final class BarHover: NSObject {
             guard let self, let panel = self.panel else { return }
             panel.alphaValue = fade.value
             panel.decorationPanel?.alphaValue = fade.value
+            panel.flow?.window.alphaValue = fade.value
         }
         panel.ignoresMouseEvents = true
         fade.jump(0)

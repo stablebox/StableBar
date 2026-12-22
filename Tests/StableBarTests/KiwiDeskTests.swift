@@ -94,6 +94,36 @@ import Testing
         #expect(!snapshot[1].isVisible)
     }
 
+    @Test func spacesWithAReportedScreenGoThereEvenWhenEmpty() throws {
+        let snapshot = try twoScreens(
+            active: "1",
+            spaces: #"""
+            {"id":"1","windows":[11],"display":90,"shown":true},{"id":"2","windows":[],"display":80,"shown":true},
+            {"id":"3","windows":[],"display":80,"shown":false},{"id":"4","windows":[],"display":null,"shown":false}
+            """#,
+            windows: window(11), listed: listing(11, space: "1", display: 90, shown: true))
+        #expect(snapshot.map(\.monitor) == [1, 2, 2, 1])
+        #expect(snapshot.map(\.isVisible) == [true, true, false, false])
+        #expect(snapshot.map(\.isFocused) == [true, false, false, false])
+    }
+
+    @Test func aReportedScreenWinsOverTheWindowsScreen() throws {
+        let snapshot = try twoScreens(active: "1", spaces: #"{"id":"1","windows":[11],"display":80,"shown":true}"#,
+                                      windows: window(11), listed: listing(11, space: "1", display: 90, shown: true))
+        #expect(snapshot.map(\.monitor) == [2])
+    }
+
+    /// Screens split into areas show one Space in each.
+    @Test func aSplitScreenShowsSeveralSpaces() throws {
+        let snapshot = try twoScreens(
+            active: "1",
+            spaces: #"{"id":"1","windows":[],"display":80,"shown":true,"area":"a"},{"id":"2","windows":[],"display":80,"shown":true,"area":"b"}"#,
+            windows: "", listed: "")
+        #expect(snapshot.map(\.monitor) == [2, 2])
+        #expect(snapshot.map(\.isVisible) == [true, true])
+        #expect(snapshot.map(\.isFocused) == [true, false])
+    }
+
     /// KiwiDesk 5.0.2's own answers, from a Mac with one screen, its windows' titles shortened.
     @Test func kiwidesksOwnOutputDecodes() throws {
         let state = Data(#"""

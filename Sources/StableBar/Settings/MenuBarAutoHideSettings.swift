@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Settings › General › Native menu bar: the macOS setting that setup turns on for the top edge.
+/// Settings › Position & visibility › Native menu bar: the macOS setting that setup turns on for the top edge.
 struct MenuBarAutoHideSettings: View {
     @State private var isOn = MenuBarAutoHide.isOn()
     @State private var changing = false

@@ -27,5 +27,6 @@
   "section": "bar",
   "tab": "placement",
   "height": 1080,
-  "macOSMajorVersion": 27
+  "macOSMajorVersion": 27,
+  "macOSMinorVersion": 3
 }

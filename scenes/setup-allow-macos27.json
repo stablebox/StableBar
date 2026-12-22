@@ -28,5 +28,6 @@
     "step": "allow",
     "accessibility": false
   },
-  "macOSMajorVersion": 27
+  "macOSMajorVersion": 27,
+  "macOSMinorVersion": 3
 }

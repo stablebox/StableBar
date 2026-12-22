@@ -66,30 +66,35 @@ struct WorkspacePreviewStage: View {
     /// The window's size.
     let width: CGFloat
     let height: CGFloat
+    /// From the bar's edge to the card.
+    let gap: CGFloat
+    /// Hidden while the bar's flow surface draws the card's glass and grows it out of its cell.
+    let backgrounds: PopupBackgrounds
     let motion: WorkspacePreviewMotion
     let owner: WorkspacePreviews
 
     var body: some View {
         let upward = look.position == .bottom
-        WorkspacePreviewPlacement(anchor: preview.anchor, upward: upward, gap: look.gap) {
+        WorkspacePreviewPlacement(anchor: preview.anchor, upward: upward, gap: gap, flows: backgrounds.hidden) {
             // The card stops short of the window's far edge by its shadow.
             WorkspacePreviewCard(preview: preview, style: look.style, glass: look.glass, accent: look.accent, store: store,
-                                 maxWidth: WorkspacePreviewLayout.maxWidth(onScreen: width), maxHeight: height - look.gap - 24,
-                                 slide: motion.slide, owner: owner)
+                                 maxWidth: WorkspacePreviewLayout.maxWidth(onScreen: width), maxHeight: height - gap - 24,
+                                 slide: motion.slide, owner: owner, backgrounds: backgrounds)
                 .onHover { owner.hoverCard($0) }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { owner.cardMoved(to: $0) }
         }
-        .scaleEffect(preview.presented ? 1 : motion.scale, anchor: UnitPoint(x: preview.anchor / width, y: upward ? 1 : 0))
+        .scaleEffect(preview.presented || backgrounds.hidden ? 1 : motion.scale, anchor: UnitPoint(x: preview.anchor / width, y: upward ? 1 : 0))
         .opacity(preview.presented ? 1 : 0)
     }
 }
 
 /// Puts the card `gap` below the bar's edge, or above it at the bottom, centered on the cell at `anchor` as far as the
-/// screen allows.
+/// screen allows, or on the flow surface as its tongue can reach.
 private struct WorkspacePreviewPlacement: Layout {
     let anchor: CGFloat
     let upward: Bool
     let gap: CGFloat
+    let flows: Bool
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
@@ -98,7 +103,8 @@ private struct WorkspacePreviewPlacement: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let card = subviews[0]
         let size = card.sizeThatFits(.unspecified)
-        let x = min(max(bounds.minX + anchor - size.width / 2, bounds.minX + 8), bounds.maxX - size.width - 8)
+        let x = flows ? bounds.minX + FlowMotion.fit(anchor - size.width / 2, width: size.width, along: bounds.width)
+            : min(max(bounds.minX + anchor - size.width / 2, bounds.minX + 8), bounds.maxX - size.width - 8)
         card.place(at: CGPoint(x: x, y: upward ? bounds.maxY - gap - size.height : bounds.minY + gap), proposal: ProposedViewSize(size))
     }
 }
@@ -116,8 +122,8 @@ struct WorkspacePreviewCard: View {
     var slide: CGFloat = 0
     /// What runs the tiles' clicks, absent where nothing can be clicked, as in a scene.
     var owner: WorkspacePreviews?
+    var backgrounds = PopupBackgrounds()
     @State private var appIcons = WorkspaceAppIcons()
-    @State private var backgrounds = PopupBackgrounds()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -145,9 +151,11 @@ struct WorkspacePreviewCard: View {
         .modifier(PopupBackground(style: style, glass: glass, backgrounds: backgrounds))
         .background {
             // The window has no shadow of its own: it's as wide as the screen.
-            PopupShadowView(cornerRadius: appearance.cornerRadius, color: .black.opacity(0.3), radius: 10, x: 0, y: 4, inset: 30)
-                .padding(-30)
-                .allowsHitTesting(false)
+            if !backgrounds.hidden {
+                PopupShadowView(cornerRadius: appearance.cornerRadius, color: .black.opacity(0.3), radius: 10, x: 0, y: 4, inset: 30)
+                    .padding(-30)
+                    .allowsHitTesting(false)
+            }
         }
     }
 }
@@ -283,7 +291,6 @@ private struct WorkspacePreviewTile: View {
                         .transition(.opacity)
                     }
                 }
-                // A rise rather than a scale: AppKit lays out a drag source's hosting view grown past its size without end.
                 .offset(y: hovered && !reduceMotion ? -3 : 0)
                 .shadow(color: .black.opacity(hovered ? 0.3 : 0), radius: hovered ? 6 : 0, y: hovered ? 4 : 0)
             HStack(spacing: 4) {
@@ -328,7 +335,9 @@ private struct WorkspacePreviewTile: View {
             }
         }
         if store.source.supportsWindowMoves {
-            WorkspaceWindowDragSource(store: store, windows: [window], showsAppIcon: false, inPreview: true, action: { owner?.click(window) }) {
+            WorkspaceWindowDragSource(store: store, windows: [window], inPreview: true,
+                                      size: CGSize(width: width, height: WorkspacePreviewLayout.tileHeight),
+                                      action: { owner?.click(window) }) {
                 button
             }
         } else {

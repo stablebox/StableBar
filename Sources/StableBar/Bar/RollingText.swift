@@ -261,16 +261,12 @@ struct RollingFontSpec: Hashable, Sendable {
     func makeNSFont() -> NSFont {
         let nsWeight = Self.nsWeight(weight)
         let cgSize = CGFloat(size)
-        if name == "system" {
+        guard let base = WidgetFont.installed(name: name, size: size, weight: weight) else {
             return monospacedDigits
                 ? NSFont.monospacedDigitSystemFont(ofSize: cgSize, weight: nsWeight)
                 : NSFont.systemFont(ofSize: cgSize, weight: nsWeight)
         }
-        let base = NSFont(name: name, size: cgSize) ?? NSFont.systemFont(ofSize: cgSize, weight: nsWeight)
         var attributes: [NSFontDescriptor.AttributeName: Any] = [:]
-        if weight != "regular" {
-            attributes[.traits] = [NSFontDescriptor.TraitKey.weight: nsWeight]
-        }
         if monospacedDigits {
             attributes[.featureSettings] = [[
                 NSFontDescriptor.FeatureKey.typeIdentifier: kNumberSpacingType,

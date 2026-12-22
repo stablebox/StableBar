@@ -59,7 +59,7 @@ struct BarUnitSurface<Content: View>: View {
         } else {
             false
         }
-        let surface = HStack(spacing: style.spacing ?? spacing, content: content)
+        let surface = BarRow(spacing: style.spacing ?? spacing)(content)
             .environment(\.insideGlassGroup, groupHasGlass)
             .padding(.leading, style.paddingLeading ?? style.paddingHorizontal ?? 0)
             .padding(.trailing, style.paddingTrailing ?? style.paddingHorizontal ?? 0)

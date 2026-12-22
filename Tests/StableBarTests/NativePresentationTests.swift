@@ -490,6 +490,30 @@ private final class AccessibilityTree: @unchecked Sendable {
     #expect(items.map(\.description) == ["Wi‑Fi", nil, nil, "Timesheet"])
 }
 
+/// A Live Activity, such as the camera's video controls, is a slot of its own rather than an item inside one.
+@Test func macOS27ReadsLiveActivitiesThatAreMenuBarAgentSlotsThemselves() async throws {
+    let tree = AccessibilityTree()
+    let wifi = tree.add(8011, role: kAXMenuBarItemRole, [kAXIdentifierAttribute: "com.apple.menuextra.wifi" as CFString])
+    let video = tree.add(8012, role: kAXImageRole, [kAXDescriptionAttribute: "video.fill" as CFString])
+    let camera = tree.add(6012, role: kAXMenuBarItemRole, children: [
+        tree.add(7012, role: kAXGroupRole, children: [tree.add(7013, role: kAXGroupRole, children: [video])]), tree.add(7014, role: kAXImageRole),
+    ], [
+        kAXSubroleAttribute: "AXLiveActivity" as CFString, kAXDescriptionAttribute: "AV-Steuerung" as CFString,
+        kAXIdentifierAttribute: "av-module-pill-5B0E8A47-0C2F-4D6B-9E3A-1F7C2D8B4A60" as CFString,
+    ])
+    let window = tree.add(5002, role: kAXWindowRole, children: [
+        tree.add(6011, role: kAXGroupRole, children: [tree.add(7011, role: kAXGroupRole, children: [wifi])]), camera,
+    ])
+    tree.add(721, role: kAXApplicationRole, [kAXWindowsAttribute: [window] as CFArray])
+
+    let items = await menuBarAgentItems(agent: 721, readAttribute: tree.read)
+    #expect(Set(items.map(\.identifier)) == ["com.apple.menuextra.wifi", "av-module-pill"])
+    let liveActivity = try #require(items.first { $0.element == camera })
+    #expect(liveActivity.pid == 721)
+    #expect(liveActivity.description == "AV-Steuerung")
+    #expect(!liveActivity.hasMenu)
+}
+
 @Test func macOS27UsesMenuBarAgentSlotOnlyWhenAppHasNoAccessibilityServer() async {
     let tree = AccessibilityTree()
     var origin = CGPoint(x: 722, y: 0)
@@ -674,7 +698,7 @@ func beforeMacOS27MenuBarItemsComeFromEachAppsOwnList(withMenuBarAgent: Bool) as
 }
 
 /// Actual AppKit/SwiftUI rendering, in a window that is never ordered onto the user's screen.
-@MainActor final class PresentationHostingView: NSHostingView<AnyView> {
+@MainActor final class PresentationHostingView: BarHostingView<AnyView> {
     private(set) var layoutCalls = 0
     override func layout() { layoutCalls += 1; super.layout() }
 }
@@ -686,13 +710,16 @@ func beforeMacOS27MenuBarItemsComeFromEachAppsOwnList(withMenuBarAgent: Bool) as
     let backingScale: CGFloat
     private let ownsStore: Bool
     let display: BarDisplay
+    /// Overrides the Mac's Reduce Motion setting, which CI's Macs may have on.
+    private let reduceMotion: Bool?
 
     init(configuration: Configuration, display: BarDisplay, width: CGFloat, workspaces: [Workspace] = [],
-         backingScale: CGFloat = 2, sharedStore: BarStore? = nil, appMenu: AppMenu = AppMenu()) {
+         backingScale: CGFloat = 2, sharedStore: BarStore? = nil, appMenu: AppMenu = AppMenu(), reduceMotion: Bool? = nil) {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         self.backingScale = backingScale
         self.display = display
+        self.reduceMotion = reduceMotion
         ownsStore = sharedStore == nil
         store = sharedStore ?? BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString),
                                         appMenu: appMenu)
@@ -714,6 +741,7 @@ func beforeMacOS27MenuBarItemsComeFromEachAppsOwnList(withMenuBarAgent: Bool) as
             .frame(width: width, height: geometry.inputHeight)
             .environment(\.colorScheme, .dark)
             .environment(\.displayScale, backingScale)
+            .transformEnvironment(\._accessibilityReduceMotion) { if let reduceMotion { $0 = reduceMotion } }
             .transaction { $0.disablesAnimations = true; $0.animation = nil }))
         host.frame = CGRect(origin: .zero, size: panel.frame.size)
         host.sizingOptions = []
@@ -734,10 +762,12 @@ func beforeMacOS27MenuBarItemsComeFromEachAppsOwnList(withMenuBarAgent: Bool) as
         panel.barGeometry = geometry
         panel.setFrame(CGRect(x: panel.frame.minX, y: top - geometry.inputHeight, width: panel.frame.width,
                               height: geometry.inputHeight), display: false)
+        let reduceMotion = reduceMotion
         host.rootView = AnyView(BarView(store: store, display: display, nativeDecorations: true)
             .frame(width: panel.frame.width, height: geometry.inputHeight)
             .environment(\.colorScheme, .dark)
             .environment(\.displayScale, backingScale)
+            .transformEnvironment(\._accessibilityReduceMotion) { if let reduceMotion { $0 = reduceMotion } }
             .transaction { $0.disablesAnimations = true; $0.animation = nil })
     }
 

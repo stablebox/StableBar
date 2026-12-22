@@ -1126,7 +1126,7 @@ final class DockedApps {
         let trusted = AXIsProcessTrusted()
         guard trusted else {
             return RevealResult(succeeded: false, failureReason: "Allow Accessibility to dock apps",
-                                failureDetail: "Privacy & Security › Accessibility")
+                                failureDetail: "Privacy & Security › \(MacOSVersion().accessibilityName)")
         }
         let wasRunning = running(settings) != nil
         guard let app = await launch(settings) else {

@@ -409,9 +409,10 @@ private func proximity(_ effects: [DropZoneStateMachine.Effect]) -> Double? {
 
 private let photo = URL(filePath: "/tmp/a photo.JPG")
 private let report = URL(filePath: "/tmp/report.pdf")
+private let clip = URL(filePath: "/tmp/clip.mp4")
 
 @Test func eachTargetTakesWhatItCanUse() {
-    let files = DropPayload(files: [photo, report])
+    let files = DropPayload(files: [photo, report, clip])
     let text = DropPayload(text: "hello")
     let link = DropPayload(links: [URL(string: "https://example.com")!])
     #expect(files.imageFiles == [photo])
@@ -598,7 +599,7 @@ private let report = URL(filePath: "/tmp/report.pdf")
     #expect(zone.image == DropImageSettings(format: .webp, quality: 0.6, maxSize: 2000))
     #expect(configuration.widgets[0].content == .dropShelf)
     let defaults = try JSONDecoder().decode(Configuration.self, from: Data(#"{"widgets":[]}"#.utf8)).dropZone
-    #expect(!defaults.enabled && defaults.targets.count == 5 && defaults.image == DropImageSettings())
+    #expect(!defaults.enabled && defaults.targets.map(\.id) == ["shelf", "removeBackground", "reducePDF", "extractText", "compressVideo", "image", "zip", "copy", "share", "airDrop"] && defaults.image == DropImageSettings())
 }
 
 @Test func theDropZoneRefusesWhatItCantUse() {
@@ -672,4 +673,93 @@ private let report = URL(filePath: "/tmp/report.pdf")
             zone.send(event)
         }
     }
+}
+
+@Test func edgeTabsShowOnEveryVisibleBarWithoutAShelfWidget() {
+    let neither = [
+        DropShelfScreen(id: 1, hasVisibleBar: true, hasShelfWidget: false),
+        DropShelfScreen(id: 2, hasVisibleBar: true, hasShelfWidget: false),
+    ]
+    #expect(DropShelfEdgeTabLayout.displays(in: neither) == [1, 2])
+
+    let onlyFirst = [
+        DropShelfScreen(id: 1, hasVisibleBar: true, hasShelfWidget: true),
+        DropShelfScreen(id: 2, hasVisibleBar: true, hasShelfWidget: false),
+    ]
+    #expect(DropShelfEdgeTabLayout.displays(in: onlyFirst) == [2])
+
+    let both = [
+        DropShelfScreen(id: 1, hasVisibleBar: true, hasShelfWidget: true),
+        DropShelfScreen(id: 2, hasVisibleBar: true, hasShelfWidget: true),
+    ]
+    #expect(DropShelfEdgeTabLayout.displays(in: both).isEmpty)
+
+    let oneHidden = [
+        DropShelfScreen(id: 1, hasVisibleBar: true, hasShelfWidget: true),
+        DropShelfScreen(id: 2, hasVisibleBar: false, hasShelfWidget: false),
+    ]
+    #expect(DropShelfEdgeTabLayout.displays(in: oneHidden).isEmpty)
+
+    let allHidden = [
+        DropShelfScreen(id: 1, hasVisibleBar: false, hasShelfWidget: false),
+        DropShelfScreen(id: 2, hasVisibleBar: false, hasShelfWidget: true),
+    ]
+    #expect(DropShelfEdgeTabLayout.displays(in: allHidden).isEmpty)
+
+    #expect(DropShelfEdgeTabLayout.displays(in: []).isEmpty)
+}
+
+@MainActor @Test func tuckButtonFollowsWhetherEdgeTabsAreActive() {
+    let originalShelf = DropShelfStore.shared
+    let testShelf = DropShelfStore()
+    DropShelfStore.shared = testShelf
+    defer { DropShelfStore.shared = originalShelf }
+
+    let zone = DropZone()
+    #expect(!zone.showsTuckButton)
+    testShelf.add([ShelfItem(.text("item"))])
+    zone.send(.shelfItemsChanged(true))
+    #expect(zone.showsTuckButton)
+    zone.send(.shelfWidgetChanged(true))
+    #expect(!zone.showsTuckButton)
+    zone.send(.shelfWidgetChanged(false))
+    #expect(zone.showsTuckButton)
+    testShelf.clear()
+    zone.send(.shelfItemsChanged(false))
+    #expect(!zone.showsTuckButton)
+}
+
+@Test func shelfHorizontalCoordinateStaysOnItsScreen() {
+    let external = CGRect(x: 1512, y: 0, width: 1920, height: 1080)
+    #expect(DropShelfEdgeTabLayout.horizontalCoordinate(2000, on: external) == 2000)
+    #expect(DropShelfEdgeTabLayout.horizontalCoordinate(1512, on: external) == 1512)
+    #expect(DropShelfEdgeTabLayout.horizontalCoordinate(3432, on: external) == 3432)
+    #expect(DropShelfEdgeTabLayout.horizontalCoordinate(756, on: external) == nil)
+    #expect(DropShelfEdgeTabLayout.horizontalCoordinate(nil, on: external) == nil)
+}
+
+@MainActor @Test func shelfAnchorsAndEdgeTabStatesStayPerDisplay() async {
+    let zone = DropZone()
+    let first = NSView()
+    let second = NSView()
+    zone.register(shelfAnchor: first)
+    zone.register(shelfAnchor: second)
+    let both = zone.registeredShelfAnchors()
+    #expect(both.count == 2)
+    #expect(both.contains { $0 === first } && both.contains { $0 === second })
+    #expect(!zone.isShelfOpen(at: first) && !zone.isShelfOpen(at: second))
+    zone.unregister(shelfAnchor: first)
+    let remaining = zone.registeredShelfAnchors()
+    #expect(remaining.count == 1 && remaining[0] === second)
+
+    let firstTab = DropShelfEdgeTabState()
+    let secondTab = DropShelfEdgeTabState()
+    await confirmation("First tab hears its own targeting change", expectedCount: 1) { firstChanged in
+        await confirmation("Second tab ignores the first tab's targeting change", expectedCount: 0) { secondChanged in
+            withObservationTracking { _ = firstTab.targeted } onChange: { firstChanged() }
+            withObservationTracking { _ = secondTab.targeted } onChange: { secondChanged() }
+            firstTab.targeted = true
+        }
+    }
+    #expect(firstTab.targeted && !secondTab.targeted)
 }

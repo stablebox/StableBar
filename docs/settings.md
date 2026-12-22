@@ -11,6 +11,8 @@ Press **⌘F** to find a setting. Search for **clock format** to open the clock�
 
 While Settings is open, StableBar appears in the Dock and the ⌘Tab app switcher so you can return after switching apps. Closing Settings, with its close button or ⌘W, removes its Dock icon unless [Share My Bar](getting-started.md#share-your-bar) is still open; the bar keeps running.
 
+In the first two minutes after StableBar launches, as at login, reopening the app opens Settings only when a click or key press made since launch came at most two seconds before it, and never for a reopen sent as a login item or by `loginwindow`. A login script or another app opening StableBar at login leaves Settings closed.
+
 Right-click a widget and choose **Edit Widget…** to open its settings directly. Opening or selecting a widget starts on **Content**, and reopening Settings returns the widget inspector to Content. Searches for Style or Behavior still open that tab. Widgets with a custom `actions.rightClick` command keep running it; use **Settings → Layout & widgets** or **Edit Bar in Place** to edit those widgets.
 
 The sidebar groups settings by what you want to change. While **Appearance** or **Labs** is open, the sidebar lists its pages under it; click **Appearance** or **Labs** again to go back to the themes or the list of features. The menu that replaces the sidebar in a narrow window lists these pages too.

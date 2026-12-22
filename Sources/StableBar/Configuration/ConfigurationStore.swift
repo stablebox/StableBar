@@ -52,7 +52,9 @@ final class ConfigurationStore {
             let workspaces = WorkspaceSource.detected(path: shellEnvironment.withLock { $0["PATH", default: ""] }, configured: nil)
             // A new configuration's clock follows the Mac's date order and 12- or 24-hour time.
             let starter = try SetupPreferences.withMacsClock(Data(contentsOf: template))
-            let data = try SetupPreferences(placement: placement, workspaces: workspaces).applying(to: starter)
+            var preferences = SetupPreferences(placement: placement, workspaces: workspaces)
+            preferences.theme = .package(id: includedThemeIDs[0], version: nil)
+            let data = try preferences.applying(to: starter)
             try writeConfiguration(data, to: sharedConfigurationURL)
         }
         // The colors go first: they skip a file pinned to a release, and the other migrations pin it. The retired themes
@@ -264,6 +266,11 @@ final class ConfigurationStore {
         return names.sorted().compactMap(ScreenSetup.init(fileName:))
     }
 
+    /// Every bar's own file, and what the shown bar reads besides: its includes, packages and theme.
+    var files: Set<URL> {
+        configurationLoader.dependencies.union([sharedConfigurationURL] + screenSetupsWithOwnBars.map(ownBarURL(for:)))
+    }
+
     func ownBarURL(for setup: ScreenSetup) -> URL {
         sharedConfigurationURL.deletingLastPathComponent().appending(path: setup.fileName)
     }
@@ -445,7 +452,7 @@ final class ConfigurationStore {
         if let selection = selections.first(where: { $0.key == key }) {
             if manifest.kind == .theme {
                 var edit = try firstIncludedThemeEdit(of: url)
-                // A theme turned off leaves the bar unthemed, and so does Clear in its place.
+                // A theme turned off leaves the bar unthemed, and so does the first included theme in its place.
                 if !selection.enabled { edit.properties?["enabled"] = .bool(false) }
                 edits.append(edit)
             } else {

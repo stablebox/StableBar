@@ -1,0 +1,14 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "theme": { "id": "platinum" },
+    "widgets": [
+      { "id": "menus", "type": "appMenu", "position": "left" },
+      { "id": "time", "type": "clock", "format": "HH:mm", "position": "right" }
+    ]
+  },
+  "appMenus": { "titles": ["Finder", "File", "Edit", "View", "Go", "Window", "Help"], "hovered": 2 },
+  "appearances": ["light"],
+  "draw": "bar",
+  "width": 700
+}

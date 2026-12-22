@@ -154,4 +154,10 @@ final class PaletteSystemCommands {
     static func warn(_ title: String, _ detail: String) {
         FeedbackToast.shared.show(title, detail: detail, symbol: "exclamationmark.triangle.fill", tone: .warning)
     }
+
+    /// For a command that works on other apps' windows, without Accessibility access. A toast is one line, up to about
+    /// 330 points of text.
+    static func warnWithoutAccess(_ title: String) {
+        warn(title, "Allow in Privacy & Security › \(MacOSVersion().accessibilityName)")
+    }
 }

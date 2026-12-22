@@ -49,8 +49,6 @@ struct SceneFile: Decodable {
     var packages: [String] = []
     /// Why packages, by their path in `packages`, were installed from no source; the others came from a folder.
     var packageOrigins: [String: PackageInstallRecord.Origin] = [:]
-    /// The entries the Store lists, as if it had downloaded its index.
-    var storeIndex: [ConfigurationValue] = []
     /// Script outputs keyed by widget id or provider name: an object as a script prints it, or plain text.
     var outputs: [String: ConfigurationValue] = [:]
     /// Graph samples keyed by widget id or provider name.
@@ -75,8 +73,12 @@ struct SceneFile: Decodable {
     var desktopShortcuts: [Int] = []
     /// The bundle identifier of the active app, Finder by default.
     var activeApp: String?
+    /// The menus App menus show on the bar, as with Accessibility allowed, and the one under the pointer.
+    var appMenus: AppMenus?
     /// The menu a popup scene shows in place of the widget's popup, as an app menu widget opens one.
     var menu: [MenuItem]?
+    /// Sample items in the macOS menu bar, for popup, settings and bar scenes.
+    var menuBarItems: [MenuBarItemSample]?
     /// The Sound details' mixer, as on a Mac where its apps play.
     var mixer: Mixer?
     /// The docked apps open and out, and a window dragged onto them.
@@ -126,12 +128,18 @@ struct SceneFile: Decodable {
     var windowsUnderBar: WorkspaceSource?
     /// The window managers Settings General finds; every one when nil, whatever the Mac that draws has.
     var workspaceManagers: [WorkspaceSource]?
+    /// The files of a sample iCloud Drive folder that the configuration folder syncs with, for Settings General: Sync
+    /// with iCloud shows on, with a warning for the conflict copies of the bar's files among them.
+    var iCloudFiles: [String]?
     /// The screen Share My Bar draws the bar on.
     var shareScreen = BarShareScreen.this
     /// The shape of the image Share My Bar draws.
     var sharePreset = BarSharePreset.bar
     /// The macOS version for feature availability in setup and Settings, pinned independently of the render host.
     var macOSMajorVersion = 26
+    var macOSMinorVersion = 0
+    /// The step the Accessibility guide shows, from macOS 27.3.
+    var guideStep = GuideStep.add
     var appearances: [Appearance] = Appearance.allCases
     /// The Accessibility display settings a bar or popup scene draws with, all off by default, whatever the Mac that draws has.
     var accessibilityDisplay: [AccessibilityDisplay] = []
@@ -142,9 +150,25 @@ struct SceneFile: Decodable {
     var height: Double?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case configuration, packages, packageOrigins, storeIndex, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, menu, mixer, dock, quickToggles, agents, palette, notes, dropZone, draw, widget, group, view, section, tab, package, uninstall,
-             themeLink, barLink, untickedWidgets, xray, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, shareScreen, sharePreset, macOSMajorVersion, appearances,
+        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, appMenus, menu, menuBarItems, mixer, dock, quickToggles, agents, palette, notes, dropZone, draw, widget, group, view, section, tab, package, uninstall,
+             themeLink, barLink, untickedWidgets, xray, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, iCloudFiles, shareScreen, sharePreset, macOSMajorVersion, macOSMinorVersion, guideStep, appearances,
              accessibilityDisplay, wallpaper, width, height
+    }
+
+    var macOSVersion: MacOSVersion { MacOSVersion(major: macOSMajorVersion, minor: macOSMinorVersion) }
+
+    enum GuideStep: String, Decodable, CaseIterable {
+        case add, override, review, confirm, limited
+
+        var mode: AccessibilityGuideState.Mode {
+            switch self {
+            case .add: .step(.add)
+            case .override: .step(.override)
+            case .review: .step(.review)
+            case .confirm: .step(.confirm)
+            case .limited: .limited
+            }
+        }
     }
 
     /// A step of setup's tour, the choices made before it, and what setup reads from the Mac, pinned so a drawing
@@ -257,6 +281,12 @@ struct SceneFile: Decodable {
                 torn = try values.decodeIfPresent(Bool.self, forKey: .torn) ?? false
             }
         }
+    }
+
+    /// App menus' titles, the app's name first, and the title under the pointer by its place, from 0.
+    struct AppMenus: Equatable {
+        var titles: [String]
+        var hovered: Int?
     }
 
     /// A workspace's window preview: the windows, by `window-id`, that show a stand-in capture of their size, since a
@@ -442,6 +472,15 @@ struct SceneFile: Decodable {
         var submenu = false
     }
 
+    /// A sample item in the macOS menu bar, drawn with an SF Symbol so a scene depends on no installed app.
+    struct MenuBarItemSample: Equatable {
+        var title: String
+        var symbol: String
+        var app: String?
+        var bundleID: String?
+        var identifier: String?
+    }
+
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self, allowing: ["$schema"])
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -455,7 +494,6 @@ struct SceneFile: Decodable {
             throw DecodingError.dataCorruptedError(forKey: .packages, in: values, debugDescription: "A scene with packages gives its configuration inline.")
         }
         packageOrigins = try values.decodeIfPresent([String: PackageInstallRecord.Origin].self, forKey: .packageOrigins) ?? [:]
-        storeIndex = try values.decodeIfPresent([ConfigurationValue].self, forKey: .storeIndex) ?? []
         outputs = try values.decodeIfPresent([String: ConfigurationValue].self, forKey: .outputs) ?? [:]
         history = try values.decodeIfPresent([String: [Double]].self, forKey: .history) ?? [:]
         workspaces = try values.decodeIfPresent([ConfigurationValue].self, forKey: .workspaces)
@@ -472,7 +510,9 @@ struct SceneFile: Decodable {
         }
         focusedWindow = try values.decodeIfPresent(Int.self, forKey: .focusedWindow)
         activeApp = try values.decodeIfPresent(String.self, forKey: .activeApp)
+        appMenus = try values.decodeIfPresent(AppMenus.self, forKey: .appMenus)
         menu = try values.decodeIfPresent([MenuItem].self, forKey: .menu)
+        menuBarItems = try values.decodeIfPresent([MenuBarItemSample].self, forKey: .menuBarItems)
         mixer = try values.decodeIfPresent(Mixer.self, forKey: .mixer)
         dock = try values.decodeIfPresent(Dock.self, forKey: .dock)
         quickToggles = try values.decodeIfPresent(QuickToggles.self, forKey: .quickToggles)
@@ -534,6 +574,14 @@ struct SceneFile: Decodable {
                     debugDescription: "workspaceManagers lists window managers; macOS Spaces is always listed.")
             }
         }
+        iCloudFiles = try values.decodeIfPresent([String].self, forKey: .iCloudFiles)
+        if iCloudFiles != nil, draw != .settings || section != .general || widget != nil {
+            throw DecodingError.dataCorruptedError(forKey: .iCloudFiles, in: values, debugDescription: "iCloudFiles draws Settings General.")
+        }
+        if iCloudFiles?.contains(where: { $0.hasPrefix("/") || $0.split(separator: "/").contains("..") }) == true {
+            throw DecodingError.dataCorruptedError(forKey: .iCloudFiles, in: values,
+                debugDescription: "iCloudFiles are paths inside the sample iCloud Drive folder.")
+        }
         shareScreen = try values.decodeIfPresent(BarShareScreen.self, forKey: .shareScreen) ?? .this
         if values.contains(.shareScreen), !Draw.shares.contains(draw) {
             throw DecodingError.dataCorruptedError(forKey: .shareScreen, in: values, debugDescription: "shareScreen draws share, shareLink, sharePost or shareDock.")
@@ -546,6 +594,15 @@ struct SceneFile: Decodable {
         if macOSMajorVersion < 14 {
             throw DecodingError.dataCorruptedError(forKey: .macOSMajorVersion, in: values,
                                                    debugDescription: "A macOS major version is 14 or later.")
+        }
+        macOSMinorVersion = try values.decodeIfPresent(Int.self, forKey: .macOSMinorVersion) ?? 0
+        if macOSMinorVersion < 0 {
+            throw DecodingError.dataCorruptedError(forKey: .macOSMinorVersion, in: values, debugDescription: "A macOS minor version is 0 or later.")
+        }
+        guideStep = try values.decodeIfPresent(GuideStep.self, forKey: .guideStep) ?? .add
+        if values.contains(.guideStep), draw != .accessibilityGuide || !macOSVersion.addsAppsFromMenu {
+            throw DecodingError.dataCorruptedError(forKey: .guideStep, in: values,
+                                                   debugDescription: "guideStep draws accessibilityGuide on macOS 27.3 or later.")
         }
         appearances = try values.decodeIfPresent([Appearance].self, forKey: .appearances) ?? Appearance.allCases
         if appearances.isEmpty || Set(appearances).count != appearances.count {
@@ -595,6 +652,10 @@ struct SceneFile: Decodable {
         }
         if menu != nil, draw != .popup {
             throw DecodingError.dataCorruptedError(forKey: .menu, in: values, debugDescription: "A menu belongs to a popup scene.")
+        }
+        if menuBarItems != nil, ![.popup, .settings, .bar].contains(draw) {
+            throw DecodingError.dataCorruptedError(forKey: .menuBarItems, in: values,
+                                                   debugDescription: "menuBarItems belongs to a popup, settings or bar scene.")
         }
         if view != nil, draw != .popup {
             throw DecodingError.dataCorruptedError(forKey: .view, in: values, debugDescription: "A view belongs to a popup scene.")
@@ -780,6 +841,17 @@ extension SceneFile.WorkspacePreviewSample: Decodable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         workspace = try values.decode(String.self, forKey: .workspace)
         captured = try values.decodeIfPresent([Int: CGSize].self, forKey: .captured) ?? [:]
+        hovered = try values.decodeIfPresent(Int.self, forKey: .hovered)
+    }
+}
+
+extension SceneFile.AppMenus: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case titles, hovered }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        titles = try values.decode([String].self, forKey: .titles)
         hovered = try values.decodeIfPresent(Int.self, forKey: .hovered)
     }
 }
@@ -980,5 +1052,19 @@ extension SceneFile.MenuItem: Decodable {
         enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         checked = try values.decodeIfPresent(Bool.self, forKey: .checked) ?? false
         submenu = try values.decodeIfPresent(Bool.self, forKey: .submenu) ?? false
+    }
+}
+
+extension SceneFile.MenuBarItemSample: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case title, symbol, app, bundleID, identifier }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        title = try values.decode(String.self, forKey: .title)
+        symbol = try values.decode(String.self, forKey: .symbol)
+        app = try values.decodeIfPresent(String.self, forKey: .app)
+        bundleID = try values.decodeIfPresent(String.self, forKey: .bundleID)
+        identifier = try values.decodeIfPresent(String.self, forKey: .identifier)
     }
 }

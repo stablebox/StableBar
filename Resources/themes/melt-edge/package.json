@@ -1,0 +1,9 @@
+{
+  "id": "melt-edge",
+  "name": "Melt Edge",
+  "version": "1.0.0",
+  "kind": "theme",
+  "entry": "config.json",
+  "description": "A black band across the top of the screen that clears to Liquid Glass along its lower edge, with tooltips and popups that flow out of it.",
+  "author": "StableBar"
+}

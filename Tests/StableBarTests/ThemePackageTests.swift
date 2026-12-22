@@ -1204,7 +1204,7 @@ func aSharedReferenceBudgetRetainsThePerCallLimitAndCountsFailedCalls(prefix: St
     }
 }
 
-@Test @MainActor func uninstallDisablesInheritedSelectionsOrSelectsClearAndKeepsOtherVersionsAndSettings() throws {
+@Test @MainActor func uninstallDisablesInheritedSelectionsOrSelectsTheFirstIncludedThemeAndKeepsOtherVersionsAndSettings() throws {
     for kind in ["widgets", "theme"] {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -1244,7 +1244,7 @@ func aSharedReferenceBudgetRetainsThePerCallLimitAndCountsFailedCalls(prefix: St
         #expect(store.configurationError == nil)
         #expect(store.configuration?.bar.height == 52)
         if kind == "theme" {
-            #expect(store.configurationStore.selectedThemeKey == "clear")
+            #expect(store.configurationStore.selectedThemeKey == includedThemeIDs[0])
         } else {
             let saved = try #require(store.effectiveDocument["packages"]).decoded([WidgetPackageSelection].self)[0]
             #expect(!saved.enabled)
@@ -1355,7 +1355,7 @@ func aSharedReferenceBudgetRetainsThePerCallLimitAndCountsFailedCalls(prefix: St
     #expect(try packages.list().map(\.version) == ["2"])
 }
 
-@Test @MainActor func uninstallSelectsClearOnAnotherBarThatIncludesTheTheme() throws {
+@Test @MainActor func uninstallSelectsTheFirstIncludedThemeOnAnotherBarThatIncludesTheTheme() throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let source = directory.appending(path: "source")
@@ -1375,12 +1375,12 @@ func aSharedReferenceBudgetRetainsThePerCallLimitAndCountsFailedCalls(prefix: St
     try store.configurationStore.uninstallPackage(id: "sample", version: "1")
     var loader = ConfigurationLoader()
     loader.themesDirectory = bundledThemes
-    #expect(try loader.compose(laptopBar)["theme"]?.decoded(WidgetPackageSelection.self).key == "clear")
+    #expect(try loader.compose(laptopBar)["theme"]?.decoded(WidgetPackageSelection.self).key == includedThemeIDs[0])
     _ = try loader.load(laptopBar)
     #expect(try packages.list().isEmpty)
 }
 
-@Test @MainActor func uninstallTurnsClearOnOverAnIncludeThatTurnsThemesOff() throws {
+@Test @MainActor func uninstallTurnsTheFirstIncludedThemeOnOverAnIncludeThatTurnsThemesOff() throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let source = directory.appending(path: "source")
@@ -1399,11 +1399,11 @@ func aSharedReferenceBudgetRetainsThePerCallLimitAndCountsFailedCalls(prefix: St
     var loader = ConfigurationLoader()
     loader.themesDirectory = bundledThemes
     let theme = try #require(loader.compose(url)["theme"]).decoded(WidgetPackageSelection.self)
-    #expect(theme.key == "clear")
+    #expect(theme.key == includedThemeIDs[0])
     #expect(theme.enabled)
 }
 
-@Test @MainActor func uninstallingATurnedOffThemeLeavesClearTurnedOff() throws {
+@Test @MainActor func uninstallingATurnedOffThemeLeavesTheFirstIncludedThemeTurnedOff() throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let source = directory.appending(path: "source")
@@ -1421,7 +1421,7 @@ func aSharedReferenceBudgetRetainsThePerCallLimitAndCountsFailedCalls(prefix: St
     var loader = ConfigurationLoader()
     loader.themesDirectory = bundledThemes
     let theme = try #require(loader.compose(url)["theme"]).decoded(WidgetPackageSelection.self)
-    #expect(theme.key == "clear")
+    #expect(theme.key == includedThemeIDs[0])
     #expect(!theme.enabled)
 }
 
@@ -1601,9 +1601,7 @@ func aSharedReferenceBudgetRetainsThePerCallLimitAndCountsFailedCalls(prefix: St
      "widgets":[{"id":"cpu","type":"system","position":"right","popupName":"usage","style":{"background":"@token.surface"}},
                 {"id":"status","type":"provider","provider":"status","position":"right","popupName":"controls"}]}
     """#, to: source.appending(path: "config.json"))
-    let inspection = try store.install(source)
-    #expect(inspection.commands.isEmpty)
-    #expect(inspection.popups.keys.sorted() == ["controls", "usage"])
+    #expect(try store.install(source).commands.isEmpty)
     var loader = ConfigurationLoader()
     let root = directory.appending(path: "config.json")
     let configuration = try loader.load(root, data: Data(#"{"packages":[{"id":"monitor","version":"1"}]}"#.utf8))
@@ -2143,7 +2141,7 @@ private let bundledThemes = URL(filePath: #filePath).deletingLastPathComponent()
         let tokens = try loader.document["tokens"]!.decoded([String: ConfigurationValue].self)
         for name in ["surface", "surfaceRaised", "text", "textMuted", "accent", "track", "hairline", "warning", "critical"] {
             let color = try #require(try tokens[name]?.decoded(HexColor.self), "\(manifest.id).\(name)")
-            #expect((color.light == color.dark) == (manifest.id == "notch" || manifest.id == "sticker" && name == "accent"), "\(manifest.id).\(name)")
+            #expect((color.light == color.dark) == (manifest.id == "notch" || manifest.id == "melt" || manifest.id == "melt-edge" || manifest.id == "sticker" && name == "accent"), "\(manifest.id).\(name)")
         }
     }
 }

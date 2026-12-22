@@ -7,7 +7,7 @@ struct AgentSession: Identifiable, Equatable {
     /// The agent's name, such as Claude Code.
     let agent: String
     var project: String
-    /// The title of the T3 Code thread it runs in, which it goes by in place of its project.
+    /// The title of the T3 Code thread it runs in, or of its Antigravity conversation, which it goes by in place of its project.
     var title: String?
     var branch: String?
     var cwd: String
@@ -22,6 +22,9 @@ struct AgentSession: Identifiable, Equatable {
     var host: AgentHost?
     /// The terminal the agent runs in, such as /dev/ttys003, to find its tab.
     var tty: String?
+    /// The Rex pane ID (`REX_BLOCK`) and binary folder (`REX_BIN_DIR`) when the agent runs in Rex.
+    var rexBlock: String?
+    var rexBinDir: String?
     /// Opens its thread in the app it runs in, as T3 Code links to its threads.
     var link: URL?
     /// The T3 Code thread it runs in.
@@ -181,6 +184,7 @@ final class AgentSessions {
             }
             send(.prompted, to: event.session)
             noteWindow(of: event.session)
+            refreshAntigravityTitle(for: event.session)
         case let .permissionRequest(call, alwaysAllow):
             let approval = AgentApproval(id: UUID(), call: call, rules: alwaysAllow.flatMap(Self.rules), asked: .now)
             send(.asked(approval), to: event.session)
@@ -196,6 +200,7 @@ final class AgentSessions {
             } else {
                 send(.stopped, to: event.session)
                 if event.session.hasPrefix("codex:") { Task { await findT3Thread(ofCodex: event.session) } }
+                refreshAntigravityTitle(for: event.session)
             }
         case let .failure(message): send(.failed(message), to: event.session)
         case .subagentStart: send(.subagentStarted, to: event.session)
@@ -243,7 +248,9 @@ final class AgentSessions {
     func jump(to session: AgentSession) {
         store?.popup.close()
         if let link = session.link { NSWorkspace.shared.open(link) }
-        if let tty = session.tty { Task { await AgentTerminalTab.select(tty, host: session.host) } }
+        if session.tty != nil || session.rexBlock != nil {
+            Task { await AgentTerminalTab.select(session.tty, host: session.host, rexBlock: session.rexBlock, rexBinDir: session.rexBinDir) }
+        }
         guard let host = session.host else { return }
         let pid = host.pid
         let activate: @MainActor @Sendable () -> Void = { _ = NSRunningApplication(processIdentifier: pid)?.activate() }
@@ -298,6 +305,8 @@ final class AgentSessions {
                 $0.cwd = event.cwd
                 $0.project = project
                 $0.branch = request.branch
+                if let rexBlock = request.rexBlock, !rexBlock.isEmpty { $0.rexBlock = rexBlock }
+                if let rexBinDir = request.rexBinDir, !rexBinDir.isEmpty { $0.rexBinDir = rexBinDir }
             }
             return
         }
@@ -307,6 +316,8 @@ final class AgentSessions {
         session.thread = request.t3Thread
         session.awaitsThread = request.t3Thread != nil
         session.delegated = request.delegated ?? false
+        if let rexBlock = request.rexBlock, !rexBlock.isEmpty { session.rexBlock = rexBlock }
+        if let rexBinDir = request.rexBinDir, !rexBinDir.isEmpty { session.rexBinDir = rexBinDir }
         if let app = Self.app(among: processes) {
             session.host = AgentHost(pid: app.processIdentifier, bundleID: app.bundleIdentifier!, name: app.localizedName ?? app.bundleIdentifier!)
         }
@@ -318,6 +329,38 @@ final class AgentSessions {
         } else if event.session.hasPrefix("codex:") {
             Task { await findT3Thread(ofCodex: event.session) }
         }
+    }
+
+    /// Names an Antigravity session after its conversation title from `agy conversations list`.
+    private func refreshAntigravityTitle(for id: String) {
+        guard id.hasPrefix("antigravity:"),
+              let session = sessions.first(where: { $0.id == id }), session.thread == nil, session.title == nil else { return }
+        let conversationID = String(id.dropFirst("antigravity:".count))
+        Task { [weak self] in
+            let title = await Self.fetchAntigravityTitle(for: conversationID)
+            guard let self, let title else { return }
+            self.update(id) { session in
+                guard session.thread == nil else { return }
+                session.title = title
+            }
+        }
+    }
+
+    private static func fetchAntigravityTitle(for conversationID: String) async -> String? {
+        guard let agy = executableFile(named: "agy", path: shellEnvironment.withLock { $0["PATH"] ?? "" })?.path,
+              let data = try? await runCommand(agy, arguments: ["conversations", "list", "--limit", "0"]) else { return nil }
+        return antigravityTitle(for: conversationID, in: String(decoding: data, as: UTF8.self))
+    }
+
+    /// The title column for `conversationID` in `agy conversations list`.
+    nonisolated static func antigravityTitle(for conversationID: String, in listing: String) -> String? {
+        for line in listing.split(separator: "\n") where line.hasPrefix(conversationID) {
+            let columns = line.trimmingCharacters(in: .whitespaces).split(separator: /\s{2,}/, maxSplits: 4)
+            guard columns.count >= 5 else { return nil }
+            let title = String(columns[4]).trimmingCharacters(in: .whitespaces)
+            return title.isEmpty || title == "-" ? nil : title
+        }
+        return nil
     }
 
     /// Finds the T3 Code thread a Codex session runs in, then names the session after it. T3 Code runs one Codex for all
@@ -543,10 +586,35 @@ final class AgentSessions {
         return chain
     }
 
-    /// The regular app among `processes`, nearest first, such as the terminal an agent runs in.
+    /// The regular app among `processes`, nearest first, such as the terminal an agent runs in. Falls back to Rex.app
+    /// when a pane descends from the headless Rex Server daemon (`com.superlogical.rex.server`).
     static func app(among processes: [(pid: pid_t, name: String)]) -> NSRunningApplication? {
-        processes.lazy.compactMap { NSRunningApplication(processIdentifier: $0.pid) }
-            .first { $0.activationPolicy == .regular && $0.bundleIdentifier != nil }
+        if let app = processes.lazy.compactMap({ NSRunningApplication(processIdentifier: $0.pid) })
+            .first(where: { $0.activationPolicy == .regular && $0.bundleIdentifier != nil }) {
+            return app
+        }
+        if processes.contains(where: { $0.name == "rex" && enclosingBundleID(of: $0.pid) == "com.superlogical.rex.server" }) {
+            return NSRunningApplication.runningApplications(withBundleIdentifier: "com.superlogical.rex").first
+        }
+        return nil
+    }
+
+    /// Bundle identifier of the `.app` bundle containing `pid`'s executable, for background daemons `NSRunningApplication`
+    /// doesn't list.
+    private static func enclosingBundleID(of pid: pid_t) -> String? {
+        var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
+        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        guard length > 0 else { return nil }
+        return bundleID(forExecutablePath: String(decoding: buffer.prefix(Int(length)), as: UTF8.self))
+    }
+
+    nonisolated static func bundleID(forExecutablePath path: String) -> String? {
+        var url = URL(filePath: path)
+        while url.path != "/" {
+            if url.pathExtension == "app" { return Bundle(url: url)?.bundleIdentifier }
+            url = url.deletingLastPathComponent()
+        }
+        return nil
     }
 
     private func watchAgent(_ pid: pid_t, session: String) {

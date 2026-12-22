@@ -432,6 +432,7 @@ struct WidgetAppearance {
     let foreground: Color
     let background: AnyShapeStyle
     let hoverBackground: AnyShapeStyle
+    let hoverForeground: Color
     let borderColor: Color
     let accent: Color
     let accentText: Color
@@ -444,6 +445,7 @@ struct WidgetAppearance {
     let paddingVertical: Double
     let spacing: Double
     let width: CGFloat?
+    let height: CGFloat?
     let shadowRadius: Double
     let shadowColor: Color
     let hasShadow: Bool
@@ -455,6 +457,7 @@ struct WidgetAppearance {
         foreground = (style.foreground ?? defaults.foreground)?.color ?? .primary
         background = (style.background ?? defaults.background)?.shapeStyle ?? AnyShapeStyle(Color.clear)
         hoverBackground = (style.hoverBackground ?? defaults.hoverBackground)?.shapeStyle ?? background
+        hoverForeground = (style.hoverForeground ?? defaults.hoverForeground)?.color ?? foreground
         borderColor = (style.borderColor ?? defaults.borderColor)?.color ?? .clear
         accent = (style.accent ?? defaults.accent ?? HexColor(0xf7821bff)).color
         accentText = (style.accentText ?? defaults.accentText ?? HexColor(0xffffffff)).color
@@ -466,6 +469,7 @@ struct WidgetAppearance {
         paddingVertical = style.paddingVertical ?? defaults.paddingVertical ?? 6
         spacing = style.spacing ?? defaults.spacing ?? 6
         width = (style.width ?? defaults.width).map { CGFloat($0) }
+        height = (style.height ?? defaults.height).map { CGFloat($0) }
         shadowRadius = style.shadowRadius ?? defaults.shadowRadius ?? 2
         let resolvedShadowColor = style.shadowColor ?? defaults.shadowColor
         shadowColor = resolvedShadowColor?.color ?? .clear
@@ -475,8 +479,7 @@ struct WidgetAppearance {
         shadowFrom = style.shadowFrom ?? defaults.shadowFrom ?? .content
         let size = style.fontSize ?? defaults.fontSize ?? 13
         let name = style.fontName ?? defaults.fontName ?? "system"
-        let weight = fontWeights.first { $0.name == style.fontWeight ?? defaults.fontWeight }?.weight ?? .regular
-        font = name == "system" ? .system(size: size, weight: weight) : .custom(name, size: size).weight(weight)
+        font = WidgetFont.font(name: name, size: size, weight: style.fontWeight ?? defaults.fontWeight ?? "regular")
     }
 }
 
@@ -506,7 +509,7 @@ enum WidgetContent: Equatable, Sendable {
     case appleMenu(click: AppleMenuClick)
     case controlCenter
     case stableBar
-    case menuBarItems(openOnHover: Bool, rightClickInMenuBar: Bool, shown: [MenuBarItemsEntry], hidden: [MenuBarItemsEntry])
+    case menuBarItems(openOnHover: Bool, rightClickInMenuBar: Bool, shown: [MenuBarItemsEntry], hidden: [MenuBarItemsEntry], columns: Int?)
     case quickToggles(tiles: [QuickTile])
     case clock(format: String)
     case text(String)
@@ -584,7 +587,7 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
     enum CodingKeys: String, CodingKey, CaseIterable {
         case id, role, position, type, icon, tooltip, onClick, open, menu, popup, popupName, style, format, text, command, interval
         case display, layout, hoverLayout, overlay, animation, workspace, events, environment, timeout, actions, enabled, provider, group, autoGroup, priority, overflow, rules, transition
-        case expandOnHover, displayMode, openOnHover, rightClickInMenuBar, shown, hidden, tiles, details, hideWhenIdle, timeZone, weekNumbers, click, background, popupBackground, tooltipBackground
+        case expandOnHover, displayMode, openOnHover, rightClickInMenuBar, shown, hidden, columns, tiles, details, hideWhenIdle, timeZone, weekNumbers, click, background, popupBackground, tooltipBackground
         case dock, apps
     }
 
@@ -665,10 +668,15 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
         case "controlCenter": content = .controlCenter
         case "stableBar": content = .stableBar
         case "menuBarItems":
+            let columns = try values.decodeIfPresent(Int.self, forKey: .columns)
+            if let columns, columns < 1 {
+                throw DecodingError.dataCorruptedError(forKey: .columns, in: values, debugDescription: "Menu bar items need at least 1 column.")
+            }
             content = .menuBarItems(openOnHover: try values.decodeIfPresent(Bool.self, forKey: .openOnHover) ?? true,
                                     rightClickInMenuBar: try values.decodeIfPresent(Bool.self, forKey: .rightClickInMenuBar) ?? false,
                                     shown: try values.decodeIfPresent([MenuBarItemsEntry].self, forKey: .shown) ?? [],
-                                    hidden: try values.decodeIfPresent([MenuBarItemsEntry].self, forKey: .hidden) ?? [])
+                                    hidden: try values.decodeIfPresent([MenuBarItemsEntry].self, forKey: .hidden) ?? [],
+                                    columns: columns)
         case "quickToggles":
             let tiles = try values.decodeIfPresent([QuickTile].self, forKey: .tiles) ?? QuickTile.standard
             if Set(tiles).count != tiles.count {
@@ -726,7 +734,7 @@ extension WidgetConfiguration {
     }
 
     var shownMenuBarItems: [MenuBarItemsEntry] {
-        guard case let .menuBarItems(_, _, shown, hidden) = content else { return [] }
+        guard case let .menuBarItems(_, _, shown, hidden, _) = content else { return [] }
         return shown.contains(.symbol) || hidden.contains(.symbol) ? shown : shown + [.symbol]
     }
 

@@ -23,26 +23,6 @@
       "type": "object",
       "additionalProperties": { "enum": ["saved", "themeLink", "barLink"] }
     },
-    "storeIndex": {
-      "description": "Entries the Store lists, as if it had downloaded its index. None by default; the Store's index is never downloaded. A widget package's card draws from its entry alone, so its archive needn't exist.",
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": ["id", "name", "version", "archive", "sha256"],
-        "properties": {
-          "id": { "type": "string" },
-          "name": { "type": "string" },
-          "version": { "type": "string" },
-          "kind": { "enum": ["widgets", "theme"] },
-          "description": { "type": "string" },
-          "author": { "type": "string" },
-          "category": { "type": "string" },
-          "symbol": { "type": "string" },
-          "archive": { "type": "string" },
-          "sha256": { "type": "string" }
-        }
-      }
-    },
     "outputs": {
       "description": "Script outputs by widget id or provider name: an object as a script prints it, or plain text. A provider no widget shows, such as the microphone or nowPlaying behind the Sound details, takes the output under its name.",
       "type": "object",
@@ -236,7 +216,7 @@
         "required": ["project"],
         "additionalProperties": false,
         "properties": {
-          "agent": {"enum": ["claude", "codex", "opencode", "gemini", "droid", "cursor", "copilot", "windsurf"]},
+          "agent": {"enum": ["claude", "codex", "opencode", "gemini", "antigravity", "droid", "cursor", "copilot", "windsurf"]},
           "project": {"type": "string"},
           "branch": {"type": "string"},
           "task": {"type": "string", "description": "The first line of the prompt it works on."},
@@ -383,6 +363,16 @@
     },
     "focusedWindow": { "description": "The window-id of the window the window manager reports as focused.", "type": "integer" },
     "activeApp": { "description": "The active app's bundle identifier. Finder by default.", "type": "string" },
+    "appMenus": {
+      "description": "The menus App menus show on the bar, as with Accessibility allowed, and the one under the pointer in a bar scene.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["titles"],
+      "properties": {
+        "titles": { "description": "The menu titles, the app's name first.", "type": "array", "items": { "type": "string" } },
+        "hovered": { "description": "The title under the pointer, by its place in titles, from 0.", "type": "integer", "minimum": 0 }
+      }
+    },
     "menu": {
       "description": "The menu a popup scene shows in place of the widget's popup, as an app menu widget opens one: its items, with the values Accessibility gives a menu item.",
       "type": "array",
@@ -406,8 +396,24 @@
         }
       }
     },
+    "menuBarItems": {
+      "description": "Sample items in the macOS menu bar for popup, settings or bar scenes, drawn with SF Symbols so a scene depends on no installed app.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "symbol"],
+        "properties": {
+          "title": { "description": "The item's title.", "type": "string" },
+          "symbol": { "description": "An SF Symbol drawn in place of the item's icon.", "type": "string" },
+          "app": { "description": "The owning app's name. Defaults to title.", "type": "string" },
+          "bundleID": { "description": "The owning app's bundle identifier.", "type": "string" },
+          "identifier": { "description": "The item's Accessibility identifier.", "type": "string" }
+        }
+      }
+    },
     "draw": {
-      "description": "What to draw. `update` draws the update popup for a sample offer, with the request for a star on GitHub. `setup` draws a step of setup's tour, 1512 by 982 points by default, with the bar above it as the configuration has it: setup's choices show in the tour, not on the bar, since previewing them would start the commands of the widgets they add. `accessibilityGuide` draws the panel that asks people to drag StableBar into the Accessibility list in System Settings. `share` draws Share My Bar for a 1512 by 982 point screen with the setup tour's wallpaper, at Bar only, `shareLink` the same with What it shares open, `sharePost` the same with the Share card open, and `shareDock` the dock it shows while a post is open, over the wallpaper, 560 by 140 points by default. `barLinkReview` draws the Store's review of the packages that barLink's ticked widgets need, as Use this bar opens it. `palette` draws the command palette searching everything for `palette`'s query, with its commands and the answer it works out from the query. `notes` draws the floating notes window showing the first of `notes`, in the palette's look. `dropZone` draws the drop zone's targets under the bar as a drag from another app shows them, `shelf` the shelf with `dropZone`'s items, and `shelfTab` the tab it rests on at the bar's edge, each over the wallpaper.",
+      "description": "What to draw. `update` draws the update popup for a sample offer, with the request for a star on GitHub. `setup` draws a step of setup's tour, 1512 by 982 points by default, with the bar above it as the configuration has it: setup's choices show in the tour, not on the bar, since previewing them would start the commands of the widgets they add. `accessibilityGuide` draws the panel that shows how to allow StableBar in System Settings: the tile to drag into the Accessibility list, or from macOS 27.3 the steps, at `guideStep`. `share` draws Share My Bar for a 1512 by 982 point screen with the setup tour's wallpaper, at Bar only, `shareLink` the same with What it shares open, `sharePost` the same with the Share card open, and `shareDock` the dock it shows while a post is open, over the wallpaper, 560 by 140 points by default. `barLinkReview` draws the Store's review of the packages that barLink's ticked widgets need, as Use this bar opens it. `palette` draws the command palette searching everything for `palette`'s query, with its commands and the answer it works out from the query. `notes` draws the floating notes window showing the first of `notes`, in the palette's look. `dropZone` draws the drop zone's targets under the bar as a drag from another app shows them, `shelf` the shelf with `dropZone`'s items, and `shelfTab` the tab it rests on at the bar's edge, each over the wallpaper.",
       "enum": ["bar", "editBar", "popup", "settings", "uninstall", "update", "setup", "accessibilityGuide", "share", "shareLink", "sharePost", "shareDock", "barLinkReview", "palette", "notes", "dropZone", "shelf", "shelfTab"]
     },
     "widget": { "description": "The widget whose popup or Settings page to draw. With `bar`, the bar is drawn with that widget's popup open, below the bar or above a bar at the bottom, or, for a widget without a popup that has hover controls, those controls in their tooltip, or, for a Workspaces widget with workspacePreview, its window preview.", "type": "string" },
@@ -522,6 +528,11 @@
       "items": { "enum": ["aerospace", "yabai", "omniwm", "rift", "kiwidesk"] },
       "uniqueItems": true
     },
+    "iCloudFiles": {
+      "description": "The files of a sample iCloud Drive folder, as paths inside it, that the configuration folder syncs with, for Settings General. Sync with iCloud shows on, and warns about the conflict copies among them, such as `config 2.json`, of the files the bar reads.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
     "shareScreen": {
       "description": "For `share`, `shareLink`, `sharePost` and `shareDock`: the screen Share My Bar draws the bar on. `this` is the scene's 1512 by 982 point screen without a notch, and `air13`, `pro14` and `pro16` a 13-inch MacBook Air, 14-inch and 16-inch MacBook Pro at their default sizes, with the notch. this by default.",
       "enum": ["this", "air13", "pro14", "pro16"]
@@ -534,6 +545,15 @@
       "description": "The macOS major version for feature availability in setup and Settings. 26 by default, independently of the Mac that draws.",
       "type": "integer",
       "minimum": 14
+    },
+    "macOSMinorVersion": {
+      "description": "The macOS minor version beside `macOSMajorVersion`, such as 3 for macOS 27.3, which renamed Accessibility and changed how an app gets it. 0 by default.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "guideStep": {
+      "description": "The step the `accessibilityGuide` drawing shows on macOS 27.3 or later. `limited` is after Choose Apps, which isn't enough. `add` by default.",
+      "enum": ["add", "override", "review", "confirm", "limited"]
     },
     "appearances": {
       "description": "The appearances to draw, each to its own image. Both by default.",

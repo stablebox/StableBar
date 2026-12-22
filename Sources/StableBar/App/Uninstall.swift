@@ -51,7 +51,7 @@ struct UninstallSnapshot: Equatable {
 
     static func files(home: URL, bundleID: String) -> [URL] {
         ["Library/Caches/\(bundleID)", "Library/Caches/\(bundleID).sparkle", "Library/Caches/StableBar", "Library/HTTPStorages/\(bundleID)",
-         "Library/Application Support/StableBar/Clipboard"]
+         "Library/Application Support/StableBar/Clipboard", "Library/Application Support/StableBar/Shelf"]
             .map { home.appending(path: $0, directoryHint: .isDirectory) }
             .filter { FileManager.default.fileExists(atPath: $0.path) }
     }
@@ -100,7 +100,7 @@ enum UninstallStep: Hashable {
         case let .agentHooks(installer): "Remove StableBar’s hooks from \(abbreviated(installer.file))"
         case let .configuration(url): "Move \(abbreviated(url)) to the Trash"
         case .permissions: "Reset StableBar’s permissions in Privacy & Security"
-        case .files: "Delete StableBar’s caches, preferences and saved clipboard history"
+        case .files: "Delete StableBar’s caches, preferences, clipboard history and shelf"
         case let .app(url): "Move \(abbreviated(url)) to the Trash"
         }
     }
@@ -116,7 +116,7 @@ enum UninstallStep: Hashable {
         case let .agentHooks(installer):
             switch installer.agent.layout {
             case .plugin, .ownFile: "Delete \(abbreviated(installer.file))."
-            case .grouped, .flat: "Remove the hooks that run StableBar from \(abbreviated(installer.file))."
+            case .grouped, .flat, .named: "Remove the hooks that run StableBar from \(abbreviated(installer.file))."
             }
         case let .configuration(url): "Move \(abbreviated(url)) to the Trash in Finder."
         case .permissions: "Remove StableBar in System Settings → Privacy & Security → \(MacOSVersion().accessibilityName), Screen Recording, Calendars and Automation."

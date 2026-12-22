@@ -133,10 +133,6 @@ struct WidgetPackageInspection: Sendable {
     let commands: [String]
     let screenshot: URL?
     let widgets: [WidgetConfiguration]
-    /// The popups its widgets open by name.
-    let popups: [String: PopupConfiguration]
-    /// The providers its widgets read.
-    let providers: [String: ProviderConfiguration]
 
     var requiresReview: Bool {
         !commands.isEmpty || !manifest.permissions.isEmpty || !manifest.hosts.isEmpty || !manifest.requires.isEmpty
@@ -409,17 +405,12 @@ struct WidgetPackageStore: Sendable {
             commands.formUnion(packageCommands(.object(loader.templates.mapValues(ConfigurationValue.object))))
         }
         var widgets: [WidgetConfiguration] = []
-        var popups: [String: PopupConfiguration] = [:]
-        var providers: [String: ProviderConfiguration] = [:]
         for document in documents {
             let configuration = try ConfigurationValue.object(document).decoded(Configuration.self)
             widgets.append(contentsOf: configuration.widgets.filter { widget in !widgets.contains { $0.id == widget.id } })
-            popups.merge(configuration.popups) { first, _ in first }
-            providers.merge(configuration.providers) { first, _ in first }
             commands.formUnion(packageCommands(.object(document)))
         }
-        return WidgetPackageInspection(manifest: manifest, directory: source, commands: commands.sorted(), screenshot: screenshot,
-                                       widgets: widgets, popups: popups, providers: providers)
+        return WidgetPackageInspection(manifest: manifest, directory: source, commands: commands.sorted(), screenshot: screenshot, widgets: widgets)
     }
 
     /// `record` is the source the package comes from, `.local` for a folder; `requestedName` names it in a refusal.

@@ -17,5 +17,7 @@
   ],
   "appearances": ["dark"],
   "draw": "settings",
-  "section": "permissions"
+  "section": "permissions",
+  "macOSMajorVersion": 27,
+  "macOSMinorVersion": 3
 }

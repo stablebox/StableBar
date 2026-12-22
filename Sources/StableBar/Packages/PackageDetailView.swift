@@ -142,14 +142,6 @@ struct PackageDetailView: View {
 
     @ViewBuilder private var overview: some View {
         let manifest = draft.inspection.manifest
-        if !draft.inspection.widgets.isEmpty, let look = store.configuration {
-            Section {
-                WidgetPreview(widgets: draft.inspection.widgets, popups: draft.inspection.popups, providers: draft.inspection.providers,
-                              screenshot: draft.screenshotData, look: look)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-            }
-        }
         Section {
             switch library.origin(draft) {
             case .store?:
@@ -206,9 +198,9 @@ struct PackageDetailView: View {
             }
         } header: {
             VStack(alignment: .leading, spacing: 12) {
-                if let themePreview = draft.themePreview {
+                if draft.screenshotData != nil || draft.themePreview != nil || !draft.inspection.widgets.isEmpty {
                     let appearance = store.configuration?.bar.appearance ?? (store.configurationStore.context.appearance == "dark" ? BarAppearance.dark : .light)
-                    PackagePreview(look: themePreview.configuration(for: appearance))
+                    PackagePreview(screenshotData: draft.screenshotData, look: draft.themePreview?.configuration(for: appearance), widgets: draft.inspection.widgets)
                         .frame(height: 150)
                         .environment(\.colorScheme, appearance.colorScheme)
                 }
@@ -430,16 +422,26 @@ struct PackageDetailView: View {
 }
 
 struct PackagePreview: View {
+    let screenshotData: Data?
     let look: Configuration?
+    var widgets: [WidgetConfiguration] = []
 
     var body: some View {
         GeometryReader { geometry in
             Group {
-                if let look {
+                if let screenshotData, let image = NSImage(data: screenshotData) {
+                    Image(nsImage: image).resizable().scaledToFit().padding(8)
+                } else if let look {
                     ThemeSampleBar(look: look)
                         .frame(width: geometry.size.width * 1.5)
                         .scaleEffect(2 / 3)
                         .frame(width: geometry.size.width, height: geometry.size.height)
+                } else if !widgets.isEmpty {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) { ForEach(widgets) { WidgetSample(widget: $0) } }
+                        WidgetSample(widget: widgets[0])
+                    }
+                    .padding(12)
                 } else {
                     Label("Preview unavailable", systemImage: "photo")
                         .font(.system(size: 12)).foregroundStyle(.secondary)

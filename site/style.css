@@ -374,6 +374,12 @@ main { position: relative; z-index: 1; overflow-x: clip; }
 .gauge { display: grid; gap: 2px; width: 20px; }
 .gauge i { height: 5px; border-radius: 3px; background: linear-gradient(currentColor 0 0) 0 / var(--p) 100% no-repeat, var(--track); }
 .gauge i + i { height: 3px; }
+/* System as label, value and meter, like the app's display of that name: a label and value over a meter */
+.w.met, .theme-preview .preview-tile.met { gap: 14px; }
+.mc { display: grid; grid-template-columns: minmax(36px, auto) minmax(37px, auto); row-gap: 3px; min-width: 73px; }
+.mc b { font-weight: 500; }
+.mc span { text-align: right; }
+.mc i { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: linear-gradient(var(--accent) 0 0) 0 / var(--p) 100% no-repeat, var(--track); }
 
 /* Below the bar while editing: a hint, Undo and Done */
 .edit-ctl {
@@ -455,11 +461,7 @@ main { position: relative; z-index: 1; overflow-x: clip; }
 .dg { display: inline-grid; overflow: hidden; vertical-align: bottom; }
 .dg > span { grid-area: 1 / 1; }
 .pane { position: absolute; top: 0; left: 0; width: 300px; padding: 12px 14px 11px; opacity: 0; visibility: hidden; transition: opacity .14s, visibility 0s .14s; }
-.pane[data-id="agenda"] { width: 320px; padding: 6px 10px; }
 .pane.on { opacity: 1; visibility: visible; transition: opacity .2s .08s; }
-.pop .hd { font: inherit; margin-bottom: 6px; }
-.pop .row { display: grid; grid-template-columns: 56px 1fr; gap: 6px; }
-.pop .row + .row { margin-top: 6px; }
 .pop .sep { height: 1px; margin: 6px 0; background: color-mix(in srgb, var(--fg) 12%, transparent); }
 .pop .kv { display: flex; justify-content: space-between; margin-top: 8px; font-variant-numeric: tabular-nums; }
 .pop .meter { height: 4px; border-radius: 2px; margin-top: 6px; background: var(--track); overflow: hidden; }
@@ -492,6 +494,20 @@ main { position: relative; z-index: 1; overflow-x: clip; }
 .np-pop .vol input { flex: 1; accent-color: var(--fg); }
 .np-pop .vol svg { width: 13px; height: 13px; }
 /* System monitor, as the app's popup lays it out */
+.cal-pop { width: 320px; padding: 14px 16px 12px; }
+.cal-pop .ph { display: flex; gap: 4px; font-size: 10px; line-height: 12px; font-weight: 600; letter-spacing: .1em; }
+.cal-pop .next .ph b { font-weight: inherit; color: var(--accent); }
+.cal-pop .ph span, .cal-pop .later .ph { color: var(--muted); }
+.cal-pop .tt { margin-top: 4px; font-size: 19px; line-height: 23px; font-weight: 600; }
+.cal-pop .tm { margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 15px; }
+.cal-pop .next .lnk { margin-top: 11px; }
+.cal-pop .later { margin-top: 20px; }
+.cal-pop .later .ph { margin-bottom: 6px; }
+.cal-pop .ev { display: grid; grid-template-columns: 56px 1fr auto; align-items: baseline; gap: 12px; padding: 4px 0; }
+.cal-pop .ev span:first-child { color: var(--muted); font-size: 12px; }
+.cal-pop .ev span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-pop .ev svg { width: 14px; height: 14px; align-self: center; opacity: .5; }
+.cal-pop .sep { margin: 18px 0 12px; }
 .sys-pop { width: 340px; padding: 14px 16px 12px; }
 .sys-pop .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .sys-pop .cols > div { display: grid; gap: 8px; align-content: start; }
@@ -731,6 +747,12 @@ h3 { font: 800 22px/1.2 var(--display); font-variation-settings: "INFM" 70, "BNC
 .fig-edit .tile { cursor: default; }
 .fig-edit .w { cursor: default; }
 .fig-edit .w.ws { gap: 2px; padding: 0 4px; }
+/* On a narrow screen the meeting's title gives way, as in the app, so the tray stays inside the figure */
+.fig-edit .tray { min-width: 0; }
+.fig-edit .tile.cal, .fig-edit .tile.cal .w { flex-shrink: 1; min-width: 0; }
+.fig-edit .tile.cal .w { gap: 0; }
+.fig-edit .tile.cal svg { margin-right: 7px; }
+.fig-edit .tile.cal .tt { min-width: 0; margin-right: .28em; overflow: hidden; text-overflow: ellipsis; }
 .fig-edit .w.ws .wsi { height: 22px; cursor: default; }
 .fig-edit .w.ws .wsi.on { background: var(--ws-ind); }
 .fig-edit .arrow { position: absolute; left: var(--ax, 196px); top: 6px; width: var(--aw, 150px); height: 36px; color: var(--pen); pointer-events: none; }

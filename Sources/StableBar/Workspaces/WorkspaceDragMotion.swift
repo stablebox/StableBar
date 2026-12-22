@@ -13,6 +13,8 @@ struct WorkspaceDragMotion: StateMachine, Equatable {
 
     /// The carried icon's size in points, as big as a docked app's while it's dragged.
     static let lifted = 34.0
+    /// How much an app's icon of `size` grows as it lifts, to `lifted` points across unless it's bigger already.
+    static func liftScale(for size: CGSize) -> Double { max(lifted / max(min(size.width, size.height), 1), 1) }
     /// How much a snapshot of the bar grows when lifted, before it blurs.
     static let snapshotLift = 1.15
     /// How far the pointer pulls before the icon tears free of its cell.
@@ -25,6 +27,10 @@ struct WorkspaceDragMotion: StateMachine, Equatable {
     static let snap = Spring(response: 0.24, damping: 0.72)
     /// Setting down, into a cell or back home.
     static let glide = Spring(response: 0.38, damping: 0.8)
+    /// A tile from a preview minimizing into its app's icon, or growing back, as the pointer goes.
+    static let minimize = Spring(response: 0.3, damping: 0.86)
+    /// How near a tile's still comes to a cell, with Reduce Motion, before it swaps for its app's icon.
+    static let clearance = 12.0
 
     /// A workspace cell as the pointer passes it, and whether it takes the dragged windows.
     struct Cell: Equatable {
@@ -58,8 +64,8 @@ struct WorkspaceDragMotion: StateMachine, Equatable {
 
     enum Event: Equatable {
         /// `crisp` tells whether the icon stays sharp at any size, as an app's own icon does; a snapshot of the bar, such
-        /// as a text glyph, only lifts a little.
-        case began(home: CGRect, pointer: CGPoint, crisp: Bool)
+        /// as a text glyph, only lifts a little. A tile from a preview `minimizes` into its app's icon over the bar.
+        case began(home: CGRect, pointer: CGPoint, crisp: Bool, minimizes: Bool = false)
         case moved(pointer: CGPoint, cells: [Cell])
         case dropped(workspace: String, slot: CGRect)
         /// The drag ended without a drop, as on Escape or a release outside every cell. `home` is where the icon's slot
@@ -95,6 +101,11 @@ struct WorkspaceDragMotion: StateMachine, Equatable {
     private var frames: [String: [CGRect]] = [:]
     /// A gap before the icon's slot stays open while the icon glides home, or the slot would slide away under it.
     private var kept: Room?
+    /// How far a tile from a preview has minimized into its app's icon, from its still (0) to the icon (1): as far as the
+    /// pointer has gone from where it took hold of the tile to the nearest cell, so the still never covers the cells.
+    /// With Reduce Motion, it swaps from one to the other just before the still would reach a cell.
+    private(set) var minimized = 0.0
+    private var minimizes = false
 
     init(reduceMotion: Bool = false) {
         self.reduceMotion = reduceMotion
@@ -117,18 +128,20 @@ struct WorkspaceDragMotion: StateMachine, Equatable {
 
     mutating func handle(_ event: Event) -> [Effect] {
         switch event {
-        case let .began(home, pointer, crisp):
+        case let .began(home, pointer, crisp, minimizes):
             phase = .held(Grip(home: home, grab: pointer))
             nearness = [:]
             kept = nil
-            let side = max(min(home.width, home.height), 1)
-            return [.lift(home: home, scale: crisp ? max(Self.lifted / side, 1) : Self.snapshotLift)]
+            self.minimizes = minimizes
+            minimized = 0
+            return [.lift(home: home, scale: crisp ? Self.liftScale(for: home.size) : Self.snapshotLift)]
         case let .moved(pointer, cells):
             return move(to: pointer, cells: cells)
         case let .dropped(workspace, slot):
             guard case let .carried(grip) = phase else { return [] }
             phase = .landing(grip, workspace: workspace, settled: reduceMotion, moved: false)
             nearness = [workspace: 1]
+            if minimizes { minimized = 1 }
             return [reduceMotion ? .fadeOut : .settle(slot)]
         case let .ended(home):
             switch phase {
@@ -141,6 +154,7 @@ struct WorkspaceDragMotion: StateMachine, Equatable {
                 grip.home = home ?? grip.home
                 kept = room(before: grip.home)
                 nearness = [:]
+                minimized = 0
                 phase = .returning(grip)
                 return [.settle(grip.home)]
             case .idle, .landing, .returning:
@@ -160,6 +174,7 @@ struct WorkspaceDragMotion: StateMachine, Equatable {
             grip.home = home ?? grip.home
             kept = room(before: grip.home)
             nearness = [:]
+            minimized = 0
             phase = .returning(grip)
             return [.settle(grip.home)]
         case .settled:
@@ -193,12 +208,14 @@ struct WorkspaceDragMotion: StateMachine, Equatable {
             phase = .carried(grip)
             nearness = near(pointer, cells)
             frames = Dictionary(grouping: cells.filter(\.accepts), by: \.workspace).mapValues { $0.map(\.frame) }
+            if minimizes { minimized = minimizing(grip, to: pointer, cells) }
             let stretched = stretch(pull)
             return [.tick, .move(center: grip.home.center + pull,
                                  lag: reduceMotion ? nil : CGVector(dx: stretched.dx - pull.dx, dy: stretched.dy - pull.dy))]
         case let .carried(grip):
             nearness = near(pointer, cells)
             frames = Dictionary(grouping: cells.filter(\.accepts), by: \.workspace).mapValues { $0.map(\.frame) }
+            if minimizes { minimized = minimizing(grip, to: pointer, cells) }
             return [.move(center: grip.home.center + CGVector(dx: pointer.x - grip.grab.x, dy: pointer.y - grip.grab.y),
                           lag: nil)]
         case .idle, .landing, .returning:
@@ -239,13 +256,29 @@ struct WorkspaceDragMotion: StateMachine, Equatable {
     private func near(_ pointer: CGPoint, _ cells: [Cell]) -> [String: Double] {
         var nearness: [String: Double] = [:]
         for cell in cells where cell.accepts {
-            let dx = max(cell.frame.minX - pointer.x, 0, pointer.x - cell.frame.maxX)
-            let dy = max(cell.frame.minY - pointer.y, 0, pointer.y - cell.frame.maxY)
-            let distance = hypot(dx, dy)
+            let distance = distance(from: pointer, to: cell.frame)
             let near = distance == 0 ? 1 : Self.reach > 0 ? max(0, 1 - distance / Self.reach) : 0
             if near > 0 { nearness[cell.workspace] = max(nearness[cell.workspace] ?? 0, near) }
         }
         return nearness
+    }
+
+    private func minimizing(_ grip: Grip, to pointer: CGPoint, _ cells: [Cell]) -> Double {
+        if reduceMotion {
+            // The still, lifted about the point the pointer holds.
+            let still = CGRect(x: pointer.x - (grip.grab.x - grip.home.minX) * Self.snapshotLift,
+                               y: pointer.y - (grip.grab.y - grip.home.minY) * Self.snapshotLift,
+                               width: grip.home.width * Self.snapshotLift, height: grip.home.height * Self.snapshotLift)
+                .insetBy(dx: -Self.clearance, dy: -Self.clearance)
+            return cells.contains { $0.frame.intersects(still) } ? 1 : 0
+        }
+        guard let start = cells.map({ distance(from: grip.grab, to: $0.frame) }).min(),
+              let left = cells.map({ distance(from: pointer, to: $0.frame) }).min() else { return 0 }
+        return min(max(1 - left / start, 0), 1)
+    }
+
+    private func distance(from point: CGPoint, to frame: CGRect) -> Double {
+        hypot(max(frame.minX - point.x, 0, point.x - frame.maxX), max(frame.minY - point.y, 0, point.y - frame.maxY))
     }
 }
 

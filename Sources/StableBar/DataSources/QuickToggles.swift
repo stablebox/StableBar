@@ -1,6 +1,7 @@
 import AppKit
 import CoreBluetooth
 import CoreWLAN
+import IOBluetooth
 
 /// What the Quick toggles' panel shows and changes, for all of StableBar: each toggle's state while the panel is open,
 /// the displays, Keep awake, what the tools just did, the Wi-Fi networks nearby and the Mac's addresses. There is one,
@@ -36,6 +37,15 @@ final class QuickToggles {
     let camera = CameraMirror()
     /// Whether macOS lets StableBar turn Bluetooth on and off, which it asks the first time Bluetooth's button is clicked.
     private(set) var bluetoothAccess = CBManagerAuthorization.notDetermined
+    /// Paired Bluetooth devices from IOBluetooth once authorized; nil before authorization or when a scene supplies only provider output.
+    private(set) var bluetoothDevices: [BluetoothDevice]?
+    private(set) var bluetoothConnection = BluetoothConnection()
+    @ObservationIgnored private var bluetoothRecentOrder: [String: Double] = [:]
+    /// How long a device keeps the state StableBar set when no `bluetooth` provider reading agrees with it.
+    private static let bluetoothHoldLimit = Duration.seconds(10)
+    @ObservationIgnored private var bluetoothRefreshTask: Task<Void, Never>?
+    @ObservationIgnored private var bluetoothReadGeneration: UInt64 = 0
+    @ObservationIgnored private var bluetoothReadInFlight = false
     let keepAwake: KeepAwake
     /// The color the color picker just copied, in sRGB, for a few seconds.
     private(set) var pickedColor: NSColor?
@@ -66,7 +76,8 @@ final class QuickToggles {
     init(sample states: [QuickTile: Bool], displays: DisplayControls, nightShiftStrength: Double?,
          keepAwake: KeepAwakeState, pickedColor: NSColor?, ejectable: [DiskVolume], networks: [WiFiNetwork]?, scanning: Bool,
          localAddress: (interface: String, address: String)?, publicAddress: String?, speedTest: NetworkDetails.SpeedTest?,
-         expanded: QuickTile?) {
+         expanded: QuickTile?, bluetoothDevices: [BluetoothDevice]? = nil,
+         bluetoothConnection: BluetoothConnection = BluetoothConnection()) {
         self.states = states
         self.displays = displays
         self.nightShiftStrength = nightShiftStrength
@@ -74,6 +85,8 @@ final class QuickToggles {
         self.publicAddress = publicAddress
         self.speedTest = speedTest
         bluetoothAccess = .allowedAlways
+        self.bluetoothDevices = bluetoothDevices
+        self.bluetoothConnection = bluetoothConnection
         self.keepAwake = KeepAwake(sample: keepAwake)
         self.pickedColor = pickedColor
         self.ejectable = ejectable
@@ -92,7 +105,7 @@ final class QuickToggles {
 
     /// Reads every toggle now and each second after, until the panel closes and cancels it: macOS posts nothing when
     /// most of them change.
-    func follow() async {
+    func follow(includeBluetooth: Bool = false) async {
         guard acts else { return }
         error = nil
         readEjectable()
@@ -106,6 +119,10 @@ final class QuickToggles {
         while !Task.isCancelled {
             read()
             displays.readBuiltIn()
+            if includeBluetooth, !bluetoothConnection.isBusy,
+               bluetoothAccess == .allowedAlways, bluetoothDevices != nil, states[.bluetooth] == true {
+                refreshPairedBluetoothDevices()
+            }
             try? await Task.sleep(for: .seconds(1))
         }
     }
@@ -148,7 +165,11 @@ final class QuickToggles {
         }
         states[.nightShift] = PrivateAPI.nightShiftEnabled()
         states[.trueTone] = PrivateAPI.trueTone("available") == true ? PrivateAPI.trueTone("enabled") : nil
-        if access != bluetoothAccess { bluetoothAccess = access }
+        if access != bluetoothAccess {
+            bluetoothAccess = access
+            if access != .allowedAlways, bluetoothDevices != nil { bluetoothDevices = nil }
+            if [.denied, .restricted].contains(access) { _ = bluetoothConnection.handle(.cleared) }
+        }
         for tile in running { states[tile] = self.states[tile] }
         guard states != self.states else { return false }
         self.states = states
@@ -217,7 +238,15 @@ final class QuickToggles {
             if !PrivateAPI.setTrueTone(on) { throw CommandFailure(message: "macOS didn't change True Tone.") }
         case .bluetooth:
             // The first time, macOS asks whether StableBar may use Bluetooth.
+            if !on {
+                _ = bluetoothConnection.handle(.cleared)
+                bluetoothRefreshTask?.cancel()
+                bluetoothRefreshTask = nil
+                bluetoothReadGeneration &+= 1
+                bluetoothReadInFlight = false
+            }
             if let set = PrivateAPI.setBluetoothPowerState { try await BlockingWork.run { set(on ? 1 : 0) } }
+            if on { refreshPairedBluetoothDevices(force: true) }
         case .microphone: try AudioMonitor.setMuted(on, input: true)
         default: break
         }
@@ -420,6 +449,205 @@ final class QuickToggles {
     func choose(_ network: WiFiNetwork) { perform(join.handle(.choose(network))) }
     func submit(password: String) { perform(join.handle(.submit(password: password))) }
     func cancelJoin() { _ = join.handle(.cancel) }
+
+    func bluetoothDeviceList(from provider: ScriptOutput?) -> [BluetoothDevice] {
+        BluetoothDevice.merged(paired: bluetoothDevices, provider: Bluetooth.devices(from: provider), recentOrder: bluetoothRecentOrder,
+                               settled: bluetoothConnection.settled)
+    }
+
+    /// Reads paired devices from IOBluetooth only when access is already granted, so opening the popup never prompts.
+    func showBluetoothDevices() {
+        refreshPairedBluetoothDevices()
+    }
+
+    func closeBluetoothDevices() {
+        _ = bluetoothConnection.handle(.closed)
+    }
+
+    func reconcileBluetooth(from provider: ScriptOutput?) {
+        _ = bluetoothConnection.handle(.providerRead(Bluetooth.devices(from: provider)))
+        _ = bluetoothConnection.handle(.reconcile(bluetoothDeviceList(from: provider)))
+    }
+
+    private func refreshPairedBluetoothDevices(force: Bool = false) {
+        guard acts else { return }
+        let access = CBManager.authorization
+        if access != bluetoothAccess { bluetoothAccess = access }
+        guard access == .allowedAlways else {
+            if bluetoothDevices != nil { bluetoothDevices = nil }
+            return
+        }
+        if !force && (bluetoothReadInFlight || bluetoothConnection.isBusy) { return }
+        bluetoothReadInFlight = true
+        bluetoothReadGeneration &+= 1
+        let generation = bluetoothReadGeneration
+        Task { [weak self] in
+            let result = try? await BlockingWork.run { Self.readPairedBluetoothDevicesPassive() }
+            guard let self, self.bluetoothReadGeneration == generation else { return }
+            self.bluetoothReadInFlight = false
+            guard let result else { return }
+            if result.access != self.bluetoothAccess { self.bluetoothAccess = result.access }
+            guard let found = result.devices else {
+                if result.access != .allowedAlways, self.bluetoothDevices != nil { self.bluetoothDevices = nil }
+                return
+            }
+            if found != self.bluetoothDevices { self.bluetoothDevices = found }
+            _ = self.bluetoothConnection.handle(.reconcile(found))
+        }
+    }
+
+    /// Connects or disconnects `device` via IOBluetooth. Returns `false` if Bluetooth access is denied or restricted.
+    @discardableResult
+    func toggleBluetoothDevice(_ device: BluetoothDevice, onRefresh: @escaping @MainActor () -> Void) -> Bool {
+        let access = CBManager.authorization
+        if access != bluetoothAccess { bluetoothAccess = access }
+        guard ![.denied, .restricted].contains(access) else { return false }
+        guard acts else { return true }
+        let effects = bluetoothConnection.handle(.toggle(device))
+        for effect in effects {
+            let operation: UInt64, id: String, address: String, name: String, connect: Bool
+            switch effect {
+            case let .connect(op, deviceID, deviceAddress, deviceName):
+                (operation, id, address, name, connect) = (op, deviceID, deviceAddress, deviceName, true)
+            case let .disconnect(op, deviceID, deviceAddress, deviceName):
+                (operation, id, address, name, connect) = (op, deviceID, deviceAddress, deviceName, false)
+            case .applySuccess, .refreshPaired, .expireHold:
+                continue
+            }
+            // Invalidate any in-flight paired-device read started before this toggle so it cannot revert the result.
+            bluetoothReadGeneration &+= 1
+            bluetoothReadInFlight = false
+            Task { [weak self] in
+                do {
+                    let (confirmed, updated) = try await BlockingWork.run {
+                        (try Self.setBluetoothConnection(address: address, name: name, connect: connect),
+                         Self.readPairedBluetoothDevices())
+                    }
+                    if !confirmed, !(await Self.confirmChange(to: connect, of: id) {
+                        (try? await Bluetooth.read()).map(Bluetooth.devices(from:))
+                    }) {
+                        throw CommandFailure(message: BluetoothConnection.failureMessage(connect ? .connect : .disconnect, name: name))
+                    }
+                    guard let self else { return }
+                    let updatedAccess = CBManager.authorization
+                    if updatedAccess != self.bluetoothAccess { self.bluetoothAccess = updatedAccess }
+                    if [.denied, .restricted].contains(updatedAccess) {
+                        _ = self.bluetoothConnection.handle(.denied(operation: operation))
+                        self.bluetoothDevices = nil
+                        return
+                    }
+                    let outcome = self.bluetoothConnection.handle(.succeeded(operation: operation, id: id, connected: connect))
+                    guard outcome.contains(.applySuccess(id: id, connected: connect)) else { return }
+                    for case let .expireHold(holdOperation, holdID) in outcome {
+                        Task { [weak self] in
+                            try? await Task.sleep(for: Self.bluetoothHoldLimit)
+                            _ = self?.bluetoothConnection.handle(.holdExpired(operation: holdOperation, id: holdID))
+                        }
+                    }
+                    self.bluetoothReadGeneration &+= 1
+                    self.bluetoothReadInFlight = false
+                    if let updated {
+                        let settled = updated.map { $0.id == id ? $0.withConnected(connect) : $0 }
+                        if settled != self.bluetoothDevices { self.bluetoothDevices = settled }
+                    } else if let existing = self.bluetoothDevices {
+                        let settled = existing.map { $0.id == id ? $0.withConnected(connect) : $0 }
+                        if settled != existing { self.bluetoothDevices = settled }
+                    }
+                    let now = Date.now.timeIntervalSince1970
+                    self.bluetoothRecentOrder[id] = max(now, (self.bluetoothRecentOrder.values.max() ?? 0) + 0.001)
+                    onRefresh()
+                    if connect {
+                        self.bluetoothRefreshTask?.cancel()
+                        self.bluetoothRefreshTask = Task { [weak self] in
+                            try? await Task.sleep(for: .seconds(1.5))
+                            guard !Task.isCancelled, self != nil else { return }
+                            onRefresh()
+                        }
+                    }
+                } catch let failure {
+                    guard let self else { return }
+                    let updatedAccess = CBManager.authorization
+                    if updatedAccess != self.bluetoothAccess { self.bluetoothAccess = updatedAccess }
+                    if [.denied, .restricted].contains(updatedAccess) {
+                        _ = self.bluetoothConnection.handle(.denied(operation: operation))
+                        self.bluetoothDevices = nil
+                        return
+                    }
+                    let outcome = self.bluetoothConnection.handle(.failed(operation: operation, id: id, message: errorMessage(failure)))
+                    if outcome.contains(.refreshPaired) {
+                        self.refreshPairedBluetoothDevices(force: true)
+                        onRefresh()
+                    }
+                }
+            }
+        }
+        return true
+    }
+
+    /// Reads the devices until one reading shows `id` in the requested state, at most `attempts` times. A headset's
+    /// audio stops at once, but its link takes about two seconds more to close, and `system_profiler` lists it until then.
+    /// A failed read has nothing to contradict the change, so it confirms it.
+    static func confirmChange(to connected: Bool, of id: String, attempts: Int = 10, interval: Duration = .milliseconds(500),
+                              read: () async -> [BluetoothDevice]?) async -> Bool {
+        for attempt in 0..<attempts {
+            if attempt > 0 { try? await Task.sleep(for: interval) }
+            guard let devices = await read() else { return true }
+            if BluetoothConnection.reading(devices, confirms: connected, for: id) { return true }
+        }
+        return false
+    }
+
+    private nonisolated static func readPairedBluetoothDevicesPassive() -> (access: CBManagerAuthorization, devices: [BluetoothDevice]?) {
+        let access = CBManager.authorization
+        guard access == .allowedAlways else { return (access, nil) }
+        return (access, readPairedBluetoothDevices())
+    }
+
+    private nonisolated static func readPairedBluetoothDevices() -> [BluetoothDevice]? {
+        guard let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] else { return nil }
+        return paired.compactMap { device in
+            let rawAddress = device.addressString ?? ""
+            let address = rawAddress.isEmpty ? nil : BluetoothDevice.normalize(address: rawAddress)
+            let name = device.nameOrAddress ?? rawAddress
+            guard !name.isEmpty else { return nil }
+            let id = address ?? name
+            let icon = Bluetooth.icon(majorClass: device.deviceClassMajor, minorClass: device.deviceClassMinor, name: name)
+            return BluetoothDevice(
+                id: id,
+                address: address,
+                name: name,
+                icon: icon,
+                connected: device.isConnected(),
+                battery: "",
+                batteryDetail: "",
+                level: nil,
+                lastUsed: device.recentAccessDate()?.timeIntervalSince1970
+            )
+        }
+    }
+
+    /// Returns whether IOBluetooth shows the new state; when it doesn't, a `system_profiler` reading has to.
+    private nonisolated static func setBluetoothConnection(address: String, name: String, connect: Bool) throws -> Bool {
+        let normalized = BluetoothDevice.normalize(address: address)
+        let paired = IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []
+        guard let device = paired.first(where: { $0.addressString.map(BluetoothDevice.normalize(address:)) == normalized }) else {
+            throw CommandFailure(message: "Couldn’t find \(name).")
+        }
+        if connect {
+            if device.isConnected() { return true }
+            let status = device.openConnection()
+            if device.isConnected() { return true }
+            if status != kIOReturnSuccess { throw CommandFailure(message: BluetoothConnection.failureMessage(.connect, name: name)) }
+            return false
+        }
+        // `isConnected()` can say false for a device that is connected (#1136), so close it either way.
+        let wasConnected = device.isConnected()
+        let status = device.closeConnection()
+        guard wasConnected else { return false }
+        if !device.isConnected() { return true }
+        if status != kIOReturnSuccess { throw CommandFailure(message: BluetoothConnection.failureMessage(.disconnect, name: name)) }
+        return false
+    }
 
     private func perform(_ effects: [WiFiJoin.Effect]) {
         guard acts else { return }

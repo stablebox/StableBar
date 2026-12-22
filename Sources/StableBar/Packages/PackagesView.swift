@@ -22,8 +22,6 @@ struct PackagesView: View {
     @State private var showingSources = false
     @State private var uninstalling: WidgetPackageManifest?
     @State private var sourceLink: PackageSourceLink?
-    @AppStorage("storeLayout") private var layout = StoreLayout.grid
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(store: BarStore, indexURL: URL = PackageIndex.url, selectedPackageID: String? = nil,
          reviewing: WidgetPackageInspection? = nil, reviewingSourceID: String? = nil,
@@ -69,19 +67,19 @@ struct PackagesView: View {
                             .background(SettingsPalette.sidebar)
                             .disabled(busy)
                         Divider()
-                        // The page covers the list, which stays where it was scrolled to for when the page closes.
-                        ZStack {
-                            storeList(items, owned: owned)
-                                .disabled(busy || pageOpen)
-                                .accessibilityHidden(pageOpen)
-                            if pageOpen {
-                                page
-                                    .background(SettingsPalette.background)
-                                    .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+                        if library.draft != nil || library.loading {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Button("Store", systemImage: "chevron.left") { library.deselect() }
+                                    .buttonStyle(.borderless)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 8)
+                                    .disabled(busy)
+                                Divider()
+                                detail
                             }
+                        } else {
+                            storeList(items, owned: owned).disabled(busy)
                         }
-                        .clipped()
-                        .animation(.snappy(duration: 0.3), value: pageOpen)
                     }
                 }
             }
@@ -152,17 +150,6 @@ struct PackagesView: View {
         SettingsPageHeader(CustomizationSection.packages.rawValue) {
             SettingsSearchField(text: $library.search, prompt: "Search widgets and themes")
                 .frame(width: 240)
-                .disabled(pageOpen)
-            Picker("Show as", selection: $layout) {
-                Label("Grid", systemImage: "square.grid.2x2").tag(StoreLayout.grid)
-                Label("List", systemImage: "list.bullet").tag(StoreLayout.list)
-            }
-            .pickerStyle(.segmented)
-            .labelStyle(.iconOnly)
-            .labelsHidden()
-            .fixedSize()
-            .help("Show the Store as a grid or a list")
-            .disabled(pageOpen)
             ProgressView().controlSize(.small).opacity(library.loadingStore ? 1 : 0)
             Button("Reload Store", systemImage: "arrow.clockwise") { Task { await library.loadStore(reload: true) } }
                 .labelStyle(.iconOnly).buttonStyle(.borderless).help("Reload the Store and check for updates")
@@ -177,10 +164,6 @@ struct PackagesView: View {
 
     private var busy: Bool {
         library.draft?.working == true || !additions.isEmpty || library.pendingUpdate != nil
-    }
-
-    private var pageOpen: Bool {
-        library.draft != nil || library.loading || library.includedWidget != nil
     }
 
     /// Everything the Store lists that matches the search, by name.
@@ -295,7 +278,7 @@ struct PackagesView: View {
         }
     }
 
-    /// A titled group of cards or rows; a group without any is left out.
+    /// A titled group of rows; a group without rows is left out.
     @ViewBuilder private func rows(_ title: String, _ items: [StoreItem], note: String? = nil) -> some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
@@ -303,28 +286,15 @@ struct PackagesView: View {
                     Text(title).font(.system(size: 14, weight: .semibold))
                     Text(note ?? "\(items.count)").font(.system(size: 12)).foregroundStyle(.secondary)
                 }
-                if layout == .grid {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 12)], spacing: 12) {
-                        ForEach(items, id: \.id) { row($0) }
+                VStack(spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 { Divider() }
+                        row(item)
                     }
-                    ForEach(items, id: \.id) { item in
-                        if case let .theme(choice) = item, let error = gallery.error(for: choice.key) {
-                            Label("\(choice.title): \(error)", systemImage: "exclamationmark.triangle.fill")
-                                .font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
-                        }
-                    }
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                            if index > 0 { Divider() }
-                            row(item)
-                        }
-                    }
-                    .background(SettingsPalette.group, in: RoundedRectangle(cornerRadius: 10))
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .overlay(RoundedRectangle(cornerRadius: 10).pixelBorder(SettingsPalette.groupBorder))
                 }
+                .background(SettingsPalette.group, in: RoundedRectangle(cornerRadius: 10))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).pixelBorder(SettingsPalette.groupBorder))
             }
         }
     }
@@ -332,39 +302,41 @@ struct PackagesView: View {
     @ViewBuilder private func row(_ item: StoreItem) -> some View {
         switch item {
         case let .builtIn(choice):
-            StoreRow(layout: layout, name: choice.name, badge: nil, description: choice.description, open: { library.selectIncluded(choice) }) {
-                preview(item.id, data: PackagePreviewData(widgets: [choice.sampleWidget]), symbol: choice.symbol)
+            StoreRow(name: choice.name, badge: nil, description: choice.description, open: nil) {
+                RowIcon(symbol: choice.symbol)
             } trailing: {
                 if widgetTypes.contains(where: { $0 == choice.properties?["type"] }) {
                     StatusLabel(status: .onBar)
                 } else {
-                    Button("Add to bar") { addToBar(choice) }
-                        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
-                        .disabled(setup.isAdding)
-                        .accessibilityLabel("Add \(choice.name) to bar")
+                    Button("Add to bar") {
+                        setup.beginSheet()
+                        Task {
+                            if await setup.add(choice, to: .right) != nil {
+                                store.customizationHistory.showNotice("\(choice.name) added to the right side of your bar.")
+                            }
+                        }
+                    }
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
+                    .disabled(setup.isAdding)
+                    .accessibilityLabel("Add \(choice.name) to bar")
                 }
             }
         case let .theme(choice):
-            let look = gallery.previews[choice.key]
-            if layout == .grid {
-                ThemeCard(title: choice.title, look: look, appearance: gallery.previewAppearance, isSelected: choice.key == gallery.selectedKey,
-                          showsPopup: true, error: gallery.error(for: choice.key)) { gallery.select(choice) }
-            } else {
-                StoreRow(layout: layout, name: choice.title, badge: nil, description: gallery.error(for: choice.key) ?? choice.manifest.description, open: nil) {
-                    PackagePreview(look: look?.configuration(for: gallery.previewAppearance))
-                        .frame(width: 128, height: 64).scaleEffect(0.5625).frame(width: 72, height: 36)
-                } trailing: {
-                    if choice.key == gallery.selectedKey {
-                        StatusLabel(status: .inUse)
-                    } else {
-                        Button("Use") { gallery.select(choice) }
-                            .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
-                            .accessibilityLabel("Use \(choice.title)")
-                    }
+            StoreRow(name: choice.title, badge: nil, description: gallery.error(for: choice.key) ?? choice.manifest.description, open: nil) {
+                PackagePreview(screenshotData: nil, look: gallery.previews[choice.key]?.configuration(for: gallery.previewAppearance))
+                    .frame(width: 128, height: 64).scaleEffect(0.5625).frame(width: 72, height: 36)
+                    .background(SettingsPalette.control, in: RoundedRectangle(cornerRadius: 6))
+            } trailing: {
+                if choice.key == gallery.selectedKey {
+                    StatusLabel(status: .inUse)
+                } else {
+                    Button("Use") { gallery.select(choice) }
+                        .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
+                        .accessibilityLabel("Use \(choice.title)")
                 }
             }
         case let .entry(entry):
-            let open: () -> Void = {
+            StoreRow(name: entry.name, badge: entry.sourceID == PackageSource.storeID ? nil : library.origin(of: entry), description: entry.description, open: {
                 Task {
                     if library.installedPackages.contains(where: { $0.id == entry.id }) {
                         await library.selectPackage(entry.id)
@@ -373,37 +345,24 @@ struct PackagesView: View {
                     }
                     tab = .overview
                 }
-            }
-            let get = {
-                tab = .overview
-                Task {
-                    if let manifest = library.updates.first(where: { library.update(for: $0)?.key == entry.key }) {
-                        await library.update(manifest)
-                    }
-                    else { await library.get(entry) }
-                }
-            }
-            let badge = entry.sourceID == PackageSource.storeID ? nil : library.origin(of: entry)
-            let uninstall = library.installedPackages.first { $0.id == entry.id }.map { manifest in { uninstalling = manifest } }
-            Group {
-                if entry.kind == .theme && layout == .grid {
-                    ThemeCard(title: entry.name, look: library.previews[entry.key]?.theme,
-                              appearance: gallery.previewAppearance, isSelected: library.cardStatus(entry) == .inUse, showsPopup: true,
-                              error: library.failedPreviews.contains(entry.key) ? "Preview unavailable" : nil, source: badge,
-                              status: EntryStatus(entry: entry, library: library, get: get), uninstall: uninstall, select: open)
+            }) {
+                if entry.kind == .theme {
+                    PackageListPreview(key: entry.key) { try await library.preview(entry) }
+                        .frame(width: 128).scaleEffect(0.5625).frame(width: 72, height: 36)
                 } else {
-                    StoreRow(layout: layout, name: entry.name, badge: badge, description: entry.description, open: open, uninstall: uninstall) {
-                        // A widget package shows the symbol its listing gives, without downloading the package.
-                        preview(entry.key, data: entry.kind == .theme ? library.previews[entry.key] : PackagePreviewData(),
-                                failed: library.failedPreviews.contains(entry.key), symbol: entry.symbol ?? "shippingbox")
-                    } trailing: {
-                        EntryStatus(entry: entry, library: library, get: get)
+                    RowIcon(symbol: entry.symbol ?? "shippingbox")
+                }
+            } trailing: {
+                if let manifest = library.installedPackages.first(where: { $0.id == entry.id }) { uninstallMenu(manifest) }
+                EntryStatus(entry: entry, library: library) {
+                    tab = .overview
+                    Task {
+                        if let manifest = library.updates.first(where: { library.update(for: $0)?.key == entry.key }) {
+                            await library.update(manifest)
+                        }
+                        else { await library.get(entry) }
                     }
                 }
-            }
-            // A failed preview loads again once Reload Store clears its failure.
-            .task(id: library.failedPreviews.contains(entry.key) ? nil : entry.key) {
-                if entry.kind == .theme { await library.loadPreview(entry) }
             }
         case let .unlisted(manifest):
             let badge: PackageOrigin? = switch library.origin(of: manifest) {
@@ -415,45 +374,35 @@ struct PackagesView: View {
             case let .privateSource(name)?: .privateSource(name)
             default: nil
             }
-            let open: () -> Void = {
+            StoreRow(name: manifest.name, badge: badge, description: manifest.description, open: {
                 Task {
                     await library.selectPackage(manifest.id)
                     tab = .overview
                 }
-            }
-            Group {
-                if manifest.kind == .theme && layout == .grid {
-                    ThemeCard(title: manifest.name, look: library.previews[manifest.versionKey]?.theme,
-                              appearance: gallery.previewAppearance, isSelected: library.installedStatus(manifest) == .inUse, showsPopup: true,
-                              error: library.failedPreviews.contains(manifest.versionKey) ? "Preview unavailable" : nil,
-                              source: badge, uninstall: { uninstalling = manifest }, select: open)
+            }) {
+                if manifest.kind == .theme {
+                    PackageListPreview(key: manifest.versionKey) { try await library.preview(manifest) }
+                        .frame(width: 128).scaleEffect(0.5625).frame(width: 72, height: 36)
                 } else {
-                    StoreRow(layout: layout, name: manifest.name, badge: badge, description: manifest.description, open: open,
-                             uninstall: { uninstalling = manifest }) {
-                        preview(manifest.versionKey, data: library.previews[manifest.versionKey],
-                                failed: library.failedPreviews.contains(manifest.versionKey), symbol: "shippingbox")
-                    } trailing: {
-                        StatusLabel(status: library.installedStatus(manifest))
-                    }
+                    RowIcon(symbol: "shippingbox")
                 }
+            } trailing: {
+                uninstallMenu(manifest)
+                StatusLabel(status: library.installedStatus(manifest))
             }
-            .task(id: library.failedPreviews.contains(manifest.versionKey) ? nil : manifest.versionKey) { await library.loadPreview(manifest) }
         }
     }
 
-    private func preview(_ id: String, data: PackagePreviewData?, failed: Bool = false, symbol: String) -> some View {
-        StoreItemPreview(id: id, data: data, failed: failed, symbol: symbol, look: store.configuration, document: store.effectiveDocument,
-                         card: layout == .grid)
-            .equatable()
-    }
-
-    private func addToBar(_ choice: WidgetAddChoice) {
-        setup.beginSheet()
-        Task {
-            if await setup.add(choice, to: .right) != nil {
-                store.customizationHistory.showNotice("\(choice.name) added to the right side of your bar.")
-            }
+    private func uninstallMenu(_ manifest: WidgetPackageManifest) -> some View {
+        Menu {
+            Button("Uninstall…", role: .destructive) { uninstalling = manifest }
+        } label: {
+            Image(systemName: "ellipsis.circle")
         }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("More actions for \(manifest.name)")
     }
 
     /// The types of the widgets the configuration defines, which built-in widgets show as on the bar.
@@ -486,28 +435,6 @@ struct PackagesView: View {
         store.pendingLinks.package = nil
         tab = .overview
         Task { await library.open(link) }
-    }
-
-    /// An included widget's or a package's page, over the Store's list.
-    private var page: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SettingsPageHeader(library.includedWidget?.name ?? library.draft?.inspection.manifest.name ?? "",
-                               parent: (CustomizationSection.packages.rawValue, { library.deselect() })) {
-                Button("Close", systemImage: "xmark") { library.deselect() }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .keyboardShortcut(.cancelAction)
-                    .help("Close")
-            }
-            .disabled(busy)
-            Divider()
-            if let choice = library.includedWidget {
-                IncludedWidgetDetail(store: store, choice: choice, adding: setup.isAdding) { addToBar(choice) }
-                if let error = library.error ?? setup.error { errorLabel(error) }
-            } else {
-                detail
-            }
-        }
     }
 
     private var detail: some View {
@@ -585,83 +512,55 @@ private enum StoreItem {
     }
 }
 
-enum StoreLayout: String {
-    case grid, list
-}
-
-/// A card or a row of the Store, which opens its package when clicked; `open` is nil when it has nothing to open.
+/// A row of the Store, which opens its package when clicked; `open` is nil when it has nothing to open.
 /// `badge` names a private source or a local folder, which nobody at StableBar reviewed.
-private struct StoreRow<Preview: View, Trailing: View>: View {
-    let layout: StoreLayout
+private struct StoreRow<Leading: View, Trailing: View>: View {
     let name: String
     let badge: PackageOrigin?
     let description: String?
     let open: (() -> Void)?
-    var uninstall: (() -> Void)?
-    @ViewBuilder let preview: Preview
+    @ViewBuilder let leading: Leading
     @ViewBuilder let trailing: Trailing
     @State private var hovering = false
 
     var body: some View {
-        Group {
-            if layout == .grid { card } else { row }
-        }
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .onTapGesture { open?() }
-    }
-
-    private var row: some View {
         HStack(spacing: 10) {
-            preview.frame(width: 72, height: 36)
-            title
-            Spacer(minLength: 8)
-            HStack(spacing: 10) {
-                if let uninstall { UninstallMenu(name: name, uninstall: uninstall) }
-                trailing
+            leading
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    if let badge { PackageOriginBadge(source: badge) }
+                }
+                if let description {
+                    Text(description).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
-            .fixedSize()
+            .help(description ?? "")
+            Spacer(minLength: 8)
+            HStack(spacing: 10) { trailing }.fixedSize()
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(hovering && open != nil ? SettingsPalette.control : Color.clear)
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture { open?() }
     }
+}
 
-    private var card: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            preview.frame(height: 64)
-            title.padding(.horizontal, 2)
-            HStack(spacing: 8) {
-                HStack(spacing: 8) { trailing }.fixedSize()
-                Spacer(minLength: 0)
-                if let uninstall { UninstallMenu(name: name, uninstall: uninstall) }
-            }
-            .padding(.horizontal, 2)
-        }
-        .padding(EdgeInsets(top: 6, leading: 6, bottom: 8, trailing: 6))
-        .background(SettingsPalette.group, in: RoundedRectangle(cornerRadius: 11))
-        .overlay {
-            RoundedRectangle(cornerRadius: 11)
-                .pixelBorder(hovering && open != nil ? Color(nsColor: .tertiaryLabelColor) : SettingsPalette.groupBorder)
-        }
-    }
+private struct RowIcon: View {
+    let symbol: String
 
-    private var title: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(name).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                if let badge { PackageOriginBadge(source: badge) }
-            }
-            if let description {
-                Text(description).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
-            }
-        }
-        .help(description ?? "")
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 14))
+            .frame(width: 30, height: 30)
+            .background(SettingsPalette.control, in: RoundedRectangle(cornerRadius: 7))
     }
 }
 
 /// An installed package's state on its row.
-struct StatusLabel: View {
+private struct StatusLabel: View {
     let status: StoreCardStatus
 
     var body: some View {
@@ -677,26 +576,8 @@ struct StatusLabel: View {
     }
 }
 
-/// The menu with Uninstall… of an installed package's row or card.
-struct UninstallMenu: View {
-    let name: String
-    let uninstall: () -> Void
-
-    var body: some View {
-        Menu {
-            Button("Uninstall…", role: .destructive, action: uninstall)
-        } label: {
-            Image(systemName: "ellipsis.circle")
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .accessibilityLabel("More actions for \(name)")
-    }
-}
-
-/// What a Store entry's row or card offers: Get, Update, its progress or its installed state.
-struct EntryStatus: View {
+/// What a Store entry's row offers: Get, Update, its progress or its installed state.
+private struct EntryStatus: View {
     let entry: PackageIndex.Entry
     let library: PackageLibrary
     let get: () -> Void
@@ -828,35 +709,21 @@ struct WidgetPackageSettings: View {
 private struct PackageSettingField: View {
     let title: String
     @Binding var value: ConfigurationValue
-    @FocusState private var focused: Bool
 
     var body: some View {
         switch value {
         case let .string(text):
             LabeledContent(title) {
-                field(TextField(title, text: Binding(get: { text }, set: { value = .string($0) })))
+                TextField(title, text: Binding(get: { text }, set: { value = .string($0) })).labelsHidden()
             }
         case let .number(number):
             LabeledContent(title) {
-                field(TextField(title, value: Binding(get: { number }, set: { value = .number($0) }), format: .number))
+                TextField(title, value: Binding(get: { number }, set: { value = .number($0) }), format: .number).labelsHidden()
             }
         case let .bool(enabled):
             Toggle(title, isOn: Binding(get: { enabled }, set: { value = .bool($0) }))
         default:
             EmptyView()
         }
-    }
-
-    /// Drawn as Settings' number fields are: a grouped form leaves a text field without a border.
-    private func field(_ field: TextField<Text>) -> some View {
-        field
-            .textFieldStyle(.plain)
-            .labelsHidden()
-            .focused($focused)
-            .padding(.horizontal, 7)
-            .frame(width: 220, height: 24)
-            .background(SettingsPalette.field, in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).pixelBorder(focused ? Color.accentColor : SettingsPalette.groupBorder,
-                                                                     width: focused ? 2 : 1))
     }
 }

@@ -95,6 +95,73 @@ private func battery(_ extra: [String: Any] = [:]) -> [String: Any] {
     #expect(try Bluetooth.output(json: Data(#"{"SPBluetoothDataType": [{}]}"#.utf8)).fields?["power"] == nil)
 }
 
+@Test func bluetoothMergesPmsetAccessoryBatteriesAndPairedDevices() throws {
+    let pmset = Data("""
+    Now drawing from 'AC Power'
+     -InternalBattery-0 (id=23658595)\t100%; charged; 0:00 remaining present: true
+     -MX Vertical (id=45290562)\t100%; 
+     -Dark Star (id=26940484)\t40%; discharging present: true
+     -Shared Headset (id=111)\t15%; discharging present: true
+     -Shared Headset (id=222)\t90%; discharging present: true
+    """.utf8)
+    #expect(Bluetooth.accessoryBatteries(from: pmset) == ["MX Vertical": 100, "Dark Star": 40])
+
+    let output = try Bluetooth.output(json: Data(#"""
+    {"SPBluetoothDataType": [{
+      "controller_properties": {"controller_state": "attrib_on"},
+      "device_connected": [
+        {"Dark Star": {"device_address": "bc-87-fa-48-4a-ae", "device_minorType": "Headset"}},
+        {"MX Vertical": {"device_address": "ED:1A:8E:22:B1:72", "device_batteryLevelMain": "85%", "device_minorType": "Mouse"}},
+        {"AirPods Pro": {"device_address": "AA:BB:CC:DD:EE:01", "device_batteryLevelLeft": "76%", "device_batteryLevelRight": "77%", "device_batteryLevelCase": "40%", "device_minorType": "Headphones"}},
+        {"Case Only": {"device_address": "AA:BB:CC:DD:EE:02", "device_batteryLevelCase": "40%", "device_minorType": "Headphones"}},
+        {"Duplicate": {"device_address": "11:11:11:11:11:11", "device_minorType": "Headset"}},
+        {"Duplicate": {"device_address": "22:22:22:22:22:22", "device_batteryLevelMain": "80%", "device_minorType": "Headset"}},
+        {"Studio Speaker": {"device_minorType": "Speaker"}}
+      ],
+      "device_not_connected": [
+        {"MX Keys Mini": {"device_address": "c6:5f:d8:ac:b2:01", "device_batteryLevelMain": "5%", "device_minorType": "Keyboard"}}
+      ]
+    }]}
+    """#.utf8), accessoryBatteries: Bluetooth.accessoryBatteries(from: pmset).merging(["Duplicate": 15]) { a, _ in a })
+
+    #expect(output.lists?["devices"] == [
+        ["name": "Dark Star", "kind": "headphones", "icon": "headphones", "battery": "40%", "level": "40", "fraction": "0.4"],
+        ["name": "MX Vertical", "kind": "mouse", "icon": "computermouse", "battery": "85%", "level": "85", "fraction": "0.85"],
+        ["name": "AirPods Pro", "kind": "headphones", "icon": "airpodspro", "battery": "76% · 77% · 40%", "level": "40", "fraction": "0.4"],
+        ["name": "Case Only", "kind": "headphones", "icon": "headphones", "battery": "40%", "level": "40", "fraction": "0.4"],
+        ["name": "Duplicate", "kind": "headphones", "icon": "headphones", "battery": "", "level": "", "fraction": ""],
+        ["name": "Duplicate", "kind": "headphones", "icon": "headphones", "battery": "80%", "level": "80", "fraction": "0.8"],
+        ["name": "Studio Speaker", "kind": "speaker", "icon": "hifispeaker.fill", "battery": "", "level": "", "fraction": ""]
+    ])
+    #expect(output.lists?["paired"] == [
+        ["id": "BC:87:FA:48:4A:AE", "address": "BC:87:FA:48:4A:AE", "name": "Dark Star", "kind": "headphones", "icon": "headphones",
+         "connected": "true", "battery": "40%", "batteryDetail": "40%", "level": "40", "fraction": "0.4"],
+        ["id": "ED:1A:8E:22:B1:72", "address": "ED:1A:8E:22:B1:72", "name": "MX Vertical", "kind": "mouse", "icon": "computermouse",
+         "connected": "true", "battery": "85%", "batteryDetail": "85%", "level": "85", "fraction": "0.85"],
+        ["id": "AA:BB:CC:DD:EE:01", "address": "AA:BB:CC:DD:EE:01", "name": "AirPods Pro", "kind": "headphones", "icon": "airpodspro",
+         "connected": "true", "battery": "76% · 77% · 40%", "batteryDetail": "L 76% · R 77% · Case 40%", "level": "40", "fraction": "0.4"],
+        ["id": "AA:BB:CC:DD:EE:02", "address": "AA:BB:CC:DD:EE:02", "name": "Case Only", "kind": "headphones", "icon": "headphones",
+         "connected": "true", "battery": "40%", "batteryDetail": "Case 40%", "level": "40", "fraction": "0.4"],
+        ["id": "11:11:11:11:11:11", "address": "11:11:11:11:11:11", "name": "Duplicate", "kind": "headphones", "icon": "headphones",
+         "connected": "true", "battery": "", "batteryDetail": "", "level": "", "fraction": ""],
+        ["id": "22:22:22:22:22:22", "address": "22:22:22:22:22:22", "name": "Duplicate", "kind": "headphones", "icon": "headphones",
+         "connected": "true", "battery": "80%", "batteryDetail": "80%", "level": "80", "fraction": "0.8"],
+        ["id": "Studio Speaker", "address": "", "name": "Studio Speaker", "kind": "speaker", "icon": "hifispeaker.fill",
+         "connected": "true", "battery": "", "batteryDetail": "", "level": "", "fraction": ""],
+        ["id": "C6:5F:D8:AC:B2:01", "address": "C6:5F:D8:AC:B2:01", "name": "MX Keys Mini", "kind": "keyboard", "icon": "keyboard",
+         "connected": "false", "battery": "", "batteryDetail": "", "level": "", "fraction": ""]
+    ])
+    #expect(output.values == ["lowestBattery": 0.4])
+
+    let legacyOutput = ScriptOutput(text: "1", lists: ["devices": [
+        ["name": "Magic Mouse", "icon": "computermouse", "battery": "62%", "level": "62", "fraction": "0.62"]
+    ]])
+    #expect(Bluetooth.devices(from: legacyOutput) == [
+        BluetoothDevice(id: "Magic Mouse", address: nil, name: "Magic Mouse", icon: "computermouse",
+                        connected: true, battery: "62%", batteryDetail: "62%", level: 62, lastUsed: nil)
+    ])
+}
+
 @Test func batteryBlocksReadTheChargeFromTheirSource() throws {
     func source(_ json: String) throws -> String? {
         guard case let .battery(source) = try JSONDecoder().decode(PopupBlock.self, from: Data(json.utf8)).content else { return nil }

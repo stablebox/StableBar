@@ -12,6 +12,10 @@ private let cells = [
     WorkspaceDragMotion.Cell(workspace: "3", frame: CGRect(x: 210, y: 895, width: 40, height: 30), accepts: true),
 ]
 
+/// A preview's tile under cell 2, taken hold of 100 points below it.
+private let tile = CGRect(x: 100, y: 700, width: 160, height: 100)
+private let tileGrab = CGPoint(x: 180, y: 795)
+
 private func carried(reduceMotion: Bool = false) -> WorkspaceDragMotion {
     var motion = WorkspaceDragMotion(reduceMotion: reduceMotion)
     _ = motion.handle(.began(home: home, pointer: grab, crisp: true))
@@ -79,9 +83,58 @@ private func center(_ effects: [WorkspaceDragMotion.Effect]) -> CGPoint? {
     #expect(try #require(motion.nearness["3"]) > 0.7)
     #expect(motion.nearness["1"] == nil)
     #expect(motion.room?.workspace == "2")
+    // An icon from the bar never minimizes.
+    #expect(motion.minimized == 0)
     _ = motion.handle(.moved(pointer: CGPoint(x: 400, y: 910), cells: cells))
     #expect(motion.nearness.isEmpty)
     #expect(motion.room == nil)
+}
+
+@Test func aTileMinimizesIntoItsIconAsThePointerNearsTheCellsAndGrowsBackAsItLeaves() {
+    var motion = WorkspaceDragMotion()
+    _ = motion.handle(.began(home: tile, pointer: tileGrab, crisp: false, minimizes: true))
+    // Still held in the preview, it keeps its size.
+    _ = motion.handle(.moved(pointer: CGPoint(x: 180, y: 805), cells: cells))
+    #expect(motion.minimized == 0)
+    _ = motion.handle(.moved(pointer: CGPoint(x: 180, y: 845), cells: cells))
+    #expect(motion.minimized == 0.5)
+    // Over a cell, even one that doesn't take its window, it's all icon.
+    _ = motion.handle(.moved(pointer: CGPoint(x: 120, y: 910), cells: cells))
+    #expect(motion.minimized == 1)
+    _ = motion.handle(.moved(pointer: CGPoint(x: 180, y: 870), cells: cells))
+    #expect(motion.minimized == 0.75)
+    // Back where the pointer took hold of it, and farther, it's its still again.
+    _ = motion.handle(.moved(pointer: tileGrab, cells: cells))
+    #expect(motion.minimized == 0)
+    _ = motion.handle(.moved(pointer: CGPoint(x: 180, y: 600), cells: cells))
+    #expect(motion.minimized == 0)
+}
+
+@Test func aDroppedTileLandsAsItsIconAndOneThatGoesBackGrowsIntoItsStill() {
+    var motion = WorkspaceDragMotion()
+    _ = motion.handle(.began(home: tile, pointer: tileGrab, crisp: false, minimizes: true))
+    _ = motion.handle(.moved(pointer: CGPoint(x: 180, y: 870), cells: cells))
+    var cancelled = motion
+    let slot = CGRect(x: 180, y: 900, width: 14, height: 14)
+    #expect(motion.handle(.dropped(workspace: "2", slot: slot)) == [.settle(slot)])
+    #expect(motion.minimized == 1)
+    #expect(motion.handle(.moveFinished(landed: false, home: tile)) == [.settle(tile)])
+    #expect(motion.minimized == 0)
+    #expect(cancelled.handle(.ended(home: tile)) == [.settle(tile)])
+    #expect(cancelled.minimized == 0)
+}
+
+@Test func withReduceMotionATileSwapsForItsIconJustBeforeItsStillWouldReachACell() {
+    var motion = WorkspaceDragMotion(reduceMotion: true)
+    _ = motion.handle(.began(home: tile, pointer: tileGrab, crisp: false, minimizes: true))
+    // Lifted, the still's top edge is 5.75 points above the pointer.
+    let swap = 895 - WorkspaceDragMotion.clearance - 5 * WorkspaceDragMotion.snapshotLift
+    _ = motion.handle(.moved(pointer: CGPoint(x: 180, y: swap - 2), cells: cells))
+    #expect(motion.minimized == 0)
+    _ = motion.handle(.moved(pointer: CGPoint(x: 180, y: swap + 2), cells: cells))
+    #expect(motion.minimized == 1)
+    _ = motion.handle(.moved(pointer: CGPoint(x: 180, y: swap - 2), cells: cells))
+    #expect(motion.minimized == 0)
 }
 
 @Test func withReduceMotionCellsOnlyLightUp() {

@@ -12,9 +12,6 @@ struct ThemeCard: View {
     var error: String?
     var isStore = false
     var source: PackageOrigin? = .included
-    /// A Store entry's Get, Update, progress or installed state, in place of the card's own and its checkmark.
-    var status: EntryStatus?
-    var uninstall: (() -> Void)?
     /// The context menu of an installed theme that isn't bundled. Delete… asks first, and is off while the theme is
     /// selected or `inUse` on any screen.
     var showInFinder: (() -> Void)?
@@ -33,12 +30,6 @@ struct ThemeCard: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(title) theme")
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
-            }
-        }
-        // Over the card's button, not in it: VoiceOver takes a button holding a menu for the menu.
-        .overlay(alignment: .bottomTrailing) {
-            if let uninstall {
-                UninstallMenu(name: title, uninstall: uninstall).frame(height: 20).padding(.trailing, 8).padding(.bottom, 8)
             }
         }
         .onHover { hovering = $0 }
@@ -67,18 +58,14 @@ struct ThemeCard: View {
                 Group {
                     if let progress {
                         ProgressView().controlSize(.mini).accessibilityLabel(progress)
-                    } else if isStore || status != nil {
+                    } else if isStore {
                         HStack(spacing: 4) {
                             if case .privateSource? = source, let source { PackageOriginBadge(source: source) }
-                            if let status {
-                                status
-                            } else {
-                                Button("Get", action: select)
-                                    .buttonStyle(.borderedProminent)
-                                    .buttonBorderShape(.capsule)
-                                    .controlSize(.small)
-                                    .accessibilityLabel("Get \(title)")
-                            }
+                            Button("Get", action: select)
+                                .buttonStyle(.borderedProminent)
+                                .buttonBorderShape(.capsule)
+                                .controlSize(.small)
+                                .accessibilityLabel("Get \(title)")
                         }
                     } else if let source {
                         // The gallery's Included section already says where these come from.
@@ -100,9 +87,7 @@ struct ThemeCard: View {
                 Image(systemName: "checkmark")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Color.accentColor)
-                    .opacity(isSelected && status == nil ? 1 : 0)
-                // Keeps the room of the menu drawn over the card.
-                if let uninstall { UninstallMenu(name: title, uninstall: uninstall).hidden() }
+                    .opacity(isSelected ? 1 : 0)
             }
             .frame(height: 20)
             .padding(.horizontal, 2)
@@ -124,7 +109,6 @@ struct ThemeCard: View {
                          placeholder: error == nil ? "Loading preview…" : "Preview unavailable")
             .equatable()
     }
-
 }
 
 /// A card's sample bar and popup, as an image drawn once for each size and appearance: drawn live, every card in sight

@@ -1,0 +1,9 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": "../Resources/config.json",
+  "appearances": ["dark"],
+  "draw": "accessibilityGuide",
+  "guideStep": "override",
+  "macOSMajorVersion": 27,
+  "macOSMinorVersion": 3
+}

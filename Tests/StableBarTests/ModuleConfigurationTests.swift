@@ -491,7 +491,8 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
         "clipboardHistory": ClipboardHistoryConfiguration.CodingKeys.allCases, "contextualHUD": ContextualHUDConfiguration.CodingKeys.allCases,
         "hudRule": ContextualHUDRule.CodingKeys.allCases, "hudItem": ContextualHUDItem.CodingKeys.allCases,
         "dropZone": DropZoneConfiguration.CodingKeys.allCases, "dropScript": DropScript.CodingKeys.allCases,
-        "dropImage": DropImageSettings.CodingKeys.allCases, "autopilot": AutopilotConfiguration.CodingKeys.allCases,
+        "dropImage": DropImageSettings.CodingKeys.allCases, "dropShelf": DropShelfSettings.CodingKeys.allCases,
+        "autopilot": AutopilotConfiguration.CodingKeys.allCases,
         "reflex": AutopilotReflex.CodingKeys.allCases, "reflexTriggers": AutopilotTriggers.CodingKeys.allCases,
         "reflexActions": AutopilotActions.CodingKeys.allCases, "agents": AgentsConfiguration.CodingKeys.allCases
     ]
@@ -531,8 +532,8 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
     {"widgets":[{"id":"items","type":"menuBarItems","position":"right"},
                 {"id":"clicked","type":"menuBarItems","position":"right","openOnHover":false}]}
     """#.utf8))
-    #expect(configuration.widgets.map(\.content) == [.menuBarItems(openOnHover: true, rightClickInMenuBar: false, shown: [], hidden: []),
-                                                     .menuBarItems(openOnHover: false, rightClickInMenuBar: false, shown: [], hidden: [])])
+    #expect(configuration.widgets.map(\.content) == [.menuBarItems(openOnHover: true, rightClickInMenuBar: false, shown: [], hidden: [], columns: nil),
+                                                     .menuBarItems(openOnHover: false, rightClickInMenuBar: false, shown: [], hidden: [], columns: nil)])
 }
 
 @Test func menuBarItemsRightClickInTheMenuBarOnlyWhenTurnedOn() throws {
@@ -540,8 +541,8 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
     {"widgets":[{"id":"items","type":"menuBarItems","position":"right"},
                 {"id":"rightClicked","type":"menuBarItems","position":"right","rightClickInMenuBar":true}]}
     """#.utf8))
-    #expect(configuration.widgets.map(\.content) == [.menuBarItems(openOnHover: true, rightClickInMenuBar: false, shown: [], hidden: []),
-                                                     .menuBarItems(openOnHover: true, rightClickInMenuBar: true, shown: [], hidden: [])])
+    #expect(configuration.widgets.map(\.content) == [.menuBarItems(openOnHover: true, rightClickInMenuBar: false, shown: [], hidden: [], columns: nil),
+                                                     .menuBarItems(openOnHover: true, rightClickInMenuBar: true, shown: [], hidden: [], columns: nil)])
 }
 
 @Test func menuBarItemsPutTheirSymbolLastUnlessPlacedOrHidden() throws {

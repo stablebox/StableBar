@@ -420,6 +420,18 @@ private struct CheckShape: Shape {
     }
 }
 
+// MARK: - Hidden labels
+
+private extension EnvironmentValues {
+    @Entry var hidesControlLabels = false
+}
+
+extension View {
+    /// `labelsHidden()` for controls drawn here too: SwiftUI tells only its own controls and `LabeledContent` to hide
+    /// their labels.
+    func controlLabelsHidden() -> some View { labelsHidden().environment(\.hidesControlLabels, true) }
+}
+
 // MARK: - Stepped slider
 
 /// A popup slider that moves in steps: its knob is pulled toward the nearest step, ticks and pops each dot it crosses,
@@ -438,6 +450,7 @@ struct PhysicalSteppedSlider: View {
     @State private var labelWidth = 0.0
     @State private var model = PhysicalStepModel()
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.hidesControlLabels) private var hidesLabel
 
     private static let spacing = 8.0
 
@@ -446,7 +459,9 @@ struct PhysicalSteppedSlider: View {
 
     var body: some View {
         HStack(spacing: Self.spacing) {
-            Text(title).onGeometryChange(for: Double.self) { $0.size.width } action: { labelWidth = $0 }
+            if !hidesLabel {
+                Text(title).onGeometryChange(for: Double.self) { $0.size.width } action: { labelWidth = $0 }
+            }
             GeometryReader { geometry in
                 let track = PopupStepTrack(width: geometry.size.width, steps: steps)
                 trackView(track, width: geometry.size.width)
@@ -467,7 +482,7 @@ struct PhysicalSteppedSlider: View {
             GeometryReader { proxy in
                 FocusRingShape(shape: Circle())
                     .frame(width: 20, height: 20)
-                    .position(x: labelWidth + Self.spacing + model.knobX, y: proxy.size.height / 2)
+                    .position(x: (hidesLabel ? 0 : labelWidth + Self.spacing) + model.knobX, y: proxy.size.height / 2)
             }
         })
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
@@ -579,6 +594,7 @@ struct PhysicalCheckbox: View {
     let onChange: (Bool) -> Void
     @State private var model: PhysicalCheckboxModel
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.hidesControlLabels) private var hidesLabel
 
     init(title: String, isOn: Bool, appearance: WidgetAppearance, onChange: @escaping (Bool) -> Void) {
         self.title = title
@@ -609,7 +625,7 @@ struct PhysicalCheckbox: View {
             .opacity(squash.opacity)
             // Laid out as tall as the text, so the row is as tall as the native checkbox's; the box overhangs it a little.
             .padding(.vertical, -1)
-            Text(title)
+            if !hidesLabel { Text(title) }
         }
         .background {
             RoundedRectangle(cornerRadius: 6).fill(appearance.hoverBackground).padding(.horizontal, -4).padding(.vertical, -2)

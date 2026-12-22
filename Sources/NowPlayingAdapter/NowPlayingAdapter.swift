@@ -143,7 +143,7 @@ private enum Latest {
             fields["appIcon"] = bundle.bundlePath
         }
         var values: [String: Double] = [:]
-        if let duration = (info[constant("kMRMediaRemoteNowPlayingInfoDuration")] as? NSNumber)?.doubleValue, duration > 0,
+        if let duration = (info[constant("kMRMediaRemoteNowPlayingInfoDuration")] as? NSNumber)?.doubleValue, duration.isFinite, duration > 0,
            let position = position(info) {
             fields["elapsed"] = clock(position)
             fields["duration"] = clock(duration)

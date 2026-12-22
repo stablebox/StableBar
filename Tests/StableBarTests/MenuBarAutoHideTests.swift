@@ -424,6 +424,29 @@ func setupLooksAgainForAManagerTheFirstLaunchMissed(completed: Bool, change: Str
     #expect(session.readyToLand)
 }
 
+/// macOS tells no one that access was given, and setup coming back to the front doesn't change the menu bar's owner, so
+/// the bar would keep its warning in the app menus' place until another app comes forward.
+@MainActor
+@Test func theAppMenusFollowOnceSetupSeesAccess() async throws {
+    let fixture = try ThemeGalleryFixture(#"{"widgets":[]}"#)
+    var trusted = false
+    let store = BarStore(configurationURL: fixture.url, themesDirectory: fixture.themes, appMenu: AppMenu(checkAccess: { trusted }))
+    store.configurationStore.reloadConfiguration()
+    defer { store.stop(); fixture.close() }
+    let system = SetupSystem(automationAccess: { _ in .allowed }, setMenuBarHidden: { _ in }, menuBarHides: { true },
+                             isTrusted: { trusted }, calendarAccess: { .fullAccess },
+                             defaults: UserDefaults(suiteName: "StableBarTests.\(UUID().uuidString)")!)
+    let session = SetupSession(store: store, system: system)
+    session.pollAccessibility()
+    // A read that waits from loading the configuration would find the access given below.
+    await store.appMenu.readTask?.value
+    #expect(!store.appMenu.isTrusted)
+    trusted = true
+    session.pollAccessibility()
+    await store.appMenu.readTask?.value
+    #expect(store.appMenu.isTrusted)
+}
+
 /// Skip setup while setup is still hiding the menu bar: the menu bar ends as it was before setup, and the discarded
 /// preview doesn't come back when the pending change finishes.
 @MainActor

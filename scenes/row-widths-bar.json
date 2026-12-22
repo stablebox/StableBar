@@ -1,0 +1,64 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      {
+        "id": "resources",
+        "type": "script",
+        "command": "true",
+        "position": "left",
+        "layout": {
+          "type": "row",
+          "style": { "spacing": 10 },
+          "children": [
+            {
+              "type": "row",
+              "style": { "spacing": 3 },
+              "children": [
+                { "type": "symbol", "name": "cpu" },
+                { "type": "row", "style": { "spacing": 1 }, "children": [{ "type": "field", "field": "cpu" }, { "type": "text", "text": "%" }] }
+              ]
+            },
+            {
+              "type": "row",
+              "style": { "spacing": 3 },
+              "children": [
+                { "type": "text", "text": "G" },
+                { "type": "row", "style": { "spacing": 1 }, "children": [{ "type": "field", "field": "gpu" }, { "type": "text", "text": "%" }] }
+              ]
+            },
+            {
+              "type": "row",
+              "style": { "spacing": 3 },
+              "children": [
+                { "type": "symbol", "name": "memorychip" },
+                { "type": "row", "style": { "spacing": 1 }, "children": [{ "type": "field", "field": "memory" }, { "type": "text", "text": "%" }] }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "meeting",
+        "type": "calendar",
+        "position": "right",
+        "layout": {
+          "type": "row",
+          "children": [
+            { "type": "symbol", "name": "calendar" },
+            { "type": "field", "field": "text", "style": { "maxWidth": 180 } },
+            { "type": "field", "field": "minutes" },
+            { "type": "text", "text": "min" }
+          ]
+        }
+      }
+    ]
+  },
+  "outputs": {
+    "resources": { "text": "", "fields": { "cpu": "42", "gpu": "42", "memory": "42" } },
+    "meeting": { "text": "D", "icon": "calendar", "fields": { "minutes": "42" } }
+  },
+  "appearances": ["dark"],
+  "draw": "bar",
+  "width": 480
+}

@@ -1,0 +1,14 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "theme": { "id": "brutalist" },
+    "widgets": [
+      { "id": "menus", "type": "appMenu", "position": "left" },
+      { "id": "time", "type": "clock", "format": "HH:mm", "position": "right" }
+    ]
+  },
+  "appMenus": { "titles": ["Finder", "File", "Edit", "View", "Go", "Window", "Help"], "hovered": 2 },
+  "appearances": ["dark"],
+  "draw": "bar",
+  "width": 700
+}

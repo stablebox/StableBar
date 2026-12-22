@@ -495,11 +495,12 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
 /// and `ProgressRing` run their animations in WindowServer with zero SwiftUI layout ticks per frame.
 @Test @MainActor func progressRuleAndRingDoNotTickSwiftUILayoutDuringAnimation() async throws {
     _ = NSApplication.shared
+    // The sweep must still run at the check, and on a busy runner this test takes minutes.
     let json = #"""
     {"widgets":[
       {"id":"meeting","type":"script","command":"true","position":"left",
        "layout":{"type":"text","text":"Standup"},
-       "overlay":{"type":"progress","source":"remaining","height":2,"animation":{"duration":60,"curve":"linear"}}},
+       "overlay":{"type":"progress","source":"remaining","height":2,"animation":{"duration":3600,"curve":"linear"}}},
       {"id":"ring","type":"script","command":"true","position":"right",
        "layout":{"type":"ring","source":"cpu","lineWidth":2,"gap":90,"children":[]}}]}
     """#
@@ -946,6 +947,8 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     palette.open()
     let panel = try #require(NSApp.windows.compactMap { $0 as? CommandPalettePanel }
         .first { !beforeWindows.contains(ObjectIdentifier($0)) })
+    // Each open sets the palette to close when it resigns key, and another test can make its own window key at any time.
+    panel.onResignKey = nil
     defer {
         palette.close()
         clock.advance(1.0)
@@ -983,6 +986,7 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     }
 
     palette.open()
+    panel.onResignKey = nil
     try await awaitCondition {
         panel.contentView?.layoutSubtreeIfNeeded()
         return panel.firstResponder is NSTextView
@@ -996,6 +1000,7 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     palette.close()
     clock.advance(0.02)
     palette.open()
+    panel.onResignKey = nil
     try await awaitCondition {
         panel.contentView?.layoutSubtreeIfNeeded()
         return panel.firstResponder is NSTextView

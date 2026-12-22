@@ -44,6 +44,7 @@ final class AppMenu: NSObject {
     @ObservationIgnored private var revealedPresses = 0
     @ObservationIgnored private var pressedItem: AXUIElement?
     private(set) var menuBarItems: [MenuBarItem] = []
+    @ObservationIgnored private var usesSampleMenuBarItems = false
     @ObservationIgnored let mirror: MenuBarItemMirror
     @ObservationIgnored var hidesMenuBar = false {
         didSet { if hidesMenuBar != oldValue { menuBar.setHidden(hidesMenuBar) } }
@@ -263,7 +264,13 @@ final class AppMenu: NSObject {
         Self.popup(entries(of: element))
     }
 
+    func showSampleMenuBarItems(_ items: [MenuBarItem]) {
+        usesSampleMenuBarItems = true
+        menuBarItems = items
+    }
+
     func readMenuBarItems(requestingAccess: Bool) async -> Bool {
+        if usesSampleMenuBarItems { return true }
         guard checkAccess() else {
             if requestingAccess { requestAccessibility() }
             return false
@@ -289,11 +296,16 @@ final class AppMenu: NSObject {
     }
 
     /// The row of menu bar items, or nil without Accessibility access, which it asks for if `requestingAccess`.
-    func menuBarItemsPopup(leavingOut references: [MenuBarItemReference], requestingAccess: Bool = true) async -> PopupConfiguration? {
+    func menuBarItemsPopup(leavingOut references: [MenuBarItemReference], columns: Int? = nil, requestingAccess: Bool = true) async -> PopupConfiguration? {
         guard await readMenuBarItems(requestingAccess: requestingAccess) else { return nil }
         let items = menuBarItems.filter { item in !references.contains { $0.matches(item) } }
-        return PopupConfiguration(style: WidgetStyle(paddingHorizontal: 5, paddingVertical: 5, spacing: 0, width: Double(items.count * 28 + 10)),
-                                  layout: PopupBlock(content: .menuBarItems(items)))
+        return Self.menuBarItemsPopup(items, columns: columns)
+    }
+
+    static func menuBarItemsPopup(_ items: [MenuBarItem], columns: Int? = nil) -> PopupConfiguration {
+        PopupConfiguration(style: WidgetStyle(paddingHorizontal: MenuBarItemsRow.padding, paddingVertical: MenuBarItemsRow.padding,
+                                              spacing: 0, width: MenuBarItemsRow.popupWidth(itemCount: items.count, columns: columns)),
+                           layout: PopupBlock(content: .menuBarItems(items, columns: columns)))
     }
 
     func press(_ entry: AppMenuEntry) {
@@ -580,6 +592,19 @@ struct FoundMenuBarItem {
         identifier = nil
         hasMenu = false
     }
+
+    /// A Live Activity, such as the camera's video controls, which is MenuBarAgent's slot itself. Its identifier, such as
+    /// `av-module-pill-<UUID>`, ends in a UUID that can change each time, and its menu isn't one StableBar can draw.
+    init(liveActivity slot: AXUIElement, pid: pid_t, _ readAttribute: (String, AXUIElement) -> CFTypeRef?) {
+        AXUIElementSetMessagingTimeout(slot, 0.1)
+        self.pid = pid
+        element = slot
+        frame = StableBar.frame(of: slot, readAttribute)
+        description = readAttribute(kAXDescriptionAttribute, slot) as? String
+        identifier = (readAttribute(kAXIdentifierAttribute, slot) as? String)?
+            .replacing(#/-[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}$/#.ignoresCase(), with: "")
+        hasMenu = false
+    }
 }
 
 let menuBarAgentID = "com.apple.MenuBarAgent"
@@ -653,12 +678,16 @@ func menuBarAgentItems(agent: pid_t, readAttribute: @escaping @Sendable (String,
     return found.filter { $0.window == window }.map(\.item)
 }
 
-/// The item in one of MenuBarAgent's slots: one of macOS's own items inside its hosting view, or another app's button.
-/// Time Machine's item, which SystemUIServer draws, reports its role as unknown. An app that never finishes launching its
-/// `NSApplication` rejects Accessibility immediately, so it falls back to MenuBarAgent's own slot frame.
+/// The item in one of MenuBarAgent's slots: one of macOS's own items inside its hosting view, another app's button, or a
+/// Live Activity, such as the camera's video controls, which is the slot itself. Time Machine's item, which SystemUIServer
+/// draws, reports its role as unknown. An app that never finishes launching its `NSApplication` rejects Accessibility
+/// immediately, so it falls back to MenuBarAgent's own slot frame.
 private func menuBarAgentItem(in slot: AXUIElement, agent: pid_t, _ readAttribute: @escaping @Sendable (String, AXUIElement) -> CFTypeRef?,
                               _ hasNoAccessibility: (pid_t, (String, AXUIElement) -> CFTypeRef?) -> Bool) -> (item: FoundMenuBarItem, isFallback: Bool)? {
     AXUIElementSetMessagingTimeout(slot, 0.1)
+    if readAttribute(kAXRoleAttribute, slot) as? String == kAXMenuBarItemRole {
+        return (FoundMenuBarItem(liveActivity: slot, pid: agent, readAttribute), false)
+    }
     guard let child = (readAttribute(kAXChildrenAttribute, slot) as? [AXUIElement])?.first else { return nil }
     AXUIElementSetMessagingTimeout(child, 0.1)
     var element = child
@@ -723,7 +752,7 @@ let menuBarSymbols = [
     "com.apple.menuextra.sound": "speaker.wave.2.fill", "com.apple.menuextra.stagemanager": "squares.leading.rectangle",
     "com.apple.menuextra.textinput": "keyboard", "com.apple.menuextra.TimeMachine": "clock.arrow.circlepath", "com.apple.menuextra.timer": "timer",
     "com.apple.menuextra.universalaccess": "accessibility", "com.apple.menuextra.volume": "speaker.wave.2.fill",
-    "com.apple.menuextra.vpn": "network.badge.shield.half.filled", "com.apple.menuextra.wifi": "wifi",
+    "com.apple.menuextra.vpn": "network.badge.shield.half.filled", "com.apple.menuextra.wifi": "wifi", "av-module-pill": "video.fill",
     "com.apple.menuextra.wwan": "antenna.radiowaves.left.and.right", "com.apple.Spotlight": "magnifyingglass",
     "com.apple.campo": "magnifyingglass", "com.apple.TextInputMenuAgent": "keyboard", "com.apple.screencaptureui": "stop.circle.fill",
 ]

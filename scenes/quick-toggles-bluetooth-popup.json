@@ -1,0 +1,157 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      {
+        "id": "toggles",
+        "type": "quickToggles",
+        "position": "right"
+      }
+    ]
+  },
+  "outputs": {
+    "wifi": {
+      "text": "Home",
+      "icon": "wifi",
+      "fields": {
+        "ssid": "Home",
+        "interface": "en0",
+        "power": "on",
+        "access": "granted",
+        "rssi": "-54"
+      },
+      "values": {
+        "signal": 0.92,
+        "power": 1
+      }
+    },
+    "bluetooth": {
+      "text": "3",
+      "fields": {
+        "summary": "Dark Star 18% · MX Vertical 100% · AirPods Pro 76%",
+        "power": "on"
+      },
+      "lists": {
+        "devices": [
+          {
+            "name": "Dark Star",
+            "kind": "headphones",
+            "icon": "headphones",
+            "battery": "18%",
+            "level": "18",
+            "fraction": "0.18"
+          },
+          {
+            "name": "MX Vertical",
+            "kind": "mouse",
+            "icon": "computermouse",
+            "battery": "100%",
+            "level": "100",
+            "fraction": "1"
+          },
+          {
+            "name": "AirPods Pro",
+            "kind": "headphones",
+            "icon": "airpodspro",
+            "battery": "76% · 77% · 90%",
+            "level": "76",
+            "fraction": "0.76"
+          }
+        ],
+        "paired": [
+          {
+            "id": "BC:87:FA:48:4A:AE",
+            "address": "BC:87:FA:48:4A:AE",
+            "name": "Dark Star",
+            "kind": "headphones",
+            "icon": "headphones",
+            "connected": "true",
+            "battery": "18%",
+            "batteryDetail": "18%",
+            "level": "18",
+            "fraction": "0.18",
+            "lastUsed": "1797675000"
+          },
+          {
+            "id": "ED:1A:8E:22:B1:72",
+            "address": "ED:1A:8E:22:B1:72",
+            "name": "MX Vertical",
+            "kind": "mouse",
+            "icon": "computermouse",
+            "connected": "true",
+            "battery": "100%",
+            "batteryDetail": "100%",
+            "level": "100",
+            "fraction": "1",
+            "lastUsed": "1797674000"
+          },
+          {
+            "id": "AA:BB:CC:DD:EE:01",
+            "address": "AA:BB:CC:DD:EE:01",
+            "name": "AirPods Pro",
+            "kind": "headphones",
+            "icon": "airpodspro",
+            "connected": "true",
+            "battery": "76% · 77% · 90%",
+            "batteryDetail": "L 76% · R 77% · Case 90%",
+            "level": "76",
+            "fraction": "0.76",
+            "lastUsed": "1797673000"
+          },
+          {
+            "id": "C6:5F:D8:AC:B2:01",
+            "address": "C6:5F:D8:AC:B2:01",
+            "name": "Keychron K3",
+            "kind": "keyboard",
+            "icon": "keyboard",
+            "connected": "false",
+            "battery": "",
+            "batteryDetail": "",
+            "level": "",
+            "fraction": "",
+            "lastUsed": "1797672000"
+          },
+          {
+            "id": "11:22:33:44:55:66",
+            "address": "11:22:33:44:55:66",
+            "name": "WH-1000XM5",
+            "kind": "headphones",
+            "icon": "headphones",
+            "connected": "false",
+            "battery": "",
+            "batteryDetail": "",
+            "level": "",
+            "fraction": "",
+            "lastUsed": "1797671000"
+          }
+        ]
+      },
+      "values": {
+        "lowestBattery": 0.18
+      }
+    }
+  },
+  "quickToggles": {
+    "states": {
+      "bluetooth": true,
+      "darkMode": true,
+      "nightShift": false,
+      "trueTone": true,
+      "desktopIcons": false,
+      "dockAutohide": true
+    },
+    "brightness": 0.68,
+    "disks": [
+      "Backup"
+    ],
+    "expanded": "bluetooth",
+    "network": {
+      "interface": "en0",
+      "address": "192.168.1.42"
+    }
+  },
+  "appearances": ["dark"],
+  "draw": "popup",
+  "widget": "toggles",
+  "height": 800
+}

@@ -5,8 +5,6 @@ struct PackagePreviewData: Sendable {
     var screenshot: Data?
     var theme: ThemePreview?
     var widgets: [WidgetConfiguration] = []
-    var popups: [String: PopupConfiguration] = [:]
-    var providers: [String: ProviderConfiguration] = [:]
 }
 
 @MainActor @Observable
@@ -69,12 +67,6 @@ final class PackageLibrary {
     @ObservationIgnored private(set) var sourceSync: Task<Void, Never>?
     private(set) var selections: [WidgetPackageSelection] = []
     private(set) var draft: PackageDraft?
-    /// The included widget whose page is open.
-    private(set) var includedWidget: WidgetAddChoice?
-    /// What the Store draws for each entry, by `key`, and for each installed version, by `versionKey`, once loaded.
-    private(set) var previews: [String: PackagePreviewData] = [:]
-    /// The keys whose preview didn't load.
-    private(set) var failedPreviews: Set<String> = []
     private var requestedID: String?
     private(set) var loading = false
     private(set) var loadingStore = false
@@ -458,7 +450,6 @@ final class PackageLibrary {
         sourceErrors = catalog.errors
         loadedSources = Set(sources.map(\.id).filter { catalog.errors[$0] == nil })
         suggested = catalog.suggestedIDs
-        if reload { failedPreviews = [] }
     }
 
     func preview(_ manifest: WidgetPackageManifest) async throws -> PackagePreviewData {
@@ -466,43 +457,23 @@ final class PackageLibrary {
     }
 
     func preview(_ entry: PackageIndex.Entry) async throws -> PackagePreviewData {
-        try await preview(client.packageForAdding(entry))
-    }
-
-    /// A preview that failed loads again only once Reload Store clears its failure. One whose card scrolled away or
-    /// closed loads again when it shows.
-    func loadPreview(_ entry: PackageIndex.Entry) async {
-        guard previews[entry.key] == nil, !failedPreviews.contains(entry.key) else { return }
-        do {
-            previews[entry.key] = try await preview(entry)
-            failedPreviews.remove(entry.key)
-        } catch {
-            if !Task.isCancelled { failedPreviews.insert(entry.key) }
+        if entry.screenshot != nil {
+            return try await PackagePreviewData(screenshot: client.screenshot(for: entry))
         }
-    }
-
-    func loadPreview(_ manifest: WidgetPackageManifest) async {
-        guard previews[manifest.versionKey] == nil, !failedPreviews.contains(manifest.versionKey) else { return }
-        do {
-            previews[manifest.versionKey] = try await preview(manifest)
-            failedPreviews.remove(manifest.versionKey)
-        } catch {
-            if !Task.isCancelled { failedPreviews.insert(manifest.versionKey) }
-        }
+        return try await preview(client.packageForAdding(entry))
     }
 
     private func preview(_ inspection: WidgetPackageInspection) async throws -> PackagePreviewData {
         let screenshot = try await client.screenshotData(for: inspection)
         let themesDirectory = store?.configurationStore.themesDirectory
-        let theme = try await BlockingWork.run { () throws -> ThemePreview? in
+        let theme = try await Task.detached { () throws -> ThemePreview? in
             if inspection.manifest.kind == .theme {
                 return try ThemePreview(choice: ThemeChoice(manifest: inspection.manifest, directory: inspection.directory, isBundled: false),
                                         themesDirectory: themesDirectory)
             }
             return nil
-        }
-        return PackagePreviewData(screenshot: screenshot, theme: theme, widgets: inspection.widgets, popups: inspection.popups,
-                                  providers: inspection.providers)
+        }.value
+        return PackagePreviewData(screenshot: screenshot, theme: theme, widgets: inspection.widgets)
     }
 
     func selectPackage(_ id: String) async {
@@ -628,15 +599,9 @@ final class PackageLibrary {
         }
     }
 
-    func selectIncluded(_ choice: WidgetAddChoice) {
-        deselect()
-        includedWidget = choice
-    }
-
     func deselect() {
         selectionRequest += 1
         draft = nil
-        includedWidget = nil
         requestedID = nil
         loading = false
         linkError = nil
@@ -657,7 +622,6 @@ final class PackageLibrary {
 
     private func show(_ draft: PackageDraft) async {
         self.draft = draft
-        includedWidget = nil
         requestedID = nil
         loading = false
         error = nil
@@ -776,8 +740,6 @@ final class PackageLibrary {
         do {
             try store.configurationStore.uninstallPackage(id: manifest.id, version: manifest.version, fromCustomization: true)
             drafts[manifest.versionKey] = nil
-            previews[manifest.versionKey] = nil
-            failedPreviews.remove(manifest.versionKey)
             await loadInstalled()
             if draft?.inspection.manifest.versionKey == manifest.versionKey {
                 draft = nil
@@ -795,8 +757,6 @@ final class PackageLibrary {
         for manifest in try await client.installed() where manifest.id == id {
             try store.configurationStore.uninstallPackage(id: id, version: manifest.version, fromCustomization: true)
             drafts[manifest.versionKey] = nil
-            previews[manifest.versionKey] = nil
-            failedPreviews.remove(manifest.versionKey)
         }
         if draft?.inspection.manifest.id == id { draft = nil }
         await loadInstalled()

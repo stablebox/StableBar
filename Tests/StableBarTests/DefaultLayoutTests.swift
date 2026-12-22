@@ -601,11 +601,24 @@ func listEntriesDrawInOrderWithTheirSpacing(direction: (property: String, type: 
     #expect(host.fittingSize == .zero)
 }
 
+@Test(arguments: [true, false], [true, false]) @MainActor
+func hoverExpansionDrawsTheOnlySideFromEdgeToEdge(controlsBefore: Bool, drawsControls: Bool) throws {
+    let drawing = try draw(HoverExpansionLayout(expansion: 1, spacing: 6, controlsBefore: controlsBefore) {
+        if drawsControls {
+            Color(.sRGB, red: 0, green: 0, blue: 1).frame(width: 100, height: 16).hoverExpansionControls()
+        } else {
+            Color(.sRGB, red: 0, green: 0, blue: 1).frame(width: 100, height: 16)
+        }
+    }.clipped())
+    try #require(drawing.width == 200 && drawing.height == 32)
+    for x in 2..<198 { #expect(drawing.rgba[(drawing.width * 16 + x) * 4 + 2] == 255) }
+}
+
 @Test(arguments: [true, false]) @MainActor
 func hoverExpansionKeepsControlsOutsideTheLabelThroughoutTheAnimation(controlsBefore: Bool) throws {
     for expansion in stride(from: 0.0, through: 1.0, by: 0.1) {
         let drawing = try draw(HoverExpansionLayout(expansion: expansion, spacing: 6, controlsBefore: controlsBefore) {
-            Color(.sRGB, red: 0, green: 0, blue: 1).frame(width: 100, height: 16)
+            Color(.sRGB, red: 0, green: 0, blue: 1).frame(width: 100, height: 16).hoverExpansionControls()
             Color(.sRGB, red: 1, green: 0, blue: 0).frame(width: 24, height: 16)
         }.clipped())
         #expect(drawing.height == 32)
@@ -646,6 +659,80 @@ func hoverExpansionKeepsControlsOutsideTheLabelThroughoutTheAnimation(controlsBe
     #expect(try drawing(on: 1).width == rest.width)
 }
 
+@Test(arguments: [
+    #""type":"slider","source":"level""#,
+    #""type":"slider","source":"level","endStop":{"value":2,"label":"∞"}"#,
+    #""type":"toggle","source":"on""#,
+    #""type":"segmented","source":"mode","options":[{"title":"A","value":"a"},{"title":"B","value":"b"}]"#
+]) @MainActor func hoverControlsHideTheirLabels(control: String) throws {
+    let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json"))
+    func drawing(title: String) throws -> Drawing {
+        store.configuration = try decode(Configuration.self, #"""
+        {"widgets":[{"id":"timer","type":"text","text":"60m","position":"right",
+                     "hoverLayout":{\#(control),"title":"\#(title)","onChange":"true","style":{"width":160}}}]}
+        """#)
+        let widget = try #require(store.configuration?.widgets.first)
+        let style = LayoutStyle(inherited: tooltipStyle(defaults: WidgetStyle(), widget: WidgetStyle()), states: StyleStates(), tracksHover: true)
+        return try draw(HoverControls(widget: widget, store: store, style: style, runAction: { _, _ in }))
+    }
+    let short = try drawing(title: "I")
+    let long = try drawing(title: "Minutes left")
+    try #require(short.width == long.width && short.height == long.height)
+    #expect(short.difference(from: long) <= tolerance, "The title takes no room and isn't drawn")
+}
+
+@Test(arguments: ["", "Headphones"], ["", "Disconnect"]) @MainActor
+func hoverLayoutsFitWhicheverSideDrawsSomething(name: String, action: String) throws {
+    let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json"))
+    store.configuration = try decode(Configuration.self, #"""
+    {"widgets":[{"id":"devices","type":"script","command":"true","position":"right",
+     "layout":{"type":"field","field":"name","hideWhenEmpty":"name"},
+     "hoverLayout":{"type":"field","field":"action","hideWhenEmpty":"action"}}]}
+    """#)
+    store.barPresentation.preparePresentations()
+    let script = ScriptWidget()
+    script.output = try ScriptOutput.read(Data(#"{"text":"","fields":{"name":"\#(name)","action":"\#(action)"}}"#.utf8))
+    store.widgetScripts.scripts["devices"] = script
+    let widget = try #require(store.configuration?.widgets.first)
+    let style = ResolvedWidgetStyle(base: WidgetStyle()).layoutStyle(configured: true, hovered: false, open: false)
+    func size(of view: some View) -> CGSize { NSHostingView(rootView: view.environment(\.measuringBarWidths, true)).fittingSize }
+    func blocks(_ block: PopupBlock?) -> WidgetBlocks {
+        WidgetBlocks(widget: widget, store: store, style: style, block: block, runAction: { _, _ in })
+    }
+    let hoverLayout = try #require(widget.hoverLayout)
+    func hover() -> CGSize {
+        size(of: HoverLayoutView(widget: widget, layout: hoverLayout, store: store, monitor: 1, style: style, hovered: false,
+                                 motion: BlockMotion(), runAction: { _, _ in }) { blocks(nil) })
+    }
+    let label = size(of: blocks(nil))
+    let controls = size(of: blocks(hoverLayout).controlSize(.mini))
+    let spacing = name.isEmpty || action.isEmpty ? 0 : WidgetAppearance(style.inherited, defaults: WidgetStyle()).spacing
+    #expect(abs(hover().width - label.width) <= 1)
+    try #require(store.barPresentation.presentations["devices"]).setExpanded(true, on: 1)
+    #expect(abs(hover().width - (label.width + spacing + controls.width)) <= 1, "Only two sides have a gap between them")
+}
+
+@Test @MainActor func theSoundWidgetOutlivesItsSourceWhileItAnimatesAway() throws {
+    let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json"))
+    store.configuration = try decode(Configuration.self, #"{"widgets":[{"id":"sound","type":"audio","position":"right"}]}"#)
+    store.barPresentation.preparePresentations()
+    let script = ScriptWidget()
+    script.output = try ScriptOutput.read(Data(#"{"text":"62%","icon":"speaker.wave.2","value":0.62,"values":{"volume":0.62}}"#.utf8))
+    store.widgetScripts.scripts["sound"] = script
+    let widget = try #require(store.configuration?.widgets.first)
+    let style = ResolvedWidgetStyle(base: WidgetStyle()).layoutStyle(configured: false, hovered: false, open: false)
+    let host = NSHostingView(rootView: SoundWidgetView(widget: widget, store: store, monitor: 1, style: style, hovered: false,
+                                                       motion: BlockMotion(), runAction: { _, _ in }))
+    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 300, height: 40), styleMask: .borderless, backing: .buffered, defer: true)
+    window.contentView = host
+    host.layoutSubtreeIfNeeded()
+    #expect(host.fittingSize.width > 0)
+    // The slider's branch stays on screen for its exit, reading a source that is already gone.
+    withAnimation(.linear(duration: 1)) { store.widgetScripts.scripts["sound"] = nil }
+    host.layoutSubtreeIfNeeded()
+    #expect(host.fittingSize.width == 0)
+}
+
 @Test @MainActor func onlyActiveAppBlocksRedrawWhenTheFrontmostAppChanges() async throws {
     let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).json"))
     let note = try decode(WidgetConfiguration.self, #"{"id":"note","type":"text","text":"Ready","position":"left"}"#)
@@ -668,4 +755,82 @@ func hoverExpansionKeepsControlsOutsideTheLabelThroughoutTheAnimation(controlsBe
     #expect(drawsBlocks)
     #expect(!drawsBuiltInLabels)
     #expect(keepsWorkspaces)
+}
+
+/// The bar gives a widget the width it measured for it, so a row must fit its children in exactly that width.
+@Test(arguments: [
+    // Uneven rows side by side.
+    ##"{"type":"row","style":{"spacing":10},"children":[{"type":"row","style":{"spacing":3},"children":[{"type":"symbol","name":"cpu"},{"type":"row","style":{"spacing":1},"children":[{"type":"field","field":"value"},{"type":"text","text":"%"}]}]},{"type":"row","style":{"spacing":3},"children":[{"type":"text","text":"G"},{"type":"row","style":{"spacing":1},"children":[{"type":"field","field":"value"},{"type":"text","text":"%"}]}]},{"type":"row","style":{"spacing":3},"children":[{"type":"symbol","name":"memorychip"},{"type":"row","style":{"spacing":1},"children":[{"type":"field","field":"value"},{"type":"text","text":"%"}]}]}]}"##,
+    // A short title with room to grow.
+    ##"{"type":"row","children":[{"type":"symbol","name":"calendar"},{"type":"field","field":"title","style":{"maxWidth":180}},{"type":"field","field":"value"},{"type":"text","text":"min"}]}"##,
+])
+@MainActor func rowsFitTheirChildrenInTheWidthTheyMeasure(json: String) throws {
+    let block = try decode(PopupBlock.self, json)
+    let view = PopupBlockView(block: block, inheritedStyle: WidgetStyle(fontSize: 13.5, iconSize: 14, spacing: 5),
+                              fields: ["value": "42", "title": "D"],
+                              context: BlockContext(fillsWidth: false, open: { _ in }, runAction: { _, _ in }))
+    let measured = try draw(view.fixedSize())
+    let placed = try draw(view.frame(width: CGFloat(measured.width) / 2))
+    #expect(placed.difference(from: measured) <= tolerance)
+}
+
+/// A group gets the width it measured too, so a short widget with a maximum width beside it must not cut the others.
+@Test @MainActor func groupsFitTheirWidgetsInTheWidthTheyMeasure() throws {
+    let blocks = try [##"{"type":"field","field":"title","style":{"maxWidth":180}}"##, #"{"type":"text","text":"42 minutes"}"#,
+                      #"{"type":"text","text":"Standup"}"#].map { try decode(PopupBlock.self, $0) }
+    let view = BarUnitSurface(style: WidgetStyle(paddingHorizontal: 8, spacing: 8), defaults: WidgetStyle(), spacing: 8) {
+        ForEach(blocks.indices, id: \.self) { index in
+            PopupBlockView(block: blocks[index], inheritedStyle: WidgetStyle(fontSize: 13.5), fields: ["title": "D"],
+                           context: BlockContext(fillsWidth: false, open: { _ in }, runAction: { _, _ in }))
+        }
+    }
+    let measured = try draw(view.fixedSize())
+    let placed = try draw(view.frame(width: CGFloat(measured.width) / 2))
+    #expect(placed.difference(from: measured) <= tolerance)
+}
+
+/// Draws a row with `title` in a title block and a countdown behind it, `width` points wide, or as wide as it wants.
+@MainActor private func countdownRow(title: String, countdown: String = "42", width: CGFloat? = nil, fillsWidth: Bool = false) throws -> Drawing {
+    let block = try decode(PopupBlock.self, ##"""
+    {"type":"row","children":[{"type":"field","field":"title","style":{"maxWidth":100}},
+     {"type":"field","field":"value","style":{"foreground":"#ff0000"}},{"type":"text","text":"min","style":{"foreground":"#ff0000"}}]}
+    """##)
+    let view = PopupBlockView(block: block, inheritedStyle: WidgetStyle(foreground: HexColor(0x0000ffff), fontSize: 13.5, spacing: 5),
+                              fields: ["title": title, "value": countdown],
+                              context: BlockContext(fillsWidth: fillsWidth, open: { _ in }, runAction: { _, _ in }))
+    if let width { return try draw(view.frame(width: width, alignment: .leading)) }
+    return try draw(view.fixedSize())
+}
+
+/// The size of the box around a drawing's red ink, the countdown's: narrower when it's cut, taller when it wraps.
+private func redBox(_ drawing: Drawing) -> CGSize {
+    let red = (0..<drawing.width * drawing.height).filter { drawing.rgba[$0 * 4] > 128 }
+    let columns = red.map { $0 % drawing.width }, rows = red.map { $0 / drawing.width }
+    return CGSize(width: (columns.max() ?? 0) - (columns.min() ?? 0), height: (rows.max() ?? 0) - (rows.min() ?? 0))
+}
+
+@Test(arguments: ["D", "A meeting title far longer than its block may be"], [0.0, 0.5, 1, 3, 10, 200])
+@MainActor func barRowsWithRoomToSpareCutNothing(title: String, extra: Double) throws {
+    let measured = try countdownRow(title: title)
+    let wider = redBox(try countdownRow(title: title, width: CGFloat(measured.width) / 2 + extra))
+    #expect(abs(wider.width - redBox(measured).width) <= 1 && abs(wider.height - redBox(measured).height) <= 1)
+}
+
+@Test @MainActor func aLongTitleStopsAtItsMaximumWidth() throws {
+    let short = try countdownRow(title: "D")
+    let long = try countdownRow(title: "A meeting title far longer than its block may be")
+    let longer = try countdownRow(title: "A meeting title far longer than its block may be, and then some more of it")
+    #expect(long.width == longer.width)
+    #expect(long.width > short.width && long.width <= short.width + 200)
+}
+
+@Test @MainActor func popupRowsStillFillTheirWidth() throws {
+    let block = try decode(PopupBlock.self, #"{"type":"row","children":[{"type":"text","text":"Left"},{"type":"text","text":"Right"}]}"#)
+    let view = PopupBlockView(block: block, inheritedStyle: WidgetStyle(fontSize: 13, spacing: 5), fields: [:],
+                              context: BlockContext(fillsWidth: true, open: { _ in }, runAction: { _, _ in }))
+    func drawing(_ content: some View) throws -> Drawing { try draw(content.font(.system(size: 13)).frame(width: 300)) }
+    let expected = HStack(spacing: 5) {
+        ForEach(["Left", "Right"], id: \.self) { Text($0).frame(maxWidth: .infinity, alignment: .leading) }
+    }
+    #expect(try drawing(view).difference(from: drawing(expected)) <= tolerance)
 }

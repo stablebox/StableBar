@@ -8,6 +8,8 @@ enum AgentHook {
     static let pollInterval = 0.25
 
     @MainActor static func run(_ agent: AgentKind, url: URL) {
+        // Antigravity parses hook stdout strictly as protojson.
+        defer { if agent == .antigravity { print("{}") } }
         let input = FileHandle.standardInput.readDataToEndOfFile()
         guard let payload = try? JSONDecoder().decode(ConfigurationValue.self, from: input) else { return }
         // Cursor sends a prompt only once its beforeSubmitPrompt hook lets it go on.
@@ -138,9 +140,10 @@ enum AgentHook {
     @MainActor private static func send(_ event: AgentHookEvent, agent: String, delegated: Bool, delegatedThread: String?,
                                         url: URL) -> AgentDecision? {
         let (project, branch) = repository(at: event.cwd)
+        let env = ProcessInfo.processInfo.environment
         let request = AgentHookRequest(agent: agent, event: event, hook: getpid(), parent: getppid(), project: project, branch: branch,
-                                       t3Thread: ProcessInfo.processInfo.environment["T3CODE_THREAD_ID"], delegated: delegated,
-                                       delegatedThread: delegatedThread)
+                                       t3Thread: env["T3CODE_THREAD_ID"], delegated: delegated,
+                                       delegatedThread: delegatedThread, rexBlock: env["REX_BLOCK"], rexBinDir: env["REX_BIN_DIR"])
         guard case let .object(reply)? = try? RuntimeControl.send(RuntimeRequest(action: .agent, agentEvent: request), url: url),
               case let .string(approval)? = reply["approval"] else { return nil }
         while true {

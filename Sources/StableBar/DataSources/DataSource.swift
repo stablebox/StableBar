@@ -449,9 +449,17 @@ final class MergeSource: DataSource {
             // Observation reports a change before it's made.
             Task { @MainActor in self?.send() }
         }
-        var combined = Self.combined(outputs.map { (name: $0.0, output: $0.1) })
+        func prefixed<Value>(_ entries: KeyPath<ScriptOutput, [String: Value]?>) -> [String: Value] {
+            Dictionary(outputs.flatMap { name, output, _ in
+                (output[keyPath: entries] ?? [:]).map { ("\(name).\($0.key)", $0.value) }
+            }, uniquingKeysWith: { $1 })
+        }
+        var fields = prefixed(\.fields)
         var temporary: TemporaryOutput?
-        for (name, _, last) in outputs {
+        for (name, output, last) in outputs {
+            // An input's own field of the same name keeps its value, as layouts read it before these were passed on.
+            let passed = ["text": output.text, "icon": output.icon, "tooltip": output.tooltip].compactMapValues { $0 }
+            fields.merge(passed.map { ("\(name).\($0.key)", $0.value) }) { own, _ in own }
             if let last, last.number != temporaryNumbers[name] {
                 let fields = Dictionary(uniqueKeysWithValues: last.output.fields.map { ("\(name).\($0.key)", $0.value) })
                 temporary = TemporaryOutput(fields: fields.merging(temporary?.fields ?? [:]) { new, _ in new },
@@ -459,23 +467,7 @@ final class MergeSource: DataSource {
                 temporaryNumbers[name] = last.number
             }
         }
-        combined.temporary = temporary
-        emit(.output(.success(combined)))
-    }
-
-    /// `outputs` as a merge of them sends them, without their temporary fields.
-    static func combined(_ outputs: [(name: String, output: ScriptOutput)]) -> ScriptOutput {
-        func prefixed<Value>(_ entries: KeyPath<ScriptOutput, [String: Value]?>) -> [String: Value] {
-            Dictionary(outputs.flatMap { name, output in
-                (output[keyPath: entries] ?? [:]).map { ("\(name).\($0.key)", $0.value) }
-            }, uniquingKeysWith: { $1 })
-        }
-        var fields = prefixed(\.fields)
-        for (name, output) in outputs {
-            // An input's own field of the same name keeps its value, as layouts read it before these were passed on.
-            let passed = ["text": output.text, "icon": output.icon, "tooltip": output.tooltip].compactMapValues { $0 }
-            fields.merge(passed.map { ("\(name).\($0.key)", $0.value) }) { own, _ in own }
-        }
-        return ScriptOutput(text: "", fields: fields, lists: prefixed(\.lists), values: prefixed(\.values), series: prefixed(\.series))
+        emit(.output(.success(ScriptOutput(text: "", fields: fields, lists: prefixed(\.lists),
+                                           values: prefixed(\.values), series: prefixed(\.series), temporary: temporary))))
     }
 }

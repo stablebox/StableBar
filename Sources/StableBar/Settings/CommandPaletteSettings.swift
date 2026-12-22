@@ -236,7 +236,7 @@ struct CommandPaletteSettings: View {
                 .padding(.horizontal, 8)
                 .frame(width: shortcut != nil && !recording ? 136 : 162, height: 22)
                 .background(SettingsPalette.field, in: shape)
-                .overlay(shape.strokeBorder(recording ? Color.accentColor : SettingsPalette.groupBorder, lineWidth: recording ? 1.5 : 1))
+                .overlay(shape.pixelBorder(recording ? Color.accentColor : SettingsPalette.groupBorder, width: recording ? 1.5 : 1))
                 .contentShape(shape)
             }
             .buttonStyle(.plain)

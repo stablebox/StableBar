@@ -23,12 +23,13 @@ struct WorkspaceView: View {
     @State private var appIcons = WorkspaceAppIcons()
     @State private var magnifier = WorkspaceMagnifier()
     @State private var previews = WorkspacePreviews()
+    /// Whether a drag shows the empty workspaces it can drop on. Set in an animation, so the widgets beside this one
+    /// in its group slide aside as the cells come and go, not only the cells.
+    @State private var showsDropTargets = false
 
     var body: some View {
         let workspaces = workspaceStore.workspaces(on: monitor,
-            showEmpty: configuration?.showEmpty == true
-                || (workspaceStore.source.supportsWindowMoves
-                    && (workspaceStore.windowDrag.active != nil || workspaceStore.windowDrag.isSettling)),
+            showEmpty: configuration?.showEmpty == true || showsDropTargets,
             hideApps: (configuration?.hideApps ?? []) + DockedApps.shared.bundleIDs, hideWorkspaces: configuration?.hideWorkspaces ?? [],
             order: configuration?.order ?? [])
         let indicator = configuration?.indicator ?? .background
@@ -71,8 +72,8 @@ struct WorkspaceView: View {
                             ForEach(workspace.windows) { window in
                                 windowButton(windows: [window], in: workspace, below: zoomedBelow, action: { workspaceStore.focus(window) }) {
                                     HStack(spacing: style.spacing ?? 4) {
-                                        appIcon(window.app, style: glyph, color: textColor, spacing: style.spacing ?? 4,
-                                                highlight: window.isFocused ? highlight : nil)
+                                        appIcon(window.app, named: window.title.isEmpty ? window.app.name : window.title, style: glyph,
+                                                color: textColor, spacing: style.spacing ?? 4, highlight: window.isFocused ? highlight : nil)
                                         if window.stackIndex > 0 {
                                             Text(String(window.stackIndex)).magnified(.label, by: magnifier, upTo: magnification)
                                         }
@@ -82,7 +83,6 @@ struct WorkspaceView: View {
                                     }
                                     .contentShape(Rectangle())
                                 }
-                                .help(showsHelp ? window.title : "")
                                 .accessibilityLabel("\(window.app.name): \(window.title)\(window.stackIndex > 0 ? ", stack position \(window.stackIndex)" : "")\(window.isFocused ? ", focused" : "")")
                                 .accessibilityAddTraits(window.isFocused ? .isSelected : [])
                                 .modifier(LiveWorkspaceBadgeAccessibility(badges: workspaceStore.dockBadges, enabled: configuration?.badges != nil, bundleID: window.app.bundleID))
@@ -92,7 +92,7 @@ struct WorkspaceView: View {
                                 let windows = workspace.windows.filter { $0.app.bundleID == app.bundleID }
                                 let focused = windows.contains(where: \.isFocused)
                                 windowButton(windows: windows, in: workspace, below: zoomedBelow, action: { workspaceStore.select(workspace) }) {
-                                    appIcon(app, style: glyph, color: textColor, spacing: style.spacing ?? 4, highlight: focused ? highlight : nil)
+                                    appIcon(app, named: app.name, style: glyph, color: textColor, spacing: style.spacing ?? 4, highlight: focused ? highlight : nil)
                                 }
                                 .padding(.leading, room?.place == .before(bundleID: app.bundleID) ? room?.width ?? 0 : 0)
                                 // Over the padding, the slot sits in the gap; with no gap, it's the app's own icon.
@@ -103,7 +103,6 @@ struct WorkspaceView: View {
                                             .allowsHitTesting(false)
                                     }
                                 }
-                                .help(showsHelp ? app.name : "")
                                 .modifier(LiveWorkspaceBadgeAccessibility(badges: workspaceStore.dockBadges, enabled: configuration?.badges != nil, bundleID: app.bundleID))
                                 .accessibilityLabel("\(app.name)\(focused ? ", focused" : "")")
                                 .accessibilityAddTraits(focused ? .isSelected : [])
@@ -151,7 +150,8 @@ struct WorkspaceView: View {
                     .accessibilityLabel("Switch to workspace \(workspace.label)")
                 }
                 .buttonStyle(.plain)
-                .modifier(WorkspaceWindowDrop(store: workspaceStore, workspace: workspace.name, enabled: canDragWindows))
+                .modifier(WorkspaceWindowDrop(store: workspaceStore, workspace: workspace.name,
+                                              iconSize: CGSize(width: glyph.width ?? 14, height: glyph.height ?? 14), enabled: canDragWindows))
                 .overlay(alignment: .bottom) {
                     if indicator == .underline && workspace.isVisible && styles.underline.placement != .belowBar {
                         RoundedRectangle(cornerRadius: styles.underline.cornerRadius ?? 0)
@@ -213,11 +213,15 @@ struct WorkspaceView: View {
             }
         }
         .contentShape(Rectangle())
-        .modifier(OptionalContinuousHover(enabled: !measuring && magnification != nil) { phase in
+        .modifier(OptionalContinuousHover(enabled: !measuring && tracksPointer) { phase in
             if workspaceStore.windowDrag.active == nil { magnifier.track(phase) }
         })
         .onChange(of: workspaceStore.windowDrag.active != nil) { _, dragging in
-            if dragging, magnification != nil { magnifier.track(.ended) }
+            if dragging, tracksPointer { magnifier.track(.ended) }
+        }
+        .onChange(of: workspaceStore.source.supportsWindowMoves
+                  && (workspaceStore.windowDrag.active != nil || workspaceStore.windowDrag.isSettling), initial: true) { _, shows in
+            withAnimation(reduceMotion || measuring ? nil : animation.value) { showsDropTargets = shows }
         }
         .modifier(WorkspacePreviewFollow(enabled: showsPreviews && !measuring, previews: previews, drag: workspaceStore.windowDrag,
                                          workspaces: workspaces))
@@ -231,8 +235,8 @@ struct WorkspaceView: View {
 
     private var showsPreviews: Bool { configuration?.previews == true && previewLook != nil }
 
-    /// An app's name or window's title under the pointer, which the magnifier's tooltip or the preview shows instead.
-    private var showsHelp: Bool { magnification == nil && !showsPreviews }
+    /// The magnifier follows the pointer to zoom the icons, or to name the app under it unless a preview names it.
+    private var tracksPointer: Bool { magnification != nil || !showsPreviews }
 
     private var canDragWindows: Bool {
         allowsWindowDragging && !measuring && workspaceStore.source.supportsWindowMoves
@@ -281,7 +285,8 @@ struct WorkspaceView: View {
         return "\(layout) layout"
     }
 
-    @ViewBuilder private func appIcon(_ app: WorkspaceApp, style: WidgetStyle, color: Color, spacing: CGFloat,
+    /// An app's icon, named `name` in its tooltip: the app's name, or a window's title.
+    @ViewBuilder private func appIcon(_ app: WorkspaceApp, named name: String, style: WidgetStyle, color: Color, spacing: CGFloat,
                                       highlight: FocusedWindowHighlight? = nil) -> some View {
         let zoom = magnification ?? 1
         let style = highlight.map { $0.style.inheriting(style) } ?? style
@@ -312,10 +317,12 @@ struct WorkspaceView: View {
             icon
                 .modifier(WorkspaceMagnification(magnifier: magnifier, part: .icon, maximum: magnification))
                 // The preview names each window's app, and both would take the one popup.
-                .modifier(AppNameTooltip(name: app.name, magnifier: magnifier, spacing: spacing,
+                .modifier(AppNameTooltip(name: name, magnifier: magnifier, spacing: spacing,
                                          hover: showsPreviews ? { _, _, _ in } : appNameTooltip))
-        } else {
+        } else if showsPreviews {
             icon
+        } else {
+            icon.modifier(AppNameTooltip(name: name, magnifier: magnifier, spacing: spacing, hover: appNameTooltip))
         }
     }
 }

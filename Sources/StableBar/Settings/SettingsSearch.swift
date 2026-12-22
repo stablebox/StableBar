@@ -24,14 +24,14 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
         case .contextualHUD: ("Contextual HUD strips", .labs, "Contextual HUD",
                               "labs experimental hud widget strip buttons call browser editor app in front settle delay")
         case .dropZone: ("Drop zone and shelf", .labs, "Drop zone",
-                         "labs experimental drag drop files images shelf airdrop share convert jpeg png webp exif metadata")
+                         "labs experimental drag drop files images shelf airdrop share convert jpeg png webp heic exif metadata pdf video compress zip ocr screenshot pinned")
         case .autopilot: ("Autopilot reflexes", .labs, "Autopilot",
                           "labs experimental reflex automation call meeting zoom presets screen share shield presentation battery desk external display portable")
         case .agents: ("Coding agents", .labs, "Coding agents",
                        "labs experimental claude code codex ai agent session hook approve deny permission request worktree open popup")
         case .sound: ("Sound ducking", .labs, "Sound", "labs experimental audio duck music lower call microphone volume mixer")
         case .workspaces: ("Workspace manager", .workspaces, "", "aerospace yabai omniwm rift kiwidesk spaces mission control desktops source rescan reconnect connection")
-        case .access: ("Permissions and setup", .permissions, "", "access accessibility calendar location automation denied desktop shortcuts keyboard spaces setup onboarding getting started run again")
+        case .access: ("Permissions and setup", .permissions, "", "access accessibility device control data system app protection override privacy security calendar location automation denied desktop shortcuts keyboard spaces setup onboarding getting started run again")
         case .configuration: ("Configuration file", .configuration, "Configuration file", "json path reload finder temporary icloud sync macs")
         case .commandLine: ("Install the stablebar command", .configuration, "Command line", "terminal shell path cli script usr local bin")
         case .updates: ("Updates", .general, "", "version release beta stable automatic download about package notification")

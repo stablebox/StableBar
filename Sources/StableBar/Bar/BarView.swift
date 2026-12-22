@@ -2,8 +2,9 @@ import SwiftUI
 
 struct BarView: View {
     static let moreWidgetsID = "StableBar.moreWidgets"
+    /// `center`: the button sits wherever widgets overflow, so it alone doesn't let the space past a side's end reach it.
     static let moreWidgetsUnit = BarUnit(id: "widget:\(moreWidgetsID).button", widgets: [try! ConfigurationValue.object([
-        "id": .string("\(moreWidgetsID).button"), "position": .string("right"), "type": .string("text"), "text": .string(""),
+        "id": .string("\(moreWidgetsID).button"), "position": .string("center"), "type": .string("text"), "text": .string(""),
         "icon": .string("ellipsis"), "tooltip": .string("More widgets")
     ]).decoded(WidgetConfiguration.self)], style: nil)
 
@@ -42,6 +43,7 @@ struct BarView: View {
     let store: BarStore
     let display: BarDisplay
     var nativeDecorations = false
+    var drawsFlow = false
     var preview = false
     /// Last measured resting widths, read only when entering edit mode so layout measurement
     /// never invalidates `BarView.body`.
@@ -81,13 +83,14 @@ struct BarView: View {
                             .allowsHitTesting(false)
                     }
                 }
-                .modifier(BarSurface(store: store, settings: config.bar, kind: ScreenKind(display)))
+                .modifier(BarSurface(store: store, settings: config.bar, kind: ScreenKind(display), drawsFlow: drawsFlow))
                 .overlay(alignment: .topTrailing) {
                     if let error = store.configurationError {
                         Button { store.onWindowRequest?(.customize) } label: {
                             Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 11)).foregroundStyle(.orange)
                         }
                         .buttonStyle(.plain)
+                        .background(WidgetTile(position: .center))
                         .help("\(error)\nClick to open Settings.")
                     }
                 }
