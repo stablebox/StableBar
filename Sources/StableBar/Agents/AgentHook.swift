@@ -330,21 +330,25 @@ struct ClaudeTranscriptWatcher {
                 guard !matches.isEmpty else { continue }
                 let entryTS = parseTimestamp(entry.timestamp)
                 let matchIDs = matches.compactMap(\.id)
+                guard !matchIDs.isEmpty else { continue }
                 let unresolved = matchIDs.filter { resolvedResults[$0] == nil }
-                if unresolved.count == 1, let id = unresolved.first {
-                    if let entryTS, abs(started.timeIntervalSince(entryTS)) > pendingUseWindow { return .unknown(scannedOffset: completeOffset) }
-                    return .pending(toolUseID: id, scannedOffset: completeOffset)
-                }
-                if unresolved.count > 1 {
-                    // Several identical calls in the same message are still waiting; without `tool_use_id` in the hook
-                    // payload we can't tell which belongs to this hook, so avoid binding two hooks to the same call.
-                    return .unknown(scannedOffset: completeOffset)
-                }
-                if !matchIDs.isEmpty, let latestID = matchIDs.last, let result = resolvedResults[latestID] {
-                    if let promptID, let resultPrompt = result.promptID, resultPrompt != promptID {
+                if matches.count == 1, let id = unresolved.first {
+                    if let entryTS, abs(started.timeIntervalSince(entryTS)) > pendingUseWindow {
                         return .unknown(scannedOffset: completeOffset)
                     }
-                    if let ts = result.timestamp ?? entryTS, ts < earliestResult {
+                    return .pending(toolUseID: id, scannedOffset: completeOffset)
+                }
+                if !unresolved.isEmpty {
+                    // Several identical calls in the same message can't be distinguished without `tool_use_id` in the
+                    // hook payload; stay unbound until every matching call has a result.
+                    return .unknown(scannedOffset: completeOffset)
+                }
+                let results = matchIDs.compactMap { resolvedResults[$0] }
+                if let latest = results.max(by: { ($0.timestamp ?? .distantPast) < ($1.timestamp ?? .distantPast) }) {
+                    if let promptID, let resultPrompt = latest.promptID, resultPrompt != promptID {
+                        return .unknown(scannedOffset: completeOffset)
+                    }
+                    if let ts = latest.timestamp ?? entryTS, ts < earliestResult {
                         return .unknown(scannedOffset: completeOffset)
                     }
                     return .resolved

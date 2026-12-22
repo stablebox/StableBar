@@ -336,8 +336,8 @@ func eachAgentsHooksReadAsEvents(agent: AgentKind, json: String, event: AgentHoo
     let afterMatch = watcher.isResolved()
     #expect(afterMatch)
 
-    // 4. Two identical unresolved tool calls in one assistant message stay unbound until unambiguous, so denying one
-    //    doesn't dismiss the other's card.
+    // 4. Two identical calls in one assistant message stay unbound until every matching call has a result, so separate
+    //    watchers never share a binding on a staggered completion.
     let duplicate = """
         {"type":"assistant","timestamp":"\(ts)","message":{"content":[{"type":"tool_use","id":"toolu_a","name":"Bash","input":{"command":"rm -f html/*"}},{"type":"tool_use","id":"toolu_b","name":"Bash","input":{"command":"rm -f html/*"}}]}}
         """ + "\n"
@@ -347,18 +347,28 @@ func eachAgentsHooksReadAsEvents(agent: AgentKind, json: String, event: AgentHoo
         Issue.record("Expected unknown state for ambiguous parallel identical calls, got \(ambiguous)")
         return
     }
-    var dupWatcher = ClaudeTranscriptWatcher(path: file.path, call: command, promptID: "p1", started: started, initial: ambiguous)
+    var firstWatcher = ClaudeTranscriptWatcher(path: file.path, call: command, promptID: "p1", started: started, initial: ambiguous)
+    var secondWatcher = ClaudeTranscriptWatcher(path: file.path, call: command, promptID: "p1", started: started, initial: ambiguous)
     let dupHandle = try FileHandle(forWritingTo: file)
     try dupHandle.seekToEnd()
-    // Resolving toolu_b leaves toolu_a pending, so the watcher binds to toolu_a instead of exiting.
+    // Resolving toolu_b first still leaves the message ambiguous, so neither watcher binds to toolu_a or exits early.
     try dupHandle.write(contentsOf: Data((#"{"type":"user","promptId":"p1","timestamp":"2026-12-22T08:47:08.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_b","content":"denied","is_error":true}]}}"# + "\n").utf8))
-    let afterFirstDenied = dupWatcher.isResolved()
-    #expect(!afterFirstDenied)
-    // Once toolu_a also resolves, the watcher clears it.
+    let afterFirst = ClaudeTranscriptWatcher.inspect(file.path, call: command, promptID: "p1", started: started)
+    guard case .unknown = afterFirst else {
+        Issue.record("Expected staggered duplicate calls to stay unbound, got \(afterFirst)")
+        return
+    }
+    let firstAfterB = firstWatcher.isResolved()
+    let secondAfterB = secondWatcher.isResolved()
+    #expect(!firstAfterB)
+    #expect(!secondAfterB)
+    // Once toolu_a also resolves, all matching calls have results and both watchers clear.
     try dupHandle.write(contentsOf: Data((#"{"type":"user","promptId":"p1","timestamp":"2026-12-22T08:47:09.000Z","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_a","content":"denied","is_error":true}]}}"# + "\n").utf8))
     try dupHandle.close()
-    let afterSecondDenied = dupWatcher.isResolved()
-    #expect(afterSecondDenied)
+    let firstAfterA = firstWatcher.isResolved()
+    let secondAfterA = secondWatcher.isResolved()
+    #expect(firstAfterA)
+    #expect(secondAfterA)
 }
 
 @Test func t3ApprovalWatchMachineReleasesAnsweredApprovalsAndBacksOff() {
