@@ -64,7 +64,7 @@ Each session shows from its first prompt, as a mark for what it's doing, in the 
 | A green check | Finished and waits for your next prompt. |
 | A red cross | Stopped with an error, such as a rate limit. |
 
-A theme that gives the `warning` and `critical` [data states](styling.md#data-states) an accent colors the pulse, the approval cards and the cross with them, and a session's row takes the theme's hover colors.
+A theme that gives the `warning` and `critical` [data states](styling.md#data-states) an accent colors the waiting pulse and the failed cross with them, and a session's row takes the theme's hover colors.
 
 When a session starts to wait, the bar plays two soft taps, a rising chime when one finishes and a low tone when one fails. Turn **Sounds** off in **Settings → Labs → Coding agents**, or with `"agents": { "sounds": false }`. Turn on **Open popup** there for the popup to open at those moments too, under the widget on the display you're using; typing stays with the app you're in until you click the popup. The same settings show when you select the Agents widget in **Settings → Widgets**.
 
@@ -79,9 +79,9 @@ Click the widget to open its popup. Each request waiting on you comes first, old
 - **Deny…** asks what the agent should do instead, such as "use pnpm and skip the integration tests", and tells the agent so. Leave it empty to deny without a reason.
 - **Terminal** brings the agent's window to the front and leaves the answer to its terminal.
 
-When Claude Code or OpenCode asks you a question, its card lists the answers it offers. Pick one, or several where the question allows it, and click **Answer**, or press **⌘↩**. For an answer of your own, click **Terminal**.
+When Claude Code or OpenCode asks you a question, its card lists the answers it offers. When it asks several at once, the card steps through one question at a time with clickable step tabs so the popup stays compact: picking an option on a single-choice question moves on to the next unanswered step, and **Back** / **Next** or **⌘↩** move between steps until **Answer** sends them all. For an answer of your own, click **Terminal**.
 
-The agent asks in its terminal at the same time, and whichever you answer first counts: answering in the terminal takes the request off the bar once the tool has run, or when the agent stops. A Claude Code or Codex request leaves the bar after two hours, and its terminal still asks. Claude Code approves a plan only in its own window, so a session with a plan to approve shows as waiting for you, and the answer stays in the terminal. The popup takes the keyboard only after you click the widget or press its shortcut, so typing elsewhere never answers a request. In the popup, **⌘↩** approves the oldest request, and **⌘⌫** opens its **Deny…** field, where Return denies it.
+The agent asks in its own window at the same time, and whichever you answer first counts: answering or denying the request in T3 Code or the terminal clears it from the bar, and Claude Code requests that T3 Code resolves on its own without prompting you stay off the bar. A Claude Code or Codex request leaves the bar after two hours, and its terminal still asks. Claude Code approves a plan only in its own window, so a session with a plan to approve shows as waiting for you, and the answer stays in the terminal. The popup takes the keyboard only after you click the widget or press its shortcut, so typing elsewhere never answers a request. In the popup, **⌘↩** approves the oldest request, and **⌘⌫** opens its **Deny…** field, where Return denies it.
 
 Below the requests, every session lists its project, branch, the first line of its prompt and how long it has been doing so. Once a Claude Code or Codex session finishes, the start of its last message shows under its prompt. A message that isn't yours, such as another agent's in T3 Code, T3 Code's notice that a delegated thread finished, or a background task's notice, doesn't take the place of your prompt.
 

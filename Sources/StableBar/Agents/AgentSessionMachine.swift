@@ -90,7 +90,7 @@ struct AgentSessionMachine: StateMachine, Equatable {
             return cue
         case let .toolFinished(call):
             mode = .working
-            guard let index = approvals.firstIndex(where: { $0.call == call }) else { return [] }
+            guard let index = approvals.firstIndex(where: { $0.call.matchesFinished(call) }) else { return [] }
             return [.answer(approvals.remove(at: index).id, .release)]
         case let .decided(id, decision):
             guard let index = approvals.firstIndex(where: { $0.id == id }) else { return [] }
@@ -164,4 +164,84 @@ struct AgentApproval: Identifiable, Equatable, Sendable {
     /// The rules that allowing it always adds, as the agent writes them, such as `Bash(npm test:*)`.
     var rules: [String] = []
     let asked: Date
+}
+
+/// Decides when a T3 Code thread's pending approvals have been resolved in T3 Code itself, and paces the polling
+/// backoff so an unanswered card doesn't keep spawning `t3` at a high rate.
+struct T3ApprovalWatchMachine: StateMachine, Equatable {
+    enum Mode: Equatable {
+        /// No poll has seen T3 Code report a pending request yet; counts consecutive zero replies for mature approvals.
+        case waiting(zeroChecks: Int)
+        /// T3 Code reported at least one pending request, so the next zero clears the checked approvals immediately.
+        case active
+        /// Polling stopped after consecutive failures.
+        case stopped
+    }
+
+    enum Event: Equatable {
+        /// A new approval arrived on this session: reset backoff and any prior zero count.
+        case approvalAdded
+        /// One `t3 thread show` check completed; `pendingCount` is nil when the command failed or omitted the field.
+        case polled(pendingCount: Int?, runGoesOn: Bool, matureCandidates: [UUID])
+    }
+
+    enum Effect: Equatable {
+        case release([UUID])
+        case stop
+    }
+
+    static let initialDelay = 2
+    static let maxDelay = 15
+
+    private(set) var mode = Mode.waiting(zeroChecks: 0)
+    private(set) var delay = initialDelay
+    private(set) var failures = 0
+
+    mutating func handle(_ event: Event) -> [Effect] {
+        switch event {
+        case .approvalAdded:
+            delay = Self.initialDelay
+            failures = 0
+            if case .waiting = mode { mode = .waiting(zeroChecks: 0) }
+            else if mode == .stopped { mode = .waiting(zeroChecks: 0) }
+            return []
+        case let .polled(pendingCount, runGoesOn, candidates):
+            guard let pendingCount else {
+                failures += 1
+                delay = min(delay * 2, Self.maxDelay)
+                if failures >= 3 {
+                    mode = .stopped
+                    return [.stop]
+                }
+                return []
+            }
+            failures = 0
+            if pendingCount > 0 {
+                mode = .active
+                delay = min(delay * 2, Self.maxDelay)
+                return []
+            }
+            guard !candidates.isEmpty else {
+                delay = min(delay * 2, Self.maxDelay)
+                return []
+            }
+            switch mode {
+            case .active:
+                mode = .waiting(zeroChecks: 0)
+                delay = Self.initialDelay
+                return [.release(candidates)]
+            case let .waiting(zeroChecks):
+                if !runGoesOn || zeroChecks + 1 >= 2 {
+                    mode = .waiting(zeroChecks: 0)
+                    delay = Self.initialDelay
+                    return [.release(candidates)]
+                }
+                mode = .waiting(zeroChecks: zeroChecks + 1)
+                delay = min(delay * 2, Self.maxDelay)
+                return []
+            case .stopped:
+                return [.stop]
+            }
+        }
+    }
 }

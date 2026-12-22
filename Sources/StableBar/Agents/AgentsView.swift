@@ -472,79 +472,96 @@ private struct AgentApprovalCard: View {
     @State private var denying = false
     @State private var message = ""
     @FocusState private var typesMessage: Bool
+    @Environment(\.colorScheme) private var colorScheme
     /// The most lines of a command or a change the card shows.
     private static let lineLimit = 12
 
     var body: some View {
-        let radius = max(appearance.cornerRadius - 2, 0)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                AgentStatusMark(status: .waiting, size: 12, foreground: appearance.foreground, colors: colors)
-                Text((parent ?? session).name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                if let branch = (parent ?? session).branch { Text(branch).font(.system(size: 11)).opacity(0.55).lineLimit(1) }
-                Spacer(minLength: 6)
-                Text(session.agent).font(.system(size: 11)).opacity(0.55)
-            }
-            if let task = session.delegated ? session.title ?? session.task : session.task {
-                Text(task).font(.system(size: 11)).opacity(0.55).lineLimit(1)
-            }
-            if let questions = approval.call.questions {
-                AgentQuestionsForm(questions: questions, appearance: appearance, takesShortcuts: takesShortcuts) { answers in
-                    AgentSessions.shared.decide(approval.id, .answer(answers))
-                } terminal: {
-                    AgentSessions.shared.decide(approval.id, .release)
-                    AgentSessions.shared.jump(to: session)
+        let radius = max(appearance.cornerRadius - 2, 6)
+        let cardShape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    AgentStatusMark(status: .waiting, size: 11, foreground: appearance.foreground, colors: colors)
+                    Text((parent ?? session).name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    if let branch = (parent ?? session).branch {
+                        Text(branch).font(.system(size: 11)).opacity(0.5).lineLimit(1).truncationMode(.middle)
+                    }
+                    Spacer(minLength: 6)
+                    Text(session.agent).font(.system(size: 11)).opacity(0.45)
                 }
-            } else {
-                tool(radius: radius)
+                if let task = session.delegated ? session.title ?? session.task : session.task {
+                    Text(task).font(.system(size: 11)).opacity(0.55).lineLimit(1)
+                }
             }
+            .padding(.horizontal, 11).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(appearance.foreground.opacity(colorScheme == .dark ? 0.035 : 0.03))
+            Rectangle().fill(appearance.foreground.opacity(0.08)).frame(height: 1)
+            VStack(alignment: .leading, spacing: 8) {
+                if let questions = approval.call.questions {
+                    AgentQuestionsForm(questions: questions, appearance: appearance, takesShortcuts: takesShortcuts) { answers in
+                        AgentSessions.shared.decide(approval.id, .answer(answers))
+                    } terminal: {
+                        AgentSessions.shared.decide(approval.id, .release)
+                        AgentSessions.shared.jump(to: session)
+                    }
+                } else {
+                    tool(radius: radius)
+                }
+            }
+            .padding(11)
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: radius).fill(colors.waiting.opacity(0.1)))
-        .overlay(RoundedRectangle(cornerRadius: radius).pixelBorder(colors.waiting.opacity(0.45)))
+        .background(cardShape.fill(appearance.foreground.opacity(colorScheme == .dark ? 0.05 : 0.04)))
+        .clipShape(cardShape)
+        .overlay(cardShape.pixelBorder(appearance.foreground.opacity(colorScheme == .dark ? 0.12 : 0.1)))
     }
 
     @ViewBuilder private func tool(radius: Double) -> some View {
+        let wellRadius = min(radius, 7)
+        let wellShape = RoundedRectangle(cornerRadius: wellRadius, style: .continuous)
+        let buttonRadius = min(appearance.cornerRadius, 6)
         VStack(alignment: .leading, spacing: 2) {
             Text(approval.call.title).font(.system(size: 13, weight: .semibold))
             if let summary = approval.call.summary {
-                Text(summary).font(.system(size: 12)).opacity(0.75).fixedSize(horizontal: false, vertical: true)
+                Text(summary).font(.system(size: 12)).opacity(0.72).fixedSize(horizontal: false, vertical: true)
             }
         }
         preview
-            .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: min(radius, 6)).fill(appearance.foreground.opacity(0.08)))
+            .background(wellShape.fill(Color.black.opacity(colorScheme == .dark ? 0.26 : 0.04)))
+            .clipShape(wellShape)
+            .overlay(wellShape.pixelBorder(appearance.foreground.opacity(colorScheme == .dark ? 0.09 : 0.09)))
         if !approval.rules.isEmpty {
             Text("Always Allow adds \(approval.rules.joined(separator: ", ")) to \(session.agent)’s rules.")
-                .font(.system(size: 11)).opacity(0.55).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 11)).opacity(0.5).fixedSize(horizontal: false, vertical: true)
         }
         if denying {
             TextField("What should \(session.agent) do instead? (optional)", text: $message)
                 .textFieldStyle(.plain).font(.system(size: 12))
-                .padding(.horizontal, 8).padding(.vertical, 5)
-                .background(RoundedRectangle(cornerRadius: min(radius, 6)).fill(appearance.foreground.opacity(0.1)))
+                .padding(.horizontal, 9).padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: buttonRadius, style: .continuous).fill(Color.black.opacity(colorScheme == .dark ? 0.24 : 0.04)))
+                .overlay(RoundedRectangle(cornerRadius: buttonRadius, style: .continuous).pixelBorder(appearance.foreground.opacity(0.14)))
                 .focused($typesMessage)
                 .onSubmit(deny)
                 .onExitCommand { denying = false }
                 .onAppear { typesMessage = true }
         }
-        HStack(spacing: 8) {
-            Button(denying ? "Deny" : "Deny…", action: denying ? deny : { denying = true })
-                .buttonStyle(PressButtonStyle()).font(.system(size: 12, weight: .medium))
+        HStack(spacing: 6) {
+            AgentSecondaryButton(title: denying ? "Deny" : "Deny…", appearance: appearance, action: denying ? deny : { denying = true })
                 .keyboardShortcut(takesShortcuts ? KeyboardShortcut(.delete, modifiers: .command) : nil)
                 .help("Deny it, and tell the agent what to do instead (⌘⌫)")
-            Button("Terminal") {
+            AgentTerminalButton {
                 AgentSessions.shared.decide(approval.id, .release)
                 AgentSessions.shared.jump(to: session)
             }
-            .buttonStyle(PressButtonStyle()).font(.system(size: 12, weight: .medium)).opacity(0.75)
             .help("Answer in the terminal instead")
-            Spacer()
+            Spacer(minLength: 4)
             if !approval.rules.isEmpty {
-                Button("Always Allow") { AgentSessions.shared.decide(approval.id, .allowAlways) }
-                    .buttonStyle(PressButtonStyle()).font(.system(size: 12, weight: .medium))
-                    .help("Run it, and stop asking for what the rule allows")
+                AgentSecondaryButton(title: "Always Allow", appearance: appearance) {
+                    AgentSessions.shared.decide(approval.id, .allowAlways)
+                }
+                .help("Run it, and stop asking for what the rule allows")
             }
             AccentButton(title: "Approve", appearance: appearance) { AgentSessions.shared.decide(approval.id, .allow) }
                 .keyboardShortcut(takesShortcuts ? KeyboardShortcut(.return, modifiers: .command) : nil)
@@ -557,21 +574,34 @@ private struct AgentApprovalCard: View {
         case let .command(text), let .input(text):
             Text(Self.clipped(text))
                 .font(.system(size: 11, design: .monospaced))
+                .opacity(0.9)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 9).padding(.vertical, 7)
         case let .change(file, lines):
-            VStack(alignment: .leading, spacing: 1) {
-                Text(file).font(.system(size: 11, weight: .semibold)).lineLimit(1).truncationMode(.head).padding(.bottom, 3)
-                ForEach(Array(lines.prefix(Self.lineLimit).enumerated()), id: \.offset) { _, line in
-                    Text(Self.sign(line.kind) + line.text)
-                        .font(.system(size: 11, design: .monospaced))
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Self.tint(line.kind))
+            VStack(alignment: .leading, spacing: 0) {
+                Text(file)
+                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                    .opacity(0.65)
+                    .lineLimit(1).truncationMode(.head)
+                    .padding(.horizontal, 9).padding(.vertical, 5)
+                Rectangle().fill(appearance.foreground.opacity(0.08)).frame(height: 1)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(lines.prefix(Self.lineLimit).enumerated()), id: \.offset) { _, line in
+                        Text(Self.sign(line.kind) + line.text)
+                            .font(.system(size: 11, design: .monospaced))
+                            .lineLimit(1)
+                            .padding(.horizontal, 9).padding(.vertical, 1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(tint(line.kind))
+                    }
+                    if lines.count > Self.lineLimit {
+                        Text("\(lines.count - Self.lineLimit) more lines")
+                            .font(.system(size: 11)).opacity(0.5)
+                            .padding(.horizontal, 9).padding(.top, 3)
+                    }
                 }
-                if lines.count > Self.lineLimit {
-                    Text("\(lines.count - Self.lineLimit) more lines").font(.system(size: 11)).opacity(0.55).padding(.top, 2)
-                }
+                .padding(.vertical, 4)
             }
         }
     }
@@ -595,84 +625,216 @@ private struct AgentApprovalCard: View {
         }
     }
 
-    private static func tint(_ kind: AgentToolCall.DiffLine.Kind) -> Color {
+    private func tint(_ kind: AgentToolCall.DiffLine.Kind) -> Color {
         switch kind {
-        case .added: .green.opacity(0.16)
-        case .removed: .red.opacity(0.16)
+        case .added: .green.opacity(colorScheme == .dark ? 0.14 : 0.12)
+        case .removed: .red.opacity(colorScheme == .dark ? 0.16 : 0.12)
         case .unchanged: .clear
         }
     }
 }
 
-/// An agent's questions with the answers it offers, to pick on the bar.
+/// A quiet bordered action button matching `AccentButton`'s height, for secondary choices like Deny, Back and Always Allow.
+private struct AgentSecondaryButton: View {
+    let title: String
+    let appearance: WidgetAppearance
+    let action: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: min(appearance.cornerRadius, 6), style: .continuous)
+        Button(action: action) {
+            Text(title).font(.system(size: 12, weight: .medium))
+                .padding(.horizontal, 9).padding(.vertical, 4)
+                .background(shape.fill(appearance.foreground.opacity(0.08)))
+                .overlay(shape.pixelBorder(appearance.foreground.opacity(0.1)))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressButtonStyle())
+    }
+}
+
+/// A subtle jump link that hands an approval or question back to the agent's own window.
+private struct AgentTerminalButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                Text("Terminal")
+                Image(systemName: "arrow.up.forward").font(.system(size: 9, weight: .semibold))
+            }
+            .font(.system(size: 12, weight: .medium))
+            .opacity(0.6)
+            .padding(.horizontal, 4).padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressButtonStyle())
+    }
+}
+
+/// An agent's questions with the answers it offers, to pick on the bar. Multiple questions show one step at a time so
+/// the popup stays compact.
 private struct AgentQuestionsForm: View {
     let questions: [AgentToolCall.Question]
     let appearance: WidgetAppearance
-    /// Whether ⌘Return sends the answers: the oldest card's.
+    /// Whether ⌘Return advances or sends the answers: the oldest card's.
     let takesShortcuts: Bool
     let answer: ([String: String]) -> Void
     let terminal: () -> Void
-    /// The labels picked for each question.
-    @State private var picks: [String: Set<String>] = [:]
+    @State private var stepper: AgentQuestionStepper
+    @State private var direction = 1
+    @State private var pendingAdvance: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
-    var body: some View {
-        let radius = min(max(appearance.cornerRadius - 2, 0), 6)
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(questions, id: \.question) { question in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(question.question).font(.system(size: 13, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
-                    ForEach(question.options, id: \.label) { option in
-                        let picked = picks[question.question, default: []].contains(option.label)
-                        Button { pick(option.label, in: question) } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Image(systemName: question.multiSelect ? (picked ? "checkmark.square.fill" : "square")
-                                                                       : (picked ? "largecircle.fill.circle" : "circle"))
-                                    .font(.system(size: 11))
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(option.label).font(.system(size: 12, weight: .medium))
-                                    if let description = option.description {
-                                        Text(description).font(.system(size: 11)).opacity(0.6).fixedSize(horizontal: false, vertical: true)
-                                    }
-                                }
-                            }
-                            .padding(.horizontal, 8).padding(.vertical, 5)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(RoundedRectangle(cornerRadius: radius).fill(appearance.foreground.opacity(picked ? 0.16 : 0.06)))
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PressButtonStyle())
-                    }
-                }
-            }
-            HStack(spacing: 8) {
-                Button("Terminal", action: terminal)
-                    .buttonStyle(PressButtonStyle()).font(.system(size: 12, weight: .medium)).opacity(0.75)
-                    .help("Answer in the terminal instead, such as with an answer of your own")
-                Spacer()
-                AccentButton(title: "Answer", appearance: appearance) { answer(answers) }
-                    .keyboardShortcut(takesShortcuts ? KeyboardShortcut(.return, modifiers: .command) : nil)
-                    .disabled(!complete)
-                    .opacity(complete ? 1 : 0.4)
-                    .help("Send these answers (⌘↩)")
-            }
-        }
-        .animation(.snappy(duration: 0.2), value: picks)
+    init(questions: [AgentToolCall.Question], appearance: WidgetAppearance, takesShortcuts: Bool,
+         answer: @escaping ([String: String]) -> Void, terminal: @escaping () -> Void) {
+        self.questions = questions
+        self.appearance = appearance
+        self.takesShortcuts = takesShortcuts
+        self.answer = answer
+        self.terminal = terminal
+        _stepper = State(initialValue: AgentQuestionStepper(questions: questions))
     }
 
-    private var complete: Bool { questions.allSatisfy { !picks[$0.question, default: []].isEmpty } }
+    var body: some View {
+        let radius = min(max(appearance.cornerRadius - 2, 4), 7)
+        VStack(alignment: .leading, spacing: 10) {
+            if stepper.isMultiStep { stepBar }
+            ZStack(alignment: .topLeading) {
+                if let question = stepper.current {
+                    questionView(question, radius: radius)
+                        .id(stepper.currentIndex)
+                        .transition(stepTransition)
+                }
+            }
+            .clipped()
+            HStack(spacing: 6) {
+                AgentTerminalButton(action: terminal)
+                    .help("Answer in the terminal instead, such as with an answer of your own")
+                Spacer(minLength: 4)
+                if stepper.isMultiStep, stepper.canGoBack {
+                    AgentSecondaryButton(title: "Back", appearance: appearance) { jump(to: stepper.currentIndex - 1) }
+                        .help("Previous question")
+                }
+                if stepper.isMultiStep, !stepper.complete, stepper.canGoNext {
+                    AccentButton(title: "Next", appearance: appearance) { jump(to: stepper.currentIndex + 1) }
+                        .keyboardShortcut(takesShortcuts ? KeyboardShortcut(.return, modifiers: .command) : nil)
+                        .help("Next question (⌘↩)")
+                } else {
+                    AccentButton(title: "Answer", appearance: appearance) { answer(stepper.answers) }
+                        .keyboardShortcut(takesShortcuts ? KeyboardShortcut(.return, modifiers: .command) : nil)
+                        .disabled(!stepper.complete)
+                        .opacity(stepper.complete ? 1 : 0.4)
+                        .help("Send these answers (⌘↩)")
+                }
+            }
+        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: stepper.picks)
+        .onDisappear { pendingAdvance?.cancel() }
+    }
 
-    /// Each question's picks in the order the agent offers them, joined with commas as Claude Code reads them.
-    private var answers: [String: String] {
-        Dictionary(questions.map { question in
-            (question.question, question.options.map(\.label).filter(picks[question.question, default: []].contains).joined(separator: ", "))
-        }) { $1 }
+    private var stepBar: some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 4) {
+                ForEach(Array(questions.enumerated()), id: \.offset) { index, question in
+                    let active = index == stepper.currentIndex
+                    let answered = stepper.isAnswered(at: index)
+                    let pillShape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    Button { jump(to: index) } label: {
+                        HStack(spacing: 3) {
+                            if answered {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 8, weight: .bold))
+                            }
+                            Text(question.header ?? "\(index + 1)")
+                                .font(.system(size: 11, weight: active ? .semibold : .medium))
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(pillShape.fill(appearance.foreground.opacity(active ? 0.14 : answered ? 0.08 : 0.04)))
+                        .overlay(pillShape.pixelBorder(appearance.foreground.opacity(active ? 0.18 : 0)))
+                        .opacity(active ? 1 : answered ? 0.8 : 0.55)
+                        .contentShape(pillShape)
+                    }
+                    .buttonStyle(PressButtonStyle(depth: 0.04))
+                    .accessibilityLabel("Question \(index + 1)\(question.header.map { ", \($0)" } ?? "")")
+                    .accessibilityValue(answered ? "Answered" : "Unanswered")
+                }
+            }
+            Spacer(minLength: 4)
+            Text("\(stepper.currentIndex + 1) / \(questions.count)")
+                .font(.system(size: 11))
+                .monospacedDigit()
+                .opacity(0.45)
+                .fixedSize()
+                .layoutPriority(1)
+        }
+    }
+
+    private func questionView(_ question: AgentToolCall.Question, radius: Double) -> some View {
+        let optionShape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(question.question).font(.system(size: 13, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 1)
+            ForEach(question.options, id: \.label) { option in
+                let picked = stepper.picks[question.question, default: []].contains(option.label)
+                Button { pick(option.label, in: question) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Image(systemName: question.multiSelect ? (picked ? "checkmark.square.fill" : "square")
+                                                               : (picked ? "largecircle.fill.circle" : "circle"))
+                            .font(.system(size: 11))
+                            .foregroundStyle(picked ? AnyShapeStyle(appearance.accent) : AnyShapeStyle(.primary.opacity(0.45)))
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(option.label).font(.system(size: 12, weight: .medium))
+                            if let description = option.description {
+                                Text(description).font(.system(size: 11)).opacity(0.58).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 9).padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(optionShape.fill(picked ? appearance.accent.opacity(colorScheme == .dark ? 0.14 : 0.1)
+                                                        : Color.black.opacity(colorScheme == .dark ? 0.2 : 0.03)))
+                    .overlay(optionShape.pixelBorder(picked ? appearance.accent.opacity(0.45)
+                                                            : appearance.foreground.opacity(0.08)))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressButtonStyle())
+            }
+        }
+    }
+
+    private var stepTransition: AnyTransition {
+        if reduceMotion { return .opacity }
+        let insertion: Edge = direction >= 0 ? .trailing : .leading
+        let removal: Edge = direction >= 0 ? .leading : .trailing
+        return .asymmetric(insertion: .move(edge: insertion).combined(with: .opacity),
+                           removal: .move(edge: removal).combined(with: .opacity))
     }
 
     private func pick(_ label: String, in question: AgentToolCall.Question) {
-        if question.multiSelect {
-            picks[question.question, default: []].formSymmetricDifference([label])
-        } else {
-            picks[question.question] = [label]
+        pendingAdvance?.cancel()
+        let origin = stepper.currentIndex
+        guard let next = stepper.pick(label, in: question) else { return }
+        if reduceMotion {
+            jump(to: next)
+            return
+        }
+        // Hold briefly so the chosen option lights up before gliding to the next question.
+        pendingAdvance = Task {
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled, stepper.currentIndex == origin else { return }
+            jump(to: next)
+        }
+    }
+
+    private func jump(to target: Int) {
+        pendingAdvance?.cancel()
+        guard questions.indices.contains(target), target != stepper.currentIndex else { return }
+        direction = target > stepper.currentIndex ? 1 : -1
+        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.25)) {
+            stepper.step = target
         }
     }
 }

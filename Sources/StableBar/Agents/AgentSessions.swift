@@ -85,6 +85,9 @@ final class AgentSessions {
     @ObservationIgnored private var hookWatches: [UUID: any DispatchSourceProcess] = [:]
     /// The checks for T3 Code sessions that stopped while T3 Code's run may go on.
     @ObservationIgnored private var runChecks: [String: Task<Void, Never>] = [:]
+    /// The checks for T3 Code sessions with pending approvals, to clear them once answered in T3 Code.
+    @ObservationIgnored private var approvalChecks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var approvalMachines: [String: T3ApprovalWatchMachine] = [:]
     /// The check that follows the delegated T3 Code threads still working.
     @ObservationIgnored private var subthreadCheck: Task<Void, Never>?
     /// The sessions whose delegated threads the popup lists.
@@ -119,6 +122,9 @@ final class AgentSessions {
             agentWatches = [:]
             for check in runChecks.values { check.cancel() }
             runChecks = [:]
+            for check in approvalChecks.values { check.cancel() }
+            approvalChecks = [:]
+            approvalMachines = [:]
             subthreadCheck?.cancel()
             if !sessions.isEmpty { sessions = [] }
         }
@@ -189,6 +195,7 @@ final class AgentSessions {
             let approval = AgentApproval(id: UUID(), call: call, rules: alwaysAllow.flatMap(Self.rules), asked: .now)
             send(.asked(approval), to: event.session)
             watchHook(request.hook, approval: approval.id, session: event.session)
+            watchT3ApprovalsIfNeeded(of: event.session)
             reply["approval"] = .string(approval.id.uuidString)
         case let .toolFinished(call): send(.toolFinished(call), to: event.session)
         case .needsInput: send(.needsInput, to: event.session)
@@ -312,9 +319,14 @@ final class AgentSessions {
         }
         let processes = Self.ancestors(of: request.parent)
         let agent = processes.first { !Self.shells.contains($0.name) }
+        // A nested CLI launched inside another agent's tool inherits T3CODE_THREAD_ID but isn't T3 Code's own session.
+        let nestedInAgent = agent.map { current in
+            processes.drop(while: { $0.pid != current.pid }).dropFirst().contains { Self.hostedAgents.contains($0.name) }
+        } ?? false
+        let t3Thread = nestedInAgent ? nil : request.t3Thread
         var session = AgentSession(id: event.session, agent: request.agent, project: project, branch: request.branch, cwd: event.cwd, since: .now)
-        session.thread = request.t3Thread
-        session.awaitsThread = request.t3Thread != nil
+        session.thread = t3Thread
+        session.awaitsThread = t3Thread != nil
         session.delegated = request.delegated ?? false
         if let rexBlock = request.rexBlock, !rexBlock.isEmpty { session.rexBlock = rexBlock }
         if let rexBinDir = request.rexBinDir, !rexBinDir.isEmpty { session.rexBinDir = rexBinDir }
@@ -324,7 +336,7 @@ final class AgentSessions {
         session.tty = agent.flatMap { KernelProcess(pid: $0.pid)?.tty }
         sessions.append(session)
         if let agent { watchAgent(agent.pid, session: event.session) }
-        if let thread = request.t3Thread {
+        if let thread = t3Thread {
             Task { _ = await fetchThread(of: event.session, thread: thread) }
         } else if event.session.hasPrefix("codex:") {
             Task { await findT3Thread(ofCodex: event.session) }
@@ -375,6 +387,7 @@ final class AgentSessions {
         let thread = String(String(decoding: match, as: UTF8.self).trimmingCharacters(in: .newlines).dropFirst(#"T3CODE_THREAD_ID":""#.count))
         update(id) { $0.thread = thread }
         _ = await fetchThread(of: id, thread: thread)
+        watchT3ApprovalsIfNeeded(of: id)
     }
 
     /// Names a session after its T3 Code thread, as T3 Code's `t3` command titles it, links to the thread, and notes the
@@ -457,6 +470,60 @@ final class AgentSessions {
         }
     }
 
+    /// Clears approvals on a T3 Code thread once T3 Code itself no longer has a pending request for it, such as when
+    /// the user approves a slow command in T3 Code or answers a Codex request there. Backs off up to 15 seconds while
+    /// waiting and resets when a new approval arrives.
+    private func watchT3ApprovalsIfNeeded(of id: String) {
+        guard let session = sessions.first(where: { $0.id == id }),
+              let thread = session.thread, session.tty == nil,
+              session.id.hasPrefix("claude:") || session.id.hasPrefix("codex:"),
+              !session.machine.approvals.isEmpty else { return }
+        var machine = approvalMachines[id] ?? T3ApprovalWatchMachine()
+        _ = machine.handle(.approvalAdded)
+        approvalMachines[id] = machine
+        // Restart any running sleep so a newly arrived approval checks promptly instead of waiting out a 15 s backoff.
+        approvalChecks[id]?.cancel()
+        approvalChecks[id] = Task { [weak self] in
+            while true {
+                let delay = self?.approvalMachines[id]?.delay ?? T3ApprovalWatchMachine.initialDelay
+                do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                guard let self, let session = sessions.first(where: { $0.id == id }),
+                      !session.machine.approvals.isEmpty else {
+                    self?.stopT3ApprovalWatch(for: id)
+                    return
+                }
+                // Snapshot approvals old enough for T3 Code to have registered them before asking, so a newer request
+                // that arrives while `t3` runs isn't cleared.
+                let now = Date.now
+                let candidates = session.machine.approvals.filter { now.timeIntervalSince($0.asked) >= 1.5 }.map(\.id)
+                let reply = await fetchThread(of: id, thread: thread)
+                if Task.isCancelled { return }
+                guard var machine = approvalMachines[id] else { return }
+                let runGoesOn = reply.map { Self.runGoesOn.contains($0.status) } ?? true
+                let effects = machine.handle(.polled(pendingCount: reply?.pendingRequestCount, runGoesOn: runGoesOn, matureCandidates: candidates))
+                approvalMachines[id] = machine
+                for effect in effects {
+                    switch effect {
+                    case let .release(approvals):
+                        for approval in approvals { send(.decided(approval, .release), to: id) }
+                    case .stop:
+                        stopT3ApprovalWatch(for: id)
+                        return
+                    }
+                }
+                if sessions.first(where: { $0.id == id })?.machine.approvals.isEmpty != false {
+                    stopT3ApprovalWatch(for: id)
+                    return
+                }
+            }
+        }
+    }
+
+    private func stopT3ApprovalWatch(for id: String) {
+        approvalChecks.removeValue(forKey: id)?.cancel()
+        approvalMachines[id] = nil
+    }
+
     private struct T3ThreadReply: Decodable {
         struct Thread: Decodable {
             let title: String
@@ -468,6 +535,8 @@ final class AgentSessions {
             let parentThreadId: String?
             /// subagent for a thread another thread delegated.
             let relationshipToParent: String?
+            /// Pending approvals or questions T3 Code currently shows for this thread.
+            let pendingRequestCount: Int?
 
             var appLink: URL? { URL(string: "t3code:/" + link.path(percentEncoded: true)) }
         }
@@ -485,6 +554,7 @@ final class AgentSessions {
     private func forget(_ id: String) {
         agentWatches.removeValue(forKey: id)?.cancel()
         runChecks.removeValue(forKey: id)?.cancel()
+        stopT3ApprovalWatch(for: id)
         sessions.removeAll { $0.id == id }
     }
 
@@ -505,6 +575,7 @@ final class AgentSessions {
             clear(id, finishedAt: session.since, after: delay)
         }
         if session != sessions[index] { sessions[index] = session }
+        if session.machine.approvals.isEmpty { stopT3ApprovalWatch(for: id) }
         for effect in effects {
             switch effect {
             case let .answer(approval, decision):
@@ -574,6 +645,8 @@ final class AgentSessions {
 
     /// Shells an agent may start its hooks with, between the hook and the agent.
     private static let shells: Set<String> = ["sh", "bash", "zsh", "dash", "fish", "env"]
+    /// Agents T3 Code hosts directly; a nested copy descending from one isn't T3 Code's own session.
+    private static let hostedAgents: Set<String> = ["claude", "codex"]
 
     /// `pid` and the processes it descends from, nearest first, up to launchd.
     static func ancestors(of pid: pid_t) -> [(pid: pid_t, name: String)] {
