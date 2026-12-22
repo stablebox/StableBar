@@ -109,6 +109,27 @@ import Testing
     }
 }
 
+@MainActor @Test func aPackageFromAFolderIsDrawnAgainWhenItLoadsAgainUnderTheSameVersion() async throws {
+    let manifest = try JSONDecoder().decode(WidgetPackageManifest.self, from: Data(
+        #"{"id":"mine","name":"Mine","version":"1","entry":"config.json"}"#.utf8))
+    let item = StoreItem.unlisted(manifest), pictures = StorePictures(), picture = pictures.picture(item.id, isTheme: false)
+    func entry(_ text: String?) throws -> StoreWallEntry {
+        let widget = try text.map {
+            try JSONDecoder().decode(WidgetConfiguration.self, from: Data(#"{"id":"mine","type":"text","text":"\#($0)","position":"right"}"#.utf8))
+        }
+        return StoreWallEntry(item: item, picture: picture, content: widget.map { .widgets(PackagePreviewData(widgets: [$0]), symbol: "clock") } ?? .loading,
+                              version: "1")
+    }
+    pictures.draw(try job([entry("Short")]))
+    try await awaitCondition { pictures.isComplete }
+    let width = try #require(picture.size?.tile).width
+    pictures.draw(try job([entry(nil)]))
+    #expect(picture.images != nil, "The last picture stays until there's another")
+    pictures.draw(try job([entry("A much longer text")]))
+    try await awaitCondition { pictures.isComplete }
+    #expect(try #require(picture.size?.tile).width > width)
+}
+
 @MainActor @Test func theSymbolOfAPackageThatDidNotLoadIsNotKept() async throws {
     let files = StorePictureFiles(folder: FileManager.default.temporaryDirectory.appending(path: "store-pictures-\(UUID().uuidString)"))
     defer { try? FileManager.default.removeItem(at: files.folder) }

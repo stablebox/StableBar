@@ -109,6 +109,8 @@ final class StorePictures {
             let picture = entry.picture
             // A theme shows its own look.
             let name = StorePictureFiles.name(of: [entry.id, entry.version, entry.item.category == nil ? ownLook : look])
+            // A package made on this Mac that loads again can hold other files.
+            if entry.isLoading, entry.item.changesInPlace { picture.shown = nil }
             guard picture.wanted != name else { continue }
             picture.wanted = name
             picture.isOnDisk = false
