@@ -192,7 +192,8 @@ struct WidgetView: View {
         case .script, .provider:
             let temporary = store.barPresentation.presentations[widget.id]?.temporaryFields
             let script = store.widgetScripts.scripts[widget.id]
-            if let halo = widget.layout?.systemHaloSources, let script {
+            if let layout = widget.layout, layout.systemHaloSources != nil, let script,
+               let halo = visibleSystemHalo(in: layout, script: script, temporaryFields: temporary) {
                 return systemHaloAccessibilityValue(halo, script: script, temporaryFields: temporary)
             }
             let text = temporary?["text"] ?? script?.text ?? "…"
@@ -705,7 +706,7 @@ struct WidgetBlocks: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityLabel(accessibilityName)
                         .modifier(WidgetScriptAccessibilityValue(script: script, temporaryFields: temporaryFields,
-                                                                 haloSources: layout.systemHaloSources))
+                                                                 haloLayout: layout.systemHaloSources != nil ? layout : nil))
                 } else {
                     blockView
                 }
@@ -779,6 +780,21 @@ private extension WidgetConfiguration {
 }
 
 @MainActor
+func visibleSystemHalo(in layout: PopupBlock, script: ScriptWidget,
+                       temporaryFields: [String: String]?) -> (cpu: String, disk: String, memory: String)? {
+    let needs = layout.systemHaloVisibilityNeeds
+    var fields: [String: String] = [:]
+    for key in needs.fields {
+        if let value = temporaryFields?[key] ?? script.labelField(key) { fields[key] = value }
+    }
+    var values: [String: Double] = [:]
+    for key in needs.values {
+        if let value = script.value(key) { values[key] = value }
+    }
+    return layout.visibleSystemHaloSources(fields: fields, values: values)
+}
+
+@MainActor
 func systemHaloAccessibilityValue(_ sources: (cpu: String, disk: String, memory: String), script: ScriptWidget,
                                   temporaryFields: [String: String]?) -> String {
     func percent(_ key: String) -> Int {
@@ -793,11 +809,11 @@ func systemHaloAccessibilityValue(_ sources: (cpu: String, disk: String, memory:
 private struct WidgetScriptAccessibilityValue: ViewModifier {
     let script: ScriptWidget
     let temporaryFields: [String: String]?
-    let haloSources: (cpu: String, disk: String, memory: String)?
+    let haloLayout: PopupBlock?
 
     func body(content: Content) -> some View {
-        if let haloSources {
-            content.accessibilityValue(systemHaloAccessibilityValue(haloSources, script: script, temporaryFields: temporaryFields))
+        if let haloLayout, let halo = visibleSystemHalo(in: haloLayout, script: script, temporaryFields: temporaryFields) {
+            content.accessibilityValue(systemHaloAccessibilityValue(halo, script: script, temporaryFields: temporaryFields))
         } else {
             let text = temporaryFields?["text"] ?? script.text
             content.accessibilityValue(text.isEmpty ? script.valuePercent : text)

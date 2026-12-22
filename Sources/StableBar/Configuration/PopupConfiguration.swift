@@ -550,6 +550,45 @@ extension PopupBlock {
         }
     }
 
+    /// The first visible `systemHalo` block's metric keys, skipping any hidden candidate or ancestor.
+    func visibleSystemHaloSources(fields: [String: String], values: [String: Double]) -> (cpu: String, disk: String, memory: String)? {
+        guard !isHidden(fields: fields, values: values) else { return nil }
+        switch content {
+        case let .systemHalo(cpu, disk, memory, _):
+            return (cpu, disk, memory)
+        case let .row(children), let .column(children), let .ring(_, _, _, children):
+            for child in children {
+                if let found = child.visibleSystemHaloSources(fields: fields, values: values) { return found }
+            }
+            return nil
+        default:
+            return nil
+        }
+    }
+
+    /// Field and value keys read by visibility rules along paths that contain a `systemHalo` block.
+    var systemHaloVisibilityNeeds: (fields: Set<String>, values: Set<String>) {
+        guard systemHaloSources != nil else { return ([], []) }
+        var fields: Set<String> = []
+        var values: Set<String> = []
+        if let field = hideWhenEmpty { fields.insert(field) }
+        for condition in (showWhen ?? []) + (hideWhen ?? []) {
+            if let field = condition.field { fields.insert(field) }
+            if let value = condition.value { values.insert(value) }
+        }
+        switch content {
+        case let .row(children), let .column(children), let .ring(_, _, _, children):
+            for child in children where child.systemHaloSources != nil {
+                let nested = child.systemHaloVisibilityNeeds
+                fields.formUnion(nested.fields)
+                values.formUnion(nested.values)
+            }
+        default:
+            break
+        }
+        return (fields, values)
+    }
+
     /// Whether a view starts with its title: a shown column whose first block is a text block, which then sits beside the
     /// back arrow. A hidden view keeps the back arrow above it, so it can still be left.
     func startsWithTitle(fields: [String: String], values: [String: Double]) -> Bool {

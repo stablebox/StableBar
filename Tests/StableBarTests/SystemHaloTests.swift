@@ -277,6 +277,43 @@ import Testing
     #expect(systemHaloAccessibilityValue((cpu: "customCPU", disk: "disk", memory: "memory"), script: script,
                                          temporaryFields: ["customCPU": "0.89"])
             == "System status, CPU 89 percent high, Memory 58 percent, Disk 97 percent critical")
+
+    // A hidden halo (via showWhen/hideWhenEmpty on the block or an ancestor) falls back to the widget's visible text.
+    let conditionalJSON = #"""
+    {"providers":{"system":{"type":"system"}},
+     "widgets":[{"id":"sys","type":"system","position":"right","details":true,
+                 "layout":{"type":"row","children":[
+                   {"type":"field","field":"text"},
+                   {"type":"row","showWhen":{"field":"mode","equals":"halo"},
+                    "children":[{"type":"systemHalo"}]}]}}]}
+    """#
+    let conditionalConfig = try JSONDecoder().decode(Configuration.self, from: Data(conditionalJSON.utf8))
+    let conditionalStore = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    conditionalStore.configuration = conditionalConfig
+    let conditionalScript = ScriptWidget()
+    conditionalStore.widgetScripts.scripts = ["sys": conditionalScript]
+    conditionalStore.barPresentation.preparePresentations()
+    defer { conditionalStore.stop() }
+    try conditionalScript.accept(ScriptOutput(
+        text: "18%", icon: "cpu", value: 0.18,
+        fields: ["cpu": "18", "memory": "58", "disk": "97", "mode": "text"],
+        values: ["cpu": 0.18, "memory": 0.58, "disk": 0.97]
+    ))
+    let conditionalWidget = try #require(conditionalConfig.widgets.first)
+    let conditionalTile = WidgetView(widget: conditionalWidget, defaults: conditionalConfig.defaults,
+                                     popupDefaults: conditionalConfig.popupDefaults, store: conditionalStore,
+                                     monitor: 1, defaultAnimation: WidgetAnimation(), defaultTransition: .numeric)
+    let conditionalLayout = try #require(conditionalWidget.layout)
+    #expect(conditionalTile.accessibilityValue(date: .now) == "18%")
+    #expect(visibleSystemHalo(in: conditionalLayout, script: conditionalScript, temporaryFields: nil) == nil)
+    #expect(visibleSystemHalo(in: conditionalLayout, script: conditionalScript, temporaryFields: ["mode": "halo"]) != nil)
+
+    try conditionalScript.accept(ScriptOutput(
+        text: "18%", icon: "cpu", value: 0.18,
+        fields: ["cpu": "18", "memory": "58", "disk": "97", "mode": "halo"],
+        values: ["cpu": 0.18, "memory": 0.58, "disk": 0.97]
+    ))
+    #expect(conditionalTile.accessibilityValue(date: .now) == expected)
 }
 
 @Test @MainActor func systemHaloNSViewAnimatesUpdatesInterruptiblyAndSwapsToFadeUnderReduceMotion() throws {
@@ -316,6 +353,18 @@ import Testing
     #expect((view.emblemContainer.sublayers?.count ?? 0) <= 2)
     #expect(view.rightWing.texturedMaskLayer.animation(forKey: "wingStroke") != nil)
     #expect(view.rightWing.groupLayer.animation(forKey: kCATransition)?.duration == anim.duration)
+
+    // Enabling Reduce Motion mid-flight stops active sweeps, scales and numeral roll even when metrics stay unchanged.
+    view.update(cpu: 30, disk: 50, memory: 98, textured: true, diameter: 32,
+                palette: darkPalette, animation: anim, reduceMotion: true, scale: 2)
+    #expect(view.leftWing.smoothFillLayer.animation(forKey: "wingStroke") == nil)
+    #expect(view.rightWing.texturedMaskLayer.animation(forKey: "wingStroke") == nil)
+    #expect(view.dotLayers.allSatisfy { $0.animation(forKey: "dotScale") == nil })
+    #expect(view.numeralLayer.animation(forKey: "position.y") == nil)
+    #expect(view.numeralLayer.animation(forKey: "transform.scale") == nil)
+    #expect(view.numeralLayer.animation(forKey: "opacity") != nil)
+    #expect(view.emblemLayer.animation(forKey: "transform.scale") == nil)
+    #expect(view.emblemLayer.animation(forKey: "opacity") != nil)
 
     // Reduce Motion: swaps stroke sweeps, dot pops, numeral roll and emblem scale for short fades.
     let reduced = SystemHaloNSView(frame: NSRect(x: 0, y: 0, width: 32, height: 32))
@@ -378,6 +427,10 @@ import Testing
 
     let calm = try renderPixels(cpu: 42, disk: 62, memory: 58, textured: false)
     #expect(green(calm) > 0 && orange(calm) == 0 && red(calm) == 0)
+    // Verify the live Core Text top numeral renders in white foreground ink (top rows of the 64×64 @2x bitmap).
+    let topNumeralBand = Array(calm.prefix(64 * 20))
+    let whiteNumeralPixels = topNumeralBand.filter { $0.alpha > 200 && $0.red > 220 && $0.green > 220 && $0.blue > 220 }.count
+    #expect(whiteNumeralPixels > 0, "Live numeral must render in the white foreground color, not fallback black")
 
     let warnClean = try renderPixels(cpu: 91, disk: 62, memory: 89, textured: false)
     let warnTextured = try renderPixels(cpu: 91, disk: 62, memory: 89, textured: true)

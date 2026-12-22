@@ -584,6 +584,8 @@ final class SystemHaloNSView: NSView {
     private(set) var exitingEmblem: CALayer?
 
     private var presented: Snapshot?
+    private var lastReduceMotion = false
+    private var lastAnimationDuration: Double = 0
     private var dotSpecs: [SystemHaloGlyph.DotSpec] = []
     private var wingTextureCache: [SystemHaloGlyph.Band: CGImage] = [:]
     private var wingTextureCacheScale: CGFloat = 0
@@ -654,6 +656,12 @@ final class SystemHaloNSView: NSView {
         ensureLayersAttached()
         let next = Snapshot(cpu: min(max(cpu, 0), 100), disk: min(max(disk, 0), 100), memory: min(max(memory, 0), 100),
                             textured: textured, diameter: diameter, palette: palette, scale: scale)
+        let motionDisabled = (reduceMotion && !lastReduceMotion) || (animation.duration <= 0 && lastAnimationDuration > 0)
+        lastReduceMotion = reduceMotion
+        lastAnimationDuration = animation.duration
+        if motionDisabled, presented != nil {
+            stopActiveMovement()
+        }
         guard next != presented else { return }
 
         let previous = presented
@@ -1170,6 +1178,39 @@ final class SystemHaloNSView: NSView {
         CATransaction.commit()
     }
 
+    private func stopActiveMovement() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for wing in [leftWing, rightWing] {
+            for arc in [wing.smoothFillLayer, wing.texturedMaskLayer] {
+                arc.removeAnimation(forKey: "wingStroke")
+                arc.removeAnimation(forKey: "wingOpacity")
+                arc.strokeEnd = wing.displayedFraction
+                arc.opacity = wing.displayedFraction > 0 ? 1 : 0
+            }
+        }
+        for dot in dotLayers {
+            dot.removeAnimation(forKey: "dotScale")
+            dot.transform = CATransform3DIdentity
+        }
+        numeralLayer.removeAnimation(forKey: "position.y")
+        numeralLayer.removeAnimation(forKey: "transform.scale")
+        numeralLayer.transform = CATransform3DIdentity
+        if let exitingNumeral {
+            exitingNumeral.removeAnimation(forKey: "position.y")
+            exitingNumeral.removeAnimation(forKey: "transform.scale")
+            exitingNumeral.position = numeralLayer.position
+            exitingNumeral.transform = CATransform3DIdentity
+        }
+        emblemLayer.removeAnimation(forKey: "transform.scale")
+        emblemLayer.transform = CATransform3DIdentity
+        if let exitingEmblem {
+            exitingEmblem.removeAnimation(forKey: "transform.scale")
+            exitingEmblem.transform = CATransform3DIdentity
+        }
+        CATransaction.commit()
+    }
+
     private func addFadeTransition(to layer: CALayer, duration: Double) {
         let fade = CATransition()
         fade.type = .fade
@@ -1318,11 +1359,8 @@ final class SystemHaloNSView: NSView {
         let numeral = String(percent)
         let fontSize = CGFloat((numeral.count >= 3 ? 6.6 : 8.0) * s)
         let font = numeralFont(size: fontSize)
-        let attributed = NSAttributedString(string: numeral, attributes: [
-            .font: font,
-            .foregroundColor: palette.foreground.cgColor
-        ])
-        let line = CTLineCreateWithAttributedString(attributed)
+        // Pair CGColor with Core Text's kCTForegroundColorAttributeName; AppKit's .foregroundColor expects NSColor.
+        let line = RollingGlyphCache.ctLine(for: numeral, font: font, color: palette.foreground.cgColor)
         let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
         let pad: CGFloat = 2
         let width = max(ceil(ink.width) + pad * 2, 1)
