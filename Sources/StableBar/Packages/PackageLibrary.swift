@@ -2,9 +2,13 @@ import AppKit
 import Observation
 
 struct PackagePreviewData: Sendable {
-    var screenshot: Data?
     var theme: ThemePreview?
     var widgets: [WidgetConfiguration] = []
+    var popups: [String: PopupConfiguration] = [:]
+    var providers: [String: ProviderConfiguration] = [:]
+    var sample: PackageSample?
+    /// The package's folder, which its sample's images come from.
+    var directory: URL?
 }
 
 @MainActor @Observable
@@ -13,7 +17,6 @@ final class PackageDraft {
     var settings: [String: ConfigurationValue]
     var secrets: [String: String] = [:]
     var savedSecrets: Set<String>?
-    var screenshotData: Data?
     var themePreview: ThemePreview?
     var error: String?
     var credentialsError: String?
@@ -67,11 +70,13 @@ final class PackageLibrary {
     @ObservationIgnored private(set) var sourceSync: Task<Void, Never>?
     private(set) var selections: [WidgetPackageSelection] = []
     private(set) var draft: PackageDraft?
+    /// What the Store draws for each entry, by `key`, and for each installed version, by `versionKey`, once loaded.
+    private(set) var previews: [String: PackagePreviewData] = [:]
+    /// The keys whose preview didn't load.
+    private(set) var failedPreviews: Set<String> = []
     private var requestedID: String?
     private(set) var loading = false
     private(set) var loadingStore = false
-    /// Store entries being installed, by `key`.
-    private(set) var getting: Set<String> = []
     private(set) var updating: Set<String> = []
     var pendingUpdate: PackageDraft?
     private(set) var updateAdditions: [String] = []
@@ -79,8 +84,14 @@ final class PackageLibrary {
     var error: String?
     /// Why the last `stablebar://package` link found no package, shown above the Store.
     var linkError: String?
-    var search = ""
-    var filter = PackageFilter.all
+    var search = "" {
+        didSet { if search != oldValue { linkError = nil } }
+    }
+    var filter = PackageFilter.widgets {
+        didSet { if filter != oldValue { linkError = nil } }
+    }
+    /// What the Widgets tab is narrowed to.
+    var group = StoreGroup.everything
     /// IDs of the packages the sources suggest for the tools and apps on this Mac.
     private(set) var suggested: Set<String> = []
 
@@ -136,12 +147,7 @@ final class PackageLibrary {
         preferences.set(dismissedUpdates.sorted(), forKey: "dismissedPackageUpdates")
     }
 
-    func openUpdates() {
-        filter = .updates
-        search = ""
-        deselect()
-        store?.onWindowRequest?(.customizePackages)
-    }
+    func openUpdates() { store?.onWindowRequest?(.customizePackages) }
 
     var selectedID: String? { requestedID ?? draft?.inspection.manifest.id }
 
@@ -336,15 +342,11 @@ final class PackageLibrary {
         directory == packages.directory.appending(path: manifest.id).appending(path: manifest.version)
     }
 
-    /// Every source's entries that match the search by name, description, ID or source name, by name, then in
-    /// source order.
+    /// Every source's entries, by name, then in source order.
     var storeEntries: [PackageIndex.Entry] {
         let owned = Set(installedPackages.map(\.id))
         let sourceOrder = Dictionary(sources.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return entries.filter { entry in
-            (!WidgetAddCatalog.includes(entry) || owned.contains(entry.id))
-                && matchesSearch(entry.name, entry.description, entry.id, sourceName(entry.sourceID))
-        }.sorted {
+        return entries.filter { !WidgetAddCatalog.includes($0) || owned.contains($0.id) }.sorted {
             let order = $0.name.localizedStandardCompare($1.name)
             if order != .orderedSame { return order == .orderedAscending }
             if $0.id != $1.id { return $0.id < $1.id }
@@ -352,23 +354,18 @@ final class PackageLibrary {
         }
     }
 
-    /// Installed packages that no loaded source lists, such as one opened from a folder, that match the search.
+    /// Installed packages that no loaded source lists, such as one opened from a folder.
     var unlistedPackages: [WidgetPackageManifest] {
-        installedPackages.filter { manifest in !entries.contains { $0.id == manifest.id } && matchesSearch(manifest) }
+        installedPackages.filter { manifest in !entries.contains { $0.id == manifest.id } }
     }
 
     func hasUpdate(_ entry: PackageIndex.Entry) -> Bool {
-        updates.contains { update(for: $0)?.key == entry.key }
+        installedPackages.first { $0.id == entry.id }.flatMap(update(for:))?.key == entry.key
     }
 
-    /// Matches an installed package by name, description, ID or the name of the source that installed it.
-    func matchesSearch(_ manifest: WidgetPackageManifest) -> Bool {
-        let source = records[manifest.id].flatMap { $0.isLocal(version: manifest.version) ? nil : name(of: $0) }
-        return matchesSearch(manifest.name, manifest.description, manifest.id, source)
-    }
-
-    private func matchesSearch(_ fields: String?...) -> Bool {
-        search.isEmpty || fields.compactMap { $0 }.joined(separator: " ").localizedCaseInsensitiveContains(search)
+    /// The name of the source that installed the package; nil for a folder's.
+    func installedFrom(_ manifest: WidgetPackageManifest) -> String? {
+        records[manifest.id].flatMap { $0.isLocal(version: manifest.version) ? nil : name(of: $0) }
     }
 
     func shownWidgets(_ draft: PackageDraft) -> Int {
@@ -450,6 +447,7 @@ final class PackageLibrary {
         sourceErrors = catalog.errors
         loadedSources = Set(sources.map(\.id).filter { catalog.errors[$0] == nil })
         suggested = catalog.suggestedIDs
+        if reload { failedPreviews = [] }
     }
 
     func preview(_ manifest: WidgetPackageManifest) async throws -> PackagePreviewData {
@@ -457,23 +455,49 @@ final class PackageLibrary {
     }
 
     func preview(_ entry: PackageIndex.Entry) async throws -> PackagePreviewData {
-        if entry.screenshot != nil {
-            return try await PackagePreviewData(screenshot: client.screenshot(for: entry))
+        try await preview(client.packageForAdding(entry))
+    }
+
+    /// What the Store's stage draws for `draft`.
+    func preview(_ draft: PackageDraft) -> PackagePreviewData {
+        let inspection = draft.inspection
+        return PackagePreviewData(theme: draft.themePreview, widgets: inspection.widgets, popups: inspection.popups, providers: inspection.providers,
+                                  sample: inspection.sample, directory: inspection.directory)
+    }
+
+    /// A preview that failed loads again only once Reload Store clears its failure. One that was cancelled, as when the tab
+    /// changes, loads again when its item shows.
+    func loadPreview(_ entry: PackageIndex.Entry) async {
+        guard previews[entry.key] == nil, !failedPreviews.contains(entry.key) else { return }
+        do {
+            previews[entry.key] = try await preview(entry)
+            failedPreviews.remove(entry.key)
+        } catch {
+            if !Task.isCancelled { failedPreviews.insert(entry.key) }
         }
-        return try await preview(client.packageForAdding(entry))
+    }
+
+    func loadPreview(_ manifest: WidgetPackageManifest) async {
+        guard previews[manifest.versionKey] == nil, !failedPreviews.contains(manifest.versionKey) else { return }
+        do {
+            previews[manifest.versionKey] = try await preview(manifest)
+            failedPreviews.remove(manifest.versionKey)
+        } catch {
+            if !Task.isCancelled { failedPreviews.insert(manifest.versionKey) }
+        }
     }
 
     private func preview(_ inspection: WidgetPackageInspection) async throws -> PackagePreviewData {
-        let screenshot = try await client.screenshotData(for: inspection)
         let themesDirectory = store?.configurationStore.themesDirectory
-        let theme = try await Task.detached { () throws -> ThemePreview? in
+        let theme = try await BlockingWork.run { () throws -> ThemePreview? in
             if inspection.manifest.kind == .theme {
                 return try ThemePreview(choice: ThemeChoice(manifest: inspection.manifest, directory: inspection.directory, isBundled: false),
                                         themesDirectory: themesDirectory)
             }
             return nil
-        }.value
-        return PackagePreviewData(screenshot: screenshot, theme: theme, widgets: inspection.widgets)
+        }
+        return PackagePreviewData(theme: theme, widgets: inspection.widgets, popups: inspection.popups, providers: inspection.providers,
+                                  sample: inspection.sample, directory: inspection.directory)
     }
 
     func selectPackage(_ id: String) async {
@@ -586,9 +610,7 @@ final class PackageLibrary {
             let draft = PackageDraft(inspection: reviewed, settings: values)
             draft.sourceID = sourceID
             drafts[key] = draft
-            let preview = try await preview(reviewed)
-            draft.screenshotData = preview.screenshot
-            draft.themePreview = preview.theme
+            draft.themePreview = try await preview(reviewed).theme
             guard request == selectionRequest else { return }
             await show(draft)
         } catch {
@@ -605,19 +627,6 @@ final class PackageLibrary {
         requestedID = nil
         loading = false
         linkError = nil
-    }
-
-    func get(_ entry: PackageIndex.Entry) async {
-        getting.insert(entry.key)
-        defer { getting.remove(entry.key) }
-        do {
-            _ = try await client.installWithoutReview(entry)
-            await loadInstalled()
-        } catch PackageStoreClientError.reviewRequired {
-            await selectStore(entry)
-        } catch {
-            self.error = errorMessage(error)
-        }
     }
 
     private func show(_ draft: PackageDraft) async {
@@ -665,6 +674,14 @@ final class PackageLibrary {
             }
             draft.checking = false
         }
+    }
+
+    /// Whether nobody has reviewed an installed draft: installing a package, such as from the command line, doesn't ask for a
+    /// review, and choosing its version for the bar does.
+    func needsReview(_ draft: PackageDraft) -> Bool {
+        let manifest = draft.inspection.manifest
+        return draft.inspection.requiresReview
+            && !selections.contains { $0.id == manifest.id && ($0.version ?? manifest.version) == manifest.version }
     }
 
     func accessChanges(_ draft: PackageDraft) async throws -> [String] {
@@ -723,11 +740,13 @@ final class PackageLibrary {
         }
     }
 
+    /// Takes a package's widgets off the bar, or a theme's look, for which the first included theme takes over.
     func deactivate(_ draft: PackageDraft) {
         guard let store else { return }
+        let manifest = draft.inspection.manifest
         do {
-            try store.customizationHistory.change(draft.inspection.manifest.kind == .theme
-                ? store.configurationStore.firstIncludedThemeEdit() : edit(draft, enabled: false))
+            try store.customizationHistory.change(manifest.kind == .theme ? store.configurationStore.firstIncludedThemeEdit() : edit(draft, enabled: false))
+            if manifest.kind != .theme { store.customizationHistory.showNotice("\(manifest.name) removed from your bar. Undo brings it back.") }
             draft.error = nil
             configurationChanged()
         } catch {
@@ -740,6 +759,8 @@ final class PackageLibrary {
         do {
             try store.configurationStore.uninstallPackage(id: manifest.id, version: manifest.version, fromCustomization: true)
             drafts[manifest.versionKey] = nil
+            previews[manifest.versionKey] = nil
+            failedPreviews.remove(manifest.versionKey)
             await loadInstalled()
             if draft?.inspection.manifest.versionKey == manifest.versionKey {
                 draft = nil
@@ -757,6 +778,8 @@ final class PackageLibrary {
         for manifest in try await client.installed() where manifest.id == id {
             try store.configurationStore.uninstallPackage(id: id, version: manifest.version, fromCustomization: true)
             drafts[manifest.versionKey] = nil
+            previews[manifest.versionKey] = nil
+            failedPreviews.remove(manifest.versionKey)
         }
         if draft?.inspection.manifest.id == id { draft = nil }
         await loadInstalled()
@@ -848,12 +871,9 @@ extension PackageLibrary {
     }
 }
 
-/// What the Store page lists, as its sidebar picks it.
-enum PackageFilter: Hashable {
-    case all, updates, installed, included, themes
-    /// A package source, by its ID.
-    case source(String)
-    case category(WidgetCategory)
+/// The Store's tabs.
+enum PackageFilter: String, Decodable {
+    case widgets, themes, installed, updates
 }
 
 extension PackageCatalog {

@@ -480,6 +480,8 @@ private struct SettingsParentLink: View {
 struct SettingsSegments<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(Value, String)]
+    /// Before the options' titles.
+    var symbols: [Value: String] = [:]
     var disabled: [Value] = []
     var stretches = true
     @Namespace private var namespace
@@ -489,19 +491,22 @@ struct SettingsSegments<Value: Hashable>: View {
             ForEach(options, id: \.0) { option, title in
                 let selected = option == selection
                 Button { withAnimation(.snappy(duration: 0.2)) { selection = option } } label: {
-                    Text(title)
-                        .font(.system(size: 12))
-                        .lineLimit(1)
-                        .padding(.horizontal, 11)
-                        .frame(maxWidth: stretches ? .infinity : nil, minHeight: 20)
-                        .background {
-                            if selected {
-                                RoundedRectangle(cornerRadius: 5).fill(SettingsPalette.selectedSegment)
-                                    .shadow(color: .black.opacity(0.2), radius: 1, y: 1)
-                                    .matchedGeometryEffect(id: "selection", in: namespace)
-                            }
+                    HStack(spacing: 5) {
+                        if let symbol = symbols[option] { Image(systemName: symbol).font(.system(size: 11)) }
+                        Text(title)
+                    }
+                    .font(.system(size: 12))
+                    .lineLimit(1)
+                    .padding(.horizontal, 11)
+                    .frame(maxWidth: stretches ? .infinity : nil, minHeight: 20)
+                    .background {
+                        if selected {
+                            RoundedRectangle(cornerRadius: 5).fill(SettingsPalette.selectedSegment)
+                                .shadow(color: .black.opacity(0.2), radius: 1, y: 1)
+                                .matchedGeometryEffect(id: "selection", in: namespace)
                         }
-                        .contentShape(Rectangle())
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .disabled(disabled.contains(option))
@@ -510,6 +515,32 @@ struct SettingsSegments<Value: Hashable>: View {
         }
         .padding(2)
         .background(SettingsPalette.control, in: RoundedRectangle(cornerRadius: 7))
+    }
+}
+
+extension NSScroller {
+    /// The width a scroll bar takes beside what it scrolls: none while it lies over it.
+    static var room: CGFloat { preferredScrollerStyle == .legacy ? scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0 }
+}
+
+/// A page that scrolls, in a column at most `maxWidth` wide, whose width `content` gets. The column leaves the scroll bar's
+/// place free at all times, so nothing moves when the bar shows or hides.
+struct SettingsScrollView<Content: View>: View {
+    var maxWidth: CGFloat = 720
+    var margin: CGFloat = 24
+    @ViewBuilder let content: (CGFloat) -> Content
+
+    var body: some View {
+        GeometryReader { proxy in
+            let room = max(0, proxy.size.width - NSScroller.room)
+            let width = max(0, min(room - 2 * margin, maxWidth))
+            ScrollView {
+                content(width)
+                    .frame(width: width)
+                    .frame(width: room)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
     }
 }
 
@@ -607,7 +638,7 @@ enum PackageOrigin: Equatable {
 }
 
 struct PackageOriginBadge: View {
-    /// `icon` keeps only the symbol, with the title as its tooltip, where a narrow Store card has no room for the name.
+    /// `icon` keeps only the symbol, with the title as its tooltip, where the Store's wall has no room for the name.
     enum Style { case full, icon }
 
     let source: PackageOrigin

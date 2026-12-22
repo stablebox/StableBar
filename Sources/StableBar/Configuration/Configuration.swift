@@ -994,10 +994,10 @@ struct Configuration: Decodable, Sendable {
     let roles: [String: WidgetStyle]
     let workspaceDefaults: WorkspaceDefaults
     private(set) var widgets: [WidgetConfiguration]
-    let screenLayouts: [String: [String: [String]]]
+    private(set) var screenLayouts: [String: [String: [String]]]
     let screensWithOwnLook: [ScreenKind]
     var screenLooks: [String: Configuration] = [:]
-    let popups: [String: PopupConfiguration]
+    private(set) var popups: [String: PopupConfiguration]
     let environment: [String: String]
 
     var providers: [String: ProviderConfiguration]
@@ -1197,6 +1197,29 @@ struct Configuration: Decodable, Sendable {
     func onScreen(_ kind: ScreenKind) -> Configuration {
         var configuration = look(on: kind)
         configuration.widgets = configuration.widgets(on: kind)
+        return configuration
+    }
+
+    /// This look with only `widgets` on the bar, the same on every screen, and with `popups` and `providers` beside its
+    /// own: widgets shown in the look, as the Store previews them. They join the look's groups by its members and leave
+    /// their own, which the look may not have. A provider a widget, the Sound details or Quick toggles read without
+    /// declaring it is the native one of its name.
+    func showing(_ widgets: [WidgetConfiguration], popups: [String: PopupConfiguration],
+                 providers: [String: ProviderConfiguration]) -> Configuration {
+        var configuration = self
+        configuration.widgets = WidgetGroupConfiguration.joining(widgets.map { widget in
+            var widget = widget
+            widget.ownGroup = nil
+            return widget
+        }, groups: groups)
+        configuration.screenLayouts = [:]
+        configuration.screenLooks = [:]
+        configuration.popups.merge(popups) { $1 }
+        configuration.providers.merge(providers) { $1 }
+        for name in widgets.compactMap(\.providerName) + Self.soundDetailsProviders + Self.quickTogglesProviders.map(\.name)
+        where configuration.providers[name] == nil {
+            configuration.providers[name] = ProviderConfiguration(type: name)
+        }
         return configuration
     }
 

@@ -1,6 +1,11 @@
 import AppKit
 import SwiftUI
 
+extension EnvironmentValues {
+    /// The sessions the Agents widget and its popup show in place of this Mac's, as in the Store's preview.
+    @Entry var agentSessionsSample: AgentSessions?
+}
+
 /// The Agents widget on the bar. Up to two sessions show their status and name, in the order they started. Beyond that,
 /// only the sessions that wait for you or failed are named, and the others are counted by status, so many sessions still
 /// fit on the bar.
@@ -8,7 +13,8 @@ struct AgentsPillView: View {
     let appearance: WidgetAppearance
     let colors: AgentStatusColors
     let padding: EdgeInsets
-    private var agents: AgentSessions { .shared }
+    @Environment(\.agentSessionsSample) private var sample
+    private var agents: AgentSessions { sample ?? .shared }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -211,7 +217,8 @@ struct AgentSessionsDetails: View {
     /// The popup's look under the pointer, which a session's row takes while hovered.
     let hover: WidgetAppearance
     let colors: AgentStatusColors
-    private var agents: AgentSessions { .shared }
+    @Environment(\.agentSessionsSample) private var sample
+    private var agents: AgentSessions { sample ?? .shared }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -311,7 +318,8 @@ private struct AgentSessionRow: View {
         .onHover { hovered = $0 }
     }
 
-    private var agents: AgentSessions { .shared }
+    @Environment(\.agentSessionsSample) private var sample
+    private var agents: AgentSessions { sample ?? .shared }
     private var configuration: AgentsConfiguration { agents.configuration }
 
     private var label: some View {

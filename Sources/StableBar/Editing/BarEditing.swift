@@ -61,6 +61,9 @@ final class BarEditing {
     /// Setup's sample menus, which App menus on the bar show while setup is open and they have none of their own, as
     /// on its stage.
     var setupAppMenus: [String] = []
+    /// The coding agents a preview shows in place of this Mac's, as the Store's stage gives them, which decide whether
+    /// the Agents widget shows.
+    var agentSessionsSample: AgentSessions?
 
     var menuTitle: String { isActive ? "Finish Editing Bar" : "Edit Bar in Place" }
     var menuIcon: MenuIcon { isActive ? .finishEditing : .editBar }
@@ -185,7 +188,7 @@ final class BarEditing {
         default: false
         }
         if widget.content == .contextualHUD && widget.layout == nil { return ContextualHUD.shared.strip != nil }
-        if widget.content == .agents && widget.layout == nil { return AgentSessions.shared.showsWidget }
+        if widget.content == .agents && widget.layout == nil { return (agentSessionsSample ?? .shared).showsWidget }
         return drawsCells && widget.layout == nil
             || layout.map { BarEditContent.hasContent($0, fields: label.fields, output: output,
                                                       menu: output?.menu ?? widget.menu ?? []) } == true

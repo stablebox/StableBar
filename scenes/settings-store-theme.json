@@ -1,0 +1,31 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "packages": [{ "id": "system-monitor", "version": "1.1.0" }]
+  },
+  "packages": ["../examples/packages/system-monitor", "../examples/packages/tonhalle-line"],
+  "storeIndex": [
+    { "id": "tonhalle-line", "name": "Tonhalle Line", "version": "1.1.1", "kind": "theme",
+      "description": "A Helvetica strip in forest ink and warm paper, with semantic roles, below-bar workspace lines and a brass command-mode outline.",
+      "archive": "tonhalle-line-1.1.1.tar.gz", "sha256": "" },
+    { "id": "dock-badges", "name": "Dock badges", "version": "1.1.1", "category": "apps", "symbol": "app.badge",
+      "description": "Shows each running app's icon and Dock badge side by side, with a popup showing the total and opening each app.",
+      "archive": "dock-badges-1.1.1.tar.gz", "sha256": "" },
+    { "id": "ai-usage", "name": "AI usage", "version": "1.6.1", "category": "developer", "symbol": "gauge.medium",
+      "description": "Shows your Claude Code, Codex and Antigravity limits in one widget, with reset countdowns and weekly pace.",
+      "archive": "ai-usage-1.6.1.tar.gz", "sha256": "" },
+    { "id": "github-notifications", "name": "GitHub notifications", "version": "1.0.2", "category": "developer", "symbol": "bell",
+      "description": "Shows your unread GitHub notification count and lists the latest ones, each opening on GitHub.",
+      "archive": "github-notifications-1.0.2.tar.gz", "sha256": "" },
+    { "id": "homebrew-outdated", "name": "Homebrew outdated", "version": "1.0.3", "category": "developer", "symbol": "mug",
+      "description": "Shows how many Homebrew formulae and casks are outdated, and lists them.",
+      "archive": "homebrew-outdated-1.0.3.tar.gz", "sha256": "" },
+    { "id": "tailscale", "name": "Tailscale", "version": "1.1.1", "category": "utilities", "symbol": "circle.grid.3x3",
+      "description": "Shows whether Tailscale is connected, with your Tailscale IP in its tooltip. Click it to connect or disconnect.",
+      "archive": "tailscale-1.1.1.tar.gz", "sha256": "" }
+  ],
+  "appearances": ["dark"],
+  "draw": "settings",
+  "section": "packages",
+  "package": "tonhalle-line"
+}

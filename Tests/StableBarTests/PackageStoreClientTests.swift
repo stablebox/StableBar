@@ -10,7 +10,7 @@ struct LocalPackageIndex {
     func add(id: String = "store-theme", kind: String? = "theme", configuration: String = #"{"bar":{"height":31}}"#,
              checksum: String? = nil, listedKind: String? = nil, settings: String = "{}", version: String = "1",
              hosts: String = "[]", permissions: String = "[]", requires: String = "[]",
-             screenshot: String? = nil, name: String = "Store theme") async throws -> PackageIndex.Entry {
+             name: String = "Store theme") async throws -> PackageIndex.Entry {
         let source = fixture.directory.appending(path: "sources/\(id)")
         let kindField = kind.map { #", "kind":"\#($0)""# } ?? ""
         try fixture.write(#"{"id":"\#(id)","name":"\#(name)","version":"\#(version)","entry":"config.json","settings":\#(settings),"hosts":\#(hosts),"permissions":\#(permissions),"requires":\#(requires)\#(kindField)}"#,
@@ -21,11 +21,10 @@ struct LocalPackageIndex {
         _ = try await runCommand("/usr/bin/tar", arguments: ["-czf", archive.path, "-C", source.path, "."])
         let hash = try checksum ?? SHA256.hash(data: Data(contentsOf: archive)).map { String(format: "%02x", $0) }.joined()
         let indexKind = (listedKind ?? kind).map { #", "kind":"\#($0)""# } ?? ""
-        let screenshotField = screenshot.map { #", "screenshot":"\#($0)""# } ?? ""
         try fixture.write(#"""
         {"packages":[{"id":"future","kind":"future-kind"},
          {"id":"\#(id)","name":"\#(name)","version":"\#(version)","archive":"\#(id).tar.gz","sha256":"\#(hash)",
-          "source":"https://example.com/package","future":true\#(indexKind)\#(screenshotField)}],"future":true}
+          "source":"https://example.com/package","future":true\#(indexKind)}],"future":true}
         """#, to: url)
         return try await PackageIndex.load(from: url).packages[0]
     }
@@ -202,9 +201,8 @@ final class PackageStoreClientTests: XCTestCase {
         let base = URL(string: "https://packages.token-test.example/team/")!
         StubURLProtocol.serve(try Data(contentsOf: local.url.deletingLastPathComponent().appending(path: "clock.tar.gz")),
                               at: base.appending(path: "clock.tar.gz"))
-        StubURLProtocol.serve(Data(#"{"packages":[{"id":"clock","name":"Clock","version":"1","kind":"widgets","archive":"clock.tar.gz","sha256":"\#(entry.sha256)","screenshot":"https://cdn.token-test.example/shot.png"},{"id":"evil","name":"Evil","version":"1","archive":"../../https://evil.example/x.tar.gz","sha256":"0"}]}"#.utf8),
+        StubURLProtocol.serve(Data(#"{"packages":[{"id":"clock","name":"Clock","version":"1","kind":"widgets","archive":"clock.tar.gz","sha256":"\#(entry.sha256)"},{"id":"evil","name":"Evil","version":"1","archive":"../../https://evil.example/x.tar.gz","sha256":"0"}]}"#.utf8),
                               at: base.appending(path: "index.json"))
-        StubURLProtocol.serve(Data("png".utf8), at: URL(string: "https://cdn.token-test.example/shot.png")!)
         let client = PackageStoreClient(packages: fixture.packages, indexURL: fixture.directory.appending(path: "none/index.json"),
                                         tokens: .memory(["source:team": SavedSourceToken(token: "secret", for: base).stored]),
                                         session: StubURLProtocol.session())
@@ -212,7 +210,6 @@ final class PackageStoreClientTests: XCTestCase {
         let entries = await client.catalog().entries
         _ = try await client.package(entries.first { $0.id == "clock" }!)
         _ = try? await client.package(entries.first { $0.id == "evil" }!)
-        _ = try await client.screenshot(for: entries.first { $0.id == "clock" }!)
         let requests = StubURLProtocol.requests.filter { $0.url!.host()!.hasSuffix("token-test.example") || $0.url!.host() == "evil.example" }
         XCTAssertTrue(requests.allSatisfy { $0.url!.host() != "evil.example" })
         for request in requests {
@@ -432,19 +429,5 @@ final class PackageStoreClientTests: XCTestCase {
         XCTAssertNil(try fixture.packages.record(id: "weather"))
         _ = try await client.install(id: "weather", from: "stablebar")
         XCTAssertEqual(try fixture.packages.record(id: "weather")?.source, "stablebar")
-    }
-
-    func testRelativeScreenshotsResolveAgainstTheIndex() async throws {
-        let fixture = try ThemeGalleryFixture(); defer { fixture.close() }
-        let acme = LocalPackageIndex(fixture: fixture, folder: "acme")
-        _ = try await acme.add(id: "clock", screenshot: "shots/clock.png")
-        try fixture.write("png", to: fixture.directory.appending(path: "acme/shots/clock.png"))
-        let client = PackageStoreClient(packages: fixture.packages, indexURL: fixture.directory.appending(path: "none/index.json"))
-        await client.setPrivateSources([PackageSource(id: "acme", name: "Acme", url: acme.url)])
-        let catalog = await client.catalog()
-        let entry = try XCTUnwrap(catalog.entries.first)
-        XCTAssertEqual(entry.screenshot, fixture.directory.appending(path: "acme/shots/clock.png").absoluteURL)
-        let screenshot = try await client.screenshot(for: entry)
-        XCTAssertEqual(screenshot, Data("png".utf8))
     }
 }

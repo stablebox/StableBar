@@ -1,5 +1,10 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    /// The toggles the Quick toggles' panel shows in place of this Mac's, as in the Store's preview.
+    @Entry var quickTogglesSample: QuickToggles?
+}
+
 /// The Quick toggles widget's panel, in cards like the Sound details' and in the theme's colors. A tile this Mac can't use
 /// hides.
 struct QuickTogglesDetails: View {
@@ -7,7 +12,7 @@ struct QuickTogglesDetails: View {
     let style: WidgetStyle
     let context: BlockContext
     let appearance: WidgetAppearance
-    private let toggles = QuickToggles.shared
+    private let toggles: QuickToggles
     /// Wi-Fi, Bluetooth, the network or Keep awake, whose details show.
     @State private var expanded: QuickTile?
     /// The display whose resolutions show.
@@ -27,16 +32,17 @@ struct QuickTogglesDetails: View {
     @FocusState private var typesPassword: Bool
     @Environment(\.fixedDate) private var fixedDate
 
-    init(tiles: [QuickTile], style: WidgetStyle, context: BlockContext, appearance: WidgetAppearance) {
+    init(tiles: [QuickTile], style: WidgetStyle, context: BlockContext, appearance: WidgetAppearance, toggles: QuickToggles) {
         self.tiles = tiles
         self.style = style
         self.context = context
         self.appearance = appearance
-        QuickToggles.shared.prepareForPopup()
+        self.toggles = toggles
+        toggles.prepareForPopup()
         // A join left asking for a password opens with the networks shown.
-        _expanded = State(initialValue: QuickToggles.shared.opensExpanded ?? (QuickToggles.shared.join.mode == .idle ? nil : .wifi))
-        _expandedDisplay = State(initialValue: QuickToggles.shared.displays.opensExpanded)
-        _lastPickedColor = State(initialValue: QuickToggles.shared.pickedColor)
+        _expanded = State(initialValue: toggles.opensExpanded ?? (toggles.join.mode == .idle ? nil : .wifi))
+        _expandedDisplay = State(initialValue: toggles.displays.opensExpanded)
+        _lastPickedColor = State(initialValue: toggles.pickedColor)
     }
 
     var body: some View {

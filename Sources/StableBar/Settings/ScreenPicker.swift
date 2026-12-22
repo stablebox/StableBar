@@ -143,7 +143,7 @@ struct ScreensSettings<Preview: View>: View {
         VStack(spacing: 0) {
             SettingsPageHeader(CustomizationSection.screens.rawValue)
             Divider()
-            ScrollView {
+            SettingsScrollView { _ in
                 VStack(alignment: .leading, spacing: 0) {
                     Text("By default, your bar follows you from one display to another. Create a separate bar if you want different widgets or a different theme when you plug in a monitor.")
                         .font(.callout)
@@ -183,11 +183,8 @@ struct ScreensSettings<Preview: View>: View {
                     }
                 }
                 .font(.system(size: 13))
-                .frame(maxWidth: 720)
-                .padding(.horizontal, 24)
                 .padding(.top, 16)
                 .padding(.bottom, 28)
-                .frame(maxWidth: .infinity)
             }
         }
         .onChange(of: editor.searchTarget, initial: true) {

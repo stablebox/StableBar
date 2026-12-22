@@ -463,6 +463,9 @@ extension EnvironmentValues {
     @Entry var fixedDate: Date?
     /// Draws without the network, as a render does: remote images stay empty.
     @Entry var offline = false
+    /// The folders image files may come from, such as a package's while the Store previews it; nil for anywhere. An
+    /// app's icon shows wherever the app is.
+    @Entry var imageFolders: [URL]?
     /// Drawn by `OffscreenSnapshot`, for an image rather than the screen.
     @Entry var offscreenSnapshot = false
     /// A bar drawn as a preview, such as in Settings, setup or a shared image, whose widgets are no place on screen the

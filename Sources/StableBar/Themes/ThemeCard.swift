@@ -1,15 +1,13 @@
 import SwiftUI
 
+/// A theme in Appearance's gallery, drawn as the Store draws it.
 struct ThemeCard: View {
     let title: String
-    let look: ThemePreview?
-    var appearance: BarAppearance = .light
+    let entry: StoreWallEntry
+    let width: CGFloat
     var isSelected = false
     var isEdited = false
-    /// Draws the system popup under the sample bar, at the bar's scale: its graph and meter show the theme's accent.
-    var showsPopup = false
     var progress: String?
-    var error: String?
     var isStore = false
     var source: PackageOrigin? = .included
     /// The context menu of an installed theme that isn't bundled. Delete… asks first, and is off while the theme is
@@ -26,7 +24,7 @@ struct ThemeCard: View {
             if isStore {
                 card
             } else {
-                Button(action: select) { card }
+                Button(action: select) { card.contentShape(RoundedRectangle(cornerRadius: 16)) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(title) theme")
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -50,156 +48,35 @@ struct ThemeCard: View {
     }
 
     private var card: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            preview
-            HStack(spacing: 6) {
-                Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                Spacer(minLength: 0)
-                Group {
-                    if let progress {
-                        ProgressView().controlSize(.mini).accessibilityLabel(progress)
-                    } else if isStore {
-                        HStack(spacing: 4) {
-                            if case .privateSource? = source, let source { PackageOriginBadge(source: source) }
-                            Button("Get", action: select)
-                                .buttonStyle(.borderedProminent)
-                                .buttonBorderShape(.capsule)
-                                .controlSize(.small)
-                                .accessibilityLabel("Get \(title)")
-                        }
-                    } else if let source {
-                        // The gallery's Included section already says where these come from.
-                        if source != .included { PackageOriginBadge(source: source) }
-                    } else {
-                        Text("Installed").font(.system(size: 10.5)).foregroundStyle(.secondary)
-                    }
-                }
-                .frame(minWidth: isStore ? 72 : nil, minHeight: 20, maxHeight: 20)
-                if isEdited {
-                    Text("Edited")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.teal)
-                        .padding(.horizontal, 6)
-                        .frame(height: 17)
-                        .background(Color.teal.opacity(0.15), in: RoundedRectangle(cornerRadius: 5))
-                        .fixedSize()
-                }
-                Image(systemName: "checkmark")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Color.accentColor)
-                    .opacity(isSelected ? 1 : 0)
+        StoreCard(picture: entry.picture, name: title, detail: entry.item.tagline, width: width, fallbackSymbol: entry.fallbackSymbol,
+                  isSelected: isSelected, hovering: hovering) {
+            if isEdited {
+                Text("Edited")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.teal)
+                    .padding(.horizontal, 6)
+                    .frame(height: 17)
+                    .background(Color.teal.opacity(0.15), in: RoundedRectangle(cornerRadius: 5))
+                    .fixedSize()
             }
-            .frame(height: 20)
-            .padding(.horizontal, 2)
-        }
-        .padding(EdgeInsets(top: 6, leading: 6, bottom: 8, trailing: 6))
-        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(SettingsPalette.group, in: RoundedRectangle(cornerRadius: 11))
-        .overlay {
-            RoundedRectangle(cornerRadius: 11)
-                .pixelBorder(isSelected ? Color.accentColor : hovering ? Color(nsColor: .tertiaryLabelColor) : SettingsPalette.groupBorder,
-                             width: isSelected ? 2 : 1)
+            Spacer(minLength: 0)
+            // The gallery's Included section already says where those come from.
+            if let source, source != .included { PackageOriginBadge(source: source) }
+            if let progress {
+                ProgressView().controlSize(.mini).accessibilityLabel(progress)
+            } else if isStore {
+                Button("Get", action: select)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .accessibilityLabel("Get \(title)")
+            } else if source == nil {
+                Text("Installed").font(.system(size: 11)).foregroundStyle(.tertiary)
+            }
+            if isSelected {
+                Image(systemName: "checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Color.accentColor)
+            }
         }
         .animation(.snappy(duration: 0.2), value: isSelected)
-        .contentShape(RoundedRectangle(cornerRadius: 11))
-    }
-
-    private var preview: some View {
-        ThemeCardPreview(look: look, appearance: appearance, showsPopup: showsPopup,
-                         placeholder: error == nil ? "Loading preview…" : "Preview unavailable")
-            .equatable()
-    }
-}
-
-/// A card's sample bar and popup, as an image drawn once for each size and appearance: drawn live, every card in sight
-/// lays out and draws its sample again on each frame of a scroll. A loaded look never changes, so they are compared by
-/// which look they draw: hovering, selecting or a download's progress redraws the card around them, not the sample.
-private struct ThemeCardPreview: View, Equatable {
-    let look: ThemePreview?
-    let appearance: BarAppearance
-    let showsPopup: Bool
-    let placeholder: String
-    @Environment(\.displayScale) private var displayScale
-    @Environment(\.offscreenSnapshot) private var offscreen
-
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.look?.cardImage === rhs.look?.cardImage && lhs.appearance == rhs.appearance && lhs.showsPopup == rhs.showsPopup
-            && lhs.placeholder == rhs.placeholder
-    }
-
-    var body: some View {
-        Group {
-            if let look {
-                GeometryReader { proxy in
-                    // Offscreen drawings are twice their size in points.
-                    let scale = offscreen ? 2 : displayScale
-                    if let image = look.cardImage.image(of: look.configuration(for: appearance), appearance: appearance, showsPopup: showsPopup,
-                                                        size: proxy.size, scale: scale) {
-                        Image(decorative: image, scale: scale)
-                    }
-                }
-            } else {
-                Text(placeholder)
-                    .font(.caption).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-        }
-        .frame(height: showsPopup ? 130 : 46)
-        .background(SampleWallpaper())
-        .clipShape(RoundedRectangle(cornerRadius: 7))
-        .environment(\.colorScheme, appearance.colorScheme)
-        .accessibilityHidden(true)
-    }
-}
-
-/// A theme card's sample bar and popup, drawn into an image and kept until the card's size, scale or appearance changes.
-@MainActor final class ThemeCardImage {
-    private struct Drawing: Equatable {
-        let size: CGSize
-        let scale: CGFloat
-        let appearance: BarAppearance
-        let showsPopup: Bool
-    }
-
-    private var drawing: Drawing?
-    private var image: CGImage?
-
-    nonisolated init() {}
-
-    func image(of look: Configuration, appearance: BarAppearance, showsPopup: Bool, size: CGSize, scale: CGFloat) -> CGImage? {
-        guard size.width > 0 else { return nil }
-        let drawing = Drawing(size: size, scale: scale, appearance: appearance, showsPopup: showsPopup)
-        if drawing == self.drawing { return image }
-        let sample = ThemeSampleBar(look: look)
-        // Half size, or smaller for a bar that doesn't fit the card at half its width.
-        let fit = min(0.5, size.width / NSHostingView(rootView: sample.fixedSize()).fittingSize.width)
-        let renderer = ImageRenderer(content: sample
-            .frame(width: size.width / fit)
-            .overlay(alignment: .topTrailing) {
-                if showsPopup {
-                    let style = sample.popupStyle(.system).resolved(for: StyleStates())
-                    let shadow = WidgetAppearance(style, defaults: WidgetStyle())
-                    let room = CGFloat(shadow.shadowRadius * 2 + 1 + max(abs(shadow.shadowOffsetX), abs(shadow.shadowOffsetY)))
-                    sample.popup(.system)
-                        .modifier(PopupBackground(style: style, glass: look.bar.glass, backgrounds: PopupBackgrounds()))
-                        .background {
-                            PopupShadowView(cornerRadius: shadow.cornerRadius, color: shadow.shadowColor,
-                                            radius: shadow.shadowRadius, x: shadow.shadowOffsetX, y: shadow.shadowOffsetY, inset: room)
-                                .padding(-room)
-                        }
-                        .padding(.top, look.bar.height - look.bar.verticalMargin + look.bar.popupOffset)
-                        .padding(.trailing, look.bar.horizontalMargin + look.bar.inset)
-                }
-            }
-            .scaleEffect(fit, anchor: .topLeading)
-            .frame(width: size.width, height: size.height, alignment: .topLeading)
-            .environment(\.colorScheme, appearance.colorScheme)
-            // ImageRenderer can't draw AppKit views; at a fixed date, meters are drawn as shapes instead.
-            .environment(\.fixedDate, WidgetSampleContent.sampleDate))
-        renderer.scale = scale
-        self.drawing = drawing
-        image = renderer.cgImage
-        return image
     }
 }
 
@@ -215,7 +92,7 @@ struct ThemeSampleBar: View {
           { "id": "workspaces", "type": "workspaces", "position": "left" },
           { "id": "app", "type": "activeApp", "position": "left" },
           {
-            "id": "system", "type": "system", "position": "right",
+            "id": "system", "type": "system", "position": "right", "details": true,
             "layout": {
               "type": "row", "style": { "spacing": 6 },
               "children": [

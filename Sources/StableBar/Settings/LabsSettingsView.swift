@@ -8,7 +8,7 @@ struct LabsSettingsView: View {
             SettingsPageHeader(editor.labsFeature?.title ?? CustomizationSection.labs.rawValue,
                                parent: editor.labsFeature == nil ? nil : (CustomizationSection.labs.rawValue, { editor.labsFeature = nil }))
             Divider()
-            ScrollView {
+            SettingsScrollView { _ in
                 VStack(alignment: .leading, spacing: 0) {
                     if let feature = editor.labsFeature {
                         VStack(spacing: 0) {
@@ -56,10 +56,7 @@ struct LabsSettingsView: View {
                     }
                 }
                 .font(.system(size: 13))
-                .frame(maxWidth: 720)
-                .padding(.horizontal, 24)
                 .padding(.bottom, 28)
-                .frame(maxWidth: .infinity)
             }
             .id(editor.labsFeature)
         }

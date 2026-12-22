@@ -37,6 +37,7 @@ struct PackageSourceBuilder {
             let inspection: WidgetPackageInspection
             do {
                 inspection = try store.inspect(folder)
+                try inspection.checkSample()
             } catch {
                 throw CommandFailure(message: "\(folder.lastPathComponent): \(errorMessage(error))")
             }

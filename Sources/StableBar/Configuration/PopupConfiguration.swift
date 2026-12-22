@@ -43,6 +43,20 @@ struct PopupConfiguration: Decodable, Sendable {
         offset ?? bar.popupGap(inPopup: inPopup)
     }
 
+    /// Where the left edge of the popup, `width` wide, goes when it opens from `anchor`, aligned to it as `alignment` says.
+    func alignedX(width: CGFloat, under anchor: CGRect) -> CGFloat {
+        switch alignment {
+        case .leading: anchor.minX
+        case .center: anchor.midX - width / 2
+        case .trailing: anchor.maxX - width
+        }
+    }
+
+    /// `alignedX`, kept at least 8 points inside `screen` on either side.
+    func x(width: CGFloat, under anchor: CGRect, on screen: CGRect) -> CGFloat {
+        min(max(alignedX(width: width, under: anchor), screen.minX + 8), screen.maxX - width - 8)
+    }
+
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
         let values = try decoder.container(keyedBy: CodingKeys.self)

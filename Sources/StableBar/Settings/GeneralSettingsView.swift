@@ -24,7 +24,7 @@ struct GeneralSettingsView: View {
             if section == .position { EditingScopeLine(editor: editor, screen: $positionScreen, kept: "position") }
             Divider()
             ScrollViewReader { scroll in
-                ScrollView {
+                SettingsScrollView { _ in
                     VStack(spacing: 0) {
                         switch section {
                         case .workspaces: workspaces
@@ -36,10 +36,7 @@ struct GeneralSettingsView: View {
                         }
                     }
                     .font(.system(size: 13))
-                    .frame(maxWidth: 720)
-                    .padding(.horizontal, 24)
                     .padding(.bottom, 28)
-                    .frame(maxWidth: .infinity)
                 }
                 .task(id: editor.searchTarget) {
                     if let target = editor.searchTarget {

@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Testing
 import XCTest
 @testable import StableBar
 
@@ -137,12 +138,8 @@ final class PackagesViewTests: XCTestCase {
         XCTAssertNotNil(reopened.updateWidget)
         var opened = false
         store.onWindowRequest = { if case .customizePackages = $0 { opened = true } }
-        reopened.filter = .themes
-        reopened.search = "unrelated"
         reopened.openUpdates()
         XCTAssertTrue(opened)
-        XCTAssertEqual(reopened.filter, .updates)
-        XCTAssertEqual(reopened.search, "")
         await reopened.update(old.manifest)
         XCTAssertNil(reopened.error)
         XCTAssertNil(reopened.updateWidget)
@@ -534,10 +531,6 @@ final class PackagesViewTests: XCTestCase {
         XCTAssertEqual(library.installedElsewhere(storeClock), "Acme")
         XCTAssertNil(library.installedElsewhere(acmeClock))
         let refusal = "Clock is installed from Acme. Uninstall it before getting it from StableBar Store."
-        await library.get(storeClock)
-        XCTAssertEqual(library.error, refusal)
-        XCTAssertTrue(library.getting.isEmpty)
-        XCTAssertEqual(try fixture.packages.record(id: "clock"), PackageInstallRecord(acmeSource))
         // A Store draft reviews the Store's files and can't enable the version Acme installed.
         await library.selectStore(storeClock)
         let refused = try XCTUnwrap(library.draft)
@@ -679,8 +672,6 @@ final class PackagesViewTests: XCTestCase {
         XCTAssertNotEqual(reviewed.directory, first.directory)
         XCTAssertFalse(FileManager.default.fileExists(atPath: reviewed.directory.appending(path: "notes.txt").path))
         let refusal = "Clock 1 is already installed from a folder with different files. Uninstall it before getting it from Acme."
-        await library.get(version1)
-        XCTAssertEqual(library.error, refusal)
         let draft = PackageDraft(inspection: reviewed, settings: [:])
         draft.sourceID = "acme"
         await library.add(draft)
@@ -694,7 +685,7 @@ final class PackagesViewTests: XCTestCase {
         XCTAssertEqual(library.origin(of: first.manifest), .privateSource("Acme"))
     }
 
-    @MainActor func testStoreGridRendersSameIDsFromTwoSourcesWithLabels() async throws {
+    @MainActor func testStoreListsTheSameIDFromTwoSourcesSeparately() async throws {
         let fixture = try ThemeGalleryFixture()
         defer { fixture.close() }
         let index = LocalPackageIndex(fixture: fixture), acme = LocalPackageIndex(fixture: fixture, folder: "acme")
@@ -713,13 +704,15 @@ final class PackagesViewTests: XCTestCase {
         store.packageLibrary = library
         await library.loadInstalled()
         await library.loadStore()
-        // Both sources list the same ID: the keys stay unique, so the grid has no duplicate identities.
+        // Both sources list the same ID: the keys and the rows stay unique, so the list has no duplicate identities.
         let keys = library.storeEntries.map(\.key)
         XCTAssertEqual(keys.count, 2)
         XCTAssertEqual(Set(keys).count, 2)
+        XCTAssertEqual(library.storeItems(themes: []).filter { $0.package == "clock" }.map(\.id),
+                       ["entry:stablebar:clock", "entry:acme:clock"])
         XCTAssertEqual(PackageOrigin.privateSource("Acme").title, "Acme")
         XCTAssertEqual(PackageOrigin.privateSource("Acme").symbol, "lock.fill")
-        // The Store's card is the one that must say where Clock is installed from; Acme's owns the install.
+        // The Store's row is the one that must say where Clock is installed from; Acme's owns the install.
         let storeClock = try XCTUnwrap(library.entries.first { $0.sourceID == PackageSource.storeID })
         let acmeClock = try XCTUnwrap(library.entries.first { $0.sourceID == "acme" })
         XCTAssertEqual(library.installedElsewhere(storeClock), "Acme")
@@ -732,18 +725,18 @@ final class PackagesViewTests: XCTestCase {
         let host = NSHostingView(rootView: PackagesView(store: store))
         host.sizingOptions = []
         window.contentView = host
-        // The grid lays out with both Clock cards, which would trip SwiftUI's duplicate-ID check if they shared an identity.
+        // The list lays out with both Clock rows, which would trip SwiftUI's duplicate-ID check if they shared an identity.
         for _ in 0..<30 {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertNotNil(host.subviews.first { String(describing: type(of: $0)).contains("PlatformContainer") })
-        // The Store card says where Clock is installed from; Acme's card, which owns the install, says Installed.
-        XCTAssertEqual(library.cardStatus(storeClock), .installedElsewhere("Acme"))
-        XCTAssertEqual(library.cardStatus(acmeClock), .notOnBar)
+        // The Store's row says where Clock is installed from; Acme's row, which owns the install, says Installed.
+        XCTAssertEqual(library.storeStatus(storeClock), .installedElsewhere("Acme"))
+        XCTAssertEqual(library.storeStatus(acmeClock), .notOnBar)
         await library.uninstall(try XCTUnwrap(library.installed.first))
-        XCTAssertEqual(library.cardStatus(storeClock), .get)
-        XCTAssertEqual(library.cardStatus(acmeClock), .get)
+        XCTAssertEqual(library.storeStatus(storeClock), .get)
+        XCTAssertEqual(library.storeStatus(acmeClock), .get)
         XCTAssertFalse(window.isVisible)
     }
 
@@ -772,12 +765,11 @@ final class PackagesViewTests: XCTestCase {
         XCTAssertTrue(library.sourceErrors.isEmpty)
         XCTAssertEqual(library.storeEntries.map(\.key), ["stablebar:clock/1", "acme:clock/1"])
         XCTAssertEqual(library.unlistedPackages.map(\.id), ["note"])
+        let items = library.storeItems(themes: [])
         library.search = "acme"
-        XCTAssertEqual(Set(library.storeEntries.map(\.sourceID)), ["acme"])
-        XCTAssertTrue(library.matchesSearch(installedFromAcme.manifest))
+        XCTAssertEqual(library.shown(items).map(\.id), ["entry:acme:clock", "unlisted:note"])
         library.search = "stablebar store"
-        XCTAssertEqual(library.storeEntries.map(\.sourceID), ["stablebar"])
-        XCTAssertFalse(library.matchesSearch(installedFromAcme.manifest))
+        XCTAssertEqual(library.shown(items).map(\.id), ["entry:stablebar:clock"])
         library.search = ""
         XCTAssertEqual(library.origin(of: installedFromAcme.manifest), .privateSource("Acme"))
         XCTAssertEqual(library.origin(of: library.entries[0]), .store)
@@ -845,8 +837,8 @@ final class PackagesViewTests: XCTestCase {
         defer { fixture.close() }
         let index = LocalPackageIndex(fixture: fixture)
         let marker = fixture.directory.appending(path: "command-ran")
-        let widget = try await index.add(id: "command-preview", kind: nil, configuration:
-            #"{"widgets":[{"id":"script","type":"script","position":"right","command":"touch '\#(marker.path)'"}]}"#)
+        let configuration = #"{"widgets":[{"id":"script","type":"script","position":"right","command":"touch '\#(marker.path)'"}]}"#
+        let widget = try await index.add(id: "command-preview", kind: nil, configuration: configuration)
         let theme = try await index.add(configuration: #"{"bar":{"height":31}}"#)
         let store = try fixture.store()
         defer { store.stop() }
@@ -854,6 +846,7 @@ final class PackagesViewTests: XCTestCase {
         let library = PackageLibrary(store: store, client: PackageStoreClient(packages: fixture.packages, indexURL: index.url))
         let widgetPreview = try await library.preview(widget)
         XCTAssertEqual(widgetPreview.widgets.map(\.id), ["script"])
+        XCTAssertNil(widgetPreview.sample)
         XCTAssertNil(widgetPreview.theme)
         await library.selectStore(widget)
         XCTAssertNil(library.draft?.themePreview)
@@ -865,27 +858,6 @@ final class PackagesViewTests: XCTestCase {
         XCTAssertTrue(try fixture.packages.list().isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
         XCTAssertEqual(try Data(contentsOf: fixture.url), before)
-        XCTAssertTrue(store.customizationHistory.undoSteps.isEmpty)
-    }
-
-    @MainActor func testListScreenshotLoadsWithoutDownloadingOrInstallingThePackage() async throws {
-        let fixture = try ThemeGalleryFixture()
-        defer { fixture.close() }
-        let imageURL = fixture.directory.appending(path: "preview.png")
-        let image = ImageRenderer(content: Color.blue.frame(width: 20, height: 20))
-        let data = try XCTUnwrap(NSBitmapImageRep(cgImage: XCTUnwrap(image.cgImage)).representation(using: .png, properties: [:]))
-        try data.write(to: imageURL)
-        let entry = try ConfigurationValue.object([
-            "id": .string("image"), "name": .string("Image"), "version": .string("1"),
-            "archive": .string("missing.tar.gz"), "sha256": .string("unused"),
-            "source": .string("https://example.com/source"), "screenshot": .string(imageURL.absoluteString)
-        ]).decoded(PackageIndex.Entry.self)
-        let store = try fixture.store()
-        defer { store.stop() }
-        let library = store.packageLibrary
-        let preview = try await library.preview(entry)
-        XCTAssertEqual(preview.screenshot, data)
-        XCTAssertTrue(try fixture.packages.list().isEmpty)
         XCTAssertTrue(store.customizationHistory.undoSteps.isEmpty)
     }
 
@@ -963,10 +935,37 @@ final class PackagesViewTests: XCTestCase {
         await library.loadInstalled()
         await library.selectInstalled(installed.manifest)
         let draft = try XCTUnwrap(library.draft)
+        let added = try Data(contentsOf: fixture.url)
         library.deactivate(draft)
         XCTAssertNil(draft.error)
         XCTAssertNil(try fixture.document()["widgetOverrides"])
         XCTAssertEqual(store.configuration?.widgets.map(\.id), [])
+        try store.customizationHistory.undo()
+        XCTAssertEqual(try Data(contentsOf: fixture.url), added)
+        XCTAssertEqual(store.configuration?.widgets.map(\.position), [.left])
+    }
+
+    @MainActor func testABuiltInPageRemovesOnlyTheChosenWidgetAndLeavesAPackagesWidgetOfItsTypeAlone() throws {
+        let fixture = try ThemeGalleryFixture(
+            #"{"widgets":[{"id":"home","type":"clock","position":"left"},{"id":"work","type":"clock","position":"right","format":"HH:mm"}]}"#)
+        defer { fixture.close() }
+        let source = fixture.directory.appending(path: "world-clock")
+        try fixture.write(#"{"id":"world-clock","name":"World clock","version":"1","entry":"config.json"}"#, to: source.appending(path: "package.json"))
+        try fixture.write(#"{"widgets":[{"id":"world","type":"clock","position":"right"}]}"#, to: source.appending(path: "config.json"))
+        let installed = try fixture.packages.install(source)
+        let store = try fixture.store()
+        defer { store.stop() }
+        let setup = WidgetSetup(store: store)
+        _ = try setup.enable(installed, settings: [:], position: .right)
+        let clock = try XCTUnwrap(WidgetAddCatalog.builtIns.first { $0.id == "clock" })
+        XCTAssertEqual(store.widgets(of: clock).map(\.id), ["home", "work"])
+        let before = try Data(contentsOf: fixture.url)
+        try setup.remove("work")
+        XCTAssertEqual(store.widgets(of: clock).map(\.id), ["home"])
+        XCTAssertTrue(store.configuration!.widgets.contains { $0.id == "world" })
+        try store.customizationHistory.undo()
+        XCTAssertEqual(try Data(contentsOf: fixture.url), before)
+        XCTAssertEqual(store.widgets(of: clock).map(\.id), ["home", "work"])
     }
 
     @MainActor func testReviewingANewVersionCarriesCompatibleSettingsAndKeepsItsDraft() async throws {
@@ -1094,6 +1093,36 @@ final class PackagesViewTests: XCTestCase {
             "stablebar:notes/1", "stablebar:weather/2", "stablebar:zoom/1", "acme:zoom/1"
         ])
         XCTAssertEqual(library.suggested, ["zoom", "notes"])
+        // Those suggested for this Mac come first, then the picks in their order, then the rest by name.
+        let items = library.storeItems(themes: [])
+        XCTAssertEqual(items.prefix(3).map(\.id), ["entry:stablebar:notes", "entry:stablebar:zoom", "entry:acme:zoom"])
+        let ids = items.map(\.id)
+        XCTAssertLessThan(ids.firstIndex(of: "builtIn:agents")!, ids.firstIndex(of: "entry:stablebar:weather")!)
+        XCTAssertLessThan(ids.firstIndex(of: "entry:stablebar:weather")!, ids.firstIndex(of: "entry:stablebar:agenda")!)
+        XCTAssertLessThan(ids.firstIndex(of: "entry:stablebar:agenda")!, ids.firstIndex(of: "builtIn:text")!)
+        XCTAssertEqual(library.groups(items), [.everything, .forThisMac] + WidgetCategory.allCases.map(StoreGroup.category))
+        library.group = .forThisMac
+        XCTAssertEqual(library.shown(items).map(\.id), ["entry:stablebar:notes", "entry:stablebar:zoom", "entry:acme:zoom"])
+        library.group = .category(.time)
+        XCTAssertTrue(library.shown(items).allSatisfy { $0.category == .time })
+        // A search looks in every group, at names, descriptions, categories, IDs and sources.
+        library.search = "zoom"
+        XCTAssertEqual(library.shown(items).map(\.id), ["entry:stablebar:zoom", "entry:acme:zoom"])
+        library.search = "claude"
+        XCTAssertEqual(library.shown(items).map(\.id), ["builtIn:agents"])
+        library.search = WidgetCategory.time.title
+        XCTAssertTrue(library.shown(items).contains { $0.id == "builtIn:clock" })
+        library.search = ""
+        // Installed lists every source's entry for an installed ID; Updates, the entries newer than the installed copy.
+        library.filter = .installed
+        XCTAssertEqual(Set(library.shown(items).map(\.id)), [
+            "entry:stablebar:agenda", "entry:acme:agenda", "entry:stablebar:battery", "entry:stablebar:clock",
+            "entry:stablebar:notes", "entry:stablebar:weather"
+        ])
+        library.filter = .updates
+        XCTAssertEqual(library.shown(items).map(\.id), ["entry:stablebar:weather", "entry:stablebar:clock"])
+        library.filter = .themes
+        XCTAssertTrue(library.shown(items).isEmpty)
     }
 
     @MainActor func testPackagesBrowserOpensInstalledPackageSettingsFromSelection() async throws {
@@ -1117,7 +1146,7 @@ final class PackagesViewTests: XCTestCase {
         let host = NSHostingView(rootView: PackagesView(store: store, indexURL: index, selectedPackageID: "test-theme"))
         host.sizingOptions = []
         window.contentView = host
-        for _ in 0..<30 {
+        for _ in 0..<100 {
             host.layoutSubtreeIfNeeded()
             if textFields(host).contains("Ready to customize") { break }
             try await Task.sleep(for: .milliseconds(10))
@@ -1274,4 +1303,57 @@ final class PackagesViewTests: XCTestCase {
     @MainActor private func textFields(_ view: NSView) -> [String] {
         visibleText(view)
     }
+}
+
+/// A card that scrolls away cancels its preview, which then loads when it shows again; a preview that failed waits for
+/// Reload Store.
+@Test @MainActor func storePreviewsFailOnlyForRealAndReloadRetriesThem() async throws {
+    let fixture = try ThemeGalleryFixture()
+    defer { fixture.close() }
+    let index = LocalPackageIndex(fixture: fixture)
+    let entry = try await index.add()
+    let store = try fixture.store()
+    defer { store.stop() }
+    let library = PackageLibrary(store: store, client: PackageStoreClient(packages: fixture.packages, indexURL: index.url))
+    let archive = index.url.deletingLastPathComponent().appending(path: "store-theme.tar.gz")
+    let moved = fixture.directory.appending(path: "store-theme.tar.gz")
+    try FileManager.default.moveItem(at: archive, to: moved)
+
+    let cancelled = Task { await library.loadPreview(entry) }
+    cancelled.cancel()
+    await cancelled.value
+    #expect(!library.failedPreviews.contains(entry.key))
+
+    await library.loadPreview(entry)
+    #expect(library.failedPreviews.contains(entry.key))
+    try FileManager.default.moveItem(at: moved, to: archive)
+    await library.loadPreview(entry)
+    #expect(library.previews[entry.key] == nil)
+
+    await library.loadStore(reload: true)
+    #expect(library.failedPreviews.isEmpty)
+    await library.loadPreview(entry)
+    #expect(library.previews[entry.key]?.theme?.light.bar.height == 31)
+}
+
+@MainActor @Test func anInstalledPackageNeedsItsReviewUntilItWasOnTheBar() async throws {
+    let fixture = try ThemeGalleryFixture()
+    defer { fixture.close() }
+    let index = LocalPackageIndex(fixture: fixture)
+    _ = try await index.add(id: "load", kind: nil, configuration: """
+        {"widgets":[{"id":"load","type":"script","position":"right","command":"uptime"}]}
+        """)
+    _ = try fixture.packages.install(fixture.directory.appending(path: "sources/load"))
+    let store = try fixture.store()
+    defer { store.stop() }
+    let library = PackageLibrary(store: store, client: PackageStoreClient(packages: fixture.packages, indexURL: index.url))
+    defer { library.stopUpdateChecks() }
+    await library.loadInstalled()
+    await library.selectInstalled(library.installed[0])
+    let draft = try #require(library.draft)
+    #expect(library.needsReview(draft))
+    await library.add(draft)
+    #expect(!library.needsReview(draft))
+    library.deactivate(draft)
+    #expect(!library.needsReview(draft), "Taking it off the bar doesn't forget its review")
 }

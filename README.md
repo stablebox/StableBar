@@ -73,7 +73,7 @@ Right-click the bar and choose **Edit Bar in Place** to drag widgets between pos
 
 Run a command that prints text or JSON, and its output becomes a widget. Refresh on a timer or on events.
 
-<p><img src="docs/images/readme-store.webp" width="100%" alt="Settings → Store lists widgets by category, each with Add to bar or On your bar."></p>
+<p><img src="docs/images/readme-store.webp" width="100%" alt="Settings → Store shows widgets as they look on the bar, each with its popup open and its name and description under it."></p>
 
 Find widgets and themes in **Settings → Store**. StableBar shows a package's commands, hosts and permissions before anything runs.
 

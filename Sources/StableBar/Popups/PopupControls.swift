@@ -46,6 +46,7 @@ struct PopupInput: View {
     let onStop: () -> Void
     @State private var text = ""
     @FocusState private var focused: Bool
+    @Environment(\.barPreview) private var preview
 
     var body: some View {
         if sendButton {
@@ -76,7 +77,7 @@ struct PopupInput: View {
             .lineLimit(6)
             .accessibilityLabel(title)
             .focused($focused)
-            .onAppear { focused = autofocus }
+            .onAppear { focused = autofocus && !preview }
             .onSubmit(submit)
             // Return sends; Shift-Return starts a new line, as Option-Return already does in a field that wraps.
             .onKeyPress(.return, phases: .down) { press in

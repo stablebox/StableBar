@@ -37,9 +37,12 @@ enum SceneRenderer {
         }
         let packages = WidgetPackageStore(directory: directory.appending(path: "packages"))
         for path in scene.packages {
-            var record = scene.barLink == nil && scene.draw != .shareLink ? PackageInstallRecord.local : PackageInstallRecord(.store)
+            let source = URL(filePath: path, relativeTo: folder).standardizedFileURL
+            let id = try packages.manifest(at: source).id
+            let listed = scene.storeIndex.contains { if case let .object(entry) = $0 { entry["id"] == .string(id) } else { false } }
+            var record = scene.barLink == nil && scene.draw != .shareLink && !listed ? PackageInstallRecord.local : PackageInstallRecord(.store)
             record.origin = scene.packageOrigins[path]
-            _ = try packages.install(URL(filePath: path, relativeTo: folder).standardizedFileURL, record: record)
+            _ = try packages.install(source, record: record)
         }
         let store = BarStore(configurationURL: configurationURL, themesDirectory: themes)
         var loader = ConfigurationLoader()
@@ -149,6 +152,7 @@ enum SceneRenderer {
         if scene.section == .quits { writeQuitSamples(to: quits, now: now) }
         store.crashReports = CrashReports(directories: [crashes], defaults: crashDefaults, quitHistory: quits, now: { now })
         try DocsImages.offline(store, in: directory)
+        try JSONEncoder().encode(ConfigurationValue.object(["packages": .array(scene.storeIndex)])).write(to: directory.appending(path: "index.json"))
         store.barPresentation.preparePresentations()
         if let path = scene.themeLink {
             let source = URL(filePath: path, relativeTo: folder).standardizedFileURL
@@ -457,6 +461,11 @@ enum SceneRenderer {
                 case .packages:
                     editor.section = .packages
                     editor.selectedPackageID = scene.package
+                    if let shown = scene.store {
+                        store.packageLibrary.filter = shown.tab
+                        store.packageLibrary.group = shown.group.map(StoreGroup.category) ?? .everything
+                        store.packageLibrary.search = shown.search
+                    }
                 case .labs: editor.section = .labs
                 case .help:
                     editor.section = .help
@@ -484,12 +493,15 @@ enum SceneRenderer {
             defer { try? FileManager.default.removeItem(at: iCloud) }
             let iCloudSample = try scene.iCloudFiles.map { try sampleICloudSync(holding: $0, in: iCloud, store: store) }
             store.barEditing.setupIsOpen = scene.applicationMove == .setupOpen
-            let settings = SettingsView(store: store, editor: editor, applicationMove: move)
+            let pictures = StorePictures()
+            let settings = SettingsView(store: store, editor: editor, applicationMove: move, storePictures: pictures)
                 .environment(\.macOSVersion, macOSVersion).background(Color(nsColor: .windowBackgroundColor))
                 .environment(\.feedbackSample, feedbackSample)
                 .environment(\.starRequestSample, (scene.starRequest ?? .repository).state)
                 .environment(\.calendarsSample, calendarsSample)
                 .environment(\.sceneWallpaper, wallpaper)
+                .environment(\.storeItemInFront, scene.store?.open)
+                .environment(\.storeLayout, scene.store?.layout ?? .grid)
                 .environment(\.workspaceManagersSample, Set(scene.workspaceManagers ?? WorkspaceSource.windowManagers))
                 .environment(\.iCloudSyncSample, iCloudSample)
             try await OffscreenSnapshot.write(drawn(settings, with: []),
@@ -501,7 +513,11 @@ enum SceneRenderer {
                     // Crashes marks what it shows as seen once it has read the reports.
                     && (!waitsForCrashes || (!store.crashReports.reports.isEmpty && store.crashReports.unseen.isEmpty))
                     && (!waitsForQuits || !store.crashReports.quits.isEmpty)
-                    && (scene.package == nil || library.draft?.inspection.manifest.id == scene.package)
+                    // The Store selects an included widget once it has loaded.
+                    && (scene.package.map { id in
+                        WidgetAddCatalog.builtIns.contains { $0.id == id } ? !library.loadedSources.isEmpty : library.draft?.inspection.manifest.id == id
+                    } ?? true)
+                    && (scene.store == nil && !(waitsForThemes && editor.appearanceTab == .themes) || pictures.isComplete)
                     && (widgetPackage.map { id in
                         library.error != nil || library.draft.map { $0.inspection.manifest.id == id && library.isActive($0) } == true
                     } ?? true)
@@ -584,6 +600,34 @@ enum SceneRenderer {
                                                 .padding(24).background { backdrop(wallpaper, dark: dark) },
                                               size: NSSize(width: CGFloat(scene.width ?? FloatingNotes.size.width + 48),
                                                            height: CGFloat(scene.height ?? FloatingNotes.size.height + 48)),
+                                              dark: dark, to: url)
+        case .storeStage:
+            let content: StoreStage.Content
+            var state = 0
+            if let id = scene.package {
+                await store.packageLibrary.loadInstalled()
+                guard let manifest = store.packageLibrary.installed.first(where: { $0.id == id }) else {
+                    throw CommandFailure(message: "package: No package \(id) is installed.")
+                }
+                let preview = try await store.packageLibrary.preview(manifest)
+                content = preview.theme.map { .theme($0) } ?? .widgets(preview, symbol: "shippingbox")
+                if let name = scene.sampleState {
+                    guard let index = preview.sample?.states.firstIndex(where: { $0.name == name }) else {
+                        throw CommandFailure(message: "sampleState: The package's sample has no state \(name).")
+                    }
+                    state = index
+                }
+            } else {
+                let id = scene.widget ?? ""
+                guard let widget = configuration.widgets.first(where: { $0.id == id }) else {
+                    throw CommandFailure(message: "widget: The configuration has no widget \(id).")
+                }
+                content = .widgets(PackagePreviewData(widgets: [widget], popups: configuration.popups, providers: configuration.providers),
+                                   symbol: widget.content.symbol)
+            }
+            let stage = StoreStage(content: content, look: configuration, state: state).environment(\.sceneWallpaper, wallpaper)
+            try await OffscreenSnapshot.write(drawn(stage, with: []),
+                                              size: NSSize(width: CGFloat(scene.width ?? 600), height: CGFloat(scene.height ?? StoreStage.height)),
                                               dark: dark, to: url)
         case .dropZone, .shelf, .shelfTab:
             try await drawDropZone(scene, configuration: configuration.dropZone, wallpaper: wallpaper, dark: dark, to: url)
@@ -730,6 +774,7 @@ enum SceneRenderer {
         let defaults = look.popupDefaults.popupStyle(over: look.defaults)
         let open: AnyView
         let gap: Double
+        var center: (CGRect) -> CGFloat = { $0.midX }
         if let preview {
             guard let workspace = store.workspaceStore.workspaces.first(where: { $0.name == preview.workspace }) else {
                 throw CommandFailure(message: "workspacePreview: The scene has no workspace \(preview.workspace).")
@@ -748,10 +793,10 @@ enum SceneRenderer {
                 .fixedSize())
             gap = look.bar.popupGap(inPopup: false)
         } else if let popup = widgetPopup(widget, store: store) {
-            open = AnyView(PopupView(popup: popup, style: popup.baseStyle(widget: widget, defaults: defaults), store: store, widget: widget)
-                .frame(width: CGFloat(popup.style.width ?? 360))
-                .fixedSize(horizontal: false, vertical: true))
+            open = AnyView(OpenedPopup(popup: popup, widget: widget, store: store))
             gap = popup.gap(below: look.bar)
+            let popupWidth = CGFloat(popup.style.width ?? 360)
+            center = { popup.x(width: popupWidth, under: $0, on: CGRect(x: 0, y: 0, width: width, height: 0)) + popupWidth / 2 }
         } else if widget.hoverLayout != nil
                     || widget.layout == nil && configuration.providerType(of: widget) == DataSourceType.audio.name
                     && store.widgetScripts.scripts[id]?.output.values?["volume"] != nil {
@@ -787,7 +832,7 @@ enum SceneRenderer {
                             .environment(\.screenKind, .monitor)
                             .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
                             .frame(width: 0, height: 0, alignment: upward ? .bottom : .top)
-                            .offset(x: proxy[anchor.bounds].midX, y: edge)
+                            .offset(x: center(proxy[anchor.bounds]), y: edge)
                     }
                 }
             }
@@ -1027,7 +1072,7 @@ enum SceneRenderer {
     }
 
     /// The Quick toggles showing the scene's sample, or none of the toggles without one, so a scene never reads the Mac.
-    private static func agentSession(_ sample: SceneFile.Agent, id: Int) -> AgentSession {
+    static func agentSession(_ sample: SceneFile.Agent, id: Int) -> AgentSession {
         var machine = AgentSessionMachine()
         var events = [AgentSessionMachine.Event.prompted] + Array(repeating: .subagentStarted, count: sample.subagents)
         if sample.done { events.append(.stopped) }
@@ -1043,7 +1088,7 @@ enum SceneRenderer {
                             })
     }
 
-    private static func quickToggles(_ sample: SceneFile.QuickToggles?) -> QuickToggles {
+    static func quickToggles(_ sample: SceneFile.QuickToggles?) -> QuickToggles {
         var keepAwake = KeepAwakeState()
         if let minutes = sample?.keepAwakeMinutes {
             // Turned on earlier for the shortest duration that leaves that many minutes, so the panel shows that duration chosen.

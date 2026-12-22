@@ -1,0 +1,41 @@
+{
+  "widgets": [
+    {
+      "id": "focus-timer", "type": "script", "position": "right",
+      "command": "\"$PACKAGE_DIR/timer.sh\"", "interval": 1,
+      "popup": {
+        "style": { "width": 300 },
+        "layout": {
+          "type": "column",
+          "children": [
+            {
+              "type": "row",
+              "children": [
+                { "type": "field", "field": "phase", "style": { "fontWeight": "semibold" } },
+                { "type": "field", "field": "remaining", "alignment": "trailing", "role": "value" }
+              ]
+            },
+            { "type": "progress", "source": "elapsed", "height": 4 },
+            {
+              "type": "list", "source": "today",
+              "row": {
+                "type": "row",
+                "children": [
+                  { "type": "field", "field": "time", "role": "key", "style": { "width": 48 } },
+                  { "type": "field", "field": "task" }
+                ]
+              }
+            },
+            {
+              "type": "row",
+              "children": [
+                { "type": "button", "title": "Pause", "onClick": "\"$PACKAGE_DIR/timer.sh\" pause" },
+                { "type": "button", "title": "Skip", "onClick": "\"$PACKAGE_DIR/timer.sh\" skip" }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

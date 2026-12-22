@@ -23,10 +23,15 @@ private struct PixelBorder<Outline: InsettableShape, Content: ShapeStyle>: View 
 
     var body: some View {
         var style = style
-        // Offscreen drawings go through Core Graphics, which draws a part-pixel border evenly at any scale, so their
-        // borders keep the width they're given.
-        if !offscreen, style.lineWidth > 0 {
-            style.lineWidth = max((style.lineWidth / pixel).rounded(), 1) * pixel
+        if style.lineWidth > 0 {
+            if !offscreen {
+                style.lineWidth = max((style.lineWidth / pixel).rounded(), 1) * pixel
+            } else if style.dash.isEmpty {
+                // Offscreen drawings go through Core Graphics, which draws a part-pixel border evenly at any scale, so their
+                // borders keep the width they're given. A solid one is a layer border there, with stray marks at the ends of
+                // a pill, so draw a single dash longer than any outline.
+                style.dash = [100_000]
+            }
         }
         return shape.strokeBorder(content, style: style)
     }

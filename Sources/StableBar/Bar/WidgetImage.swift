@@ -7,6 +7,8 @@ struct WidgetImage: View {
     @State private var image: NSImage?
     @State private var error = ""
     @Environment(\.offline) private var offline
+    @Environment(\.imageFolders) private var imageFolders
+    @Environment(\.offscreenSnapshot) private var offscreen
 
     var body: some View {
         Group {
@@ -36,9 +38,13 @@ struct WidgetImage: View {
                         image = NSWorkspace.shared.icon(forFile: url.path)
                         return
                     }
+                    if let imageFolders, !imageFolders.contains(where: { (try? validatePackagePath(url, inside: $0)) != nil }) { return }
                 }
                 let data: Data
-                if url.isFileURL {
+                if url.isFileURL, offscreen {
+                    // A drawing made once shows what it has by then.
+                    data = try Data(contentsOf: url)
+                } else if url.isFileURL {
                     data = try await Task.detached { try Data(contentsOf: url) }.value
                 } else {
                     data = try await URLSession.shared.data(from: url).0

@@ -1,8 +1,9 @@
+import SwiftUI
 import XCTest
 @testable import StableBar
 
 final class WidgetAddCatalogTests: XCTestCase {
-    func testEveryBuiltInHasUsefulMetadataAndValidDefaults() throws {
+    @MainActor func testEveryBuiltInHasUsefulMetadataAndValidDefaults() throws {
         let fixture = try ThemeGalleryFixture()
         defer { fixture.close() }
         var loader = ConfigurationLoader()
@@ -11,6 +12,7 @@ final class WidgetAddCatalogTests: XCTestCase {
         XCTAssertEqual(choices.map(\.name), ["Clock & date", "Active app", "Apple menu", "App menus", "Control Center", "StableBar", "Docked apps", "Contextual HUD", "Shelf", "Agents", "Menu bar items", "Battery", "Sound", "Quick toggles", "Input source", "Microphone & camera", "System monitor", "Network", "Disk", "Calendar", "Workspaces", "Text", "Spacer", "Script"])
         XCTAssertEqual(Set(choices.map(\.id)).count, choices.count)
         XCTAssertTrue(choices.last!.isScript)
+        var symbolsOnStage: [String] = []
         for choice in choices {
             XCTAssertFalse(choice.symbol.isEmpty)
             XCTAssertFalse(choice.description.isEmpty)
@@ -22,7 +24,18 @@ final class WidgetAddCatalogTests: XCTestCase {
             if ["battery", "audio", "inputSource", "privacy", "system", "network", "disk", "calendar"].contains(choice.id) {
                 XCTAssertEqual(configuration.providers[choice.id]?.type, choice.id)
             }
+            let widget = choice.sampleWidget
+            let sample = WidgetSample(widget, symbol: choice.symbol)
+            XCTAssertEqual(sample.showsDashes, choice.isScript, "The Store can't draw \(choice.id) with sample data.")
+            if !choice.isScript {
+                let stage = StoreStage.store(showing: [widget], outputs: sample.output.map { [widget.id: $0] } ?? [:], in: configuration)
+                if stage.barEditing.visibility(of: widget, on: StoreStage.display, sampleAppMenus: true).isHidden { symbolsOnStage.append(choice.id) }
+                XCTAssertNotNil(ImageRenderer(content: StoreStage(content: .widgets(PackagePreviewData(widgets: [widget]), symbol: choice.symbol),
+                                                                  look: configuration).frame(width: 600)).nsImage)
+            }
         }
+        // The HUD shows only while something happens on the Mac, so the Store's stage shows its symbol instead.
+        XCTAssertEqual(symbolsOnStage, ["contextualHUD"])
         let disk = try XCTUnwrap(choices.first { $0.id == "disk" })
         XCTAssertEqual(disk.properties?["details"], .bool(true))
         XCTAssertNotNil(disk.properties?["style"])
@@ -31,6 +44,9 @@ final class WidgetAddCatalogTests: XCTestCase {
         XCTAssertTrue(choices.first { $0.id == "calendar" }!.description.contains("Calendar access"))
         XCTAssertTrue(choices.first { $0.id == "workspaces" }!.description.contains("AeroSpace, yabai, OmniWM, Rift, KiwiDesk or macOS Spaces"))
         XCTAssertEqual(choices.filter { $0.matches("SOUND") }.map(\.id), ["audio"])
+        for type in DataSourceRegistry.builtIn.types where type.isNative {
+            XCTAssertNotNil(providerSample(type: type.name), "The Store has no sample of the \(type.name) provider.")
+        }
     }
 
     func testEssentialsReplaceOnlyTheirOfficialStoreDuplicates() throws {

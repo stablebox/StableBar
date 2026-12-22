@@ -1,0 +1,9 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [{ "id": "audio", "type": "audio", "position": "center", "details": true }]
+  },
+  "appearances": ["dark"],
+  "draw": "storeStage",
+  "widget": "audio"
+}

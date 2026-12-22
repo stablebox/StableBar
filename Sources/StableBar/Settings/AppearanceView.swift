@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AppearanceView: View {
     @Bindable var editor: ConfigurationEditor
+    let pictures: StorePictures
     @State private var advanced: AdvancedSheet?
     @State private var screen: ScreenKind?
     @State private var fontFamilies: [String] = []
@@ -31,18 +32,15 @@ struct AppearanceView: View {
             EditingScopeLine(editor: editor, screen: $screen, kept: "look")
             ScrollViewReader { scroll in
                 VStack(spacing: 0) {
-                    ScrollView {
+                    SettingsScrollView(maxWidth: editor.appearanceTab == .themes ? StoreColumns.maxWidth : 780) { width in
                         VStack(alignment: .leading, spacing: 0) {
                             if editor.appearanceTab != .themes, screen == nil, editor.editingProfile == nil, let theme = gallery.selectedChoice {
                                 ThemeEditsLine(editor: editor, theme: theme, showsEdits: !gallery.linkedThemeIsActive)
                             }
-                            page
+                            page(width: width)
                         }
-                        .frame(maxWidth: 780)
-                        .padding(.horizontal, 24)
                         .padding(.top, 16)
                         .padding(.bottom, 28)
-                        .frame(maxWidth: .infinity)
                     }
                     .id(editor.appearanceTab)
                     .transition(.opacity)
@@ -102,14 +100,15 @@ struct AppearanceView: View {
         .onChange(of: store.pendingLinks.barError, initial: true) { _, error in if error != nil { editor.appearanceTab = .themes } }
     }
 
-    @ViewBuilder private var overview: some View {
+    @ViewBuilder private func overview(width: CGFloat) -> some View {
         linkCards
         if screen == nil, editor.editingProfile == nil, let theme = gallery.selectedChoice {
             ThemeEditsLine(editor: editor, theme: theme, showsEdits: !gallery.linkedThemeIsActive)
         } else {
             Text("Customize").font(.system(size: 14, weight: .semibold))
         }
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 10)], spacing: 10) {
+        // In line with the themes below.
+        LazyVGrid(columns: Array(repeating: GridItem(spacing: StoreColumns.gap), count: StoreColumns.columns(in: width)), spacing: 10) {
             ForEach(AppearanceTab.allCases.filter { $0 != .themes }, id: \.self) { tab in
                 CustomizeTile(tab: tab, detail: changeCount(editor.lookChanges(under: paths(for: tab)).count) ?? tab.subtitle) {
                     editor.appearanceTab = tab
@@ -118,7 +117,8 @@ struct AppearanceView: View {
         }
         .padding(.top, 12)
         Text("Themes").font(.system(size: 14, weight: .semibold)).padding(.top, 28)
-        themes(gallery.previewAppearance)
+        ThemeGalleryGrid(editor: editor, pictures: pictures, screen: screen, screenTheme: screenTheme, themesInUse: themesInUse,
+                         appearance: gallery.previewAppearance, width: width)
     }
 
     /// The look paths a tab edits, for its count of the theme's edits.
@@ -190,16 +190,12 @@ struct AppearanceView: View {
         }
     }
 
-    private func themes(_ appearance: BarAppearance) -> some View {
-        ThemeGalleryGrid(editor: editor, screen: screen, screenTheme: screenTheme, themesInUse: themesInUse, appearance: appearance)
-    }
-
-    @ViewBuilder private var page: some View {
+    @ViewBuilder private func page(width: CGFloat) -> some View {
         let look = screen.map { store.configuration?.onScreen($0) } ?? store.configuration
         let bar = editor.fields(["bar"], on: screen, values: editor.values("bar", on: screen))
         switch editor.appearanceTab {
         case .themes:
-            overview
+            overview(width: width)
         case .bar:
             barTab(bar)
         case .widgets:

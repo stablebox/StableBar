@@ -19,7 +19,7 @@ StableBar includes nine themes, in this order. A new configuration starts with t
 | **Gloss** | `gloss` | Gel capsules on a pinstriped strip, with a blue gel for the focused workspace and the clock. |
 | **Sticker** | `sticker` | Flat cream stickers with an ink outline and a hard shadow, and a yellow chip for the focused workspace. |
 
-Choose one in setup or in **Settings → Appearance**. Theme cards show the same sample bar in each theme's style: three workspaces, Finder, a battery and a clock. The sample shows the theme's bar, widget tiles, fonts, colors and workspace indicator, in the light or dark appearance your bar uses now. The gallery lists the **Included** themes, **Yours** (saved, shared, or opened from a link or a folder) and the **Store**'s. Click a card to apply and save it immediately; a checkmark marks your choice, and **Undo** restores the previous theme. You can also select an included theme by its ID:
+Choose one in setup or in **Settings → Appearance**. Each card shows the end of a bar in the theme's style with the System popup open, and what the theme looks like in words, in the light or dark appearance your bar uses now. The Store's **Themes** tab shows the same cards. The gallery lists the **Included** themes, **Yours** (saved, shared, or opened from a link or a folder) and the **Store**'s. Click a card to apply and save it immediately; a checkmark marks your choice, and **Undo** restores the previous theme. You can also select an included theme by its ID:
 
 ```json
 { "theme": { "id": "clear" } }

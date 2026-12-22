@@ -1,0 +1,6 @@
+{
+  "id": "quick-ask",
+  "name": "Quick ask",
+  "version": "1.0.0",
+  "entry": "config.json"
+}

@@ -1,0 +1,8 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {},
+  "packages": ["../Tests/Fixtures/store-stage/quick-ask"],
+  "appearances": ["dark"],
+  "draw": "storeStage",
+  "package": "quick-ask"
+}

@@ -510,12 +510,8 @@ final class WidgetPopup {
         // On the flow surface the popup hangs from the strip, as part of its glass.
         let gap = flow == nil ? CGFloat(popup.gap(below: bar, inPopup: parentPopup != nil)) : 0
         let maximumHeight = (upward ? screen.visibleFrame.maxY - edge : edge - screen.visibleFrame.minY) - shadowInset * 2 - 8 - gap
-        let alignedX: CGFloat = switch popup.alignment {
-        case .leading: frame.minX
-        case .center: frame.midX - width / 2
-        case .trailing: frame.maxX - width
-        }
-        let x = flow?.fit(alignedX, width: width) ?? min(max(alignedX, screen.visibleFrame.minX + 8), screen.visibleFrame.maxX - width - 8)
+        let alignedX = popup.alignedX(width: width, under: frame)
+        let x = flow?.fit(alignedX, width: width) ?? popup.x(width: width, under: frame, on: screen.visibleFrame)
         let panel = PopupPanel(contentRect: NSRect(x: x - shadowInset, y: upward ? edge + gap - shadowInset : edge - gap + shadowInset,
                                                   width: width + shadowInset * 2, height: 0),
                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)

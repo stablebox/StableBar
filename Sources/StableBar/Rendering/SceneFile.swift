@@ -6,7 +6,7 @@ import Foundation
 struct SceneFile: Decodable {
     enum Draw: String, Decodable, CaseIterable {
         case bar, editBar, popup, settings, uninstall, update, setup, accessibilityGuide, share, shareLink, sharePost, shareDock, barLinkReview,
-             palette, notes, dropZone, shelf, shelfTab
+             palette, notes, dropZone, shelf, shelfTab, storeStage
 
         /// Share My Bar, alone or with its bar link or Share card open, and the dock it shows while a post is open.
         static let shares: [Draw] = [.share, .shareLink, .sharePost, .shareDock]
@@ -49,6 +49,8 @@ struct SceneFile: Decodable {
     var packages: [String] = []
     /// Why packages, by their path in `packages`, were installed from no source; the others came from a folder.
     var packageOrigins: [String: PackageInstallRecord.Origin] = [:]
+    /// The entries the Store lists, as if it had downloaded its index.
+    var storeIndex: [ConfigurationValue] = []
     /// Script outputs keyed by widget id or provider name: an object as a script prints it, or plain text.
     var outputs: [String: ConfigurationValue] = [:]
     /// Graph samples keyed by widget id or provider name.
@@ -107,6 +109,10 @@ struct SceneFile: Decodable {
     var tab: Tab?
     /// The installed package whose settings the Store section shows.
     var package: String?
+    /// The state of the package's sample a storeStage scene draws, by name, in place of its first.
+    var sampleState: String?
+    /// What the Store's wall shows, in place of every widget.
+    var store: Store?
     /// A linked theme's folder, relative to the scene file, shown above the Theme gallery.
     var themeLink: String?
     /// A bar link's JSON payload, relative to the scene file, shown above the Theme gallery, or whose review `barLinkReview` draws.
@@ -150,7 +156,7 @@ struct SceneFile: Decodable {
     var height: Double?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, appMenus, menu, menuBarItems, mixer, dock, quickToggles, agents, palette, notes, dropZone, draw, widget, group, view, section, tab, package, uninstall,
+        case configuration, packages, packageOrigins, storeIndex, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, appMenus, menu, menuBarItems, mixer, dock, quickToggles, agents, palette, notes, dropZone, draw, widget, group, view, section, tab, package, sampleState, store, uninstall,
              themeLink, barLink, untickedWidgets, xray, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, iCloudFiles, shareScreen, sharePreset, macOSMajorVersion, macOSMinorVersion, guideStep, appearances,
              accessibilityDisplay, wallpaper, width, height
     }
@@ -249,6 +255,17 @@ struct SceneFile: Decodable {
                 always = try values.decodeIfPresent([String].self, forKey: .always)
             }
         }
+    }
+
+    /// The Store's wall in the packages section of Settings.
+    struct Store: Equatable {
+        var tab = PackageFilter.widgets
+        /// The group the widgets are narrowed to.
+        var group: WidgetCategory?
+        var search = ""
+        var layout = StoreLayout.grid
+        /// The item in front of the wall: a package, or an included widget by its ID in the widget catalog.
+        var open: String?
     }
 
     /// The docked apps, by bundle ID, that are open, whose window is out or still coming out, and a window dragged
@@ -494,6 +511,7 @@ struct SceneFile: Decodable {
             throw DecodingError.dataCorruptedError(forKey: .packages, in: values, debugDescription: "A scene with packages gives its configuration inline.")
         }
         packageOrigins = try values.decodeIfPresent([String: PackageInstallRecord.Origin].self, forKey: .packageOrigins) ?? [:]
+        storeIndex = try values.decodeIfPresent([ConfigurationValue].self, forKey: .storeIndex) ?? []
         outputs = try values.decodeIfPresent([String: ConfigurationValue].self, forKey: .outputs) ?? [:]
         history = try values.decodeIfPresent([String: [Double]].self, forKey: .history) ?? [:]
         workspaces = try values.decodeIfPresent([ConfigurationValue].self, forKey: .workspaces)
@@ -541,6 +559,8 @@ struct SceneFile: Decodable {
         section = try values.decodeIfPresent(Section.self, forKey: .section)
         tab = try values.decodeIfPresent(Tab.self, forKey: .tab)
         package = try values.decodeIfPresent(String.self, forKey: .package)
+        sampleState = try values.decodeIfPresent(String.self, forKey: .sampleState)
+        store = try values.decodeIfPresent(Store.self, forKey: .store)
         themeLink = try values.decodeIfPresent(String.self, forKey: .themeLink)
         barLink = try values.decodeIfPresent(String.self, forKey: .barLink)
         untickedWidgets = try values.decodeIfPresent([String].self, forKey: .untickedWidgets) ?? []
@@ -630,8 +650,19 @@ struct SceneFile: Decodable {
             throw DecodingError.dataCorruptedError(forKey: .group, in: values,
                                                    debugDescription: "group belongs to a settings scene without a widget or a section, on its members, style or behavior tab.")
         }
-        if package != nil, draw != .settings || widget != nil || section != .packages {
-            throw DecodingError.dataCorruptedError(forKey: .package, in: values, debugDescription: "package belongs to the packages section of Settings.")
+        if package != nil, draw == .storeStage ? widget != nil : draw != .settings || widget != nil || section != .packages {
+            throw DecodingError.dataCorruptedError(forKey: .package, in: values,
+                                                   debugDescription: "package belongs to the packages section of Settings or to a storeStage scene without a widget.")
+        }
+        if draw == .storeStage, widget == nil, package == nil {
+            throw DecodingError.dataCorruptedError(forKey: .draw, in: values, debugDescription: "A storeStage scene names a widget or a package.")
+        }
+        if sampleState != nil, draw != .storeStage || package == nil {
+            throw DecodingError.dataCorruptedError(forKey: .sampleState, in: values, debugDescription: "sampleState belongs to a storeStage scene with a package.")
+        }
+        if store != nil, draw != .settings || section != .packages || package != nil {
+            throw DecodingError.dataCorruptedError(forKey: .store, in: values,
+                                                   debugDescription: "store belongs to the packages section of Settings without a package.")
         }
         if themeLink != nil, draw != .settings || widget != nil || section != .theme {
             throw DecodingError.dataCorruptedError(forKey: .themeLink, in: values,
@@ -724,6 +755,20 @@ extension SceneFile.Setup: Decodable {
         inApplications = try values.decodeIfPresent(Bool.self, forKey: .inApplications) ?? true
         suggested = try values.decodeIfPresent([PackageIndex.Entry].self, forKey: .suggested) ?? []
         storeWidgets = try values.decodeIfPresent([PackageIndex.Entry].self, forKey: .storeWidgets)
+    }
+}
+
+extension SceneFile.Store: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case tab, group, search, layout, open }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        tab = try values.decodeIfPresent(PackageFilter.self, forKey: .tab) ?? .widgets
+        group = try values.decodeIfPresent(WidgetCategory.self, forKey: .group)
+        search = try values.decodeIfPresent(String.self, forKey: .search) ?? ""
+        layout = try values.decodeIfPresent(StoreLayout.self, forKey: .layout) ?? .grid
+        open = try values.decodeIfPresent(String.self, forKey: .open)
     }
 }
 

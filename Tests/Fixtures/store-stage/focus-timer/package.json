@@ -1,0 +1,7 @@
+{
+  "id": "focus-timer",
+  "name": "Focus timer",
+  "version": "1.0.0",
+  "entry": "config.json",
+  "description": "Times focus sessions and breaks, and lists what you worked on today."
+}

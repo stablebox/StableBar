@@ -1,5 +1,10 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    /// The apps the Sound details' mixer lists in place of this Mac's, as in the Store's preview.
+    @Entry var audioMixerSample: AudioMixer?
+}
+
 /// The Sound widget's details, in cards like Control Center's: the output and the input with their volume, mute and
 /// devices, what plays in the Store's Now playing package, and the mixer, which sets each app's volume, mute, output,
 /// boost and leveling, and replays the last seconds of the apps that keep them. Every color comes from the theme.
@@ -8,7 +13,8 @@ struct SoundDetails: View {
     let fields: [String: String]
     let context: BlockContext
     let appearance: WidgetAppearance
-    private let mixer = AudioMixer.shared
+    @Environment(\.audioMixerSample) private var sample
+    private var mixer: AudioMixer { sample ?? .shared }
     @State private var showsOutputs = false
     @State private var showsInputs = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

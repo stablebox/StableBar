@@ -1,0 +1,39 @@
+{
+  "states": [
+    {
+      "name": "Focus",
+      "outputs": {
+        "focus-timer": {
+          "text": "18:42", "icon": "timer",
+          "fields": { "phase": "Write the release notes", "remaining": "18:42" },
+          "values": { "elapsed": 0.25 },
+          "lists": {
+            "today": [
+              { "time": "09:00", "task": "Review pull requests" },
+              { "time": "09:30", "task": "Fix the onboarding copy" },
+              { "time": "10:05", "task": "Write the release notes" }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "Break",
+      "outputs": {
+        "focus-timer": {
+          "text": "4:10", "icon": "cup.and.saucer",
+          "fields": { "phase": "Break", "remaining": "4:10" },
+          "values": { "elapsed": 0.17 },
+          "lists": {
+            "today": [
+              { "time": "09:00", "task": "Review pull requests" },
+              { "time": "09:30", "task": "Fix the onboarding copy" },
+              { "time": "10:05", "task": "Write the release notes" },
+              { "time": "10:30", "task": "Break" }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

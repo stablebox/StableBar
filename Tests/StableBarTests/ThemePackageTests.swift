@@ -1499,6 +1499,83 @@ func aSharedReferenceBudgetRetainsThePerCallLimitAndCountsFailedCalls(prefix: St
     #expect(FileManager.default.fileExists(atPath: installed.directory.path))
 }
 
+@Test func packageSampleIsReadWithThePackageAndNamesOnlyItsScripts() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let source = directory.appending(path: #"say "hi""#)
+    let store = WidgetPackageStore(directory: directory.appending(path: "packages"))
+    try writePackageFile(#"{"id":"ask","name":"Ask","version":"1","entry":"config.json"}"#, to: source.appending(path: "package.json"))
+    try writePackageFile(#"""
+        {"providers":{"weather":{"type":"command","command":"weather"},"cpu":{"type":"system"}},
+         "widgets":[{"id":"ask","type":"script","position":"right","command":"ask"},
+                    {"id":"load","type":"provider","provider":"cpu","position":"right"}]}
+        """#, to: source.appending(path: "config.json"))
+    #expect(try store.inspect(source).sample == nil)
+    try writePackageFile(#"""
+        {"focus":"bar","states":[{"name":"Idle","outputs":{"ask":{"text":"","icon":"sparkles","fields":{"logo":"$PACKAGE_DIR/logo.png"}}}},
+                                 {"name":"Rain","outputs":{"weather":{"text":"12°"}}}]}
+        """#, to: source.appending(path: "sample.json"))
+    let sample = try #require(try store.inspect(source).sample)
+    #expect(sample.focus == .bar)
+    #expect(sample.states.map(\.name) == ["Idle", "Rain"])
+    #expect(sample.states[1].outputs["weather"]?.text == "12°")
+    #expect(sample.states[0].outputs["ask"]?.fields?["logo"] == source.appending(path: "logo.png").path)
+    for (json, message) in [
+        (#"{"states":[]}"#, "sample.json: states: It needs at least one state."),
+        (#"{"states":[{"name":"Idle","outputs":{}},{"outputs":{}}]}"#, "sample.json: states: Each state needs a name when there are several."),
+        (#"{"states":[{"outputs":{"cpu":{"text":"9%"}}}]}"#,
+         "sample.json has an output for cpu, which isn't a script widget or a script provider of the package."),
+        (#"{"states":[{"outputs":{}}],"theme":"dark"}"#, nil),
+        (#"{"states":[{"outputs":{"ask":"plain"}}]}"#, nil)
+    ] {
+        try writePackageFile(json, to: source.appending(path: "sample.json"))
+        let inspection = try store.inspect(source)
+        #expect(inspection.sample == nil)
+        #expect("\(json)") {
+            try inspection.checkSample()
+        } throws: { error in
+            error is WidgetPackageError && message.map { $0 == error.localizedDescription } ?? true
+        }
+    }
+}
+
+@Test @MainActor func theStoreStageDrawsASampleWithItsWidgetsStatesAndItsOwnStyle() throws {
+    var loader = ConfigurationLoader()
+    let look = try loader.load(FileManager.default.temporaryDirectory.appending(path: "stage.json"), data: Data(#"""
+        {"defaults":{"states":{"silent":{"opacity":0.4}}},
+         "widgets":[{"id":"vpn","type":"script","command":"vpn","position":"right","rules":[{"when":{"field":"state","equals":"off"},"state":"silent"}]},
+                    {"id":"badges","type":"script","command":"badges","position":"right"}]}
+        """#.utf8))
+    let store = StoreStage.store(showing: look.widgets, outputs: [
+        "vpn": try ScriptOutput.read(Data(#"{"text":"VPN","fields":{"state":"off"}}"#.utf8)),
+        "badges": try ScriptOutput.read(Data(##"{"text":"8","style":{"foreground":"#ff0000"}}"##.utf8))
+    ], in: look)
+    #expect(store.barPresentation.presentations["vpn"]?.style.style(hovered: false).opacity == 0.4)
+    #expect(store.barPresentation.presentations["badges"]?.style.style(hovered: false).foreground == HexColor(0xff0000ff))
+}
+
+@Test @MainActor func aPackageWithoutSampleDataKeepsItsPopupAndShowsDashesForWhatItsScriptsReport() throws {
+    var loader = ConfigurationLoader()
+    let look = try loader.load(FileManager.default.temporaryDirectory.appending(path: "stage.json"), data: Data(#"""
+        {"providers":{"queue":{"type":"command","command":"queue"},"both":{"type":"merge","providers":["queue","battery"]},"battery":{"type":"battery"}},
+         "widgets":[{"id":"jobs","type":"script","command":"jobs","position":"right",
+                     "popup":{"style":{},"layout":{"type":"list","source":"jobs","row":{"type":"field","field":"title"}}}},
+                    {"id":"plain","type":"script","command":"plain","position":"right","icon":"star",
+                     "popup":{"style":{},"layout":{"type":"column","children":[{"type":"field","field":"answer","hideWhenEmpty":"answer"}]}}},
+                    {"id":"merged","type":"provider","provider":"both","position":"right"},
+                    {"id":"power","type":"battery","position":"right"}]}
+        """#.utf8))
+    let samples = look.widgets.map { WidgetSample($0, symbol: "hammer", providers: look.providers) }
+    #expect(samples.map(\.showsDashes) == [true, true, true, false])
+    #expect(samples[0].output?.text == "—")
+    #expect(samples[0].output?.icon == "hammer")
+    #expect(samples[0].output?.lists?["jobs"]?.isEmpty == false)
+    #expect(samples[0].popup != nil)
+    #expect(samples[1].output?.icon == "star")
+    #expect(samples[1].popup == nil)
+    #expect(samples[2].output?.text != "—")
+}
+
 @Test func secretSettingsReachOnlyTheirPackageEnvironmentsAndComeFromTheLookup() async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
@@ -1601,7 +1678,9 @@ func aSharedReferenceBudgetRetainsThePerCallLimitAndCountsFailedCalls(prefix: St
      "widgets":[{"id":"cpu","type":"system","position":"right","popupName":"usage","style":{"background":"@token.surface"}},
                 {"id":"status","type":"provider","provider":"status","position":"right","popupName":"controls"}]}
     """#, to: source.appending(path: "config.json"))
-    #expect(try store.install(source).commands.isEmpty)
+    let inspection = try store.install(source)
+    #expect(inspection.commands.isEmpty)
+    #expect(inspection.popups.keys.sorted() == ["controls", "usage"])
     var loader = ConfigurationLoader()
     let root = directory.appending(path: "config.json")
     let configuration = try loader.load(root, data: Data(#"{"packages":[{"id":"monitor","version":"1"}]}"#.utf8))

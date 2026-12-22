@@ -10,6 +10,7 @@ struct PopupView: View {
     var size: PopupSize?
     @Environment(\.screenKind) private var screenKind
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.barPreview) private var preview
 
     private var mode: ModePresentation {
         let roles = store.configuration?.look(on: screenKind).roles ?? [:]
@@ -128,10 +129,11 @@ struct PopupView: View {
                 content.frame(maxHeight: .infinity, alignment: .top)
             } else {
                 // A popup as tall as its content has nothing to scroll, yet while its height animates to taller content,
-                // its scroll view would show a scroll bar. Blocks inside keep their own scroll bars.
+                // its scroll view would show a scroll bar. Blocks inside keep their own scroll bars, except in a preview, which
+                // doesn't scroll.
                 CappedScrollLayout(maxHeight: size?.liveMaxHeight) {
-                    ScrollView { content.scrollIndicators(.automatic) }
-                        .scrollIndicators(size?.followsContent == true ? .never : .automatic)
+                    ScrollView { content.scrollIndicators(preview ? .never : .automatic) }
+                        .scrollIndicators(preview || size?.followsContent == true ? .never : .automatic)
                 }
             }
         }
@@ -150,6 +152,22 @@ struct PopupView: View {
         .tint(appearance.accent)
         .focusEffectDisabled()
         .accessibilityIdentifier("\(widget.id)-popup")
+    }
+}
+
+/// `popup` as `widget` opens it from the bar: as wide as its style asks, and as tall as its `height` or its content.
+struct OpenedPopup: View {
+    let popup: PopupConfiguration
+    let widget: WidgetConfiguration
+    let store: BarStore
+    @Environment(\.screenKind) private var screenKind
+
+    var body: some View {
+        let look = store.configuration!.look(on: screenKind)
+        PopupView(popup: popup, style: popup.baseStyle(widget: widget, defaults: look.popupDefaults.popupStyle(over: look.defaults)),
+                  store: store, widget: widget)
+            .frame(width: CGFloat(popup.style.width ?? 360), height: popup.height.map { CGFloat($0) })
+            .fixedSize(horizontal: false, vertical: popup.height == nil)
     }
 }
 

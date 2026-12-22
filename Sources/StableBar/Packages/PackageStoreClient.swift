@@ -84,13 +84,6 @@ actor PackageStoreClient {
         try await check(source, token: token(for: source))
     }
 
-    /// The token goes along only when the screenshot is on its source's origin.
-    func screenshot(for entry: PackageIndex.Entry) async throws -> Data {
-        guard let url = entry.screenshot else { throw URLError(.fileDoesNotExist) }
-        guard let source = source(id: entry.sourceID) else { return try await fetch(URLRequest(url: url), session: session) }
-        return try await fetch(sourceRequest(for: url, source: source, token: token(for: source)), session: session)
-    }
-
     /// Whether the configured source has a token saved for its current origin, the only token it sends.
     func tokenIsSaved(for sourceID: String) -> Bool {
         source(id: sourceID).flatMap(token(for:)) != nil
@@ -242,10 +235,6 @@ actor PackageStoreClient {
             if try packageSecretIsSaved("\(manifest.id)/\(name)") { saved.insert(name) }
         }
         return saved
-    }
-
-    func screenshotData(for inspection: WidgetPackageInspection) throws -> Data? {
-        try inspection.screenshot.map { try Data(contentsOf: $0) }
     }
 
     func saveSecrets(_ values: [String: String], for manifest: WidgetPackageManifest) throws {

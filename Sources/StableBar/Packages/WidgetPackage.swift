@@ -133,6 +133,11 @@ struct WidgetPackageInspection: Sendable {
     let commands: [String]
     let screenshot: URL?
     let widgets: [WidgetConfiguration]
+    /// The popups its widgets open by name.
+    let popups: [String: PopupConfiguration]
+    /// The providers its widgets read.
+    let providers: [String: ProviderConfiguration]
+    let sample: PackageSample?
 
     var requiresReview: Bool {
         !commands.isEmpty || !manifest.permissions.isEmpty || !manifest.hosts.isEmpty || !manifest.requires.isEmpty
@@ -173,6 +178,8 @@ enum WidgetPackageError: LocalizedError {
     case tokenInRequest(String, String)
     case foreignToken(String, String, String)
     case foreignHeaders(String, String, String)
+    case invalidSample(String)
+    case unknownSampleOutput(String)
 
     var errorDescription: String? {
         switch self {
@@ -205,6 +212,8 @@ enum WidgetPackageError: LocalizedError {
             "Package \(package) points provider \(provider) at \(url), but the provider can send a token that isn't a secret of package \(package)."
         case let .foreignHeaders(package, provider, url):
             "Package \(package) points provider \(provider) at \(url), but the provider can send headers that package \(package) doesn't set."
+        case let .invalidSample(message): "sample.json: \(message)"
+        case let .unknownSampleOutput(name): "sample.json has an output for \(name), which isn't a script widget or a script provider of the package."
         }
     }
 }
@@ -405,12 +414,18 @@ struct WidgetPackageStore: Sendable {
             commands.formUnion(packageCommands(.object(loader.templates.mapValues(ConfigurationValue.object))))
         }
         var widgets: [WidgetConfiguration] = []
+        var popups: [String: PopupConfiguration] = [:]
+        var providers: [String: ProviderConfiguration] = [:]
         for document in documents {
             let configuration = try ConfigurationValue.object(document).decoded(Configuration.self)
             widgets.append(contentsOf: configuration.widgets.filter { widget in !widgets.contains { $0.id == widget.id } })
+            popups.merge(configuration.popups) { first, _ in first }
+            providers.merge(configuration.providers) { first, _ in first }
             commands.formUnion(packageCommands(.object(document)))
         }
-        return WidgetPackageInspection(manifest: manifest, directory: source, commands: commands.sorted(), screenshot: screenshot, widgets: widgets)
+        return WidgetPackageInspection(manifest: manifest, directory: source, commands: commands.sorted(), screenshot: screenshot,
+                                       widgets: widgets, popups: popups, providers: providers,
+                                       sample: try? PackageSample.read(in: source, widgets: widgets, providers: providers))
     }
 
     /// `record` is the source the package comes from, `.local` for a folder; `requestedName` names it in a refusal.
@@ -603,8 +618,6 @@ struct PackageIndex: Decodable, Sendable {
         let description: String?
         let author: String?
         let minimumVersion: String?
-        /// Resolved against the index URL when the index lists a relative path.
-        var screenshot: URL?
         let archive: String
         let sha256: String
         /// The package's code repository. The JSON key stays `source`; private indexes may leave it out.
@@ -617,7 +630,7 @@ struct PackageIndex: Decodable, Sendable {
         var sourceID = PackageSource.storeID
 
         enum CodingKeys: String, CodingKey {
-            case id, name, version, kind, description, author, minimumVersion, screenshot, archive, sha256, category, symbol
+            case id, name, version, kind, description, author, minimumVersion, archive, sha256, category, symbol
             case repository = "source"
         }
 
@@ -677,8 +690,8 @@ struct PackageIndex: Decodable, Sendable {
         suggestions = try container.decodeIfPresent([Suggestion].self, forKey: ConfigurationKey(stringValue: "suggestions")) ?? []
     }
 
-    /// Tags every entry with the source, resolves relative screenshots and keeps one entry for each ID: the newest
-    /// version a StableBar of `appVersion` can run, or the newest when it can run none.
+    /// Tags every entry with the source and keeps one entry for each ID: the newest version a StableBar of `appVersion` can
+    /// run, or the newest when it can run none.
     static func load(from source: PackageSource, token: String?, session: URLSession, appVersion: String?) async throws -> PackageIndex {
         let data = try await fetch(sourceRequest(for: source.url, source: source, token: token), session: session)
         var positions: [String: Int] = [:]
@@ -686,9 +699,6 @@ struct PackageIndex: Decodable, Sendable {
         let index = try JSONDecoder().decode(PackageIndex.self, from: data)
         for var entry in index.packages {
             entry.sourceID = source.id
-            if let screenshot = entry.screenshot, screenshot.scheme == nil {
-                entry.screenshot = URL(string: screenshot.relativeString, relativeTo: source.url)?.absoluteURL
-            }
             if let position = positions[entry.id] {
                 if entry.isPreferred(over: packages[position], appVersion: appVersion) { packages[position] = entry }
             } else {

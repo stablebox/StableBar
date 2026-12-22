@@ -1,0 +1,22 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "packages": [{ "id": "weather", "version": "1.0.0" }],
+    "widgets": [
+      { "id": "calendar", "type": "calendar", "position": "center" },
+      { "id": "clock", "type": "clock", "position": "right" }
+    ]
+  },
+  "packages": ["../examples/packages/weather", "../examples/packages/system-monitor", "../examples/packages/tonhalle-line"],
+  "storeIndex": [
+    { "id": "weather", "name": "Weather", "version": "1.0.0", "category": "utilities", "symbol": "cloud.sun",
+      "description": "The temperature in Zurich from Open-Meteo, read without a script.", "author": "StableBar",
+      "archive": "weather-1.0.0.tar.gz", "sha256": "" }
+  ],
+  "appearances": ["dark"],
+  "draw": "settings",
+  "section": "packages",
+  "store": { "open": "calendar" },
+  "width": 1200,
+  "height": 820
+}

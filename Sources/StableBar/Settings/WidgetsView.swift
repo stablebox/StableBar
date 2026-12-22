@@ -355,7 +355,7 @@ struct WidgetsView: View {
             Button { if let removing { remove(removing.id) } } label: {
                 Image(systemName: "minus").frame(width: 14)
             }
-            .disabled(removing.map { !editor.canRemove($0) } ?? true)
+            .disabled(removing.map { !store.canRemove($0) } ?? true)
             .help(removing.map(removeHelp) ?? "Select a widget to remove it")
             .accessibilityLabel("Remove")
         }
@@ -629,11 +629,11 @@ struct WidgetsView: View {
         }
         Divider()
         Button("Remove from bar", role: .destructive) { remove(widget.id) }
-            .disabled(!editor.canRemove(widget))
+            .disabled(!store.canRemove(widget))
     }
 
     private func removeHelp(_ widget: WidgetConfiguration) -> String {
-        guard !editor.canRemove(widget), let origin = store.origins["widgets.\(widget.id).id"] else { return "Remove the selected widget from this bar" }
+        guard !store.canRemove(widget), let origin = store.origins["widgets.\(widget.id).id"] else { return "Remove the selected widget from this bar" }
         return "Defined in \(store.sourceText(origin)). Remove it there, or choose Hidden everywhere."
     }
 

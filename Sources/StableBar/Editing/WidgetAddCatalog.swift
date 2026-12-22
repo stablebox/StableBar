@@ -32,8 +32,8 @@ struct WidgetAddChoice: Identifiable, Sendable {
     }
 }
 
-/// What a widget is for. The Store lists widgets by it; a Store index entry names it in `category`.
-enum WidgetCategory: String, CaseIterable, Sendable {
+/// What a widget is for. The Store groups widgets by it; a Store index entry names it in `category`.
+enum WidgetCategory: String, Decodable, CaseIterable, Sendable {
     case apps, system, time, developer, utilities, custom
 
     var title: String {
@@ -43,7 +43,7 @@ enum WidgetCategory: String, CaseIterable, Sendable {
         case .time: "Time & calendar"
         case .developer: "Developer & AI"
         case .utilities: "Utilities"
-        case .custom: "Build your own"
+        case .custom: "Basics"
         }
     }
 
@@ -51,10 +51,10 @@ enum WidgetCategory: String, CaseIterable, Sendable {
         switch self {
         case .apps: "macwindow"
         case .system: "cpu"
-        case .time: "clock"
-        case .developer: "chevron.left.forwardslash.chevron.right"
+        case .time: "calendar"
+        case .developer: "terminal"
         case .utilities: "wrench.and.screwdriver"
-        case .custom: "textformat"
+        case .custom: "cube"
         }
     }
 }
@@ -69,14 +69,14 @@ enum WidgetAddCatalog {
     static let builtIns: [WidgetAddChoice] = [
         .init(id: "clock", name: "Clock & date", symbol: "clock", description: "Time, date and a month calendar, in your time zone.", properties: ["type": .string("clock"), "format": .string("EEE d MMM  HH:mm"), "details": .bool(true)], replacesPackage: "date", category: .time),
         .init(id: "activeApp", name: "Active app", symbol: "macwindow", description: "The frontmost app’s name and icon.", properties: ["type": .string("activeApp")], category: .apps),
-        .init(id: "appleMenu", name: "Apple menu", symbol: "apple.logo", description: "Opens the Apple menu or System Settings, or locks the Mac. The menu needs Accessibility access.", properties: ["type": .string("appleMenu")], category: .apps),
-        .init(id: "appMenu", name: "App menus", symbol: "menubar.rectangle", description: "The frontmost app’s menus. Needs Accessibility access.", properties: ["type": .string("appMenu")], category: .apps),
-        .init(id: "controlCenter", name: "Control Center", symbol: "switch.2", description: "Opens macOS Control Center. Needs Accessibility access.", properties: ["type": .string("controlCenter")], category: .apps),
-        .init(id: "stableBar", name: "StableBar", symbol: "gearshape", description: "StableBar’s menu bar icon. Clicking it opens Settings.", properties: ["type": .string("stableBar")], category: .apps),
+        .init(id: "appleMenu", name: "Apple menu", symbol: "apple.logo", description: "Opens the Apple menu or System Settings, or locks the Mac. The menu needs Accessibility access.", properties: ["type": .string("appleMenu")], category: .custom),
+        .init(id: "appMenu", name: "App menus", symbol: "menubar.rectangle", description: "The frontmost app’s menus. Needs Accessibility access.", properties: ["type": .string("appMenu")], category: .custom),
+        .init(id: "controlCenter", name: "Control Center", symbol: "switch.2", description: "Opens macOS Control Center. Needs Accessibility access.", properties: ["type": .string("controlCenter")], category: .custom),
+        .init(id: "stableBar", name: "StableBar", symbol: "gearshape", description: "StableBar’s menu bar icon. Clicking it opens Settings.", properties: ["type": .string("stableBar")], category: .custom),
         .init(id: "dockedApp", name: "Docked apps", symbol: "menubar.dock.rectangle", description: "Keeps real apps on the bar and slides an app’s window out under its icon. Needs Accessibility access.", properties: ["type": .string("dockedApp"), "apps": .array([])], category: .apps),
         .init(id: "contextualHUD", name: "Contextual HUD", symbol: "rectangle.split.3x1", description: "Buttons for the app in front: mute and replay in calls, the browser’s volume and boost, the palette in editors.", properties: ["type": .string("contextualHUD")], category: .apps),
         .init(id: "dropShelf", name: "Shelf", symbol: "tray", description: "Holds files, links and text you drop on it, to drag out later. Turn on the drop zone in Settings for more targets.", properties: ["type": .string("dropShelf")], category: .apps),
-        .init(id: "agents", name: "Agents", symbol: "sparkles", description: "Your coding agents’ sessions: working, waiting for you or done, with their requests to approve.", properties: ["type": .string("agents")], category: .apps),
+        .init(id: "agents", name: "Agents", symbol: "sparkles", description: "The sessions of your coding agents, such as Claude Code, Codex or Cursor: working, waiting for you or done, with their requests to approve.", properties: ["type": .string("agents")], category: .developer),
         .init(id: "menuBarItems", name: "Menu bar items", symbol: "square.grid.2x2", description: "Every item in the macOS menu bar, in a list. Needs Accessibility access.", properties: ["type": .string("menuBarItems")], category: .apps),
         .init(id: "battery", name: "Battery", symbol: "battery.100percent", description: "The native battery indicator, with charge, power and health details.", properties: ["type": .string("battery"), "details": .bool(true)], replacesPackage: "battery-status", category: .system),
         .init(id: "audio", name: "Sound", symbol: "speaker.wave.2", description: "The volume and audio devices, with each app’s volume and output.", properties: ["type": .string("audio"), "details": .bool(true)], category: .system),

@@ -27,6 +27,37 @@
     }
   },
   "definitions": {
+    "sample": {
+      "description": "The optional sample.json beside package.json: what the Store draws the package's widgets with, since nothing in a package runs for its preview.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["states"],
+      "properties": {
+        "focus": {
+          "description": "What the Store shows first: the widget on the bar, or its popup open. Without it, the popup when the widget has one.",
+          "enum": ["bar", "popup"]
+        },
+        "states": {
+          "description": "The states the Store can show, the first one first. Each needs a name when there are several.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/sampleState" }
+        }
+      }
+    },
+    "sampleState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outputs"],
+      "properties": {
+        "name": { "description": "The state's label in the Store.", "type": "string" },
+        "outputs": {
+          "description": "What each script widget, by id, and each command, stream or http provider, by name, prints in this state, as JSON output. $PACKAGE_DIR in it is the package's folder, which images load from.",
+          "type": "object",
+          "additionalProperties": { "type": "object" }
+        }
+      }
+    },
     "setting": {
       "type": "object",
       "additionalProperties": false,

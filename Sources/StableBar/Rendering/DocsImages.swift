@@ -93,10 +93,9 @@ enum DocsImages {
             bar.configurationStore.showScreenSetup(ScreenSetup([display]))
             let editor = ConfigurationEditor(store: bar)
             editor.section = .appearance
-            try await save(SettingsView(store: bar, editor: editor).background(Color(nsColor: .windowBackgroundColor)), "settings",
-                           size: NSSize(width: 1080, height: 760), stores: [bar]) {
-                !editor.gallery.choices.isEmpty && editor.gallery.choices.allSatisfy { editor.gallery.previews[$0.key] != nil }
-            }
+            let pictures = StorePictures()
+            try await save(SettingsView(store: bar, editor: editor, storePictures: pictures).background(Color(nsColor: .windowBackgroundColor)), "settings",
+                           size: NSSize(width: 1080, height: 760), stores: [bar]) { pictures.isComplete }
             bar.stop()
         }
     }
@@ -244,10 +243,19 @@ enum DocsImages {
         }, to: url)
     }
 
-    private static let cpuHistory: [Double] = (0..<60).map { index in
+    /// A minute of CPU use, the history a graph of a sample's value draws.
+    static let cpuHistory: [Double] = (0..<60).map { index in
         let t = Double(index)
         return 0.2 + 0.1 * sin(t / 4) + 0.07 * sin(t / 1.3) + ((41...46).contains(index) ? 0.25 : 0)
     }
+
+    /// The outputs the providers are drawn with, by type, which the Store's previews draw them with too. What plays now
+    /// has StableBar's wallpaper for artwork.
+    static let sampleOutputs = {
+        var outputs = sampleOutput.mapValues { try! ScriptOutput.read(Data($0.utf8)) }
+        outputs["nowPlaying"]?.fields?["artwork"] = bundledWallpaperURL?.path
+        return outputs
+    }()
 
     private static let sampleOutput = [
         "workspaces": #"""
@@ -273,7 +281,7 @@ enum DocsImages {
                           {"name":"Safari","pid":"101","path":"/Applications/Safari.app","memory":"840 MB","cpu":"4"},
                           {"name":"Finder","pid":"102","path":"/System/Library/CoreServices/Finder.app","memory":"120 MB","cpu":"1"}]}}
         """#,
-        "network": #"{"text":"↓1.2 MiB/s ↑240 KiB/s","icon":"network","fields":{"interface":"en0","downloadRate":"1.2 MiB/s","uploadRate":"240 KiB/s"},"lists":{"interfaces":[{"name":"en0","downloadRate":"1.2 MiB/s","uploadRate":"240 KiB/s"}]},"values":{"download":1258291,"upload":245760}}"#,
+        "network": #"{"text":"↓1.2 MiB/s ↑240 KiB/s","icon":"network","fields":{"interface":"en0","downloadRate":"1.2 MiB/s","uploadRate":"240 KiB/s","connection":"wifi","connectionIcon":"wifi"},"lists":{"interfaces":[{"name":"en0","downloadRate":"1.2 MiB/s","uploadRate":"240 KiB/s"}]},"values":{"download":1258291,"upload":245760}}"#,
         "disk": #"""
         {"text":"59%","icon":"internaldrive","tooltip":"412 GB free on Macintosh HD",
          "fields":{"percent":"59","volume":"Macintosh HD","format":"APFS","used":"582 GB","free":"412 GB","total":"994 GB"},
@@ -284,7 +292,7 @@ enum DocsImages {
                               "used":"200 GB","free":"300 GB","total":"500 GB","state":"","ejectable":"true","drive":"disk4","driveVolumes":"Backup"}]}}
         """#,
         "battery": #"""
-        {"text":"82%","icon":"battery.75percent","values":{"percent":0.82},
+        {"text":"82%","icon":"battery.75percent","tooltip":"82%, 4:45 left","values":{"percent":0.82},
          "fields":{"percent":"82","state":"battery","present":"true","health":"normal","timeRemaining":"285"}}
         """#,
         "calendar": #"""
@@ -293,6 +301,37 @@ enum DocsImages {
          "lists":{"today":[{"title":"Standup","start":"09:15","end":"09:30"},{"title":"Design review","start":"10:30","end":"11:15"},
          {"title":"Lunch with Ana","start":"12:30","end":"13:30"},{"title":"1:1 with Sam","start":"15:00","end":"15:30"},
          {"title":"Release planning","start":"16:30","end":"17:15"}]}}
+        """#,
+        "audio": #"""
+        {"text":"45%","icon":"speaker.wave.2","value":0.45,
+         "fields":{"device":"MacBook Pro Speakers","deviceID":"42","volumeAvailable":"true","volume":"45","muted":"false"},"values":{"volume":0.45},
+         "lists":{"devices":[{"id":"42","name":"MacBook Pro Speakers","selected":"true"},{"id":"77","name":"AirPods Pro","selected":""},
+                             {"id":"9","name":"LG HDR 4K","selected":""}]}}
+        """#,
+        "microphone": #"""
+        {"text":"70%","icon":"mic","value":0.7,
+         "fields":{"device":"MacBook Pro Microphone","deviceID":"43","volumeAvailable":"true","volume":"70","muted":"false","inUse":"false"},
+         "values":{"volume":0.7},
+         "lists":{"devices":[{"id":"43","name":"MacBook Pro Microphone","selected":"true"},{"id":"78","name":"AirPods Pro","selected":""}]}}
+        """#,
+        "nowPlaying": #"""
+        {"text":"Teardrop","icon":"music.note",
+         "fields":{"title":"Teardrop","artist":"Massive Attack","album":"Mezzanine","line":"Teardrop — Massive Attack","playing":"1",
+                   "control":"pause.fill","app":"com.apple.Music","source":"Music","appIcon":"/System/Applications/Music.app",
+                   "elapsed":"1:48","duration":"5:29","canNext":"1","canPrevious":"1","canSeek":"1"},
+         "values":{"progress":0.328}}
+        """#,
+        "wifi": #"""
+        {"text":"Home","icon":"wifi","fields":{"ssid":"Home","interface":"en0","power":"on","access":"granted","rssi":"-54"},
+         "values":{"signal":0.92,"power":1}}
+        """#,
+        "bluetooth": #"""
+        {"text":"3","icon":"dot.radiowaves.left.and.right",
+         "fields":{"summary":"AirPods Pro 76% · Magic Keyboard 100% · MX Master 3S 54%","power":"on"},
+         "lists":{"devices":[{"name":"AirPods Pro","kind":"headphones","icon":"airpodspro","battery":"76% · 77% · 90%","level":"76","fraction":"0.76"},
+                             {"name":"Magic Keyboard","kind":"keyboard","icon":"keyboard","battery":"100%","level":"100","fraction":"1"},
+                             {"name":"MX Master 3S","kind":"mouse","icon":"computermouse","battery":"54%","level":"54","fraction":"0.54"}]},
+         "values":{"lowestBattery":0.54}}
         """#,
         "controls": #"""
         {"text":"balanced · 35%","fields":{"enabled":"true","mode":"balanced"},"values":{"level":0.35},

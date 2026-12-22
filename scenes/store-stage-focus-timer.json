@@ -1,0 +1,8 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {},
+  "packages": ["../Tests/Fixtures/store-stage/focus-timer"],
+  "appearances": ["dark"],
+  "draw": "storeStage",
+  "package": "focus-timer"
+}

@@ -1,0 +1,5 @@
+{
+  "widgets": [
+    { "id": "quick-ask", "type": "script", "position": "right", "command": "\"$PACKAGE_DIR/ask.sh\"" }
+  ]
+}

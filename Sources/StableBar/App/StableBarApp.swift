@@ -49,7 +49,9 @@ struct StableBarApp {
                 if action == "list" {
                     print(String(decoding: try packageListing(packages), as: UTF8.self))
                 } else {
-                    try printReview(action == "install" ? packages.install(source!) : packages.inspect(source!))
+                    let inspection = try action == "install" ? packages.install(source!) : packages.inspect(source!)
+                    if action == "inspect" { try inspection.checkSample() }
+                    try printReview(inspection)
                 }
             case let .installFromStore(url, id, source):
                 let packages = WidgetPackageStore(directory: url.deletingLastPathComponent().appending(path: "packages"))
@@ -423,9 +425,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             switch request {
             case .customize: self?.showCustomization()
             case .showCrashes: self?.showCrashes()
-            case .customizePackages:
-                guard let self else { return }
-                customization.show(store: store, section: .packages)
+            case .customizePackages: self?.openStore(at: .packageUpdates)
             case let .customizeItem(target):
                 guard let self else { return }
                 switch target {
@@ -799,11 +799,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func showFeedback() { customization.showFeedback(store: store) }
     @objc private func showHelp() { customization.show(store: store, section: .help) }
     @objc func showStatus() { customization.showStatus(store: store) }
-    @objc func getWidgets() {
+    @objc func getWidgets() { openStore(at: .store) }
+
+    private func openStore(at result: SettingsSearchResult) {
         customization.editor?.selectedPackageID = nil
         customization.show(store: store)
-        customization.editor?.showSetting(.store)
+        customization.editor?.showSetting(result)
     }
+
     @objc private func editBar() { store.barEditing.toggle() }
     @objc private func openPalette() { CommandPalette.shared.open() }
     @objc private func toggleBar() { hidesBar.toggle() }

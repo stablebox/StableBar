@@ -1,0 +1,9 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {},
+  "packages": ["../examples/packages/weather"],
+  "appearances": ["dark"],
+  "draw": "storeStage",
+  "package": "weather",
+  "sampleState": "Freezing"
+}

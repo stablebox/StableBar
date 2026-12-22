@@ -316,3 +316,21 @@ final class WidgetSetup {
         try store.customizationHistory.change(ConfigurationEdit(action: .remove, id: id))
     }
 }
+
+extension BarStore {
+    func definedInMainFile(_ widget: WidgetConfiguration) -> Bool {
+        origins["widgets.\(widget.id).id"]?.file == configurationStore.configurationURL.standardizedFileURL.path
+    }
+
+    func canRemove(_ widget: WidgetConfiguration) -> Bool {
+        widgetPackageIDs[widget.id] != nil || definedInMainFile(widget)
+    }
+
+    /// The widgets of an included `choice`'s type, without those of a package, which come and go with the whole package.
+    func widgets(of choice: WidgetAddChoice) -> [WidgetConfiguration] {
+        configuration?.widgets.filter { widget in
+            choice.properties?["type"] == .string(widget.typeName)
+                && (widgetPackageIDs[widget.id] == nil || builtInWidgetIDs.contains(widget.id))
+        } ?? []
+    }
+}

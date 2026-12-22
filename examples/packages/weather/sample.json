@@ -1,0 +1,12 @@
+{
+  "states": [
+    {
+      "name": "Mild",
+      "outputs": { "weather": { "text": "21.4", "fields": { "unit": "°C" }, "values": { "temperature": 21.4 } } }
+    },
+    {
+      "name": "Freezing",
+      "outputs": { "weather": { "text": "-3.2", "fields": { "unit": "°C" }, "values": { "temperature": -3.2 } } }
+    }
+  ]
+}

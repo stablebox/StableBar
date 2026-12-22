@@ -17,104 +17,65 @@ struct PackageDetailView: View {
     var onEnable: ((WidgetPackageInspection, [String: ConfigurationValue]) throws -> Void)?
     var onAdded: (() -> Void)?
     var onWorkingChanged: ((Bool) -> Void)?
-    @State private var confirmingRemoval = false
+    var onUninstalled: (() -> Void)?
+    @State private var confirmingClear = false
+    @State private var confirmingUninstall = false
     @State private var uninstalling: WidgetPackageManifest?
     @State private var showingCommands = false
 
+    /// Its sections, for a Form the caller draws them in.
     var body: some View {
-        if reviewingWithOthers {
-            sections
-        } else {
-            page
-        }
-    }
-
-    private var page: some View {
         let manifest = draft.inspection.manifest
-        return VStack(spacing: 0) {
-            Form { sections }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
-            .frame(maxWidth: 720)
-            .frame(maxWidth: .infinity)
-            .disabled(draft.working || library.updating.contains(manifest.id))
-            if let error = draft.error ?? draft.credentialsError {
-                Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                    .textSelection(.enabled).font(.callout).padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .confirmationDialog("Review additional access", isPresented: Binding(get: { !additions.isEmpty }, set: { if !$0 { additions = [] } })) {
-            Button("Add to bar") {
-                draft.working = true
-                onWorkingChanged?(true)
-                Task { await add(draft) }
-            }
-        } message: {
-            Text("This version adds:\n\(additions.joined(separator: "\n"))")
-        }
-        .confirmationDialog(manifest.kind == .theme ? "Use Clear instead?" : "Remove \(manifest.name) from the bar?", isPresented: $confirmingRemoval) {
-            Button(manifest.kind == .theme ? "Use Clear" : "Remove from bar") { library.deactivate(draft) }
-        } message: {
-            Text(manifest.kind == .theme ? "Clear, the first included theme, will replace this theme. Its files stay installed, but its settings aren’t kept." : "All widgets from this package will be removed from the bar. Its files, settings and saved credentials stay available.")
-        }
-        .confirmationDialog(uninstalling.map { "Uninstall \($0.name) \($0.version)?" } ?? "",
-                            isPresented: Binding(get: { uninstalling != nil }, set: { if !$0 { uninstalling = nil } }),
-                            presenting: uninstalling) { version in
-            Button("Uninstall version", role: .destructive) { Task { await library.uninstall(version) } }
-        } message: { _ in
-            Text(manifest.kind == .theme
-                 ? "This version’s files will be deleted. A bar that uses it switches to Clear, and a screen that uses it to the bar’s theme, without its settings. Other versions stay installed. This cannot be undone."
-                 : "This version’s files will be deleted and its widgets removed from the bar if active. Other versions, settings and saved credentials are kept. This cannot be undone.")
-        }
-    }
-
-    @ViewBuilder private var sections: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 14) {
-                header
-                if !reviewing {
-                    SettingsSegments(selection: $tab, options: [(.overview, "Overview"), (.settings, "Settings"), (.access, "Access"), (.versions, "Versions")],
-                                     stretches: false)
-                        .fixedSize()
+        Group {
+            Section {} header: { confirmations(top) }
+            if reviewing {
+                overview
+                settings
+                access
+            } else {
+                switch tab {
+                case .overview: overview
+                case .settings: settings
+                case .access: access
+                case .versions: versions
                 }
             }
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
         }
-        if reviewing {
-            overview
-            settings
-            access
-        } else {
-            switch tab {
-            case .overview: overview
-            case .settings: settings
-            case .access: access
-            case .versions: versions
-            }
-        }
+        .disabled(!reviewingWithOthers && (draft.working || library.updating.contains(manifest.id)))
     }
 
-    private var header: some View {
+    /// Its header, what it runs and needs, what it does and, in the Store, its tabs.
+    private var top: some View {
         let manifest = draft.inspection.manifest
-        let source = library.origin(draft)
-        let byline = manifest.author.map { "by \($0) · " } ?? ""
-        return HStack(spacing: 10) {
-            PackageIcon(id: manifest.id, name: manifest.name)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(manifest.name).font(.system(size: 15, weight: .semibold)).lineLimit(1)
-                HStack(spacing: 6) {
-                    if let source { PackageOriginBadge(source: source) }
-                    Text(byline + manifest.version).lineLimit(1).truncationMode(.middle)
+        let entry = library.entries.first { $0.id == manifest.id }
+        let category = manifest.kind == .theme ? nil : WidgetCategory(rawValue: entry?.category ?? "") ?? .utilities
+        return VStack(alignment: .leading, spacing: 14) {
+            StoreItemHeader(symbol: entry?.symbol ?? (manifest.kind == .theme ? "paintpalette" : "shippingbox"), category: category,
+                            name: manifest.name, origin: library.origin(draft),
+                            details: [manifest.author.map { "by \($0)" }, manifest.version, category?.title ?? "Theme"].compactMap { $0 },
+                            onBar: library.isActive(draft)) {
+                if draft.working || draft.checking { ProgressView().controlSize(.small) }
+                if !reviewingWithOthers {
+                    actions
+                    more
                 }
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
             }
-            Spacer(minLength: 8)
-            ProgressView().controlSize(.small).opacity(draft.working || draft.checking ? 1 : 0)
-            if !reviewingWithOthers { actions }
+            if !reviewingWithOthers, let error = draft.error ?? draft.credentialsError ?? library.error { StoreErrorLabel(error) }
+            FlowLayout { chips }
+            if let description = manifest.description {
+                Text(description).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+            }
+            if !reviewing {
+                SettingsSegments(selection: $tab, options: [(.overview, "Overview"), (.settings, "Settings"), (.access, "Access"), (.versions, "Versions")],
+                                 stretches: false)
+                    .fixedSize()
+                    .padding(.top, 4)
+            }
         }
+        .font(.body)
+        .foregroundStyle(.primary)
+        .padding(.top, 6)
+        .padding(.bottom, 10)
     }
 
     @ViewBuilder private var actions: some View {
@@ -129,8 +90,14 @@ struct PackageDetailView: View {
             if library.isActive(draft) && !reviewing {
                 if manifest.kind != .theme && library.shownWidgets(draft) == 0 {
                     Button("Show widgets") { requestAdd(draft) }.buttonStyle(.borderedProminent)
+                } else if update == nil {
+                    StatusLabel(status: manifest.kind == .theme ? .inUse : .onBar)
                 }
-                Button(manifest.kind == .theme ? "Use Clear" : "Remove from bar…") { confirmingRemoval = true }
+                if manifest.kind == .theme {
+                    Button("Use Clear") { confirmingClear = true }
+                } else {
+                    Button("Remove") { library.deactivate(draft) }
+                }
             } else if update == nil {
                 Button(manifest.kind == .theme ? "Use theme" : "Add to bar") { requestAdd(draft) }.buttonStyle(.borderedProminent)
             } else {
@@ -140,9 +107,113 @@ struct PackageDetailView: View {
         .disabled(draft.working || draft.checking)
     }
 
+    private var more: some View {
+        let manifest = draft.inspection.manifest
+        return Menu {
+            Button("Show in Finder") { NSWorkspace.shared.open(draft.inspection.directory) }
+            if !reviewing, let link = library.link(for: draft) {
+                Button("Copy link") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(link.link.absoluteString, forType: .string)
+                }
+            }
+            if let repository = manifest.repository {
+                Button("Package source") { NSWorkspace.shared.open(repository) }
+            }
+            if !reviewing, library.installed.contains(where: { $0.id == manifest.id }) {
+                Divider()
+                Button("Uninstall…", role: .destructive) { confirmingUninstall = true }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("More")
+        .accessibilityLabel("More actions for \(manifest.name)")
+    }
+
+    /// What it runs, who reviewed that, and what it needs.
+    @ViewBuilder private var chips: some View {
+        let manifest = draft.inspection.manifest
+        let commands = draft.inspection.commands
+        let ran = commands.count == 1 ? "Runs 1 command" : "Runs \(commands.count) commands"
+        if commands.isEmpty {
+            StoreChip(title: "Runs no commands", symbol: "checkmark.shield", tone: .good)
+        } else {
+            switch library.origin(draft) {
+            case .store?: StoreChip(title: "\(ran) · Reviewed by the Store", symbol: "checkmark.shield", tone: .good)
+            case .listed?, .installed?: StoreChip(title: "\(ran) · Review status unknown", symbol: "terminal", tone: .caution)
+            default: StoreChip(title: "\(ran) · Not reviewed by StableBar", symbol: "terminal", tone: .caution)
+            }
+        }
+        ForEach(manifest.permissions, id: \.self) { StoreChip(title: "Uses \($0.rawValue.capitalized) access", symbol: "lock") }
+        if let host = manifest.hosts.first {
+            StoreChip(title: manifest.hosts.count == 1 ? "Connects to \(host)" : "Connects to \(manifest.hosts.count) hosts", symbol: "globe")
+        }
+        ForEach(manifest.missingTools(path: shellEnvironment.withLock { $0["PATH", default: ""] }), id: \.self) { tool in
+            StoreChip(title: "Needs \(tool)", symbol: "exclamationmark.triangle", tone: .caution)
+        }
+    }
+
+    /// The questions its actions ask before they change the bar or delete files.
+    private func confirmations(_ content: some View) -> some View {
+        let manifest = draft.inspection.manifest
+        return content
+            .confirmationDialog("Review additional access", isPresented: Binding(get: { !additions.isEmpty }, set: { if !$0 { additions = [] } })) {
+                Button("Add to bar") {
+                    draft.working = true
+                    onWorkingChanged?(true)
+                    Task { await add(draft) }
+                }
+            } message: {
+                Text("This version adds:\n\(additions.joined(separator: "\n"))")
+            }
+            .confirmationDialog("Use Clear instead?", isPresented: $confirmingClear) {
+                Button("Use Clear") { library.deactivate(draft) }
+            } message: {
+                Text("Clear, the first included theme, will replace this theme. Its files stay installed, but its settings aren’t kept.")
+            }
+            .confirmationDialog("Uninstall \(manifest.name)?", isPresented: $confirmingUninstall) {
+                Button("Uninstall", role: .destructive) {
+                    Task {
+                        for version in library.installed where version.id == manifest.id { await library.uninstall(version) }
+                        onUninstalled?()
+                    }
+                }
+            } message: {
+                Text(manifest.kind == .theme
+                     ? "Its files will be deleted. A bar that uses it switches to Clear, and a screen that uses it to the bar’s theme, without its settings. This cannot be undone."
+                     : "Its files will be deleted and its widgets removed from the bar. Its settings and saved credentials are kept. This cannot be undone.")
+            }
+            .confirmationDialog(uninstalling.map { "Uninstall \($0.name) \($0.version)?" } ?? "",
+                                isPresented: Binding(get: { uninstalling != nil }, set: { if !$0 { uninstalling = nil } }),
+                                presenting: uninstalling) { version in
+                Button("Uninstall version", role: .destructive) {
+                    Task {
+                        await library.uninstall(version)
+                        onUninstalled?()
+                    }
+                }
+            } message: { _ in
+                Text(manifest.kind == .theme
+                     ? "This version’s files will be deleted. A bar that uses it switches to Clear, and a screen that uses it to the bar’s theme, without its settings. Other versions stay installed. This cannot be undone."
+                     : "This version’s files will be deleted and its widgets removed from the bar if active. Other versions, settings and saved credentials are kept. This cannot be undone.")
+            }
+    }
+
     @ViewBuilder private var overview: some View {
         let manifest = draft.inspection.manifest
-        Section {
+        if reviewing, manifest.kind == .theme || !draft.inspection.widgets.isEmpty, let look = store.configuration {
+            Section {} header: {
+                StoreStage(content: manifest.kind == .theme ? draft.themePreview.map { .theme($0) } ?? .loading
+                               : .widgets(library.preview(draft), symbol: library.entries.first { $0.id == manifest.id }?.symbol ?? "shippingbox"),
+                           look: look)
+                .padding(.bottom, 10)
+            }
+        }
+        Section("Where it comes from") {
             switch library.origin(draft) {
             case .store?:
                 row("bag", "The StableBar Store", hint: (manifest.author.map { "By \($0). " } ?? "")
@@ -183,31 +254,6 @@ struct PackageDetailView: View {
                 row("folder", "On this Mac", hint: "\(path). The installation source isn’t recorded.") {
                     PackageOriginBadge(source: .installed)
                 }
-            }
-            HStack {
-                Button("Show in Finder") { NSWorkspace.shared.open(draft.inspection.directory) }
-                if !reviewing, let link = library.link(for: draft) {
-                    Button("Copy link") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(link.link.absoluteString, forType: .string)
-                    }
-                    .help("Copy a link that opens \(manifest.name) in StableBar")
-                    .accessibilityLabel("Copy link to \(manifest.name)")
-                }
-                if let repository = manifest.repository { Link("Package source", destination: repository) }
-            }
-        } header: {
-            VStack(alignment: .leading, spacing: 12) {
-                if draft.screenshotData != nil || draft.themePreview != nil || !draft.inspection.widgets.isEmpty {
-                    let appearance = store.configuration?.bar.appearance ?? (store.configurationStore.context.appearance == "dark" ? BarAppearance.dark : .light)
-                    PackagePreview(screenshotData: draft.screenshotData, look: draft.themePreview?.configuration(for: appearance), widgets: draft.inspection.widgets)
-                        .frame(height: 150)
-                        .environment(\.colorScheme, appearance.colorScheme)
-                }
-                if let description = manifest.description {
-                    Text(description).font(.system(size: 13)).foregroundStyle(.primary)
-                }
-                Text("Where it comes from")
             }
         }
         if !draft.inspection.widgets.isEmpty {
@@ -421,54 +467,119 @@ struct PackageDetailView: View {
     }
 }
 
-struct PackagePreview: View {
-    let screenshotData: Data?
-    let look: Configuration?
-    var widgets: [WidgetConfiguration] = []
+/// The top of an item's page in the Store: its icon, its name, where it comes from and what it is, and what you can do
+/// with it.
+struct StoreItemHeader<Actions: View>: View {
+    let symbol: String
+    let category: WidgetCategory?
+    let name: String
+    let origin: PackageOrigin?
+    /// Its author, version and category, as it has them.
+    let details: [String]
+    /// Whether it's on the bar or in use. Its actions fade and grow into the others when that changes.
+    var onBar = false
+    @ViewBuilder let actions: Actions
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        GeometryReader { geometry in
-            Group {
-                if let screenshotData, let image = NSImage(data: screenshotData) {
-                    Image(nsImage: image).resizable().scaledToFit().padding(8)
-                } else if let look {
-                    ThemeSampleBar(look: look)
-                        .frame(width: geometry.size.width * 1.5)
-                        .scaleEffect(2 / 3)
-                        .frame(width: geometry.size.width, height: geometry.size.height)
-                } else if !widgets.isEmpty {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 12) { ForEach(widgets) { WidgetSample(widget: $0) } }
-                        WidgetSample(widget: widgets[0])
-                    }
-                    .padding(12)
-                } else {
-                    Label("Preview unavailable", systemImage: "photo")
-                        .font(.system(size: 12)).foregroundStyle(.secondary)
-                }
+        // In a narrow window the actions go under the name rather than cut it short.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                title
+                Spacer(minLength: 8)
+                buttons
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(alignment: .leading, spacing: 12) {
+                title
+                buttons
+            }
         }
-        .background {
-            if look != nil { SampleWallpaper() } else { SettingsPalette.field }
+    }
+
+    private var buttons: some View {
+        HStack(spacing: 8) {
+            Group { actions }.transition(reduceMotion ? .opacity : .scale(scale: 0.9).combined(with: .opacity))
         }
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .accessibilityHidden(true)
+        .fixedSize()
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25), value: onBar)
+    }
+
+    private var title: some View {
+        HStack(spacing: 12) {
+            StoreTile(symbol: symbol, category: category)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(name).font(.system(size: 18, weight: .semibold)).lineLimit(1)
+                HStack(spacing: 6) {
+                    if let origin { PackageOriginBadge(source: origin) }
+                    Text(details.joined(separator: " · ")).lineLimit(1)
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+            }
+        }
     }
 }
 
-struct PackageIcon: View {
-    let id: String
-    let name: String
+/// A Store item's symbol on a rounded square in its category's color; a theme's is pink.
+struct StoreTile: View {
+    let symbol: String
+    let category: WidgetCategory?
 
     var body: some View {
-        Text(name.prefix(1).uppercased())
-            .font(.system(size: 16, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 34, height: 34)
-            .background(Color(hue: Double(id.unicodeScalars.reduce(0) { ($0 * 31 + Int($1.value)) % 360 }) / 360,
-                              saturation: 0.5, brightness: 0.78),
-                        in: RoundedRectangle(cornerRadius: 8))
+        let tint: Color = switch category {
+        case .apps?: .blue
+        case .system?: .green
+        case .time?: .orange
+        case .developer?: .purple
+        case .utilities?: .teal
+        case .custom?: .gray
+        case nil: .pink
+        }
+        Image(systemName: symbol)
+            .font(.system(size: 21.5, weight: .medium))
+            .foregroundStyle(tint)
+            .frame(width: 48, height: 48)
+            .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// Why something in the Store didn't work.
+struct StoreErrorLabel: View {
+    let error: String
+
+    init(_ error: String) { self.error = error }
+
+    var body: some View {
+        Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            .font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// A short fact on a Store item's page, such as what it runs or needs.
+struct StoreChip: View {
+    enum Tone { case good, caution, plain }
+
+    let title: String
+    let symbol: String
+    var tone = Tone.plain
+
+    var body: some View {
+        let color: Color = switch tone {
+        case .good: SettingsPalette.success
+        case .caution: SettingsPalette.warning
+        case .plain: .secondary
+        }
+        HStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
+            Text(title).lineLimit(1)
+        }
+        .font(.system(size: 11.5, weight: .medium))
+        .foregroundStyle(color)
+        .padding(.horizontal, 8)
+        .frame(height: 22)
+        .background(tone == .plain ? AnyShapeStyle(SettingsPalette.control) : AnyShapeStyle(color.opacity(0.13)),
+                    in: RoundedRectangle(cornerRadius: 6))
     }
 }
 

@@ -86,6 +86,7 @@ final class CustomizationWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         editor?.endProfileEditing()
         editor?.finishEditing()
+        editor?.selectedPackageID = nil
         store?.configurationStore.flushCustomization()
         store?.configurationStore.showScreenSetup(ScreenSetup(NSScreen.screens.map(BarDisplay.init)))
         store?.customizationHistory.clearNotice()
@@ -144,6 +145,7 @@ struct SettingsView: View {
     let store: BarStore
     @Bindable var editor: ConfigurationEditor
     @State var applicationMove: ApplicationMoveController? = ApplicationMoveController()
+    @State var storePictures = StorePictures()
     @State private var optionHeld = false
     @State private var flagsMonitor: Any?
     @State private var highlightedResult = 0
@@ -204,6 +206,7 @@ struct SettingsView: View {
         .onChange(of: editor.section) {
             editor.finishEditing()
             if editor.section != .packages { editor.selectedPackageID = nil }
+            if ![.appearance, .packages].contains(editor.section) { storePictures.stop() }
         }
         .onChange(of: store.configuration?.widgets.map(\.id)) { editor.keepSelection() }
         .onChange(of: editor.search) { highlightedResult = 0 }
@@ -212,9 +215,10 @@ struct SettingsView: View {
     @ViewBuilder private var page: some View {
         switch editor.section {
         case .widgets, .screens: WidgetsView(editor: editor)
-        case .appearance: AppearanceView(editor: editor)
+        case .appearance: AppearanceView(editor: editor, pictures: storePictures)
         case .profiles: ProfilesView(editor: editor)
-        case .packages: PackagesView(store: store, selectedPackageID: editor.selectedPackageID, searchTarget: $editor.searchTarget)
+        case .packages: PackagesView(store: store, selectedPackageID: editor.selectedPackageID, searchTarget: $editor.searchTarget,
+                                     gallery: editor.gallery, pictures: storePictures)
         case .labs: LabsSettingsView(editor: editor)
         case .help: HelpView(editor: editor)
         case .general, .position, .motion, .workspaces, .permissions, .configuration:

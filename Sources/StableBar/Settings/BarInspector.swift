@@ -117,10 +117,10 @@ struct BarInspector: View {
                             isPresented: Binding(get: { resetting != nil }, set: { if !$0 { resetting = nil } }), presenting: resetting) { widget in
             Button("Reset") { editor.reset(widget) }
         } message: { widget in
-            if case .quickToggles = widget.content, editor.definedInMainFile(widget) {
+            if case .quickToggles = widget.content, store.definedInMainFile(widget) {
                 Text("Its tiles go back to the standard ones in their order, and its style, role, rules, transition, tooltip and click action to the defaults. Where it sits stays.")
             } else {
-                Text(editor.definedInMainFile(widget)
+                Text(store.definedInMainFile(widget)
                      ? "Its style, role, rules, transition, tooltip, click action, format and workspace options go back to the defaults. What it shows and where it sits stay."
                      : "Everything you changed goes back to how its package or imported file defines it. Where it sits and the screens it shows on stay.")
             }
@@ -228,7 +228,7 @@ struct BarInspector: View {
             Divider()
             Button("Reset widget…") { resetting = widget }
             Button("Remove from bar", role: .destructive) { remove(widget.id) }
-                .disabled(!editor.canRemove(widget))
+                .disabled(!store.canRemove(widget))
         } label: {
             Image(systemName: "ellipsis")
         }

@@ -1,0 +1,9 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [{ "id": "agents", "type": "agents", "position": "center" }]
+  },
+  "appearances": ["dark"],
+  "draw": "storeStage",
+  "widget": "agents"
+}

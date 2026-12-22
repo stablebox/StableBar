@@ -4,7 +4,7 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
     case login, barVisibility, menuBar, windows, hover, commandPalette, contextualHUD, dropZone, autopilot, agents, sound, workspaces, access, configuration, commandLine, updates, help, feedback, uninstall
     case barSize, barLook, barPlacement, screenSetups, everyWidget, everyGroup, clockFormat, widgetContent, widgetStyle, widgetBehavior, addWidget
     case theme, colors, glass, popups, animation, roles, workspaceStyle, modeAliases
-    case profiles, library, store, packageSources, status
+    case profiles, library, store, packageUpdates, packageSources, status
 
     var id: String { rawValue }
     var title: String { details.0 }
@@ -61,6 +61,7 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
         case .profiles: ("Profiles", .profiles, "", "automatic conditions app battery power dark external display pinned delete remove")
         case .library: ("Installed packages", .packages, "Installed", "package version update uninstall settings credentials local folder built-in")
         case .store: ("Get widgets and themes from the Store", .packages, "", "store install download")
+        case .packageUpdates: ("Widget and theme updates", .packages, "Updates", "package version new install")
         case .packageSources: ("Package sources", .packages, "Sources", "private team company source repository index token gitlab github")
         case .status: ("Status and troubleshooting", .help, "Status", "diagnostics error failed refresh snapshot event crash quit unexpectedly report bug issue")
         }

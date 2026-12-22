@@ -1,0 +1,8 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {},
+  "packages": ["../examples/packages/tonhalle-line"],
+  "appearances": ["dark"],
+  "draw": "storeStage",
+  "package": "tonhalle-line"
+}

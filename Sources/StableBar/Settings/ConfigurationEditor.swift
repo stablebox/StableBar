@@ -303,7 +303,7 @@ final class ConfigurationEditor {
     }
 
     func reset(_ widget: WidgetConfiguration) {
-        let keys = definedInMainFile(widget)
+        let keys = store.definedInMainFile(widget)
             ? ["style", "background", "popupBackground", "tooltipBackground", "role", "rules", "transition", "animation", "tooltip", "onClick", "open", "actions", "expandOnHover", "displayMode", "openOnHover", "rightClickInMenuBar", "shown", "hidden", "columns", "tiles", "format", "timeZone", "weekNumbers", "workspace", "click"]
             : WidgetConfiguration.CodingKeys.allCases.map(\.stringValue).filter { !["id", "position", "display", "enabled", "group", "autoGroup"].contains($0) }
         let main = (try? store.configurationStore.editedMainDocument(replaying: store.configurationStore.customizationEdits)) ?? [:]
@@ -313,14 +313,6 @@ final class ConfigurationEditor {
         }
         change([ConfigurationEdit(action: .unset, id: widget.id, properties: Dictionary(uniqueKeysWithValues: keys.map { ($0, .null) }))]
                + themed)
-    }
-
-    func definedInMainFile(_ widget: WidgetConfiguration) -> Bool {
-        store.origins["widgets.\(widget.id).id"]?.file == store.configurationStore.configurationURL.standardizedFileURL.path
-    }
-
-    func canRemove(_ widget: WidgetConfiguration) -> Bool {
-        store.widgetPackageIDs[widget.id] != nil || definedInMainFile(widget)
     }
 
     func troubleshoot(_ id: String) {

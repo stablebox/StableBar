@@ -1,0 +1,66 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "providers": {
+      "power": { "type": "battery" },
+      "net": { "type": "network" },
+      "sound": { "type": "audio" },
+      "status": { "type": "merge", "providers": ["power", "net", "sound"] }
+    },
+    "widgets": [
+      {
+        "id": "status", "type": "provider", "provider": "status", "position": "right",
+        "layout": {
+          "type": "row", "style": { "spacing": 6 },
+          "children": [
+            { "type": "symbol", "source": "power.icon" },
+            { "type": "field", "field": "power.percent" },
+            { "type": "field", "field": "net.downloadRate" },
+            { "type": "progress", "source": "sound.volume", "height": 4, "style": { "width": 40 } }
+          ]
+        },
+        "popup": {
+          "style": { "width": 300 },
+          "layout": {
+            "type": "column",
+            "children": [
+              {
+                "type": "row",
+                "children": [
+                  { "type": "text", "text": "Battery", "role": "key" },
+                  { "type": "field", "field": "power.text", "alignment": "trailing", "role": "value" }
+                ]
+              },
+              { "type": "progress", "source": "power.percent", "height": 4 },
+              {
+                "type": "row",
+                "children": [
+                  { "type": "text", "text": "Download", "role": "key" },
+                  { "type": "field", "field": "net.downloadRate", "alignment": "trailing", "role": "value" }
+                ]
+              },
+              {
+                "type": "row",
+                "children": [
+                  { "type": "text", "text": "Upload", "role": "key" },
+                  { "type": "field", "field": "net.uploadRate", "alignment": "trailing", "role": "value" }
+                ]
+              },
+              {
+                "type": "row",
+                "children": [
+                  { "type": "text", "text": "Volume", "role": "key" },
+                  { "type": "field", "field": "sound.device", "alignment": "trailing", "role": "value" }
+                ]
+              },
+              { "type": "progress", "source": "sound.volume", "height": 4 }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "appearances": ["dark"],
+  "draw": "storeStage",
+  "widget": "status"
+}

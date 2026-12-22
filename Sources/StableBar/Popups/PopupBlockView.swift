@@ -150,6 +150,7 @@ struct PopupBlockView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.measuringBarWidths) private var measuring
     @Environment(\.popupFillsHeight) private var fillsHeight
+    @Environment(\.quickTogglesSample) private var quickTogglesSample
 
     /// `pointerInside` starts the block with the pointer over it; tests use it, as drawing has no pointer.
     init(block: PopupBlock, inheritedStyle: WidgetStyle, fields: [String: String], context: BlockContext, pointerInside: Bool = false,
@@ -516,7 +517,7 @@ struct PopupBlockView: View {
         case let .essentials(kind, timeZone, weekNumbers):
             EssentialsDetails(kind: kind, timeZone: timeZone, weekNumbers: weekNumbers, style: inheritedStyle, fields: fields, context: context, appearance: appearance)
         case let .quickToggles(tiles):
-            QuickTogglesDetails(tiles: tiles, style: inheritedStyle, context: context, appearance: appearance)
+            QuickTogglesDetails(tiles: tiles, style: inheritedStyle, context: context, appearance: appearance, toggles: quickTogglesSample ?? .shared)
         case .agentSessions:
             AgentSessionsDetails(appearance: appearance, hover: hoverAppearance, colors: AgentStatusColors(context.stateAccents))
         }

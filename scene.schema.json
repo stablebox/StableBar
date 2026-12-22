@@ -23,6 +23,26 @@
       "type": "object",
       "additionalProperties": { "enum": ["saved", "themeLink", "barLink"] }
     },
+    "storeIndex": {
+      "description": "Entries the Store lists, as if it had downloaded its index. None by default; the Store's index is never downloaded. A package in packages that it lists counts as installed from the Store. The others' archives aren't downloaded, so the wall shows their symbols in place of pictures.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "version", "archive", "sha256"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "version": { "type": "string" },
+          "kind": { "enum": ["widgets", "theme"] },
+          "description": { "type": "string" },
+          "author": { "type": "string" },
+          "category": { "type": "string" },
+          "symbol": { "type": "string" },
+          "archive": { "type": "string" },
+          "sha256": { "type": "string" }
+        }
+      }
+    },
     "outputs": {
       "description": "Script outputs by widget id or provider name: an object as a script prints it, or plain text. A provider no widget shows, such as the microphone or nowPlaying behind the Sound details, takes the output under its name.",
       "type": "object",
@@ -413,8 +433,8 @@
       }
     },
     "draw": {
-      "description": "What to draw. `update` draws the update popup for a sample offer, with the request for a star on GitHub. `setup` draws a step of setup's tour, 1512 by 982 points by default, with the bar above it as the configuration has it: setup's choices show in the tour, not on the bar, since previewing them would start the commands of the widgets they add. `accessibilityGuide` draws the panel that shows how to allow StableBar in System Settings: the tile to drag into the Accessibility list, or from macOS 27.3 the steps, at `guideStep`. `share` draws Share My Bar for a 1512 by 982 point screen with the setup tour's wallpaper, at Bar only, `shareLink` the same with What it shares open, `sharePost` the same with the Share card open, and `shareDock` the dock it shows while a post is open, over the wallpaper, 560 by 140 points by default. `barLinkReview` draws the Store's review of the packages that barLink's ticked widgets need, as Use this bar opens it. `palette` draws the command palette searching everything for `palette`'s query, with its commands and the answer it works out from the query. `notes` draws the floating notes window showing the first of `notes`, in the palette's look. `dropZone` draws the drop zone's targets under the bar as a drag from another app shows them, `shelf` the shelf with `dropZone`'s items, and `shelfTab` the tab it rests on at the bar's edge, each over the wallpaper.",
-      "enum": ["bar", "editBar", "popup", "settings", "uninstall", "update", "setup", "accessibilityGuide", "share", "shareLink", "sharePost", "shareDock", "barLinkReview", "palette", "notes", "dropZone", "shelf", "shelfTab"]
+      "description": "What to draw. `update` draws the update popup for a sample offer, with the request for a star on GitHub. `setup` draws a step of setup's tour, 1512 by 982 points by default, with the bar above it as the configuration has it: setup's choices show in the tour, not on the bar, since previewing them would start the commands of the widgets they add. `accessibilityGuide` draws the panel that shows how to allow StableBar in System Settings: the tile to drag into the Accessibility list, or from macOS 27.3 the steps, at `guideStep`. `share` draws Share My Bar for a 1512 by 982 point screen with the setup tour's wallpaper, at Bar only, `shareLink` the same with What it shares open, `sharePost` the same with the Share card open, and `shareDock` the dock it shows while a post is open, over the wallpaper, 560 by 140 points by default. `barLinkReview` draws the Store's review of the packages that barLink's ticked widgets need, as Use this bar opens it. `palette` draws the command palette searching everything for `palette`'s query, with its commands and the answer it works out from the query. `notes` draws the floating notes window showing the first of `notes`, in the palette's look. `dropZone` draws the drop zone's targets under the bar as a drag from another app shows them, `shelf` the shelf with `dropZone`'s items, and `shelfTab` the tab it rests on at the bar's edge, each over the wallpaper. `storeStage` draws the Store's large preview, 600 by 400 points by default, of `widget` as the page of an included widget draws it, or of the installed `package`, from its sample.json or theme.",
+      "enum": ["bar", "editBar", "popup", "settings", "uninstall", "update", "setup", "accessibilityGuide", "share", "shareLink", "sharePost", "shareDock", "barLinkReview", "palette", "notes", "dropZone", "shelf", "shelfTab", "storeStage"]
     },
     "widget": { "description": "The widget whose popup or Settings page to draw. With `bar`, the bar is drawn with that widget's popup open, below the bar or above a bar at the bottom, or, for a widget without a popup that has hover controls, those controls in their tooltip, or, for a Workspaces widget with workspacePreview, its window preview.", "type": "string" },
     "group": { "description": "For `settings`, without `widget`: the group whose page Settings → Bar draws, with its widgets listed under it.", "type": "string" },
@@ -423,7 +443,20 @@
       "description": "The Settings section to draw when no widget is named. `help` opens the first answer of its Questions; `feedback` draws Send feedback in Help, with a sample bug, bug report, GitHub account and coding agent; `crashes` draws Crashes in Status, with sample crash reports of a release, of a development build and of a launch that dyld stopped, which Crashes leaves out; `quits` draws Unexpected quits in Status, with sample quits that loginwindow and `osascript` asked for.",
       "enum": ["general", "bar", "theme", "screens", "motion", "profiles", "packages", "labs", "autopilot", "commandPalette", "workspaces", "permissions", "configuration", "help", "feedback", "crashes", "quits"]
     },
-    "package": { "description": "With section packages, the installed package whose settings to draw.", "type": "string" },
+    "package": { "description": "With section packages, the installed package whose page the Store draws, on its Settings tab, or the included widget, by its ID in the widget catalog, whose page it draws. With storeStage, without a widget, the installed package whose preview to draw.", "type": "string" },
+    "sampleState": { "description": "With storeStage and a package, the state of the package's sample.json to draw, by name, in place of its first.", "type": "string" },
+    "store": {
+      "description": "With section packages, without a package: what the Store's wall shows.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tab": { "description": "Widgets by default.", "enum": ["widgets", "themes", "installed", "updates"] },
+        "group": { "description": "The group the widgets are narrowed to; everything by default.", "enum": ["apps", "system", "time", "developer", "utilities", "custom"] },
+        "search": { "type": "string" },
+        "layout": { "description": "Cards by default.", "enum": ["grid", "list"] },
+        "open": { "description": "The item in front of the wall: a package, or an included widget by its ID in the widget catalog.", "type": "string" }
+      }
+    },
     "themeLink": { "description": "A theme folder relative to this file, opened as a link on Settings Theme. Requires draw settings and section theme, without a widget.", "type": "string" },
     "barLink": { "description": "A bar link's JSON payload relative to this file, opened as a link on Settings Theme. Requires draw settings and section theme, without a widget, or draw barLinkReview.", "type": "string" },
     "untickedWidgets": { "description": "With barLink, the IDs of the link's widgets that its card shows unticked.", "type": "array", "items": { "type": "string" } },
