@@ -945,29 +945,6 @@ final class PackagesViewTests: XCTestCase {
         XCTAssertEqual(store.configuration?.widgets.map(\.position), [.left])
     }
 
-    @MainActor func testABuiltInPageRemovesOnlyTheChosenWidgetAndLeavesAPackagesWidgetOfItsTypeAlone() throws {
-        let fixture = try ThemeGalleryFixture(
-            #"{"widgets":[{"id":"home","type":"clock","position":"left"},{"id":"work","type":"clock","position":"right","format":"HH:mm"}]}"#)
-        defer { fixture.close() }
-        let source = fixture.directory.appending(path: "world-clock")
-        try fixture.write(#"{"id":"world-clock","name":"World clock","version":"1","entry":"config.json"}"#, to: source.appending(path: "package.json"))
-        try fixture.write(#"{"widgets":[{"id":"world","type":"clock","position":"right"}]}"#, to: source.appending(path: "config.json"))
-        let installed = try fixture.packages.install(source)
-        let store = try fixture.store()
-        defer { store.stop() }
-        let setup = WidgetSetup(store: store)
-        _ = try setup.enable(installed, settings: [:], position: .right)
-        let clock = try XCTUnwrap(WidgetAddCatalog.builtIns.first { $0.id == "clock" })
-        XCTAssertEqual(store.widgets(of: clock).map(\.id), ["home", "work"])
-        let before = try Data(contentsOf: fixture.url)
-        try setup.remove("work")
-        XCTAssertEqual(store.widgets(of: clock).map(\.id), ["home"])
-        XCTAssertTrue(store.configuration!.widgets.contains { $0.id == "world" })
-        try store.customizationHistory.undo()
-        XCTAssertEqual(try Data(contentsOf: fixture.url), before)
-        XCTAssertEqual(store.widgets(of: clock).map(\.id), ["home", "work"])
-    }
-
     @MainActor func testReviewingANewVersionCarriesCompatibleSettingsAndKeepsItsDraft() async throws {
         let fixture = try ThemeGalleryFixture()
         defer { fixture.close() }
@@ -1356,4 +1333,27 @@ final class PackagesViewTests: XCTestCase {
     #expect(!library.needsReview(draft))
     library.deactivate(draft)
     #expect(!library.needsReview(draft), "Taking it off the bar doesn't forget its review")
+}
+
+@MainActor @Test func aBuiltInPageRemovesOnlyTheChosenWidgetAndLeavesAPackagesWidgetOfItsTypeAlone() throws {
+    let fixture = try ThemeGalleryFixture(
+        #"{"widgets":[{"id":"home","type":"clock","position":"left"},{"id":"work","type":"clock","position":"right","format":"HH:mm"}]}"#)
+    defer { fixture.close() }
+    let source = fixture.directory.appending(path: "world-clock")
+    try fixture.write(#"{"id":"world-clock","name":"World clock","version":"1","entry":"config.json"}"#, to: source.appending(path: "package.json"))
+    try fixture.write(#"{"widgets":[{"id":"world","type":"clock","position":"right"}]}"#, to: source.appending(path: "config.json"))
+    let installed = try fixture.packages.install(source)
+    let store = try fixture.store()
+    defer { store.stop() }
+    let setup = WidgetSetup(store: store)
+    _ = try setup.enable(installed, settings: [:], position: .right)
+    let clock = try #require(WidgetAddCatalog.builtIns.first { $0.id == "clock" })
+    #expect(store.widgets(of: clock).map(\.id) == ["home", "work"])
+    let before = try Data(contentsOf: fixture.url)
+    try setup.remove("work")
+    #expect(store.widgets(of: clock).map(\.id) == ["home"])
+    #expect(store.configuration!.widgets.contains { $0.id == "world" })
+    try store.customizationHistory.undo()
+    #expect(try Data(contentsOf: fixture.url) == before)
+    #expect(store.widgets(of: clock).map(\.id) == ["home", "work"])
 }

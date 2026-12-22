@@ -660,9 +660,9 @@ struct SceneFile: Decodable {
         if sampleState != nil, draw != .storeStage || package == nil {
             throw DecodingError.dataCorruptedError(forKey: .sampleState, in: values, debugDescription: "sampleState belongs to a storeStage scene with a package.")
         }
-        if store != nil, draw != .settings || section != .packages || package != nil {
+        if store != nil, draw != .settings || widget != nil || section != .packages || package != nil {
             throw DecodingError.dataCorruptedError(forKey: .store, in: values,
-                                                   debugDescription: "store belongs to the packages section of Settings without a package.")
+                                                   debugDescription: "store belongs to the packages section of Settings without a widget or a package.")
         }
         if themeLink != nil, draw != .settings || widget != nil || section != .theme {
             throw DecodingError.dataCorruptedError(forKey: .themeLink, in: values,

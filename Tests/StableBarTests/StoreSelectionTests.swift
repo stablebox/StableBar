@@ -73,6 +73,15 @@ private func wall() -> StoreSelection {
     #expect(selection.mode == .returning(installed))
 }
 
+@Test func anItemWhoseSourceIsGoneIsNotReplacedByAnotherSourcesPackage() {
+    var selection = StoreSelection()
+    let acme = StoreSelection.Row(id: "entry:acme:b", package: "b")
+    _ = selection.handle(.listed(rows + [acme]))
+    _ = selection.handle(.opened(acme))
+    _ = selection.handle(.listed(rows))
+    #expect(selection.mode == .wall)
+}
+
 @Test func aPageKeepsItsItemWhateverTheWallShows() {
     var selection = wall()
     _ = selection.handle(.opened(rows[2]))

@@ -109,6 +109,36 @@ import Testing
     }
 }
 
+@MainActor @Test func theSymbolOfAPackageThatDidNotLoadIsNotKept() async throws {
+    let files = StorePictureFiles(folder: FileManager.default.temporaryDirectory.appending(path: "store-pictures-\(UUID().uuidString)"))
+    defer { try? FileManager.default.removeItem(at: files.folder) }
+    let pictures = StorePictures(files: files)
+    var clock = entry("clock", in: pictures, version: "failed")
+    clock.isStandIn = true
+    pictures.draw(try job([clock]))
+    #expect(clock.picture.needsContent, "The Store would take the package for one that has its picture, and wait for it again")
+    try await awaitCondition { pictures.isComplete }
+    #expect(clock.picture.images != nil && clock.picture.needsContent)
+    #expect(!FileManager.default.fileExists(atPath: files.folder.path))
+}
+
+@MainActor @Test func aWidgetIsDrawnInTheLooksGroupInsteadOfItsPackages() async throws {
+    let widget = try JSONDecoder().decode(WidgetConfiguration.self, from: Data(
+        #"{"id":"hello","type":"text","text":"Hello","position":"right","group":"mine"}"#.utf8))
+    func width(_ groups: String) async throws -> CGFloat {
+        let look = try JSONDecoder().decode(Configuration.self, from: Data(#"{"widgets":[],"groups":\#(groups)}"#.utf8))
+        let pictures = StorePictures(), choice = WidgetAddCatalog.builtIns[0]
+        let item = StoreItem.builtIn(choice)
+        let entry = StoreWallEntry(item: item, picture: pictures.picture(item.id, isTheme: false),
+                                   content: .widgets(PackagePreviewData(widgets: [widget]), symbol: choice.symbol), version: "")
+        pictures.draw(StorePictures.Job(entries: [entry], isLoading: false, look: look, style: try job([]).style))
+        try await awaitCondition { pictures.isComplete }
+        return try #require(entry.picture.size?.tile).width
+    }
+    let alone = try await width("{}")
+    #expect(try await width(#"{"pill":{"members":[{"id":"hello"}],"style":{"paddingHorizontal":40}}}"#) >= alone + 40)
+}
+
 @Test func whatIsOnTheBarDoesNotChangeAPicture() {
     func style(_ document: [String: ConfigurationValue]) -> StorePictures.Style { StorePictures.Style(document: document, dark: true, scale: 2) }
     #expect(style(["bar": .object([:]), "widgets": .array([])]) == style(["bar": .object([:])]))

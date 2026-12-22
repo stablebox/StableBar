@@ -256,9 +256,10 @@ private struct PopupScene: View {
         let distance = geometry.drawingBottom + popup.gap(below: configuration.bar)
         let upward = configuration.bar.position == .bottom
         GeometryReader { proxy in
-            let scale = min(1, proxy.size.height / (distance + popupHeight + Self.controls))
-            let width = proxy.size.width / scale
             let popupWidth = CGFloat(popup.style.width ?? 360)
+            // It opens at least 8 points from either side.
+            let scale = min(1, proxy.size.width / (popupWidth + 16), proxy.size.height / (distance + popupHeight + Self.controls))
+            let width = proxy.size.width / scale
             BarView(store: store, display: StoreStage.display, preview: true)
                 .frame(width: width, height: geometry.panelHeight)
                 .overlayPreferenceValue(BarAnchorPreference.self) { anchors in

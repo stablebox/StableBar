@@ -56,7 +56,7 @@
         "outputs": {
           "description": "What each script widget, by id, and each command, stream or http provider, by name, prints in this state, as JSON output. $PACKAGE_DIR in it is the package's folder, which images load from.",
           "type": "object",
-          "additionalProperties": { "type": "object" }
+          "additionalProperties": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string" } } }
         }
       }
     },

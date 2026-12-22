@@ -7,7 +7,12 @@ struct StoreWallEntry: Identifiable {
     let content: StoreStage.Content
     /// The version of `content`, for the picture.
     let version: String
+    /// Whether `content` stands in for a package that didn't load.
+    var isStandIn = false
     var id: String { item.id }
+
+    /// Whether its picture is the same the next time.
+    var keepsPicture: Bool { !isStandIn && !item.changesInPlace }
 
     /// Whether what it's drawn from has loaded.
     var isDrawable: Bool {

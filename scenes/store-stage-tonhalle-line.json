@@ -2,7 +2,7 @@
   "$schema": "../scene.schema.json",
   "configuration": {},
   "packages": ["../examples/packages/tonhalle-line"],
-  "appearances": ["dark"],
+  "appearances": ["dark", "light"],
   "draw": "storeStage",
   "package": "tonhalle-line"
 }

@@ -202,6 +202,7 @@ struct SettingsView: View {
         .onDisappear {
             if let flagsMonitor { NSEvent.removeMonitor(flagsMonitor) }
             optionHeld = false
+            storePictures.stop()
         }
         .onChange(of: editor.section) {
             editor.finishEditing()

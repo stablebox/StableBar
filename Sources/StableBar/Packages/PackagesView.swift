@@ -121,7 +121,7 @@ struct PackagesView: View {
             Button("Update package") {
                 Task {
                     await library.confirmUpdate(draft)
-                    if selection.mode == .wall { showFailure(of: draft.inspection.manifest.id) }
+                    if selection.mode == .wall, let entry = library.entry(of: draft) { showFailure(of: .entry(entry)) }
                 }
             }
         } message: { _ in
@@ -242,7 +242,7 @@ struct PackagesView: View {
     private func entry(_ item: StoreItem) -> StoreWallEntry {
         let picture = pictures.picture(item.id, isTheme: item.category == nil)
         var content = content(item)
-        var version = packageVersion(item)
+        var version = packageVersion(item), isStandIn = false
         if case let .unavailable(symbol) = content {
             if !picture.needsContent {
                 // It has its picture from an earlier time.
@@ -251,9 +251,10 @@ struct PackagesView: View {
                 // A widget whose package didn't load shows its symbol on the bar.
                 content = .widgets(PackagePreviewData(), symbol: symbol)
                 version += " failed"
+                isStandIn = true
             }
         }
-        return StoreWallEntry(item: item, picture: picture, content: content, version: version)
+        return StoreWallEntry(item: item, picture: picture, content: content, version: version, isStandIn: isStandIn)
     }
 
     private func packageVersion(_ item: StoreItem) -> String {
@@ -826,24 +827,24 @@ struct PackagesView: View {
     private func update(_ item: StoreItem) {
         Task {
             await library.update(library.installedPackages.first { $0.id == item.package }!)
-            showFailure(of: item.package!)
+            showFailure(of: item)
         }
     }
 
     /// Updates one package after another, up to the first that asks for more access or fails.
     private func updateAll() {
         Task {
-            for manifest in library.updates {
+            for (manifest, entry) in library.updates.map({ ($0, library.update(for: $0)!) }) {
                 await library.update(manifest)
-                if library.pendingUpdate != nil || library.error != nil { return showFailure(of: manifest.id) }
+                if library.pendingUpdate != nil || library.error != nil { return showFailure(of: .entry(entry)) }
             }
         }
     }
 
-    /// Moves why a package's update failed to its place on the wall. Its page shows the library's error itself.
-    private func showFailure(of package: String) {
-        guard let row = selection.rows.first(where: { $0.package == package }) else { return }
-        work[row.id].failure = library.error
+    /// Moves why an item's update failed to its place on the wall. Its page shows the library's error itself.
+    private func showFailure(of item: StoreItem) {
+        guard selection.rows.contains(item.row) else { return }
+        work[item.id].failure = library.error
         library.error = nil
     }
 

@@ -50,7 +50,8 @@ final class StorePictures {
         let entries: [StoreWallEntry]
         /// Whether there can be more of them.
         let isLoading: Bool
-        let look: Configuration
+        /// What widgets are drawn in. A theme shows its own look.
+        let look: Configuration?
         let style: Style
     }
 
@@ -111,7 +112,7 @@ final class StorePictures {
             guard picture.wanted != name else { continue }
             picture.wanted = name
             picture.isOnDisk = false
-            picture.needsContent = files == nil || entry.item.changesInPlace
+            picture.needsContent = files == nil || !entry.keepsPicture
         }
         start()
     }
@@ -227,7 +228,7 @@ final class StorePictures {
         var tile: (image: CGImage, size: CGSize)?, popup: (image: CGImage, size: CGSize)?
         switch entry.content {
         case let .widgets(data, symbol):
-            let scene = StoreWidgetScene(data: data, symbol: symbol, state: 0, look: job.look, scheme: style.scheme)
+            let scene = StoreWidgetScene(data: data, symbol: symbol, state: 0, look: job.look!, scheme: style.scheme)
             if let content = scene.popup { popup = await image(of: content, style: style, scale: style.scale) }
             tile = await image(of: scene.tile, style: style, scale: Self.tileScale(popup?.size, style: style))
         case let .theme(theme):
@@ -237,7 +238,7 @@ final class StorePictures {
         }
         let images = Images(size: StorePictureSize(tile: tile?.size, popup: popup?.size), tile: tile?.image, popup: popup?.image)
         show(images, named: name, in: picture)
-        guard let files, !entry.item.changesInPlace else { return }
+        guard let files, entry.keepsPicture else { return }
         Task {
             guard (try? await BlockingWork.run { try files.save(images, as: name) }) != nil else { return }
             if picture.wanted == name { picture.isOnDisk = true }

@@ -243,6 +243,7 @@ private struct StoreLiveWidget: View, Equatable {
                     popup.onGeometryChange(for: CGSize.self) { $0.size } action: { popup in animated { size.popup = popup } }
                 }
             }
+            .onChange(of: scene.popup == nil) { _, isGone in if isGone { animated { size.popup = nil } } }
         case let .theme(theme):
             StoreThemeScene(theme: theme, scheme: style.scheme)
                 .background { StageBackdrop() }

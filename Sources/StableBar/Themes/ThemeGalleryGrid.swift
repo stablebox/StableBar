@@ -54,13 +54,8 @@ struct ThemeGalleryGrid: View {
         .coordinateSpace(.named("wall"))
         .onGeometryChange(for: CGRect.self) { $0.bounds(of: .scrollView) ?? .zero } action: { pictures.visible = $0 }
         .onChange(of: Drawn(themes: items.map { "\($0.id) \(gallery.previews[$0.id] != nil)" }, style: style), initial: true) {
-            draw(items.map(entry), style: style)
+            pictures.draw(StorePictures.Job(entries: items.map(entry), isLoading: items.isEmpty, look: nil, style: style))
         }
-    }
-
-    private func draw(_ entries: [StoreWallEntry], style: StorePictures.Style) {
-        guard let look = editor.store.configuration else { return }
-        pictures.draw(StorePictures.Job(entries: entries, isLoading: entries.isEmpty, look: look, style: style))
     }
 
     private func entry(_ item: ThemeItem) -> StoreWallEntry {

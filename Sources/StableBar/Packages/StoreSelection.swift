@@ -62,10 +62,14 @@ struct StoreSelection: StateMachine {
     mutating func handle(_ event: Event) -> [Effect] {
         switch event {
         case let .listed(rows):
+            // The Store can load after an installed package came forward, and list it under its source.
+            let added = rows.filter { !self.rows.contains($0) }
+            func listed(_ row: Row) -> Row? {
+                rows.first { $0 == row } ?? added.first { $0.package != nil && $0.package == row.package }
+            }
             self.rows = rows
             if let row = highlighted { highlighted = listed(row) }
             if let front {
-                // The Store can load after an installed package came forward, and list it under its source.
                 if let row = listed(front) {
                     if case .forward = mode { mode = .forward(row) } else { mode = .returning(row) }
                 } else {
@@ -95,9 +99,5 @@ struct StoreSelection: StateMachine {
             mode = .wall
         }
         return []
-    }
-
-    private func listed(_ row: Row) -> Row? {
-        rows.first { $0 == row } ?? rows.first { $0.package != nil && $0.package == row.package }
     }
 }

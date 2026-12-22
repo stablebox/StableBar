@@ -39,7 +39,7 @@ struct StorePictureScale: Equatable {
             return StorePictureScale(tile: scale, popup: 1, gap: 0, cap: 0)
         }
         let height = popup.height + (size.tile.map { $0.height + 8 } ?? 0)
-        let scale = min(1, room.width / popup.width, room.height / height)
+        let scale = min(1, room.width / max(popup.width, size.tile?.width ?? 0), room.height / height)
         return StorePictureScale(tile: scale, popup: scale, gap: 8 * scale, cap: popup.height * scale)
     }
 
@@ -255,7 +255,7 @@ struct StoreWidgetScene {
         let configuration = store.configuration!
         let bar = configuration.bar
         // The bar on either side of it, as far as the next widget's half.
-        return drawn(BarUnitView(unit: BarUnit.make(widgets: [sample.widget], groups: configuration.groups)[0], config: configuration,
+        return drawn(BarUnitView(unit: BarUnit.make(widgets: configuration.widgets, groups: configuration.groups)[0], config: configuration,
                                  store: store, display: StoreStage.display.id)
             .frame(height: bar.height - 2 * bar.verticalMargin)
             .fixedSize()
