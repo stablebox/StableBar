@@ -17,12 +17,6 @@ final class FlowTooltip {
     /// The part of the strip on screen that tooltips, popups and workspace previews hang from: where the strip reaches
     /// the screen's edge, it stops as far from it as the bar's widgets do.
     private(set) var span: (x: CGFloat, width: CGFloat) = (0, 0)
-    private var settings = BarSettings()
-    private var display = 0
-    /// The appearance of what opens on the sheet: the bar's own, which can follow the wallpaper, or nil for the system's.
-    var appearance: NSAppearance? {
-        settings.ownColorScheme(menuBar: MenuBarAppearance.shared.schemes[display]).flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
-    }
 
     init(clock: SpringClock = .shared) {
         self.clock = clock
@@ -48,8 +42,6 @@ final class FlowTooltip {
         let screen = bar.screen!
         let display = BarDisplay(screen: screen)
         let kind = ScreenKind(display)
-        self.settings = settings
-        self.display = display.id
         strip = visible.height
         stripOrigin = CGPoint(x: bar.frame.minX + visible.minX, y: bar.frame.maxY - visible.minY)
         let frame = CGRect(x: stripOrigin.x - FlowSurface.margin, y: screen.visibleFrame.minY, width: visible.width + FlowSurface.margin * 2,
@@ -58,13 +50,15 @@ final class FlowTooltip {
                               trailing: frame.maxX - stripOrigin.x - visible.width)
         let leading = room.leading == 0 ? settings.inset : 0, trailing = room.trailing == 0 ? settings.inset : 0
         span = (stripOrigin.x + leading, visible.width - leading - trailing)
-        let surface = FlowSurface(motion: motion, strip: visible.height, presentation: store.barPresentation, screen: kind, room: room,
-                                  animation: settings.animation.value)
-        let host = NSHostingView(rootView: FlowWindowView(editing: store.barEditing, settings: settings, display: display.id, surface: surface))
+        let surface = FlowSurface(motion: motion, strip: visible.height, presentation: store.barPresentation, background: settings.background,
+                                  screen: kind, room: room, animation: settings.animation.value)
+        let host = NSHostingView(rootView: FlowWindowView(editing: store.barEditing, settings: settings, display: display.id, surface: surface) {
+            [weak window] scheme in
+            window?.appearance = scheme.flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
+        })
         host.sizingOptions = []
         window.contentView = host
         window.setFrame(frame, display: true)
-        window.appearance = appearance
         window.level = bar.level
         window.collectionBehavior = bar.collectionBehavior
         window.screenKind = kind
@@ -80,6 +74,7 @@ final class FlowTooltip {
     func open(_ panel: PopupPanel, inset: CGFloat, cornerRadius: CGFloat, backgrounds: PopupBackgrounds, anchor: NSView) {
         release()
         panel.level = heldLevel
+        panel.appearanceSource = window
         let mask = tongueMask()
         panel.contentView!.subviews[0].layer!.mask = mask
         // Fades in as the one it takes over from fades out, even when the tongue already covers its box.
@@ -103,6 +98,7 @@ final class FlowTooltip {
         if card?.panel !== panel {
             release()
             panel.level = heldLevel
+            panel.appearanceSource = window
             let mask = tongueMask()
             panel.contentView!.layer!.mask = mask
             card = (panel, mask, .zero)
@@ -431,11 +427,15 @@ private struct FlowWindowView: View {
     let settings: BarSettings
     let display: Int
     let surface: FlowSurface
+    /// Gives the window, and what opens on it, the bar's own appearance, or the system's for nil.
+    let recolor: (ColorScheme?) -> Void
     @Environment(\.colorScheme) private var system
 
     var body: some View {
         if editing.setupCoversDisplay != display {
-            surface.environment(\.colorScheme, settings.colorScheme(menuBar: MenuBarAppearance.shared.schemes[display], system: system))
+            let menuBar = MenuBarAppearance.shared.schemes[display]
+            surface.environment(\.colorScheme, settings.colorScheme(menuBar: menuBar, system: system))
+                .onChange(of: settings.ownColorScheme(menuBar: menuBar), initial: true) { recolor($1) }
         }
     }
 }
@@ -447,6 +447,8 @@ struct FlowSurface: View {
     let motion: FlowMotion
     let strip: CGFloat
     let presentation: BarPresentation
+    /// The bar's `background`, for a style without one.
+    let background: BackgroundFill?
     let screen: ScreenKind
     /// The window's room around the strip: none on a side where the strip reaches the screen's edge, or under a strip
     /// whose window ends there, which casts no shadow.
@@ -464,7 +466,7 @@ struct FlowSurface: View {
         let cornerRadius = min(strip / 2, style.cornerRadius.map { CGFloat($0) } ?? strip / 2)
         let sheet = scheme == .dark ? Color.black : .white
         // The strip's fill takes the bar's background color, the first of a gradient's.
-        let color = style.background?.firstColor.color ?? .clear
+        let color = (style.background ?? background)?.firstColor.color ?? .clear
         let tongue = motion.tongue
         // The tongue's body starts where the strip's lower corners do: one flush with an end of the strip continues its side.
         let body = CGRect(x: tongue.minX, y: strip - cornerRadius, width: tongue.width, height: max(0, cornerRadius + motion.hang))

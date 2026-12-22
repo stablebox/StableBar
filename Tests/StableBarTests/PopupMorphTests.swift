@@ -325,6 +325,38 @@ struct PopupMorphTests {
         #expect(try shown().height == 200)
     }
 
+    /// A popup stays readable on the sheet when the bar turns light or dark while it's open, as with the wallpaper.
+    @Test(.enabled(if: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "A Mac with Reduce Motion on has no tongue"))
+    func aPopupOnMeltsTongueTurnsLightOrDarkWithTheSheet() async throws {
+        let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
+        {"widgets":[{"id":"clock","type":"text","text":"Clock","position":"right","popup":{"style":{"width":300},"layout":{"type":"text","text":"Noon"}}}]}
+        """#.utf8))
+        var presented: PopupPanel?
+        let popup = WidgetPopup(present: { panel, _ in presented = panel })
+        let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), popup: popup)
+        store.configuration = configuration
+        store.barPresentation.preparePresentations()
+        defer { store.stop() }
+        let bar = OffscreenBar(configuration: configuration,
+                               display: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil), width: 1000, sharedStore: store)
+        defer { bar.close() }
+        await bar.settle()
+        let flow = FlowTooltip()
+        bar.panel.flow = flow
+        flow.place(behind: bar.panel, store: store, settings: configuration.bar)
+        let widget = configuration.widgets[0]
+        popup.open(try #require(widget.popup), widget: widget, defaults: configuration.defaults, store: store,
+                   anchor: try #require(bar.anchors(widget.id).first), onHover: true)
+        defer { popup.close() }
+        let panel = try #require(presented)
+        var settings = configuration.bar
+        for (scheme, name) in [(BarAppearance.light, NSAppearance.Name.aqua), (.dark, .darkAqua)] {
+            settings.appearance = scheme
+            flow.place(behind: bar.panel, store: store, settings: settings)
+            try await awaitCondition { panel.effectiveAppearance.name == name }
+        }
+    }
+
     /// Popups that open in the same box still cross-fade, though no edge of the card moves.
     @Test(.enabled(if: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "A Mac with Reduce Motion on never morphs"))
     func popupsInTheSameBoxStillCrossFade() async throws {

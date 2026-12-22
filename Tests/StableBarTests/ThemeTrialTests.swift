@@ -630,7 +630,10 @@ final class ThemeTrialTests: XCTestCase {
     let windows = { (title: String) in NSApp.windows.filter { !earlier.contains(ObjectIdentifier($0)) && $0.title == title && $0.isVisible } }
     store.onConfigurationChange = { app.updatePanels() }
     app.updatePanels()
-    defer { for bar in windows("StableBar") { bar.close() } }
+    defer {
+        store.onConfigurationChange = nil
+        for bar in windows("StableBar") { bar.close() }
+    }
     let bars = windows("StableBar").count
     #expect(bars > 0)
     #expect(windows("Melt").count == bars)

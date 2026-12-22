@@ -41,7 +41,8 @@ struct BarSurface: ViewModifier {
         let sides = settings.horizontalMargin > 0 ? FlowSurface.margin : 0
         let top = settings.belowMenuBar || settings.offset + settings.verticalMargin > 0 ? FlowSurface.margin : 0
         return GeometryReader { proxy in
-            FlowSurface(motion: .still, strip: proxy.size.height, presentation: store.barPresentation, screen: kind,
+            FlowSurface(motion: .still, strip: proxy.size.height, presentation: store.barPresentation,
+                        background: settings.background, screen: kind,
                         room: EdgeInsets(top: top, leading: sides, bottom: preview ? FlowSurface.margin : 0, trailing: sides),
                         animation: settings.animation.value)
                 .padding(EdgeInsets(top: -top, leading: -sides, bottom: 0, trailing: -sides))
