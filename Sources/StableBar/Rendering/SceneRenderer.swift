@@ -445,8 +445,12 @@ enum SceneRenderer {
                 case .workspaces: editor.section = .workspaces
                 case .permissions: editor.section = .permissions
                 case .configuration: editor.section = .configuration
-                case .autopilot: editor.showSetting(.autopilot)
-                case .commandPalette: editor.showSetting(.commandPalette)
+                case .autopilot:
+                    editor.section = .labs
+                    editor.labsFeature = .autopilot
+                case .commandPalette:
+                    editor.section = .labs
+                    editor.labsFeature = .commandPalette
                 case .bar: editor.section = .widgets
                 case .theme: editor.section = .appearance
                 case .profiles: editor.section = .profiles

@@ -259,7 +259,6 @@ struct BarPreview: View {
                 ZStack(alignment: .top) {
                     SampleWallpaper()
                     BarView(store: store, display: display, preview: true)
-                        .frame(height: store.configuration?.barGeometry(for: display).layoutHeight)
                         .allowsHitTesting(false)
                     if let notch {
                         UnevenRoundedRectangle(bottomLeadingRadius: 11, bottomTrailingRadius: 11)
