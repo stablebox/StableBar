@@ -38,6 +38,8 @@ import Testing
 }
 
 @MainActor private func job(_ entries: [StoreWallEntry], height: Double = 30) throws -> StorePictures.Job {
+    // Drawing a scene in another test switches the process to UTC, which a picture's name depends on.
+    DocsImages.useUTC()
     let look = try JSONDecoder().decode(Configuration.self, from: Data(#"{"widgets":[]}"#.utf8))
     let style = StorePictures.Style(document: ["bar": .object(["height": .number(height)])], dark: true, scale: 1)
     return StorePictures.Job(entries: entries, isLoading: false, look: look, style: style)
