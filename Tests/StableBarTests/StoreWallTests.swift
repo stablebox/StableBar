@@ -27,33 +27,37 @@ import Testing
     #expect(next(4, .downArrow) == nil)
 }
 
-@MainActor private func clockDrawing(_ picture: StorePictures.Picture, version: String = "") -> StorePictures.Drawing {
-    let clock = WidgetAddCatalog.builtIns.first { $0.id == "clock" }!
-    return StorePictures.Drawing(picture: picture, content: .widgets(PackagePreviewData(widgets: [clock.sampleWidget]), symbol: clock.symbol),
-                                 version: version)
+@MainActor private func entry(_ id: String, in pictures: StorePictures, version: String = "", loaded: Bool = true) -> StoreWallEntry {
+    entry(WidgetAddCatalog.builtIns.first { $0.id == id }!, in: pictures, version: version, loaded: loaded)
 }
 
-@MainActor private func job(_ drawings: [StorePictures.Drawing], height: Double = 30) throws -> StorePictures.Job {
+@MainActor private func entry(_ choice: WidgetAddChoice, in pictures: StorePictures, version: String = "", loaded: Bool = true) -> StoreWallEntry {
+    let item = StoreItem.builtIn(choice)
+    return StoreWallEntry(item: item, picture: pictures.picture(item.id, isTheme: false),
+                          content: loaded ? .widgets(PackagePreviewData(widgets: [choice.sampleWidget]), symbol: choice.symbol) : .loading, version: version)
+}
+
+@MainActor private func job(_ entries: [StoreWallEntry], height: Double = 30) throws -> StorePictures.Job {
     let look = try JSONDecoder().decode(Configuration.self, from: Data(#"{"widgets":[]}"#.utf8))
     let style = StorePictures.Style(document: ["bar": .object(["height": .number(height)])], dark: true, scale: 1)
-    return StorePictures.Job(drawings: drawings, isLoading: false, look: look, style: style)
+    return StorePictures.Job(entries: entries, isLoading: false, look: look, style: style)
 }
 
 @MainActor @Test func aPictureIsDrawnAgainOnlyForAnotherLookOrVersionAndKeepsItsPlaceUntilThen() async throws {
     let pictures = StorePictures()
-    let picture = pictures.picture("builtIn:clock", isTheme: false)
+    let clock = entry("clock", in: pictures), picture = clock.picture
     #expect(picture.size == nil)
-    pictures.draw(try job([clockDrawing(picture)]))
+    pictures.draw(try job([clock]))
     try await awaitCondition { pictures.isComplete }
     let size = try #require(picture.size)
     #expect(size.tile!.width > 0 && size.popup!.height > 0)
     var image = try #require(picture.images?.popup)
 
-    pictures.draw(try job([clockDrawing(picture)]))
+    pictures.draw(try job([clock]))
     try await awaitCondition { pictures.isComplete }
     #expect(picture.images?.popup === image)
 
-    for next in [try job([clockDrawing(picture)], height: 40), try job([clockDrawing(picture, version: "2")], height: 40)] {
+    for next in [try job([clock], height: 40), try job([entry("clock", in: pictures, version: "2")], height: 40)] {
         pictures.draw(next)
         // The wall goes on showing the last one meanwhile.
         #expect(picture.size == size)
@@ -66,13 +70,43 @@ import Testing
 
 @MainActor @Test func aPictureLeftUnfinishedIsDrawnTheNextTime() async throws {
     let pictures = StorePictures()
-    let picture = pictures.picture("builtIn:clock", isTheme: false)
-    pictures.draw(try job([clockDrawing(picture)]))
+    let clock = entry("clock", in: pictures)
+    pictures.draw(try job([clock]))
     pictures.stop()
     #expect(!pictures.isComplete)
-    pictures.draw(try job([clockDrawing(picture)]))
+    pictures.draw(try job([clock]))
     try await awaitCondition { pictures.isComplete }
-    #expect(picture.images != nil)
+    #expect(clock.picture.images != nil)
+}
+
+@MainActor @Test func thePicturesOfTheLastTimeNeedNothingToLoad() async throws {
+    let files = StorePictureFiles(folder: FileManager.default.temporaryDirectory.appending(path: "store-pictures-\(UUID().uuidString)"))
+    defer { try? FileManager.default.removeItem(at: files.folder) }
+    let first = StorePictures(files: files)
+    let clock = entry("clock", in: first)
+    first.draw(try job([clock]))
+    try await awaitCondition { first.isComplete && (try? FileManager.default.contentsOfDirectory(atPath: files.folder.path).count) == 1 }
+    let drawn = try #require(clock.picture.images)
+
+    // The clock's content isn't there yet, nor is the battery's, which was never drawn.
+    let second = StorePictures(files: files)
+    let entries = ["clock", "battery"].map { entry($0, in: second, loaded: false) }
+    second.draw(try job(entries))
+    try await awaitCondition { entries[0].picture.images != nil }
+    let kept = try #require(entries[0].picture.images)
+    #expect(kept.size == drawn.size)
+    #expect(kept.popup?.width == drawn.popup?.width && kept.tile?.height == drawn.tile?.height)
+    #expect(entries.map(\.picture.needsContent) == [false, true])
+    #expect(!second.isComplete)
+
+    // For another look or version it's drawn again.
+    for other in [try job([entries[0]], height: 40), try job([entry("clock", in: second, version: "2", loaded: false)])] {
+        second.draw(other)
+        try await awaitCondition { entries[0].picture.needsContent }
+        #expect(entries[0].picture.images != nil, "The last picture stays until there's another")
+        second.draw(try job([entries[0]]))
+        try await awaitCondition { second.isComplete }
+    }
 }
 
 @Test func whatIsOnTheBarDoesNotChangeAPicture() {
@@ -83,17 +117,16 @@ import Testing
 
 @MainActor @Test func theListShowsEachCategoryByNameUnderItsTitle() async throws {
     let pictures = StorePictures()
-    let widgets = WidgetAddCatalog.builtIns.filter { ["disk", "clock", "battery", "spacer"].contains($0.id) }.map(StoreItem.builtIn)
-    let entries = StoreCatalog.listed(widgets).map { item in
-        StoreWallEntry(item: item, picture: pictures.picture(item.id, isTheme: false), content: .loading, version: "")
-    }
+    let entries = ["battery", "disk", "clock", "spacer"].map { entry($0, in: pictures) }
+    let listed = StoreCatalog.listed([entries[3], entries[1], entries[2], entries[0]].map(\.item))
+    #expect(listed.map(\.id) == entries.map(\.id))
     func sections(_ entries: [StoreWallEntry]) -> [StoreWallArrangement.Section] {
         StoreWallArrangement(entries, layout: .list, loading: false, waiting: true).sections
     }
-    pictures.draw(try job([clockDrawing(entries[0].picture)]))
+    pictures.draw(try job([entries[0]]))
     try await awaitCondition { pictures.isComplete }
     #expect(sections(entries).map(\.title) == ["System"], "The title is there before the next category's first row, so no row moves")
-    pictures.draw(try job(entries.map { clockDrawing($0.picture) }))
+    pictures.draw(try job(entries))
     try await awaitCondition { pictures.isComplete }
     #expect(sections(entries).map(\.title) == ["System", "Time & calendar", "Basics"])
     #expect(sections(entries).map { $0.entries.map(\.item.name) } == [["Battery", "Disk"], ["Clock & date"], ["Spacer"]])
@@ -102,20 +135,17 @@ import Testing
 
 @MainActor @Test func theWallWaitsForTheItemsBeforeOneSoNoneMoves() async throws {
     let pictures = StorePictures()
-    let items = WidgetAddCatalog.builtIns.filter { ["clock", "battery", "disk"].contains($0.id) }.map(StoreItem.builtIn)
-    let entries = items.map { item in
-        StoreWallEntry(item: item, picture: pictures.picture(item.id, isTheme: false), content: .loading, version: "")
-    }
+    let entries = ["clock", "battery", "disk"].map { entry($0, in: pictures) }
     func placed(loading: Bool = false, waiting: Bool = true) -> [String] {
         StoreWallArrangement(entries, loading: loading, waiting: waiting).placed.map(\.id)
     }
     #expect(placed().isEmpty)
     // The second one's picture arrives first.
-    pictures.draw(try job([clockDrawing(entries[1].picture)]))
+    pictures.draw(try job([entries[1]]))
     try await awaitCondition { pictures.isComplete }
     #expect(placed().isEmpty)
     #expect(placed(waiting: false) == [entries[1].id], "It no longer waits after a while")
-    pictures.draw(try job([clockDrawing(entries[0].picture)]))
+    pictures.draw(try job([entries[0]]))
     try await awaitCondition { pictures.isComplete }
     #expect(placed() == [entries[0].id, entries[1].id])
     #expect(StoreWallArrangement(entries, loading: false, waiting: true).waits)
@@ -124,21 +154,31 @@ import Testing
 
 @MainActor @Test func aWallThatGotShorterSinceItWasScrolledStillShowsItsItems() async throws {
     let pictures = StorePictures()
-    let entries = WidgetAddCatalog.builtIns.filter { ["battery", "disk"].contains($0.id) }.map(StoreItem.builtIn).map { item in
-        StoreWallEntry(item: item, picture: pictures.picture(item.id, isTheme: false), content: .loading, version: "")
-    }
-    pictures.draw(try job(entries.map { clockDrawing($0.picture) }))
+    let entries = WidgetAddCatalog.builtIns.filter { $0.category == .system }.map { entry($0, in: pictures) }
+    pictures.draw(try job(entries))
     try await awaitCondition { pictures.isComplete }
     let page = StoreWallPage(tab: .installed, layout: .list)
-    pictures.offsets[page] = 900
-    let wall = StoreWall(arrangement: StoreWallArrangement(entries, layout: .list, loading: false, waiting: true), pictures: pictures,
-                         page: page, away: nil, highlighted: nil, revealed: .constant(nil), open: { _ in }) {} marks: { _ in } offer: { _, _ in }
-        describe: { _ in ("", []) } empty: {}
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
-    window.contentView = NSHostingView(rootView: wall)
+    func window(_ entries: [StoreWallEntry]) -> NSWindow {
+        let wall = StoreWall(arrangement: StoreWallArrangement(entries, layout: .list, loading: false, waiting: true), pictures: pictures,
+                             page: page, search: "", away: nil, highlighted: nil, revealed: .constant(nil), open: { _ in }) {} marks: { _ in }
+            offer: { _, _ in } describe: { _ in ("", []) } empty: {}
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 300), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: wall)
+        return window
+    }
+    pictures.offsets[page] = 9000
+    let long = window(entries)
     try await awaitCondition {
-        window.contentView!.layoutSubtreeIfNeeded()
-        return entries.allSatisfy { $0.picture.place.map(pictures.visible.contains) == true }
+        long.contentView!.layoutSubtreeIfNeeded()
+        return entries.last!.picture.place.map(pictures.visible.contains) == true
+    }
+    #expect(pictures.visible.minY > 0, "It starts at its end")
+    long.contentView = nil
+
+    let short = window(Array(entries.prefix(2)))
+    try await awaitCondition {
+        short.contentView!.layoutSubtreeIfNeeded()
+        return pictures.visible.minY == 0 && entries.prefix(2).allSatisfy { $0.picture.place.map(pictures.visible.contains) == true }
     }
 }

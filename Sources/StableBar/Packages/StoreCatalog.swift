@@ -23,6 +23,15 @@ enum StoreItem {
         }
     }
 
+    /// Whether its files can change under the same version, as those of a package made on this Mac do.
+    var changesInPlace: Bool {
+        switch self {
+        case .builtIn, .entry: false
+        case let .theme(choice): !choice.isBundled
+        case .unlisted: true
+        }
+    }
+
     var row: StoreSelection.Row { StoreSelection.Row(id: id, package: package) }
 
     var name: String {

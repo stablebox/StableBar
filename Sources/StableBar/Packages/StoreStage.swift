@@ -37,12 +37,13 @@ struct StoreStage: View {
     var body: some View {
         let scheme = chosenScheme ?? colorScheme
         let samples = samples
-        ZStack(alignment: .bottom) {
+        // The controls sit at the edge the bar isn't on.
+        ZStack(alignment: barPosition == .bottom ? .top : .bottom) {
             scene(scheme, samples: samples)
                 .allowsHitTesting(false)
                 .id(widgetIndex)
                 .transition(.opacity)
-            HStack(alignment: .bottom, spacing: 6) {
+            HStack(spacing: 6) {
                 if !samples.isEmpty, samples[min(widgetIndex, samples.count - 1)].showsDashes {
                     StageCaption(text: "Its values appear once it’s on your bar")
                 }
@@ -131,6 +132,10 @@ struct StoreStage: View {
                 withAnimation(.easeInOut(duration: 0.25)) { chosenScheme = index == 1 ? .dark : .light }
             })
         }
+    }
+
+    private var barPosition: BarPosition {
+        if case let .theme(theme) = content { theme.configuration(for: .dark).bar.position } else { look.bar.position }
     }
 
     /// Whether switching between light and dark changes the stage, which it doesn't for a look that keeps one.
@@ -232,8 +237,8 @@ struct ThemeScene: View {
     }
 }
 
-/// The bar across the stage at its real size with `widget`'s popup open where the bar opens it. The whole desktop scales
-/// down, as one, when the popup is taller than the stage.
+/// The bar across the stage at its real size, at the edge it's on, with `widget`'s popup open where the bar opens it. The whole
+/// desktop scales down, as one, when the popup is taller than the stage.
 private struct PopupScene: View {
     let store: BarStore
     let widget: WidgetConfiguration
@@ -242,15 +247,16 @@ private struct PopupScene: View {
     @State private var opened = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// The room under the popup, where the stage's controls sit.
-    private static let bottom: CGFloat = 48
+    /// The room beyond the popup, where the stage's controls sit.
+    private static let controls: CGFloat = 48
 
     var body: some View {
         let configuration = store.configuration!
         let geometry = configuration.barGeometry(for: StoreStage.display)
-        let top = geometry.drawingBottom + popup.gap(below: configuration.bar)
+        let distance = geometry.drawingBottom + popup.gap(below: configuration.bar)
+        let upward = configuration.bar.position == .bottom
         GeometryReader { proxy in
-            let scale = min(1, proxy.size.height / (top + popupHeight + Self.bottom))
+            let scale = min(1, proxy.size.height / (distance + popupHeight + Self.controls))
             let width = proxy.size.width / scale
             let popupWidth = CGFloat(popup.style.width ?? 360)
             BarView(store: store, display: StoreStage.display, preview: true)
@@ -266,12 +272,13 @@ private struct PopupScene: View {
                                 // The popup reports the height it's on its way to, so the desktop scales along.
                                 withAnimation(opened ? reduceMotion ? .easeOut(duration: 0.15) : .snappy : nil) { popupHeight = height }
                             }
-                            .scaleEffect(opened || reduceMotion ? 1 : 0.9, anchor: UnitPoint(x: (anchor.midX - x) / popupWidth, y: 0))
+                            .scaleEffect(opened || reduceMotion ? 1 : 0.9, anchor: UnitPoint(x: (anchor.midX - x) / popupWidth, y: upward ? 1 : 0))
                             .opacity(opened ? 1 : 0)
-                            .offset(x: x, y: top)
+                            .offset(x: x, y: upward ? geometry.panelHeight - distance - popupHeight : distance)
                     }
                 }
-                .scaleEffect(scale, anchor: .topLeading)
+                .scaleEffect(scale, anchor: upward ? .bottomLeading : .topLeading)
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: upward ? .bottomLeading : .topLeading)
         }
         .accessibilityElement(children: .ignore)
         .onAppear {
@@ -280,8 +287,8 @@ private struct PopupScene: View {
     }
 }
 
-/// The bar across the stage at its real size, and under it a loupe over `widget`: the same bar, twice as large, cut to
-/// the widget's place on it, with the pill it sits in.
+/// The bar across the stage at its real size, at the edge it's on, and beside it a loupe over `widget`: the same bar, twice as
+/// large, cut to the widget's place on it, with the pill it sits in.
 private struct CloseUpScene: View {
     let store: BarStore
     let widget: String
@@ -292,17 +299,19 @@ private struct CloseUpScene: View {
         let geometry = configuration.barGeometry(for: StoreStage.display)
         let radius = configuration.bar.style.resolved(for: StyleStates()).cornerRadius ?? 0
         GeometryReader { proxy in
+            let upward = configuration.bar.position == .bottom
             let strip = geometry.visibleRect(width: proxy.size.width)
-            let tile = CGRect(x: frame.minX, y: strip.minY, width: frame.width, height: strip.height)
-            VStack(spacing: 0) {
-                BarView(store: store, display: StoreStage.display, preview: true)
-                    .frame(height: geometry.panelHeight)
-                    .overlayPreferenceValue(BarAnchorPreference.self) { anchors in
-                        GeometryReader { bar in
-                            let shown = anchors.widgets[widget].flatMap { anchors.viewports[$0.unit] }.map { bar[$0] } ?? .zero
-                            Color.clear.onChange(of: shown, initial: true) { frame = shown }
-                        }
+            let tile = CGRect(x: frame.minX, y: upward ? geometry.panelHeight - strip.maxY : strip.minY, width: frame.width, height: strip.height)
+            let bar = BarView(store: store, display: StoreStage.display, preview: true)
+                .frame(height: geometry.panelHeight)
+                .overlayPreferenceValue(BarAnchorPreference.self) { anchors in
+                    GeometryReader { bar in
+                        let shown = anchors.widgets[widget].flatMap { anchors.viewports[$0.unit] }.map { bar[$0] } ?? .zero
+                        Color.clear.onChange(of: shown, initial: true) { frame = shown }
                     }
+                }
+            VStack(spacing: 0) {
+                if !upward { bar }
                 BarView(store: store, display: StoreStage.display, preview: true)
                     .frame(width: proxy.size.width, height: geometry.panelHeight)
                     .offset(x: -tile.minX, y: -tile.minY)
@@ -311,7 +320,8 @@ private struct CloseUpScene: View {
                     .scaleEffect(min(2, (proxy.size.width - 64) / tile.width))
                     .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(.bottom, 36)
+                    .padding(upward ? .top : .bottom, 36)
+                if upward { bar }
             }
         }
         .accessibilityElement(children: .ignore)

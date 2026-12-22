@@ -37,7 +37,7 @@ struct WidgetSample {
             let lists = popup?.layout.dataNeeds().lists ?? []
             sample = ScriptOutput(text: "—", icon: widget.icon ?? symbol, lists: Dictionary(uniqueKeysWithValues: lists.map { ($0, [[:], [:], [:]]) }))
             // A popup whose every part hides without its value would open empty.
-            if case let .column(parts)? = popup?.layout.content, parts.allSatisfy({ $0.isHidden(fields: [:], values: [:]) }) { popup = nil }
+            if popup?.layout.isBlank(fields: [:], values: [:]) == true { popup = nil }
         }
         self.widget = widget
         self.output = sample

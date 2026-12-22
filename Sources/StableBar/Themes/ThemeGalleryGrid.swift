@@ -14,9 +14,9 @@ struct ThemeGalleryGrid: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.offscreenSnapshot) private var offscreen
 
-    /// What the pictures are drawn from; nil for a theme that's still loading.
+    /// The themes, and whether what each picture is drawn from has loaded.
     private struct Drawn: Equatable {
-        let themes: [String?]
+        let themes: [String]
         let style: StorePictures.Style
     }
 
@@ -53,16 +53,14 @@ struct ThemeGalleryGrid: View {
         }
         .coordinateSpace(.named("wall"))
         .onGeometryChange(for: CGRect.self) { $0.bounds(of: .scrollView) ?? .zero } action: { pictures.visible = $0 }
-        .onChange(of: Drawn(themes: items.map { gallery.previews[$0.id] == nil ? nil : $0.id }, style: style), initial: true) {
+        .onChange(of: Drawn(themes: items.map { "\($0.id) \(gallery.previews[$0.id] != nil)" }, style: style), initial: true) {
             draw(items.map(entry), style: style)
         }
     }
 
     private func draw(_ entries: [StoreWallEntry], style: StorePictures.Style) {
         guard let look = editor.store.configuration else { return }
-        pictures.draw(StorePictures.Job(drawings: entries.filter(\.isDrawable).map {
-            StorePictures.Drawing(picture: $0.picture, content: $0.content, version: $0.version)
-        }, isLoading: entries.isEmpty || entries.contains(where: \.isLoading), look: look, style: style))
+        pictures.draw(StorePictures.Job(entries: entries, isLoading: entries.isEmpty, look: look, style: style))
     }
 
     private func entry(_ item: ThemeItem) -> StoreWallEntry {

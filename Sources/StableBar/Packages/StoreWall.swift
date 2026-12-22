@@ -102,6 +102,7 @@ struct StoreWall<Header: View, Marks: View, Offer: View, Empty: View>: View {
     let pictures: StorePictures
     /// Keeps its scroll position; nil for a search, which starts at the top.
     let page: StoreWallPage?
+    let search: String
     /// The item in front of the wall, which left its place.
     let away: String?
     let highlighted: String?
@@ -120,6 +121,7 @@ struct StoreWall<Header: View, Marks: View, Offer: View, Empty: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static var margin: CGFloat { 20 }
+    private static var content: String { "content" }
 
     var body: some View {
         GeometryReader { proxy in
@@ -152,10 +154,12 @@ struct StoreWall<Header: View, Marks: View, Offer: View, Empty: View>: View {
                                 .settingsCard()
                             }
                         }
-                        if arrangement.waits {
-                            ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 40)
-                        } else if arrangement.placed.isEmpty {
-                            empty.frame(maxWidth: .infinity).padding(.top, 60)
+                        if arrangement.placed.isEmpty {
+                            if arrangement.waits {
+                                ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.top, 40)
+                            } else {
+                                empty.frame(maxWidth: .infinity).padding(.top, 60)
+                            }
                         }
                     }
                     .frame(width: width)
@@ -163,6 +167,7 @@ struct StoreWall<Header: View, Marks: View, Offer: View, Empty: View>: View {
                     .padding(.bottom, 40)
                     .frame(width: room)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .id(Self.content)
                     .coordinateSpace(.named("wall"))
                     .onGeometryChange(for: CGRect.self) { $0.bounds(of: .scrollView) ?? .zero } action: { visible in
                         pictures.visible = visible
@@ -172,6 +177,7 @@ struct StoreWall<Header: View, Marks: View, Offer: View, Empty: View>: View {
                     .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.3), value: arrangement.placed.map(\.id))
                 }
                 .id(page)
+                .onChange(of: search) { scroller.scrollTo(Self.content, anchor: .top) }
                 .onChange(of: revealed) { _, id in
                     guard let id else { return }
                     withAnimation(reduceMotion ? nil : .snappy(duration: 0.25)) { scroller.scrollTo(id) }

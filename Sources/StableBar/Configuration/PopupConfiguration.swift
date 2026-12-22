@@ -500,6 +500,15 @@ struct PopupBlock: Decodable, Sendable {
 }
 
 extension PopupBlock {
+    /// Whether nothing of the block shows for these fields: it's hidden, or a row or a column whose every block is.
+    func isBlank(fields: [String: String], values: [String: Double]) -> Bool {
+        if isHidden(fields: fields, values: values) { return true }
+        return switch content {
+        case let .row(children), let .column(children): children.allSatisfy { $0.isBlank(fields: fields, values: values) }
+        default: false
+        }
+    }
+
     /// The views this block and the blocks inside it open.
     var openedViews: [String] {
         let inside: [PopupBlock] = switch content {

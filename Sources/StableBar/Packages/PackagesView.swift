@@ -150,6 +150,8 @@ struct PackagesView: View {
         let wallPage = library.search.isEmpty
             ? StoreWallPage(tab: library.filter, group: library.filter == .widgets ? library.group : .everything, layout: layout) : nil
         let arrangement = StoreWallArrangement(entries, layout: layout, loading: !loaded && library.loadedSources.isEmpty, waiting: !showsWhatLoaded)
+        // The packages to download: those without a picture, and the one in front, which shows live.
+        let missing = entries.filter { $0.picture.needsContent || $0.id == selection.front?.id }.map(\.item)
         var item: StoreItem?
         var onPage = false
         if case let .page(row) = selection.mode {
@@ -197,24 +199,25 @@ struct PackagesView: View {
         .onChange(of: wallPage) { perform(.returned) }
         // What a search finds shows on the wall.
         .onChange(of: library.search) { if selection.front != nil { perform(.returned) } }
-        .onChange(of: Drawn(versions: entries.map { $0.isLoading ? nil : "\($0.id)/\($0.version)" }, loaded: loaded, style: style), initial: true) {
-            draw(entries, style: style)
+        .onChange(of: Drawn(versions: entries.map { "\($0.id)/\($0.version)/\($0.isLoading)" }, loaded: loaded, style: style), initial: true) {
+            guard let look = store.configuration else { return }
+            pictures.draw(StorePictures.Job(entries: entries, isLoading: !loaded, look: look, style: style))
         }
-        .task(id: PreviewLoads(items: entries.map { "\($0.id)/\(packageVersion($0.item))" }, loadingStore: library.loadingStore)) {
-            await loadPreviews(shown)
+        .task(id: PreviewLoads(items: missing.map { "\($0.id)/\(packageVersion($0))" }, loadingStore: library.loadingStore)) {
+            await loadPreviews(missing)
         }
         .task(id: library.filter) {
             // Nobody wants to look at an empty wall for as long as a slow download takes.
             showsWhatLoaded = false
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(1.5))
             if !Task.isCancelled { showsWhatLoaded = true }
         }
         .sheet(item: $setup.review, content: review)
     }
 
-    /// What the pictures on the wall are drawn from; nil for an item that's still loading.
+    /// What the pictures on the wall are drawn from.
     private struct Drawn: Equatable {
-        let versions: [String?]
+        let versions: [String]
         let loaded: Bool
         let style: StorePictures.Style
     }
@@ -236,22 +239,21 @@ struct PackagesView: View {
         }
     }
 
-    private func draw(_ entries: [StoreWallEntry], style: StorePictures.Style) {
-        guard let look = store.configuration else { return }
-        pictures.draw(StorePictures.Job(drawings: entries.filter(\.isDrawable).map {
-            StorePictures.Drawing(picture: $0.picture, content: $0.content, version: $0.version)
-        }, isLoading: !loaded || entries.contains(where: \.isLoading), look: look, style: style))
-    }
-
     private func entry(_ item: StoreItem) -> StoreWallEntry {
+        let picture = pictures.picture(item.id, isTheme: item.category == nil)
         var content = content(item)
         var version = packageVersion(item)
-        // A widget whose package didn't load shows its symbol on the bar.
-        if case let .unavailable(symbol) = content, item.category != nil {
-            content = .widgets(PackagePreviewData(), symbol: symbol)
-            version += " failed"
+        if case let .unavailable(symbol) = content {
+            if !picture.needsContent {
+                // It has its picture from an earlier time.
+                content = .loading
+            } else if item.category != nil {
+                // A widget whose package didn't load shows its symbol on the bar.
+                content = .widgets(PackagePreviewData(), symbol: symbol)
+                version += " failed"
+            }
         }
-        return StoreWallEntry(item: item, picture: pictures.picture(item.id, isTheme: item.category == nil), content: content, version: version)
+        return StoreWallEntry(item: item, picture: picture, content: content, version: version)
     }
 
     private func packageVersion(_ item: StoreItem) -> String {
@@ -338,7 +340,7 @@ struct PackagesView: View {
         let last = arrangement.placed.first { $0.id == selection.highlighted?.id }
         let highlighted = wallFocused && usesKeyboard ? last : nil
         let target = highlighted ?? (library.search.isEmpty ? nil : arrangement.placed.first)
-        return StoreWall(arrangement: arrangement, pictures: pictures, page: page,
+        return StoreWall(arrangement: arrangement, pictures: pictures, page: page, search: library.search,
                          away: selection.front?.id, highlighted: highlighted?.id, revealed: $revealed) { item in
             usesKeyboard = false
             perform(.opened(item.row))

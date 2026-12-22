@@ -124,8 +124,7 @@ private struct StoreShowcaseItem<Status: View, Actions: View>: View, Animatable 
     let room: CGSize
     let status: Status
     let actions: Actions
-    /// The state of the package's sample shown.
-    @State private var state = 0
+    @State private var chosenState = 0
     /// The live widget's size, which its states change.
     @State private var live = StorePictureSize()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -135,10 +134,17 @@ private struct StoreShowcaseItem<Status: View, Actions: View>: View, Animatable 
         set { progress = newValue }
     }
 
+    private var states: [PackageSample.State] {
+        if case let .widgets(data, _) = entry.content { data.sample?.states ?? [] } else { [] }
+    }
+
+    /// The state of the package's sample shown. An update can leave it fewer than there were.
+    private var state: Int { min(chosenState, max(0, states.count - 1)) }
+
     var body: some View {
         let drawn = entry.picture.size!
         // A tile alone is shown larger than it is, where only its picture is sharp.
-        let isLive = arrived && (state != 0 || drawn.popup != nil)
+        let isLive = arrived && entry.isDrawable && (state != 0 || drawn.popup != nil)
         let size = isLive && live.tile != nil ? live : drawn
         // A theme's bar is wide, so its name goes under it.
         let isTheme = size.tile == nil
@@ -201,9 +207,11 @@ private struct StoreShowcaseItem<Status: View, Actions: View>: View, Animatable 
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, isTheme ? 8 : 14)
             }
-            if case let .widgets(data, _) = entry.content, let states = data.sample?.states, states.count > 1 {
-                StagePicker(titles: states.map { $0.name! }, label: "Sample",
-                            selection: $state.animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy)).padding(.top, 16)
+            if states.count > 1 {
+                StagePicker(titles: states.map { $0.name! }, label: "Sample", selection: Binding { state } set: { index in
+                    withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .snappy) { chosenState = index }
+                })
+                .padding(.top, 16)
             }
             actions.padding(.top, isTheme ? 14 : 20)
         }

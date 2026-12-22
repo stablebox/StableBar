@@ -351,6 +351,8 @@ final class AudioMixer {
     }
 
     private func perform(_ effects: [MixerState.Effect]) {
+        // A sample saves nothing, asks for nothing and taps no app.
+        guard follows else { return }
         for effect in effects {
             switch effect {
             case .askPermission:

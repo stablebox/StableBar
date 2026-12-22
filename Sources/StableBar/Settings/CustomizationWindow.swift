@@ -46,7 +46,7 @@ final class CustomizationWindow: NSObject, NSWindowDelegate {
             // Only the window's views keep the selection valid, and they were gone while it was closed.
             editor.keepSelection()
             window.contentView = NSHostingView(rootView: SettingsView(store: store, editor: editor,
-                applicationMove: applicationMove))
+                applicationMove: applicationMove, storePictures: StorePictures(files: StorePictureFiles(folder: StorePictureFiles.folder))))
             window.center()
             window.setFrameAutosaveName("StableBarSettings")
             store.windowClearance.keepClear(window)

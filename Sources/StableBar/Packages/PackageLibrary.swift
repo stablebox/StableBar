@@ -542,17 +542,21 @@ final class PackageLibrary {
         }
     }
 
-    /// The link to a package that its source lists: the source of a Store draft, or the one that installed the copy.
-    /// Nil for a folder, and for a package its source doesn't list.
+    /// The link to a package that its source lists.
     func link(for draft: PackageDraft) -> PackageLink? {
+        entry(of: draft).map { PackageLink(id: $0.id, sourceID: $0.sourceID == PackageSource.storeID ? nil : $0.sourceID) }
+    }
+
+    /// A package as its source lists it: the source of a Store draft, or the one that installed the copy. Nil for a folder,
+    /// and for a package its source doesn't list.
+    func entry(of draft: PackageDraft) -> PackageIndex.Entry? {
         let manifest = draft.inspection.manifest
         var sourceID = draft.sourceID
         if sourceID == nil, isInstalledCopy(draft.inspection.directory, of: manifest),
            records[manifest.id]?.isLocal(version: manifest.version) != true {
             sourceID = updateSourceID(for: manifest)
         }
-        guard let sourceID, entries.contains(where: { $0.sourceID == sourceID && $0.id == manifest.id }) else { return nil }
-        return PackageLink(id: manifest.id, sourceID: sourceID == PackageSource.storeID ? nil : sourceID)
+        return entries.first { $0.sourceID == sourceID && $0.id == manifest.id }
     }
 
     func selectInstalled(_ manifest: WidgetPackageManifest) async {

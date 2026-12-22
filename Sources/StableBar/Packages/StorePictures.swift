@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The pictures on the Store's wall, and how far each of its tabs was scrolled. Each picture is drawn once, offscreen and one
 /// at a time, from the views the bar draws, since laying out and drawing every widget live would make the wall stutter. Kept
-/// while the Settings window is open.
+/// while the Settings window is open, and in `files` for the next time.
 @MainActor
 final class StorePictures {
     /// What a picture depends on besides its item: the user's look, the appearance and the screen's pixels to a point.
@@ -24,33 +24,31 @@ final class StorePictures {
         var scheme: ColorScheme { dark ? .dark : .light }
     }
 
+    struct Images: Sendable {
+        let size: StorePictureSize
+        var tile: CGImage?
+        var popup: CGImage?
+    }
+
     @MainActor @Observable
     final class Picture {
-        struct Images {
-            var tile: NSImage?
-            var popup: NSImage?
-        }
-
         /// Known once it's drawn, and kept when its images are let go or drawn again, so the wall keeps its place.
         fileprivate(set) var size: StorePictureSize?
         fileprivate(set) var images: Images?
+        /// Whether what it's drawn from has to load: it isn't on disk.
+        fileprivate(set) var needsContent = false
         /// Where its item is in the wall's content.
         @ObservationIgnored var place: CGRect?
-        /// What its images show. They stay until it's drawn for another version or style.
-        @ObservationIgnored fileprivate var drawn: (version: String, style: Style)?
+        /// Names all that its images were drawn from. They stay until there are some for `wanted`.
+        @ObservationIgnored fileprivate var shown: String?
+        @ObservationIgnored fileprivate var wanted: String?
+        @ObservationIgnored fileprivate var isOnDisk = false
     }
 
-    struct Drawing {
-        let picture: Picture
-        let content: StoreStage.Content
-        /// Tells `content` from what the item was drawn from before, such as its package's last version.
-        let version: String
-    }
-
-    /// The wall's pictures to draw, in its order.
+    /// What the wall shows pictures of, in its order.
     struct Job {
-        let drawings: [Drawing]
-        /// Whether what some pictures are drawn from is still loading.
+        let entries: [StoreWallEntry]
+        /// Whether there can be more of them.
         let isLoading: Bool
         let look: Configuration
         let style: Style
@@ -71,11 +69,15 @@ final class StorePictures {
     var offsets: [StoreWallPage: CGFloat] = [:]
     private var isDrawing = false
     /// Whether every picture of the wall is drawn.
-    var isComplete: Bool { !isDrawing && job?.isLoading == false }
+    var isComplete: Bool {
+        guard let job, !isDrawing, !job.isLoading else { return false }
+        return !job.entries.contains { $0.isLoading && !$0.picture.isOnDisk }
+    }
     private var pictures: [String: Picture] = [:]
     private var job: Job?
     private var task: Task<Void, Never>?
     private var heldUntil = ContinuousClock.now
+    private let files: StorePictureFiles?
     /// Never on screen.
     private lazy var window: NSWindow = {
         let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: true)
@@ -84,6 +86,10 @@ final class StorePictures {
         window.backgroundColor = .clear
         return window
     }()
+
+    init(files: StorePictureFiles? = nil) {
+        self.files = files
+    }
 
     /// The picture of the item with this ID.
     func picture(_ item: String, isTheme: Bool) -> Picture {
@@ -94,10 +100,33 @@ final class StorePictures {
         return picture
     }
 
-    /// Draws what `job` misses or shows as it no longer looks, in the place of the last one.
+    /// Gets what `job` misses or shows as it no longer looks, in the place of the last one: from disk, or else by drawing it.
     func draw(_ job: Job) {
         self.job = job
+        let look = Self.name(of: job.style), ownLook = Self.name(of: Style(document: [:], dark: job.style.dark, scale: job.style.scale))
+        for entry in job.entries {
+            let picture = entry.picture
+            // A theme shows its own look.
+            let name = StorePictureFiles.name(of: [entry.id, entry.version, entry.item.category == nil ? ownLook : look])
+            guard picture.wanted != name else { continue }
+            picture.wanted = name
+            picture.isOnDisk = false
+            picture.needsContent = files == nil || entry.item.changesInPlace
+        }
         start()
+    }
+
+    /// Names all that a picture is drawn from besides its item: `style`, and the app that draws it in the Mac's language and with
+    /// its accent color.
+    private static func name(of style: Style) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let app = try? Bundle.main.executableURL?.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        return StorePictureFiles.name(of: [
+            String(decoding: try! encoder.encode(style.look), as: UTF8.self), "\(style.dark) \(style.scale)",
+            "\(app?.timeIntervalSince1970 ?? 0)", ProcessInfo.processInfo.operatingSystemVersionString,
+            Locale.current.identifier, DocsImages.date.formatted(date: .complete, time: .complete), "\(NSColor.controlAccentColor.usingColorSpace(.sRGB)!)",
+        ])
     }
 
     /// Draws nothing for this long, while the wall scrolls or an item moves over it.
@@ -119,8 +148,11 @@ final class StorePictures {
         task = Task {
             // Its last picture can be one that this job draws again.
             await previous?.value
+            await find(job.entries.map(\.picture))
             while !Task.isCancelled, let next = next(in: job) {
-                if ContinuousClock.now < heldUntil {
+                if next.picture.isOnDisk {
+                    await load(next.picture)
+                } else if ContinuousClock.now < heldUntil {
                     try? await Task.sleep(until: heldUntil)
                 } else {
                     await draw(next, job: job)
@@ -130,72 +162,102 @@ final class StorePictures {
         }
     }
 
-    /// The next picture to draw: the first whose size the wall waits for, then the nearest to what's in sight. Those that
+    /// Looks for `pictures` on disk, so the wall has their sizes at once.
+    private func find(_ pictures: [Picture]) async {
+        let pictures = pictures.filter { !$0.isOnDisk && !$0.needsContent }
+        guard let files, !pictures.isEmpty else { return }
+        let names = pictures.map { $0.wanted! }
+        let sizes = try! await BlockingWork.run { files.sizes(of: names) }
+        for (picture, name) in zip(pictures, names) where picture.wanted == name {
+            picture.isOnDisk = sizes[name] != nil
+            picture.needsContent = sizes[name] == nil
+            if picture.size == nil { picture.size = sizes[name] }
+        }
+    }
+
+    private func load(_ picture: Picture) async {
+        let files = files!, name = picture.wanted!
+        do {
+            show(try await BlockingWork.run { try files.images(name) }, named: name, in: picture)
+        } catch {
+            picture.isOnDisk = false
+            picture.needsContent = true
+        }
+    }
+
+    private func show(_ images: Images, named name: String, in picture: Picture) {
+        picture.size = images.size
+        picture.images = images
+        picture.shown = name
+    }
+
+    /// The next picture to get: the first whose size the wall waits for, then the nearest to what's in sight. Those that
     /// don't fit in memory beside nearer ones let their images go, the other tabs' first.
-    private func next(in job: Job) -> Drawing? {
-        if let unknown = job.drawings.first(where: { $0.picture.size == nil }) { return unknown }
+    private func next(in job: Job) -> StoreWallEntry? {
+        if let unknown = job.entries.first(where: { $0.picture.size == nil && $0.isDrawable }) { return unknown }
         func distance(_ picture: Picture) -> CGFloat {
             picture.place.map { max($0.minY - visible.maxY, visible.minY - $0.maxY, 0) } ?? .greatestFiniteMagnitude
         }
         var room = Self.limit
         func fits(_ picture: Picture) -> Bool {
-            room -= [picture.size!.tile, picture.size!.popup].compactMap { $0 }.reduce(0) { $0 + $1.width * $1.height }
-                * job.style.scale * job.style.scale * 4
+            guard let size = picture.size else { return false }
+            let scale = Self.tileScale(size.popup, style: job.style)
+            room -= [size.tile.map { $0.width * $0.height * scale * scale },
+                     size.popup.map { $0.width * $0.height * job.style.scale * job.style.scale }].compactMap { $0 }.reduce(0, +) * 4
             if room < 0 { picture.images = nil }
             return room >= 0
         }
-        func isCurrent(_ drawing: Drawing) -> Bool {
-            guard drawing.picture.images != nil, let drawn = drawing.picture.drawn else { return false }
-            return drawn.version == drawing.version && drawn.style == style(of: drawing, in: job)
+        var next: StoreWallEntry?
+        for entry in job.entries.sorted(by: { distance($0.picture) < distance($1.picture) }) {
+            let picture = entry.picture
+            if fits(picture), next == nil, picture.images == nil || picture.shown != picture.wanted, picture.isOnDisk || entry.isDrawable {
+                next = entry
+            }
         }
-        var next: Drawing?
-        for drawing in job.drawings.sorted(by: { distance($0.picture) < distance($1.picture) }) {
-            if fits(drawing.picture), next == nil, !isCurrent(drawing) { next = drawing }
-        }
-        let shown = Set(job.drawings.map { ObjectIdentifier($0.picture) })
+        let shown = Set(job.entries.map { ObjectIdentifier($0.picture) })
         for picture in pictures.values where picture.images != nil && !shown.contains(ObjectIdentifier(picture)) { _ = fits(picture) }
         return next
     }
 
-    private func style(of drawing: Drawing, in job: Job) -> Style {
-        var style = job.style
-        // A theme shows its own look.
-        if case .theme = drawing.content { style.look = [:] }
-        return style
-    }
+    /// One without a popup comes forward at twice its size.
+    private static func tileScale(_ popup: CGSize?, style: Style) -> CGFloat { popup == nil ? 2 * style.scale : style.scale }
 
-    private func draw(_ drawing: Drawing, job: Job) async {
-        let picture = drawing.picture, style = job.style
-        switch drawing.content {
+    private func draw(_ entry: StoreWallEntry, job: Job) async {
+        let picture = entry.picture, style = job.style, name = picture.wanted!
+        var tile: (image: CGImage, size: CGSize)?, popup: (image: CGImage, size: CGSize)?
+        switch entry.content {
         case let .widgets(data, symbol):
             let scene = StoreWidgetScene(data: data, symbol: symbol, state: 0, look: job.look, scheme: style.scheme)
-            let popupView = scene.popup
-            // One without a popup comes forward at twice its size.
-            let tile = await image(of: scene.tile, style: style, scale: popupView == nil ? 2 * style.scale : style.scale)
-            let popup: NSImage? = if let popupView { await image(of: popupView, style: style, scale: style.scale) } else { nil }
-            picture.size = StorePictureSize(tile: tile.size, popup: popup?.size)
-            picture.images = Picture.Images(tile: tile, popup: popup)
+            if let content = scene.popup { popup = await image(of: content, style: style, scale: style.scale) }
+            tile = await image(of: scene.tile, style: style, scale: Self.tileScale(popup?.size, style: style))
         case let .theme(theme):
-            picture.images = Picture.Images(popup: await image(of: StoreThemeScene(theme: theme, scheme: style.scheme), style: style, scale: style.scale))
+            popup = await image(of: StoreThemeScene(theme: theme, scheme: style.scheme), style: style, scale: style.scale)
         case .loading, .unavailable:
-            break
+            return
         }
-        picture.drawn = (drawing.version, self.style(of: drawing, in: job))
+        let images = Images(size: StorePictureSize(tile: tile?.size, popup: popup?.size), tile: tile?.image, popup: popup?.image)
+        show(images, named: name, in: picture)
+        guard let files, !entry.item.changesInPlace else { return }
+        Task {
+            guard (try? await BlockingWork.run { try files.save(images, as: name) }) != nil else { return }
+            if picture.wanted == name { picture.isOnDisk = true }
+        }
     }
 
     /// Draws `content` at its own size, once what its views load has arrived.
-    private func image(of content: some View, style: Style, scale: CGFloat) async -> NSImage {
+    private func image(of content: some View, style: Style, scale: CGFloat) async -> (image: CGImage, size: CGSize) {
         await withCheckedContinuation { appeared in
             var appeared: CheckedContinuation<Void, Never>? = appeared
+            func resume() {
+                appeared?.resume()
+                appeared = nil
+            }
             window.appearance = NSAppearance(named: style.dark ? .darkAqua : .aqua)
             let view = NSHostingView(rootView: content
                 .environment(\.offscreenSnapshot, true)
                 // Symbols are drawn at the window's scale otherwise.
                 .environment(\.displayScale, scale)
-                .task {
-                    appeared?.resume()
-                    appeared = nil
-                }
+                .task { resume() }
                 .transaction { transaction in
                     transaction.animation = nil
                     transaction.disablesAnimations = true
@@ -204,6 +266,11 @@ final class StorePictures {
             window.contentView = view
             // Starts the views' tasks now rather than with the display's next frame, which can be long in coming.
             view.layoutSubtreeIfNeeded()
+            // SwiftUI decides when a view appears, and one that never does would hold up all the others.
+            Task {
+                try? await Task.sleep(for: .milliseconds(500))
+                resume()
+            }
         }
         // The views' own tasks started with the one above.
         await Task.yield()
@@ -218,8 +285,6 @@ final class StorePictures {
         bitmap.size = size
         view.cacheDisplay(in: view.bounds, to: bitmap)
         window.contentView = nil
-        let image = NSImage(size: size)
-        image.addRepresentation(bitmap)
-        return image
+        return (bitmap.cgImage!, size)
     }
 }

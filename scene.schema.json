@@ -28,6 +28,7 @@
       "type": "array",
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "required": ["id", "name", "version", "archive", "sha256"],
         "properties": {
           "id": { "type": "string" },
@@ -38,6 +39,8 @@
           "author": { "type": "string" },
           "category": { "type": "string" },
           "symbol": { "type": "string" },
+          "minimumVersion": { "type": "string" },
+          "source": { "description": "The package's code repository.", "type": "string" },
           "archive": { "type": "string" },
           "sha256": { "type": "string" }
         }

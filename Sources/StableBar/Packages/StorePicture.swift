@@ -98,10 +98,10 @@ struct StorePictureView: View {
         }
     }
 
-    private func part(_ image: NSImage?, size: CGSize, scale: CGFloat, radius: CGFloat) -> some View {
+    private func part(_ image: CGImage?, size: CGSize, scale: CGFloat, radius: CGFloat) -> some View {
         ZStack {
             if let image {
-                Image(nsImage: image).scaleEffect(scale)
+                Image(decorative: image, scale: CGFloat(image.width) / size.width).scaleEffect(scale)
                     .transition(.opacity.animation(.easeOut(duration: 0.2)))
             } else if self.size.tile != nil {
                 RoundedRectangle(cornerRadius: radius * scale).fill(SettingsPalette.control)

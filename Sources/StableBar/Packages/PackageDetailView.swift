@@ -47,7 +47,7 @@ struct PackageDetailView: View {
     /// Its header, what it runs and needs, what it does and, in the Store, its tabs.
     private var top: some View {
         let manifest = draft.inspection.manifest
-        let entry = library.entries.first { $0.id == manifest.id }
+        let entry = library.entry(of: draft)
         let category = manifest.kind == .theme ? nil : WidgetCategory(rawValue: entry?.category ?? "") ?? .utilities
         return VStack(alignment: .leading, spacing: 14) {
             StoreItemHeader(symbol: entry?.symbol ?? (manifest.kind == .theme ? "paintpalette" : "shippingbox"), category: category,
@@ -177,8 +177,10 @@ struct PackageDetailView: View {
             }
             .confirmationDialog("Uninstall \(manifest.name)?", isPresented: $confirmingUninstall) {
                 Button("Uninstall", role: .destructive) {
+                    draft.working = true
                     Task {
                         for version in library.installed where version.id == manifest.id { await library.uninstall(version) }
+                        draft.working = false
                         onUninstalled?()
                     }
                 }

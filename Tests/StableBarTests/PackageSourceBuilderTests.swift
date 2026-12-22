@@ -128,8 +128,8 @@ final class PackageSourceBuilderTests: XCTestCase {
         let build = try await PackageSourceBuilder(packages: shots, output: dist).build()
         XCTAssertEqual(build.written, ["local-clock-1.0.0.tar.gz", "local-clock-1.0.0-shot.png"])
         XCTAssertTrue(FileManager.default.fileExists(atPath: dist.appending(path: "local-clock-1.0.0-shot.png").path))
-        let index = try String(contentsOf: dist.appending(path: "index.json"), encoding: .utf8)
-        XCTAssertTrue(index.contains(#""screenshot" : "local-clock-1.0.0-shot.png""#), index)
+        let index = try JSONDecoder().decode([String: [[String: ConfigurationValue]]].self, from: Data(contentsOf: dist.appending(path: "index.json")))
+        XCTAssertEqual(index["packages"]?.first?["screenshot"], .string("local-clock-1.0.0-shot.png"))
     }
 
     func testThemePackageKeepsItsKindAndRepository() async throws {
