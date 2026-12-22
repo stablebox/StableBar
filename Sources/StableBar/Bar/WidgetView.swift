@@ -187,11 +187,14 @@ struct WidgetView: View {
 
     /// What VoiceOver reads after the widget's name: the text it shows at `date`, or the latest value of a graph shown
     /// without text.
-    private func accessibilityValue(date: Date) -> String {
+    func accessibilityValue(date: Date) -> String {
         switch widget.content {
         case .script, .provider:
             let temporary = store.barPresentation.presentations[widget.id]?.temporaryFields
             let script = store.widgetScripts.scripts[widget.id]
+            if let halo = widget.layout?.systemHaloSources, let script {
+                return systemHaloAccessibilityValue(halo, script: script, temporaryFields: temporary)
+            }
             let text = temporary?["text"] ?? script?.text ?? "…"
             guard text.isEmpty else { return text }
             return script?.valuePercent ?? ""
@@ -701,7 +704,8 @@ struct WidgetBlocks: View {
                     blockView
                         .accessibilityElement(children: .combine)
                         .accessibilityLabel(accessibilityName)
-                        .modifier(WidgetScriptAccessibilityValue(script: script, temporaryText: temporaryFields?["text"]))
+                        .modifier(WidgetScriptAccessibilityValue(script: script, temporaryFields: temporaryFields,
+                                                                 haloSources: layout.systemHaloSources))
                 } else {
                     blockView
                 }
@@ -774,13 +778,30 @@ private extension WidgetConfiguration {
     }
 }
 
+@MainActor
+func systemHaloAccessibilityValue(_ sources: (cpu: String, disk: String, memory: String), script: ScriptWidget,
+                                  temporaryFields: [String: String]?) -> String {
+    func percent(_ key: String) -> Int {
+        let fraction = script.value(key) ?? Double(temporaryFields?[key] ?? script.labelField(key) ?? "") ?? 0
+        return SystemHaloGlyph.percent(from: fraction)
+    }
+    return SystemHaloGlyph.accessibilityLabel(cpu: percent(sources.cpu),
+                                              disk: percent(sources.disk),
+                                              memory: percent(sources.memory))
+}
+
 private struct WidgetScriptAccessibilityValue: ViewModifier {
     let script: ScriptWidget
-    let temporaryText: String?
+    let temporaryFields: [String: String]?
+    let haloSources: (cpu: String, disk: String, memory: String)?
 
     func body(content: Content) -> some View {
-        let text = temporaryText ?? script.text
-        content.accessibilityValue(text.isEmpty ? script.valuePercent : text)
+        if let haloSources {
+            content.accessibilityValue(systemHaloAccessibilityValue(haloSources, script: script, temporaryFields: temporaryFields))
+        } else {
+            let text = temporaryFields?["text"] ?? script.text
+            content.accessibilityValue(text.isEmpty ? script.valuePercent : text)
+        }
     }
 }
 

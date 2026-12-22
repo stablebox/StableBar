@@ -80,12 +80,14 @@ final class WidgetSettingsTests: XCTestCase {
         XCTAssertEqual(WidgetMetricDisplay.current(nil, sources: ["cpu"]), .graph)
         XCTAssertEqual(WidgetSystemMetrics.current(nil), .cpu)
         for metrics in WidgetSystemMetrics.allCases {
-            for choice in WidgetMetricDisplay.choices(for: "cpu") where choice != .custom {
+            for choice in WidgetMetricDisplay.choices(for: "cpu") where choice != .custom && choice != .halo {
                 let layout = choice.layout(for: metrics.sources)
                 XCTAssertEqual(WidgetSystemMetrics.current(layout), metrics)
                 XCTAssertEqual(WidgetMetricDisplay.current(layout, sources: metrics.sources), choice)
             }
         }
+        let halo = WidgetMetricDisplay.halo.layout(for: ["cpu"])
+        XCTAssertEqual(WidgetMetricDisplay.current(halo, sources: ["cpu"]), .halo)
     }
 
     @MainActor func testSoundStartsWithItsValueOnChangeAndKeepsIconAndValueAsAChoice() throws {

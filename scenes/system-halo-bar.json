@@ -1,0 +1,127 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "providers": {
+      "calm": { "type": "system" },
+      "orange": { "type": "system" },
+      "red": { "type": "system" },
+      "mem-strain": { "type": "system" },
+      "disk-strain": { "type": "system" },
+      "textured": { "type": "system" }
+    },
+    "widgets": [
+      {
+        "id": "halo-calm",
+        "type": "provider",
+        "provider": "calm",
+        "position": "right",
+        "layout": {
+          "type": "row",
+          "children": [{ "type": "systemHalo" }]
+        }
+      },
+      {
+        "id": "halo-orange",
+        "type": "provider",
+        "provider": "orange",
+        "position": "right",
+        "layout": {
+          "type": "row",
+          "children": [{ "type": "systemHalo" }]
+        }
+      },
+      {
+        "id": "halo-red",
+        "type": "provider",
+        "provider": "red",
+        "position": "right",
+        "layout": {
+          "type": "row",
+          "children": [{ "type": "systemHalo" }]
+        }
+      },
+      {
+        "id": "halo-mem",
+        "type": "provider",
+        "provider": "mem-strain",
+        "position": "right",
+        "layout": {
+          "type": "row",
+          "children": [{ "type": "systemHalo" }]
+        }
+      },
+      {
+        "id": "halo-disk",
+        "type": "provider",
+        "provider": "disk-strain",
+        "position": "right",
+        "layout": {
+          "type": "row",
+          "children": [{ "type": "systemHalo" }]
+        }
+      },
+      {
+        "id": "halo-textured",
+        "type": "provider",
+        "provider": "textured",
+        "position": "right",
+        "layout": {
+          "type": "row",
+          "children": [{ "type": "systemHalo", "texture": true }]
+        }
+      },
+      {
+        "id": "halo-large",
+        "type": "provider",
+        "provider": "textured",
+        "position": "left",
+        "layout": {
+          "type": "row",
+          "children": [{ "type": "systemHalo", "texture": true, "style": { "iconSize": 28 } }]
+        }
+      },
+      { "id": "time", "type": "clock", "format": "HH:mm", "position": "right" }
+    ]
+  },
+  "outputs": {
+    "calm": {
+      "text": "42%",
+      "icon": "cpu",
+      "values": { "cpu": 0.42, "disk": 0.62, "memory": 0.58 },
+      "fields": { "cpu": "42", "disk": "62", "memory": "58" }
+    },
+    "orange": {
+      "text": "91%",
+      "icon": "cpu",
+      "values": { "cpu": 0.91, "disk": 0.62, "memory": 0.58 },
+      "fields": { "cpu": "91", "disk": "62", "memory": "58" }
+    },
+    "red": {
+      "text": "97%",
+      "icon": "cpu",
+      "values": { "cpu": 0.97, "disk": 0.62, "memory": 0.58 },
+      "fields": { "cpu": "97", "disk": "62", "memory": "58" }
+    },
+    "mem-strain": {
+      "text": "34%",
+      "icon": "cpu",
+      "values": { "cpu": 0.34, "disk": 0.62, "memory": 0.97 },
+      "fields": { "cpu": "34", "disk": "62", "memory": "97" }
+    },
+    "disk-strain": {
+      "text": "18%",
+      "icon": "cpu",
+      "values": { "cpu": 0.18, "disk": 0.97, "memory": 0.52 },
+      "fields": { "cpu": "18", "disk": "97", "memory": "52" }
+    },
+    "textured": {
+      "text": "97%",
+      "icon": "cpu",
+      "values": { "cpu": 0.97, "disk": 0.96, "memory": 0.89 },
+      "fields": { "cpu": "97", "disk": "96", "memory": "89" }
+    }
+  },
+  "appearances": ["dark", "light"],
+  "draw": "bar",
+  "width": 520
+}

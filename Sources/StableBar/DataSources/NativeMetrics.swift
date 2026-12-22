@@ -485,6 +485,8 @@ final class NativeMetrics: Sendable {
         var cpu: CPUTicks?
         var cpuHistory: [Double] = []
         var memoryHistory: [Double] = []
+        var disk: Double?
+        var diskReadAt: ContinuousClock.Instant?
         var strain: String?
         var strainHistory: [String?] = []
         var network: [String: NetworkCounters] = [:]
@@ -535,7 +537,7 @@ final class NativeMetrics: Sendable {
         case .critical: "critical"
         default: "nominal"
         }
-        let percent = { (fraction: Double) in String(Int(fraction * 100)) }
+        let percent = { (fraction: Double) in String(Int((fraction * 100).rounded())) }
         let bytes = { (count: Double) in ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .memory) }
         let uptime = Duration.seconds(Date.now.timeIntervalSince1970 - Double(boot.tv_sec))
         let (split, usage, cpuHistory, memoryHistory) = state.withLock { state in
@@ -546,7 +548,7 @@ final class NativeMetrics: Sendable {
             state.memoryHistory = Array((state.memoryHistory + [used / total]).suffix(60))
             return (split, usage, state.cpuHistory, state.memoryHistory)
         }
-        var output = ScriptOutput(text: "\(Int(usage * 100))%", icon: "cpu", value: usage,
+        var output = ScriptOutput(text: "\(percent(usage))%", icon: "cpu", value: usage,
                             fields: ["cpu": percent(usage), "cpuUser": percent(split.user), "cpuSystem": percent(split.system),
                                      "memory": percent(used / total), "memoryUsed": bytes(used), "memoryCompressed": bytes(compressed),
                                      "swap": bytes(Double(swap.xsu_used)), "pressure": pressure == 4 ? "critical" : pressure == 2 ? "warning" : "normal",
@@ -559,8 +561,41 @@ final class NativeMetrics: Sendable {
             output.fields!["gpu"] = String(Int((gpu * 100).rounded()))
             output.values!["gpu"] = gpu
         }
+        if let disk = cachedStartupDiskUsage() {
+            output.fields!["disk"] = String(Int((disk * 100).rounded()))
+            output.values!["disk"] = disk
+        }
         addStrain(to: &output, provider: provider)
         return output
+    }
+
+    /// Startup disk used fraction, cached for 30 seconds so 2-second system polls avoid redundant syscalls.
+    private func cachedStartupDiskUsage() -> Double? {
+        let now = ContinuousClock.now
+        if let cached = state.withLock({ state -> Double? in
+            guard let disk = state.disk, let readAt = state.diskReadAt,
+                  readAt.duration(to: now) < .seconds(30) else { return nil }
+            return disk
+        }) {
+            return cached
+        }
+        guard let fresh = Self.startupDiskUsage() else { return state.withLock(\.disk) }
+        state.withLock { state in
+            state.disk = fresh
+            state.diskReadAt = now
+        }
+        return fresh
+    }
+
+    /// Matches `DiskMetrics`: purgeable space counts as used, as in Disk Utility and `df`.
+    private static func startupDiskUsage() -> Double? {
+        var stats = Darwin.statfs()
+        guard statfs("/", &stats) == 0, stats.f_blocks > 0 else { return nil }
+        let blockSize = Double(stats.f_bsize)
+        let total = Double(stats.f_blocks) * blockSize
+        guard total > 0 else { return nil }
+        let available = min(max(Double(stats.f_bavail) * blockSize, 0), total)
+        return (total - available) / total
     }
 
     /// Adds the metric under strain. A change applies once it holds for 3 samples in a row, so a

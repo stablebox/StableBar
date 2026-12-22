@@ -1076,7 +1076,8 @@
                 "progress",
                 "ring",
                 "equalizer",
-                "battery"
+                "battery",
+                "systemHalo"
               ]
             },
             {
@@ -1372,6 +1373,18 @@
         },
         "onStar": {
           "$ref": "#/definitions/string"
+        },
+        "leftSource": {
+          "$ref": "#/definitions/string",
+          "description": "For systemHalo blocks: the values key, or 0–1 number in fields, for the left arc (Disk). Defaults to \"disk\"."
+        },
+        "rightSource": {
+          "$ref": "#/definitions/string",
+          "description": "For systemHalo blocks: the values key, or 0–1 number in fields, for the right arc (Memory). Defaults to \"memory\"."
+        },
+        "texture": {
+          "$ref": "#/definitions/boolean",
+          "description": "For systemHalo blocks: add diagonal /// stripes at 85–95% and bright cross-hatching at 96–100% for colorblind contrast. False by default."
         }
       },
       "description": "A layout block for widget layouts, overlays and popups."

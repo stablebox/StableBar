@@ -500,6 +500,14 @@ struct PopupBlockView: View {
             Equalizer(playing: source.map { fields[$0] == "true" || fields[$0] == "1" || context.values[$0] == 1 } ?? true, height: height)
         case let .battery(source):
             BatteryGlyph(level: context.values[source] ?? Double(fields[source] ?? "") ?? 0, fields: fields, iconSize: appearance.iconSize)
+        case let .systemHalo(cpu, disk, memory, textured):
+            let diameter = style.box.iconSize ?? max(18, (appearance.iconSize * 1.55).rounded())
+            LiveSystemHalo(script: context.liveScript, cpuSource: cpu, diskSource: disk, memorySource: memory,
+                           temporaryFields: context.temporaryFields,
+                           fallbackCPU: context.values[cpu] ?? Double(fields[cpu] ?? "") ?? 0,
+                           fallbackDisk: context.values[disk] ?? Double(fields[disk] ?? "") ?? 0,
+                           fallbackMemory: context.values[memory] ?? Double(fields[memory] ?? "") ?? 0,
+                           textured: textured, diameter: diameter, foreground: foreground)
         case let .inputSourceIcon(source):
             InputSourceIcon(path: fields[source] ?? "", size: appearance.iconSize)
         case .appIcon:
@@ -1109,5 +1117,37 @@ private struct LiveProgressRing: View {
             fallback
         }
         ProgressRing(value: value, animation: animation, color: color, track: track, lineWidth: lineWidth, gap: gap)
+    }
+}
+
+/// Leaf Twin-Wing Halo that observes only its CPU, Disk and Memory value slices, and skips observing
+/// in the measuring copy so unchanged bar metrics never trigger layout passes.
+private struct LiveSystemHalo: View {
+    let script: ScriptWidget?
+    let cpuSource: String
+    let diskSource: String
+    let memorySource: String
+    let temporaryFields: [String: String]?
+    let fallbackCPU: Double
+    let fallbackDisk: Double
+    let fallbackMemory: Double
+    let textured: Bool
+    let diameter: Double
+    let foreground: Color
+    @Environment(\.measuringBarWidths) private var measuring
+
+    private func read(_ source: String, fallback: Double) -> Double {
+        if measuring { return 0 }
+        guard let script else { return fallback }
+        return script.value(source) ?? Double(temporaryFields?[source] ?? script.labelField(source) ?? "") ?? 0
+    }
+
+    var body: some View {
+        SystemHaloGlyph(cpuFraction: read(cpuSource, fallback: fallbackCPU),
+                        diskFraction: read(diskSource, fallback: fallbackDisk),
+                        memoryFraction: read(memorySource, fallback: fallbackMemory),
+                        textured: textured,
+                        diameter: diameter,
+                        foreground: foreground)
     }
 }

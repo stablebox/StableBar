@@ -1,0 +1,43 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      {
+        "id": "system",
+        "type": "system",
+        "position": "right",
+        "details": true,
+        "layout": {
+          "type": "row",
+          "children": [
+            {
+              "type": "systemHalo",
+              "texture": true
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "outputs": {
+    "system": {
+      "text": "91%",
+      "icon": "cpu",
+      "value": 0.91,
+      "fields": {
+        "cpu": "91",
+        "disk": "62",
+        "memory": "58"
+      },
+      "values": {
+        "cpu": 0.91,
+        "disk": 0.62,
+        "memory": 0.58
+      }
+    }
+  },
+  "appearances": ["dark"],
+  "draw": "settings",
+  "widget": "system",
+  "tab": "content"
+}

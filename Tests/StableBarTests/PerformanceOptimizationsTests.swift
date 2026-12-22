@@ -427,6 +427,54 @@ private final class FakeBackgroundMonitor: ChangeMonitor {
     }
 }
 
+@Test @MainActor func systemHaloWidgetViewAndBlocksStayQuietOnMetricChurn() async throws {
+    let json = #"""
+    {"providers":{"system":{"type":"system"}},
+     "widgets":[{"id":"sys","type":"system","position":"right",
+                 "layout":{"type":"row","children":[{"type":"systemHalo"}]}}]}
+    """#
+    let config = try JSONDecoder().decode(Configuration.self, from: Data(json.utf8))
+    let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    store.configuration = config
+    let script = ScriptWidget()
+    store.widgetScripts.scripts = ["sys": script]
+    store.barPresentation.preparePresentations()
+    defer { store.stop() }
+
+    try script.accept(ScriptOutput(
+        text: "42%", icon: "cpu", value: 0.42,
+        fields: ["cpu": "42", "memory": "58", "disk": "62", "load": "1.20"],
+        lists: ["apps": [["name": "Xcode", "cpu": "12"]]],
+        values: ["cpu": 0.42, "memory": 0.58, "disk": 0.62],
+        series: ["cpu": [0.40, 0.42]]
+    ))
+
+    let widget = try #require(config.widgets.first)
+    let layout = try #require(widget.layout)
+    #expect(layout.dataNeeds(liveLeaves: true).values.isEmpty)
+    #expect(layout.dataNeeds(liveLeaves: true).fields.isEmpty)
+    #expect(layout.dataNeeds(liveLeaves: false).values == ["cpu", "disk", "memory"])
+
+    let tile = WidgetView(widget: widget, defaults: config.defaults, popupDefaults: config.popupDefaults, store: store,
+                          monitor: 1, defaultAnimation: WidgetAnimation(), defaultTransition: .numeric)
+    let blocks = WidgetBlocks(widget: widget, store: store, style: LayoutStyle(inherited: config.defaults, states: StyleStates(), tracksHover: false),
+                              runAction: { _, _ in })
+
+    try await confirmation("Tile and block tree stay quiet while halo metrics, series and lists update", expectedCount: 0) { invalidated in
+        withObservationTracking {
+            _ = tile.body
+            _ = blocks.body
+        } onChange: { invalidated() }
+        try script.accept(ScriptOutput(
+            text: "91%", icon: "cpu", value: 0.91,
+            fields: ["cpu": "91", "memory": "72", "disk": "63", "load": "2.40"],
+            lists: ["apps": [["name": "Safari", "cpu": "45"]]],
+            values: ["cpu": 0.91, "memory": 0.72, "disk": 0.63],
+            series: ["cpu": [0.42, 0.91]]
+        ))
+    }
+}
+
 private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     var layoutCalls = 0
     override func layout() {
