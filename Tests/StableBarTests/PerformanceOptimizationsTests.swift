@@ -614,6 +614,84 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
             "animated progress bars/rings triggered \(host.layoutCalls - afterTrigger) extra SwiftUI layout passes")
 }
 
+/// Core Animation `SystemHaloGlyph` transitions run in WindowServer without ticking SwiftUI layout per frame.
+@Test @MainActor func systemHaloAnimatesInCoreAnimationWithoutSwiftUILayoutTicks() async throws {
+    _ = NSApplication.shared
+    let json = #"""
+    {"providers":{"system":{"type":"system"}},
+     "widgets":[{"id":"sys","type":"system","position":"right",
+                 "layout":{"type":"row","children":[{"type":"systemHalo","animation":{"duration":3600,"curve":"linear"}}]}}]}
+    """#
+    let config = try JSONDecoder().decode(Configuration.self, from: Data(json.utf8))
+    let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    store.configuration = config
+    let script = ScriptWidget()
+    store.widgetScripts.scripts = ["sys": script]
+    store.barPresentation.preparePresentations()
+    defer { store.stop() }
+    try script.accept(ScriptOutput(
+        text: "22%", icon: "cpu", value: 0.22,
+        fields: ["cpu": "22", "memory": "40", "disk": "55"],
+        values: ["cpu": 0.22, "memory": 0.40, "disk": 0.55]
+    ))
+
+    let host = BarLayoutCounter(rootView: BarView(store: store, display: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil))
+        .transformEnvironment(\.self) { $0._accessibilityReduceMotion = false })
+    host.frame = NSRect(x: 0, y: 0, width: 600, height: 32)
+    let window = NSWindow(contentRect: NSRect(x: -9000, y: -6000, width: 600, height: 32),
+                          styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderFrontRegardless()
+    defer { window.orderOut(nil) }
+
+    func findHaloViews(in view: NSView) -> [SystemHaloNSView] {
+        var found: [SystemHaloNSView] = []
+        if let halo = view as? SystemHaloNSView { found.append(halo) }
+        for sub in view.subviews { found.append(contentsOf: findHaloViews(in: sub)) }
+        return found
+    }
+
+    try await awaitCondition {
+        host.layoutSubtreeIfNeeded()
+        return !findHaloViews(in: host).isEmpty
+    }
+    var quietPolls = 0
+    for _ in 0..<200 where quietPolls < 5 {
+        let before = host.layoutCalls
+        try await Task.sleep(for: .milliseconds(20))
+        host.layoutSubtreeIfNeeded()
+        quietPolls = host.layoutCalls == before ? quietPolls + 1 : 0
+    }
+    try #require(quietPolls >= 5)
+
+    try script.accept(ScriptOutput(
+        text: "91%", icon: "cpu", value: 0.91,
+        fields: ["cpu": "91", "memory": "88", "disk": "97"],
+        values: ["cpu": 0.91, "memory": 0.88, "disk": 0.97]
+    ))
+    quietPolls = 0
+    for _ in 0..<200 where quietPolls < 5 {
+        let before = host.layoutCalls
+        try await Task.sleep(for: .milliseconds(20))
+        host.layoutSubtreeIfNeeded()
+        quietPolls = host.layoutCalls == before ? quietPolls + 1 : 0
+    }
+    try #require(quietPolls >= 5)
+
+    let haloViews = findHaloViews(in: host)
+    #expect(haloViews.contains { $0.leftWing.smoothFillLayer.animation(forKey: "wingStroke") != nil })
+    #expect(haloViews.contains { $0.numeralLayer.animation(forKey: "position.y") != nil })
+
+    let afterTrigger = host.layoutCalls
+    for _ in 0..<10 {
+        try await Task.sleep(for: .milliseconds(25))
+        host.layoutSubtreeIfNeeded()
+    }
+    #expect(host.layoutCalls == afterTrigger,
+            "animated System halo triggered \(host.layoutCalls - afterTrigger) extra SwiftUI layout passes")
+}
+
 /// A default ring (`lineWidth: 2`, `gap: 0`) must apply its stroke width and Retina backing scale to its `CAShapeLayer`.
 @Test @MainActor func defaultProgressRingSetsLineWidthAndBackingScaleOnShapeLayer() async throws {
     _ = NSApplication.shared

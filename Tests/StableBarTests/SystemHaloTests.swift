@@ -278,3 +278,112 @@ import Testing
                                          temporaryFields: ["customCPU": "0.89"])
             == "System status, CPU 89 percent high, Memory 58 percent, Disk 97 percent critical")
 }
+
+@Test @MainActor func systemHaloNSViewAnimatesUpdatesInterruptiblyAndSwapsToFadeUnderReduceMotion() throws {
+    let darkPalette = SystemHaloGlyph.Palette(darkSurface: true, foreground: Color.white.resolve(in: EnvironmentValues()))
+    let anim = WidgetAnimation(curve: .easeOut, duration: 0.22)
+
+    // Normal motion: initial snapshot snaps without animations; subsequent updates animate wings, dots, numeral and emblem.
+    let view = SystemHaloNSView(frame: NSRect(x: 0, y: 0, width: 32, height: 32))
+    view.update(cpu: 20, disk: 40, memory: 50, textured: false, diameter: 32,
+                palette: darkPalette, animation: anim, reduceMotion: false, scale: 2)
+    #expect(view.leftWing.smoothFillLayer.animationKeys() == nil)
+    #expect(view.rightWing.smoothFillLayer.animationKeys() == nil)
+    #expect(view.numeralLayer.animationKeys() == nil)
+    #expect(view.emblemLayer.animationKeys() == nil)
+    #expect(abs(view.leftWing.smoothFillLayer.strokeEnd - 0.40) < 0.001)
+    #expect(abs(view.rightWing.smoothFillLayer.strokeEnd - 0.50) < 0.001)
+
+    view.update(cpu: 91, disk: 97, memory: 88, textured: false, diameter: 32,
+                palette: darkPalette, animation: anim, reduceMotion: false, scale: 2)
+    #expect(view.leftWing.smoothFillLayer.animation(forKey: "wingStroke") != nil)
+    #expect(view.leftWing.smoothFillLayer.animation(forKey: "wingColor") != nil)
+    #expect(view.rightWing.smoothFillLayer.animation(forKey: "wingStroke") != nil)
+    #expect(view.rightWing.smoothFillLayer.animation(forKey: "wingColor") != nil)
+    #expect(view.dotLayers[0].animation(forKey: "dotScale") != nil)
+    #expect(view.dotLayers[1].animation(forKey: "dotOpacity") != nil)
+    #expect(view.numeralLayer.animation(forKey: "position.y") != nil)
+    #expect(view.numeralLayer.animation(forKey: "opacity") != nil)
+    #expect(view.emblemLayer.animation(forKey: "transform.scale") != nil)
+    #expect(view.emblemLayer.animation(forKey: "opacity") != nil)
+    #expect(view.exitingNumeral != nil)
+    #expect(view.exitingEmblem != nil)
+
+    // Rapid interruption replaces the previous exiting layers cleanly without leaking extra sublayers.
+    view.update(cpu: 30, disk: 50, memory: 98, textured: true, diameter: 32,
+                palette: darkPalette, animation: anim, reduceMotion: false, scale: 2)
+    #expect((view.numeralClipLayer.sublayers?.count ?? 0) <= 2)
+    #expect((view.emblemContainer.sublayers?.count ?? 0) <= 2)
+    #expect(view.rightWing.texturedMaskLayer.animation(forKey: "wingStroke") != nil)
+    #expect(view.rightWing.groupLayer.animation(forKey: kCATransition)?.duration == anim.duration)
+
+    // Reduce Motion: swaps stroke sweeps, dot pops, numeral roll and emblem scale for short fades.
+    let reduced = SystemHaloNSView(frame: NSRect(x: 0, y: 0, width: 32, height: 32))
+    reduced.update(cpu: 20, disk: 40, memory: 50, textured: false, diameter: 32,
+                   palette: darkPalette, animation: anim, reduceMotion: true, scale: 2)
+    reduced.update(cpu: 91, disk: 97, memory: 88, textured: false, diameter: 32,
+                   palette: darkPalette, animation: anim, reduceMotion: true, scale: 2)
+    #expect(reduced.leftWing.smoothFillLayer.animation(forKey: "wingStroke") == nil)
+    #expect(reduced.leftWing.groupLayer.animation(forKey: kCATransition)?.duration == 0.16)
+    #expect(reduced.rightWing.smoothFillLayer.animation(forKey: "wingStroke") == nil)
+    #expect(reduced.rightWing.groupLayer.animation(forKey: kCATransition)?.duration == 0.16)
+    #expect(reduced.dotLayers[0].animation(forKey: "dotScale") == nil)
+    #expect(reduced.dotLayers[1].animation(forKey: "dotOpacity") != nil)
+    #expect(reduced.numeralLayer.animation(forKey: "position.y") == nil)
+    #expect(reduced.numeralLayer.animation(forKey: "opacity") != nil)
+    #expect(reduced.emblemLayer.animation(forKey: "transform.scale") == nil)
+    #expect(reduced.emblemLayer.animation(forKey: "opacity") != nil)
+
+    // Motion "none" (duration 0) updates immediately without installing animations.
+    let still = SystemHaloNSView(frame: NSRect(x: 0, y: 0, width: 32, height: 32))
+    let none = WidgetAnimation(duration: 0)
+    still.update(cpu: 20, disk: 40, memory: 50, textured: false, diameter: 32,
+                 palette: darkPalette, animation: none, reduceMotion: false, scale: 2)
+    still.update(cpu: 97, disk: 97, memory: 88, textured: false, diameter: 32,
+                 palette: darkPalette, animation: none, reduceMotion: false, scale: 2)
+    #expect(still.leftWing.smoothFillLayer.animationKeys() == nil)
+    #expect(still.numeralLayer.animationKeys() == nil)
+    #expect(still.emblemLayer.animationKeys() == nil)
+    #expect(still.exitingNumeral == nil)
+    #expect(still.exitingEmblem == nil)
+}
+
+@Test @MainActor func systemHaloNSViewRendersCalmWarningCriticalAndTexturedBands() throws {
+    let darkPalette = SystemHaloGlyph.Palette(darkSurface: true, foreground: Color.white.resolve(in: EnvironmentValues()))
+    let none = WidgetAnimation(duration: 0)
+
+    func renderPixels(cpu: Int, disk: Int, memory: Int, textured: Bool) throws -> [(red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8)] {
+        let view = SystemHaloNSView(frame: NSRect(x: 0, y: 0, width: 32, height: 32))
+        view.update(cpu: cpu, disk: disk, memory: memory, textured: textured, diameter: 32,
+                    palette: darkPalette, animation: none, reduceMotion: false, scale: 2)
+        let layer = try #require(view.layer)
+        let ctx = try #require(CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 64 * 4,
+                                         space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.scaleBy(x: 2, y: 2)
+        layer.render(in: ctx)
+        let bytes = UnsafeRawBufferPointer(start: try #require(ctx.data), count: 64 * 64 * 4)
+        return stride(from: 0, to: bytes.count, by: 4).map { (bytes[$0], bytes[$0 + 1], bytes[$0 + 2], bytes[$0 + 3]) }
+    }
+
+    func green(_ pixels: [(red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8)]) -> Int {
+        pixels.filter { $0.alpha > 200 && $0.green > 170 && $0.red < 90 && $0.blue < 120 }.count
+    }
+    func orange(_ pixels: [(red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8)]) -> Int {
+        pixels.filter { $0.alpha > 200 && $0.red > 200 && (110...200).contains($0.green) && $0.blue < 60 }.count
+    }
+    func red(_ pixels: [(red: UInt8, green: UInt8, blue: UInt8, alpha: UInt8)]) -> Int {
+        pixels.filter { $0.alpha > 200 && $0.red > 200 && $0.green < 95 && $0.blue < 90 }.count
+    }
+
+    let calm = try renderPixels(cpu: 42, disk: 62, memory: 58, textured: false)
+    #expect(green(calm) > 0 && orange(calm) == 0 && red(calm) == 0)
+
+    let warnClean = try renderPixels(cpu: 91, disk: 62, memory: 89, textured: false)
+    let warnTextured = try renderPixels(cpu: 91, disk: 62, memory: 89, textured: true)
+    #expect(orange(warnClean) > 0 && orange(warnTextured) < orange(warnClean))
+
+    let critClean = try renderPixels(cpu: 97, disk: 97, memory: 58, textured: false)
+    let critTextured = try renderPixels(cpu: 97, disk: 97, memory: 58, textured: true)
+    #expect(red(critClean) > 0 && red(critTextured) < red(critClean))
+}

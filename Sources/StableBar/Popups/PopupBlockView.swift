@@ -507,7 +507,8 @@ struct PopupBlockView: View {
                            fallbackCPU: context.values[cpu] ?? Double(fields[cpu] ?? "") ?? 0,
                            fallbackDisk: context.values[disk] ?? Double(fields[disk] ?? "") ?? 0,
                            fallbackMemory: context.values[memory] ?? Double(fields[memory] ?? "") ?? 0,
-                           textured: textured, diameter: diameter, foreground: foreground)
+                           textured: textured, diameter: diameter, foreground: foreground,
+                           animation: context.motion.animation(for: block))
         case let .inputSourceIcon(source):
             InputSourceIcon(path: fields[source] ?? "", size: appearance.iconSize)
         case .appIcon:
@@ -1134,6 +1135,7 @@ private struct LiveSystemHalo: View {
     let textured: Bool
     let diameter: Double
     let foreground: Color
+    let animation: WidgetAnimation
     @Environment(\.measuringBarWidths) private var measuring
 
     private func read(_ source: String, fallback: Double) -> Double {
@@ -1148,6 +1150,7 @@ private struct LiveSystemHalo: View {
                         memoryFraction: read(memorySource, fallback: fallbackMemory),
                         textured: textured,
                         diameter: diameter,
-                        foreground: foreground)
+                        foreground: foreground,
+                        animation: animation)
     }
 }
