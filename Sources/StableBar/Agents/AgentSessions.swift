@@ -474,14 +474,15 @@ final class AgentSessions {
     /// the user approves a slow command in T3 Code or answers a Codex request there. Backs off up to 15 seconds while
     /// waiting and resets when a new approval arrives.
     private func watchT3ApprovalsIfNeeded(of id: String) {
-        guard let session = sessions.first(where: { $0.id == id }),
+        guard FileManager.default.isExecutableFile(atPath: Self.t3),
+              let session = sessions.first(where: { $0.id == id }),
               let thread = session.thread, session.tty == nil,
               session.id.hasPrefix("claude:") || session.id.hasPrefix("codex:"),
               !session.machine.approvals.isEmpty else { return }
         var machine = approvalMachines[id] ?? T3ApprovalWatchMachine()
         _ = machine.handle(.approvalAdded)
         approvalMachines[id] = machine
-        // Restart any running sleep so a newly arrived approval checks promptly instead of waiting out a 15 s backoff.
+        // Restart any running sleep so a newly arrived approval checks promptly instead of waiting out a backoff.
         approvalChecks[id]?.cancel()
         approvalChecks[id] = Task { [weak self] in
             while true {
@@ -506,9 +507,6 @@ final class AgentSessions {
                     switch effect {
                     case let .release(approvals):
                         for approval in approvals { send(.decided(approval, .release), to: id) }
-                    case .stop:
-                        stopT3ApprovalWatch(for: id)
-                        return
                     }
                 }
                 if sessions.first(where: { $0.id == id })?.machine.approvals.isEmpty != false {

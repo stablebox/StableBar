@@ -251,9 +251,9 @@ struct ClaudeTranscriptWatcher {
     /// Maximum bytes read from the tail on the initial backwards scan.
     private static let tailLimit = 4 * 1024 * 1024
     /// Grace window before hook launch for a `tool_result` written right as the hook process started (for example,
-    /// T3 Code auto-denying a removal safety check before the hook binary finished booting). Tighter than a long
-    /// window so an earlier identical call in the same prompt can't hide a quick retry.
-    private static let preStartAllowance: TimeInterval = 2
+    /// T3 Code auto-denying a removal safety check before the hook binary finished booting). Kept under a model
+    /// round-trip so an earlier identical call in the same prompt can't hide a retry before its `tool_use` flushes.
+    private static let preStartAllowance: TimeInterval = 0.5
     /// Maximum age for matching a pending `tool_use` before hook start.
     private static let pendingUseWindow: TimeInterval = 60
     private static let toolResultMarker = Data(#""tool_result""#.utf8)

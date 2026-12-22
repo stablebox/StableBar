@@ -174,12 +174,10 @@ struct T3ApprovalWatchMachine: StateMachine, Equatable {
         case waiting(zeroChecks: Int)
         /// T3 Code reported at least one pending request, so the next zero clears the checked approvals immediately.
         case active
-        /// Polling stopped after consecutive failures.
-        case stopped
     }
 
     enum Event: Equatable {
-        /// A new approval arrived on this session: reset backoff and any prior zero count.
+        /// A new approval arrived on this session: reset backoff and re-enter waiting so it gets confirmation checks.
         case approvalAdded
         /// One `t3 thread show` check completed; `pendingCount` is nil when the command failed or omitted the field.
         case polled(pendingCount: Int?, runGoesOn: Bool, matureCandidates: [UUID])
@@ -187,11 +185,12 @@ struct T3ApprovalWatchMachine: StateMachine, Equatable {
 
     enum Effect: Equatable {
         case release([UUID])
-        case stop
     }
 
     static let initialDelay = 2
     static let maxDelay = 15
+    /// Slower cap after consecutive `t3` failures so transient outages recover without burning CPU.
+    static let maxFailureDelay = 60
 
     private(set) var mode = Mode.waiting(zeroChecks: 0)
     private(set) var delay = initialDelay
@@ -202,17 +201,12 @@ struct T3ApprovalWatchMachine: StateMachine, Equatable {
         case .approvalAdded:
             delay = Self.initialDelay
             failures = 0
-            if case .waiting = mode { mode = .waiting(zeroChecks: 0) }
-            else if mode == .stopped { mode = .waiting(zeroChecks: 0) }
+            mode = .waiting(zeroChecks: 0)
             return []
         case let .polled(pendingCount, runGoesOn, candidates):
             guard let pendingCount else {
                 failures += 1
-                delay = min(delay * 2, Self.maxDelay)
-                if failures >= 3 {
-                    mode = .stopped
-                    return [.stop]
-                }
+                delay = min(delay * 2, Self.maxFailureDelay)
                 return []
             }
             failures = 0
@@ -239,8 +233,6 @@ struct T3ApprovalWatchMachine: StateMachine, Equatable {
                 mode = .waiting(zeroChecks: zeroChecks + 1)
                 delay = min(delay * 2, Self.maxDelay)
                 return []
-            case .stopped:
-                return [.stop]
             }
         }
     }

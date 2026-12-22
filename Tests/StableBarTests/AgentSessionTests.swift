@@ -264,7 +264,7 @@ func eachAgentsHooksReadAsEvents(agent: AgentKind, json: String, event: AgentHoo
     let started = Date(timeIntervalSince1970: 1_797_929_227.334)
     let ts = "2026-12-22T08:47:07.019Z"
     let tsResult = "2026-12-22T08:47:07.274Z"
-    let fiveSecondsEarlier = "2026-12-22T08:47:02.000Z"
+    let oneSecondEarlier = "2026-12-22T08:47:06.200Z"
     let command = AgentToolCall(name: "Bash", input: .object(["command": .string("rm -f html/*")]))
 
     // Subagent hooks carry agent_id + the main transcript_path rather than agent_transcript_path.
@@ -293,10 +293,10 @@ func eachAgentsHooksReadAsEvents(agent: AgentKind, json: String, event: AgentHoo
         Issue.record("Should not treat a previous prompt's result as resolving a new prompt")
     }
 
-    // 2. Identical call resolved 5 seconds earlier in the same prompt doesn't suppress a quick retry before flush.
+    // 2. Identical call resolved ~1.1 s earlier in the same prompt doesn't suppress a quick retry before flush.
     let earlierRetry = """
-        {"type":"assistant","timestamp":"\(fiveSecondsEarlier)","message":{"content":[{"type":"tool_use","id":"toolu_old","name":"Bash","input":{"command":"rm -f html/*"}}]}}
-        {"type":"user","promptId":"p1","timestamp":"\(fiveSecondsEarlier)","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_old","content":"denied","is_error":true}]}}
+        {"type":"assistant","timestamp":"\(oneSecondEarlier)","message":{"content":[{"type":"tool_use","id":"toolu_old","name":"Bash","input":{"command":"rm -f html/*"}}]}}
+        {"type":"user","promptId":"p1","timestamp":"\(oneSecondEarlier)","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_old","content":"denied","is_error":true}]}}
         """ + "\n"
     try Data(earlierRetry.utf8).write(to: file)
     if case .resolved = ClaudeTranscriptWatcher.inspect(file.path, call: command, promptID: "p1", started: started) {
@@ -346,6 +346,12 @@ func eachAgentsHooksReadAsEvents(agent: AgentKind, json: String, event: AgentHoo
     #expect(machine.delay == 8)
     #expect(machine.handle(.polled(pendingCount: 1, runGoesOn: true, matureCandidates: [first])).isEmpty)
     #expect(machine.delay == 15)
+    // A new approval while active returns to waiting so it gets full confirmation checks instead of releasing on one zero.
+    #expect(machine.handle(.approvalAdded).isEmpty)
+    #expect(machine.mode == .waiting(zeroChecks: 0))
+    #expect(machine.delay == 2)
+    #expect(machine.handle(.polled(pendingCount: 1, runGoesOn: true, matureCandidates: [first])).isEmpty)
+    #expect(machine.mode == .active)
     // Once active, dropping to 0 releases mature candidates immediately and resets backoff.
     #expect(machine.handle(.polled(pendingCount: 0, runGoesOn: true, matureCandidates: [first])) == [.release([first])])
     #expect(machine.delay == 2)
@@ -361,11 +367,16 @@ func eachAgentsHooksReadAsEvents(agent: AgentKind, json: String, event: AgentHoo
     #expect(machine.handle(.polled(pendingCount: 0, runGoesOn: true, matureCandidates: [second])) == [.release([second])])
     // If the T3 run itself ended, one zero check releases right away.
     #expect(machine.handle(.polled(pendingCount: 0, runGoesOn: false, matureCandidates: [first])) == [.release([first])])
-    // Three consecutive `t3` failures stop the watch.
-    #expect(machine.handle(.polled(pendingCount: nil, runGoesOn: true, matureCandidates: [first])).isEmpty)
-    #expect(machine.handle(.polled(pendingCount: nil, runGoesOn: true, matureCandidates: [first])).isEmpty)
-    #expect(machine.handle(.polled(pendingCount: nil, runGoesOn: true, matureCandidates: [first])) == [.stop])
-    #expect(machine.mode == .stopped)
+    // Consecutive `t3` failures back off up to 60 s and keep retrying so transient outages still recover.
+    for expectedDelay in [4, 8, 16, 32, 60, 60] {
+        #expect(machine.handle(.polled(pendingCount: nil, runGoesOn: true, matureCandidates: [first])).isEmpty)
+        #expect(machine.delay == expectedDelay)
+    }
+    // Recovering after transient failures resets failures and releases once T3 reports zero.
+    #expect(machine.handle(.polled(pendingCount: 1, runGoesOn: true, matureCandidates: [first])).isEmpty)
+    #expect(machine.failures == 0)
+    #expect(machine.mode == .active)
+    #expect(machine.handle(.polled(pendingCount: 0, runGoesOn: true, matureCandidates: [first])) == [.release([first])])
 }
 
 @Test func approvalsPreviewWhatTheToolChanges() {
