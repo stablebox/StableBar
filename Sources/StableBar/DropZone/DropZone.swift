@@ -645,6 +645,7 @@ final class DropZone {
                         try await DropShelfActionRunner.collectPerFile(
                             files,
                             toastTitle: { $0 == 1 ? "Reduced PDF size" : "Reduced \($0) PDFs" },
+                            keptTitle: { "\($0) PDF\($0 == 1 ? "" : "s") already compact" },
                             toastSymbol: "arrow.down.right.and.arrow.up.left"
                         ) { file in
                             try await DropShelfActions.reducePDFSize(file: file, quality: quality, into: folder)

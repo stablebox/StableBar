@@ -57,6 +57,25 @@ enum DropShelfActions {
         return (fallbackBadge, formatBytes(after))
     }
 
+    /// The largest share of the original's size a smaller copy may have: saving less than 5% isn't worth a second file.
+    static let largestCopyShare = 0.95
+
+    /// Whether a copy is clearly smaller than its original. One that can't be measured isn't worth keeping either.
+    static func isWorthKeeping(copySize: Int64?, originalSize: Int64?) -> Bool {
+        guard let copySize, let originalSize else { return false }
+        return Double(copySize) <= Double(originalSize) * largestCopyShare
+    }
+
+    /// What an action returns when it can't make `file` smaller: the original itself, left out of `ownedFiles` because
+    /// the shelf deletes the files it owns.
+    static func alreadyCompact(_ file: URL, kind: String, symbol: String) -> ShelfActionOutput {
+        let size = fileSize(of: file).map(formatBytes)
+        let item = ShelfItem(.file(file), detail: [size, "already compact"].compactMap(\.self).joined(separator: " · "))
+        return ShelfActionOutput(items: [item], toastTitle: "\(kind) already compact",
+                                 toastDetail: [size, "kept the original"].compactMap(\.self).joined(separator: " · "),
+                                 toastSymbol: symbol, keptOriginal: true)
+    }
+
     /// Writes atomically into `folder` under the first free `<stem><suffix>.<ext>` name without overwriting anything.
     static func writeUnique(in folder: URL, stem: String, suffix: String = "", extension ext: String,
                             _ write: (URL) throws -> Void) throws -> URL {
@@ -492,10 +511,12 @@ enum DropShelfActions {
     // MARK: PDFs
 
     /// Compresses a PDF by recompressing pages as embedded JPEG streams at the chosen quality preset, picking the smallest
-    /// result between JPEG recompression and metadata-stripped rewrite.
+    /// result between JPEG recompression and metadata-stripped rewrite, or returns the original when neither is clearly
+    /// smaller.
     static func reducePDFSize(file: URL, quality: DropShelfSettings.PDFQuality, into folder: URL) async throws -> ShelfActionOutput {
+        let symbol = "arrow.down.right.and.arrow.up.left"
         let beforeSize = fileSize(of: file)
-        let output = try await BlockingWork.run {
+        let output: (URL, Bool)? = try await BlockingWork.run {
             guard let document = PDFDocument(url: file) else {
                 throw CommandFailure(message: "\(file.lastPathComponent) isn't a readable PDF.")
             }
@@ -519,23 +540,24 @@ enum DropShelfActions {
             let strippedSize = wroteStripped ? (fileSize(of: strippedTemp) ?? .max) : .max
             // Keep the lossless metadata-stripped PDF (preserving selectable text) unless raster compression saves ≥5%.
             let useRaster = Double(rasterSize) < Double(strippedSize) * 0.95
-            let chosen = useRaster ? rasterTemp : strippedTemp
+            let (chosen, chosenSize) = useRaster ? (rasterTemp, rasterSize) : (strippedTemp, strippedSize)
+            guard chosenSize < .max else {
+                throw CommandFailure(message: "Couldn't write a compressed copy of \(file.lastPathComponent).")
+            }
+            guard isWorthKeeping(copySize: chosenSize, originalSize: beforeSize) else { return nil }
             let output = try writeUnique(in: folder, stem: file.deletingPathExtension().lastPathComponent,
                                          suffix: "compressed", extension: "pdf") { destination in
                 try FileManager.default.moveItem(at: chosen, to: destination)
             }
             return (output, useRaster)
         }
-        let afterSize = fileSize(of: output.0)
-        let summary = sizeSummary(before: beforeSize, after: afterSize, fallbackBadge: quality.displayName)
-        let baseDetail = summary.detail ?? (afterSize.map(formatBytes) ?? "Compressed")
-        let detail = output.1 ? "\(baseDetail) · rasterized" : baseDetail
-        let item = ShelfItem(.file(output.0), badge: summary.badge ?? "PDF", detail: detail, sourceURL: file)
-        let title = (beforeSize != nil && afterSize != nil && afterSize! < beforeSize!)
-            ? "Reduced PDF size" : "PDF already compact"
-        return ShelfActionOutput(items: [item], ownedFiles: [output.0.standardizedFileURL],
-                                 toastTitle: title, toastDetail: detail,
-                                 toastSymbol: "arrow.down.right.and.arrow.up.left")
+        guard let (copy, rasterized) = output else { return alreadyCompact(file, kind: "PDF", symbol: symbol) }
+        let summary = sizeSummary(before: beforeSize, after: fileSize(of: copy), fallbackBadge: quality.displayName)
+        let baseDetail = summary.detail ?? "Compressed"
+        let detail = rasterized ? "\(baseDetail) · rasterized" : baseDetail
+        let item = ShelfItem(.file(copy), badge: summary.badge ?? "PDF", detail: detail, sourceURL: file)
+        return ShelfActionOutput(items: [item], ownedFiles: [copy.standardizedFileURL],
+                                 toastTitle: "Reduced PDF size", toastDetail: detail, toastSymbol: symbol)
     }
 
     /// Draws each PDF page as a JPEG-backed `CGImage` so CoreGraphics embeds raw `/DCTDecode` bytes in the output PDF.
@@ -948,11 +970,7 @@ enum DropShelfActions {
                 try await VideoCompression.checkWorthKeeping(destination, original: file, originalSize: beforeSize, limited: limit != nil)
             }
         } catch is VideoCompression.AlreadyCompact {
-            let size = beforeSize.map(formatBytes)
-            let item = ShelfItem(.file(file), detail: [size, "already compact"].compactMap(\.self).joined(separator: " · "))
-            return ShelfActionOutput(items: [item], toastTitle: "Video already compact",
-                                     toastDetail: [size, "kept the original"].compactMap(\.self).joined(separator: " · "),
-                                     toastSymbol: "film", keptOriginal: true)
+            return alreadyCompact(file, kind: "Video", symbol: "film")
         }
         let summary = sizeSummary(before: beforeSize, after: fileSize(of: output), fallbackBadge: preset.displayName)
         let item = ShelfItem(.file(output), badge: summary.badge ?? preset.displayName, detail: summary.detail, sourceURL: file)

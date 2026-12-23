@@ -1394,6 +1394,7 @@ struct DropShelfView: View {
                     try await DropShelfActionRunner.collectPerFile(
                         files,
                         toastTitle: { "Reduced \($0) PDF\($0 == 1 ? "" : "s")" },
+                        keptTitle: { "\($0) PDF\($0 == 1 ? "" : "s") already compact" },
                         toastSymbol: "arrow.down.right.and.arrow.up.left"
                     ) { url in
                         try await DropShelfActions.reducePDFSize(file: url, quality: quality, into: folder)

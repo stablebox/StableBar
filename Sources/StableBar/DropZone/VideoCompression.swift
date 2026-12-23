@@ -7,8 +7,6 @@ import AVFoundation
 enum VideoCompression {
     /// The share of the original's size to aim for when the preset alone would write more.
     static let targetShare = 0.6
-    /// The largest share of the original's size a copy may have: saving less than 5% isn't worth a second file.
-    static let largestShare = 0.95
     /// The least a limited copy may resemble its original (see `similarity`). Lean footage full of detail falls below it
     /// at the target size, while screen recordings of the same bitrate stay well above.
     static let leastSimilarity = 0.965
@@ -28,8 +26,9 @@ enum VideoCompression {
     /// looks like it. Without a limit the preset chose the bitrate, which it does generously. A copy that can't be
     /// checked may be broken, so it isn't worth keeping either.
     static func checkWorthKeeping(_ copy: URL, original: URL, originalSize: Int64?, limited: Bool) async throws {
-        guard let before = originalSize, let after = DropShelfActions.fileSize(of: copy),
-              Double(after) <= Double(before) * largestShare else { throw AlreadyCompact() }
+        guard DropShelfActions.isWorthKeeping(copySize: DropShelfActions.fileSize(of: copy), originalSize: originalSize) else {
+            throw AlreadyCompact()
+        }
         guard limited else { return }
         guard let similarity = try await similarity(of: copy, to: original), similarity >= leastSimilarity else {
             throw AlreadyCompact()

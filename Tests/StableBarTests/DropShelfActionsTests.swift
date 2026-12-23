@@ -404,6 +404,101 @@ private func makeSampleVideo(in folder: URL, name: String = "clip.mov") async th
 
 // MARK: PDF actions
 
+/// A page of text saved without metadata, which no preset can make smaller.
+private func makeCompactPDFFile(in folder: URL, name: String) throws -> URL {
+    let drawn = folder.appending(path: "drawn \(name)")
+    var page = CGRect(x: 0, y: 0, width: 612, height: 792)
+    let context = try #require(CGContext(drawn as CFURL, mediaBox: &page, nil))
+    context.beginPDFPage(nil)
+    context.textPosition = CGPoint(x: 72, y: 700)
+    CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: "Dear reader, this letter is already small.")), context)
+    context.endPDFPage()
+    context.closePDF()
+    let url = folder.appending(path: name)
+    let document = try #require(PDFDocument(url: drawn))
+    document.documentAttributes = [:]
+    #expect(document.write(to: url))
+    try FileManager.default.removeItem(at: drawn)
+    return url
+}
+
+@Test(arguments: DropShelfSettings.PDFQuality.allCases)
+func reducePDFKeepsTheOriginalWhenItCannotShrink(quality: DropShelfSettings.PDFQuality) async throws {
+    let folder = try makeTempFolder()
+    let out = try makeTempFolder()
+    defer {
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.removeItem(at: out)
+    }
+    let letter = try makeCompactPDFFile(in: folder, name: "letter.pdf")
+    let before = try Data(contentsOf: letter)
+
+    let result = try await DropShelfActions.reducePDFSize(file: letter, quality: quality, into: out)
+
+    #expect(result.keptOriginal && result.items.map(\.fileURL) == [letter])
+    #expect(result.items.first?.badge == nil)
+    #expect(result.items.first?.detail?.hasSuffix("already compact") == true)
+    #expect(result.toastTitle == "PDF already compact")
+    // The shelf deletes the files it owns, so it must never own the user's original.
+    #expect(result.ownedFiles.isEmpty)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: out.path).isEmpty)
+    #expect(try Data(contentsOf: letter) == before)
+}
+
+@Test(arguments: DropShelfSettings.PDFQuality.allCases)
+func reducePDFAddsACopyThatIsSmaller(quality: DropShelfSettings.PDFQuality) async throws {
+    let folder = try makeTempFolder()
+    let out = try makeTempFolder()
+    defer {
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.removeItem(at: out)
+    }
+    let deck = try makePDFFile(in: folder, name: "deck.pdf", heavyImage: true)
+    let before = try #require(DropShelfActions.fileSize(of: deck))
+
+    let result = try await DropShelfActions.reducePDFSize(file: deck, quality: quality, into: out)
+
+    let copy = try #require(result.items.first?.fileURL)
+    let after = try #require(DropShelfActions.fileSize(of: copy))
+    #expect(copy != deck && Double(after) <= Double(before) * 0.95, "\(before) → \(after)")
+    #expect(result.toastTitle == "Reduced PDF size" && !result.keptOriginal)
+    #expect(result.ownedFiles == [copy.standardizedFileURL])
+}
+
+@Test func aCopyIsWorthKeepingFromFivePercentSaved() {
+    #expect(DropShelfActions.isWorthKeeping(copySize: 95, originalSize: 100))
+    #expect(!DropShelfActions.isWorthKeeping(copySize: 96, originalSize: 100))
+    #expect(!DropShelfActions.isWorthKeeping(copySize: 100, originalSize: 100))
+    #expect(!DropShelfActions.isWorthKeeping(copySize: 120, originalSize: 100))
+    #expect(!DropShelfActions.isWorthKeeping(copySize: nil, originalSize: 100))
+    #expect(!DropShelfActions.isWorthKeeping(copySize: 50, originalSize: nil))
+}
+
+@MainActor @Test func aBatchOfPDFsNeverCountsAKeptOriginalAsReduced() async throws {
+    let folder = try makeTempFolder()
+    let out = try makeTempFolder()
+    defer {
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.removeItem(at: out)
+    }
+    let letter = try makeCompactPDFFile(in: folder, name: "letter.pdf")
+    let deck = try makePDFFile(in: folder, name: "deck.pdf", heavyImage: true)
+    func reduce(_ files: [URL]) async throws -> ShelfActionOutput {
+        try await DropShelfActionRunner.collectPerFile(
+            files.map(DropFileReference.init), toastTitle: { "Reduced \($0)" },
+            keptTitle: { "\($0) already compact" }, toastSymbol: "doc"
+        ) { try await DropShelfActions.reducePDFSize(file: $0, quality: .balanced, into: out) }
+    }
+
+    let kept = try await reduce([letter])
+    #expect(kept.toastTitle == "PDF already compact" && kept.items.map(\.fileURL) == [letter])
+
+    let mixed = try await reduce([letter, deck])
+    #expect(mixed.toastTitle == "Reduced 1" && mixed.toastDetail == "1 already compact")
+    #expect(mixed.items.count == 2 && mixed.ownedFiles.count == 1)
+    #expect(!mixed.ownedFiles.contains(letter.standardizedFileURL))
+}
+
 @Test func pdfReduceMergeSplitExportRotateStripAndEncryptWorkNatively() async throws {
     let folder = try makeTempFolder()
     let out = try makeTempFolder()
@@ -1192,6 +1287,7 @@ private func makeSampleVideo(in folder: URL, name: String = "clip.mov") async th
     #expect(cgImage.width == 200 && cgImage.height == 160)
 
     let reduced = try await DropShelfActions.reducePDFSize(file: pdfURL, quality: .small, into: out)
+    try #require(!reduced.keptOriginal)
     let reducedURL = try #require(reduced.items.first?.fileURL)
     let reducedDoc = try #require(PDFDocument(url: reducedURL))
     let reducedCrop = try #require(reducedDoc.page(at: 0)?.bounds(for: .cropBox))
