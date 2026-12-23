@@ -25,11 +25,13 @@ enum VideoCompression {
     }
 
     /// Throws `AlreadyCompact` unless `copy` is clearly smaller than `original` and, when its size was `limited`, still
-    /// looks like it. Without a limit the preset chose the bitrate, which it does generously.
-    static func checkWorthKeeping(_ copy: URL, original: URL, limited: Bool) async throws {
-        guard let before = DropShelfActions.fileSize(of: original), let after = DropShelfActions.fileSize(of: copy) else { return }
-        guard Double(after) <= Double(before) * largestShare else { throw AlreadyCompact() }
-        if limited, let similarity = try await similarity(of: copy, to: original), similarity < leastSimilarity {
+    /// looks like it. Without a limit the preset chose the bitrate, which it does generously. A copy that can't be
+    /// checked may be broken, so it isn't worth keeping either.
+    static func checkWorthKeeping(_ copy: URL, original: URL, originalSize: Int64?, limited: Bool) async throws {
+        guard let before = originalSize, let after = DropShelfActions.fileSize(of: copy),
+              Double(after) <= Double(before) * largestShare else { throw AlreadyCompact() }
+        guard limited else { return }
+        guard let similarity = try await similarity(of: copy, to: original), similarity >= leastSimilarity else {
             throw AlreadyCompact()
         }
     }

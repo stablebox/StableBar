@@ -104,6 +104,41 @@ private func compressKeepsTheOriginalWhenNoSmallerCopyIsGoodEnough(preset: DropS
     }
 }
 
+@Test func aVideoBehindASymbolicLinkIsMeasuredByItsOwnSize() async throws {
+    try await withFolders { source, output in
+        let clip = try await makeClip(.roomy, in: source)
+        let link = source.appending(path: "link.mp4")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: clip)
+        #expect(DropShelfActions.fileSize(of: link) == DropShelfActions.fileSize(of: clip))
+
+        let result = try await DropShelfActions.compressVideo(file: link, preset: .hd720, into: output)
+
+        #expect(!result.keptOriginal && result.items.first?.badge?.hasPrefix("-") == true)
+    }
+}
+
+@Test func aCopyThatCantBeCheckedIsNotKept() async throws {
+    try await withFolders { source, output in
+        let copy = try await makeClip(.tiny, in: source)
+        let size = try #require(DropShelfActions.fileSize(of: copy))
+        let unreadable = output.appending(path: "unreadable.mp4")
+        try Data(repeating: 0, count: Int(size) * 10).write(to: unreadable)
+        let missing = output.appending(path: "missing.mp4")
+
+        // Small enough, and without a limit the preset's quality isn't in doubt.
+        try await VideoCompression.checkWorthKeeping(copy, original: unreadable, originalSize: size * 10, limited: false)
+        await #expect(throws: VideoCompression.AlreadyCompact.self, "No frame to compare") {
+            try await VideoCompression.checkWorthKeeping(copy, original: unreadable, originalSize: size * 10, limited: true)
+        }
+        await #expect(throws: VideoCompression.AlreadyCompact.self, "No size for the original") {
+            try await VideoCompression.checkWorthKeeping(copy, original: unreadable, originalSize: nil, limited: false)
+        }
+        await #expect(throws: VideoCompression.AlreadyCompact.self, "No size for the copy") {
+            try await VideoCompression.checkWorthKeeping(missing, original: unreadable, originalSize: size * 10, limited: false)
+        }
+    }
+}
+
 @Test func onlyAnExportExpectedToStayTooBigIsLimited() {
     // A ProRes master the preset shrinks by itself keeps the preset's own quality.
     #expect(VideoCompression.sizeLimit(original: 604_200_000, estimate: 45_000_000) == nil)

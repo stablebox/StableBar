@@ -40,7 +40,9 @@ enum DropShelfActions {
     }
 
     static func fileSize(of url: URL) -> Int64? {
-        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey]), let size = values.fileSize else { return nil }
+        // Asked about a symbolic link, macOS gives the size of the link itself.
+        let file = url.resolvingSymlinksInPath()
+        guard let values = try? file.resourceValues(forKeys: [.fileSizeKey]), let size = values.fileSize else { return nil }
         return Int64(size)
     }
 
@@ -943,7 +945,7 @@ enum DropShelfActions {
                                                        estimate: try? await session.estimatedOutputFileLengthInBytes)
                 if let limit { session.fileLengthLimit = limit }
                 try await export(session)
-                try await VideoCompression.checkWorthKeeping(destination, original: file, limited: limit != nil)
+                try await VideoCompression.checkWorthKeeping(destination, original: file, originalSize: beforeSize, limited: limit != nil)
             }
         } catch is VideoCompression.AlreadyCompact {
             let size = beforeSize.map(formatBytes)

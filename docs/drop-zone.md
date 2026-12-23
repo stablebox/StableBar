@@ -11,7 +11,7 @@ Drag files, images, links or text from another app to the bar, and the drop zone
 - **Remove BG** (`removeBackground`) isolates the foreground subject of dropped images on-device using macOS Vision and places transparent PNG cutouts on the shelf.
 - **Reduce PDF** (`reducePDF`) creates compressed PDF copies using `dropZone.shelf.pdfQuality` (`light`, `balanced`, or `small`) and places the results on the shelf; already-compact PDFs may not shrink.
 - **Read Text** (`extractText`) extracts text from dropped images or PDFs using Vision OCR, copies it to the clipboard, and adds it to the shelf.
-- **Compress** (`compressVideo`) shrinks dropped videos using `dropZone.shelf.videoPreset` (`hd1080`, `hd720`, or `hevc`) and places the smaller copies on the shelf. A video that can't get at least 5% smaller, or only by looking clearly worse, stays as it is: StableBar says **Video already compact**, makes no copy and shows the original on the shelf.
+- **Compress** (`compressVideo`) shrinks dropped videos using `dropZone.shelf.videoPreset` (`hd1080`, `hd720`, or `hevc`) and places the smaller copies on the shelf. A copy is kept only if it's at least 5% smaller and, when StableBar held it below the preset's own size (see `shelf.videoPreset` below), if it still looks like the original. Otherwise StableBar says **Video already compact**, makes no copy and shows the original on the shelf.
 - **Zip** (`zip`) archives dropped files or folders into a `.zip` file on the shelf.
 - Scripts of your own, below.
 
