@@ -45,7 +45,9 @@ final class AppMenu: NSObject {
     @ObservationIgnored private var menuBarPresses = 0
     @ObservationIgnored private var revealedPresses = 0
     @ObservationIgnored private var pressedItem: AXUIElement?
-    private(set) var menuBarItems: [MenuBarItem] = []
+    private(set) var menuBarItems: [MenuBarItem] = [] {
+        didSet { if menuBarItems.map(\.key) != oldValue.map(\.key) { mirror.due() } }
+    }
     @ObservationIgnored private var usesSampleMenuBarItems = false
     @ObservationIgnored let mirror: MenuBarItemMirror
     @ObservationIgnored let tracking = AppMenuTracking()

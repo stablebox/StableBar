@@ -61,7 +61,7 @@ final class MenuBarItemMirror {
         }
     }
 
-    private func due() {
+    func due() {
         perform(refresh.handle(.due(displayAwake: CGDisplayIsAsleep(CGMainDisplayID()) == 0)))
     }
 
