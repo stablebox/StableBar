@@ -248,6 +248,17 @@ private final class OverflowMenuReadFixture: @unchecked Sendable {
     #expect(source.reads == [100, 100, 100, 100, 100, 100])
 }
 
+@Test @MainActor func aMenuThatStaysWithoutANameKeepsTheAppsOtherMenus() async {
+    let source = MenuReadFixture()
+    source.failedAttribute = kAXTitleAttribute
+    let menu = AppMenu(checkAccess: { source.trusted }, readAttribute: source.read, sleep: { _ in })
+    menu.read(MenuApplication(pid: 100))
+    await menu.readTask?.value
+    #expect(menu.appleMenu?.title == "Menu")
+    #expect(menu.items.map(\.title) == ["First", "File"])
+    #expect(source.reads == [100, 100, 100, 100, 100], "An app that is still starting gets every retry to name its menus")
+}
+
 @Test @MainActor func menuRecoveryStopsAfterFourRetries() async {
     let source = MenuReadFixture()
     source.failedAttribute = kAXMenuBarAttribute
@@ -619,12 +630,12 @@ func beforeMacOS27MenuBarItemsComeFromEachAppsOwnList(withMenuBarAgent: Bool) as
         tree.add(9003, role: kAXMenuItemRole, [kAXTitleAttribute: "Quit" as CFString]),
     ])])
     let menu = AppMenu(checkAccess: { true }, readAttribute: tree.read, readAttributes: { names, element in names.map { tree.read($0, element) } })
-    guard case let .appMenu(entries) = menu.popup(forMenuBarItem: item).layout.content else {
+    guard case let .appMenu(opened) = menu.popup(forMenuBarItem: item).layout.content else {
         Issue.record("The popup isn't an app menu")
         return
     }
-    #expect(entries.map(\.title) == ["Session 42%", "Quit"])
-    #expect(entries.map(\.hasSubmenu) == [true, false])
+    #expect(opened.entries.map(\.title) == ["Session 42%", "Quit"])
+    #expect(opened.entries.map(\.hasSubmenu) == [true, false])
 }
 
 @Test func macOS27FallsBackToMenuBarAgentsOwnListWhenItsWindowsHoldNoItems() async {
@@ -1070,11 +1081,11 @@ private func indicatorConfiguration(gap: Int, scale: Double = 1, placement: Stri
     menu.read(MenuApplication(pid: 100))
     await menu.readTask?.value
     #expect(menu.menuOwner?.processIdentifier == 100)
-    guard let popup = menu.overflowPopup(for: [window, help]), case let .appMenu(entries) = popup.layout.content else {
+    guard let popup = menu.overflowPopup(for: [window, help]), case let .appMenu(opened) = popup.layout.content else {
         Issue.record("No overflow popup for the menu bar's app")
         return
     }
-    #expect(entries.map(\.title) == ["Window"])
-    #expect(entries.allSatisfy { $0.hasSubmenu })
+    #expect(opened.entries.map(\.title) == ["Window"])
+    #expect(opened.entries.allSatisfy { $0.hasSubmenu })
     #expect(menu.overflowPopup(for: [help]) == nil)
 }

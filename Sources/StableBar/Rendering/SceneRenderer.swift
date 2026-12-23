@@ -864,9 +864,9 @@ enum SceneRenderer {
                                   navigation: PopupNavigation = PopupNavigation(), height: CGFloat, dark: Bool,
                                   accessibilityDisplay: [SceneFile.AccessibilityDisplay], wallpaper: NSImage?, to url: URL) async throws {
         guard let look = store.configuration?.look(on: .monitor) else { throw CommandFailure(message: "The scene has no configuration.") }
-        let popupWidth = CGFloat(popup.style.width ?? 360)
-        let content = PopupView(popup: popup, style: popup.baseStyle(widget: widget, defaults: look.popupDefaults.popupStyle(over: look.defaults)),
-                                store: store, widget: widget, navigation: navigation)
+        let style = popup.baseStyle(widget: widget, defaults: look.popupDefaults.popupStyle(over: look.defaults))
+        let popupWidth = popup.width(in: style)
+        let content = PopupView(popup: popup, style: style, store: store, widget: widget, navigation: navigation)
             .environment(\.screenKind, .monitor)
             .frame(width: popupWidth)
             .fixedSize(horizontal: false, vertical: true)
@@ -1060,8 +1060,8 @@ enum SceneRenderer {
 
     /// An app menu's entry for a scene's sample menu item, which nothing presses.
     private static func menuEntry(_ item: SceneFile.MenuItem) -> AppMenuEntry {
-        AppMenuEntry(title: item.title, element: AXUIElementCreateSystemWide(), isEnabled: item.enabled, isChecked: item.checked,
-                     hasSubmenu: item.submenu, shortcut: MenuShortcut(character: item.key, virtualKey: item.virtualKey,
+        AppMenuEntry(title: item.title, element: AXUIElementCreateSystemWide(), isEnabled: item.enabled, isChecked: item.checked || item.mixed,
+                     isMixed: item.mixed, hasSubmenu: item.submenu, shortcut: MenuShortcut(character: item.key, virtualKey: item.virtualKey,
                                                                       glyph: item.glyph, modifiers: item.modifiers))
     }
 

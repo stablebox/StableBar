@@ -140,6 +140,12 @@ struct WidgetView: View {
         } else if case let .menuBarItems(_, _, _, hidden, columns) = widget.content, !widget.drawsMenuBarItems {
             let click = { toggleMenuBarItems(leavingOut: hidden.references, columns: columns, anchor: clickAnchor) }
             pressable(Button(action: click) { tile }.buttonStyle(.plain), click: click, popupOpen: isOpen)
+        } else if case .appMenu = widget.content {
+            pressable(tile) { store.appMenu.tracking.firstTitle(in: clickAnchor)?.open() }
+        } else if case let .appleMenu(appleClick) = widget.content, !hasOwnClick {
+            pressable(tile) {
+                if let title = store.appMenu.tracking.firstTitle(in: clickAnchor) { title.open() } else { clickAppleLogo(appleClick, anchor: clickAnchor) }
+            }
         } else {
             pressable(tile)
         }

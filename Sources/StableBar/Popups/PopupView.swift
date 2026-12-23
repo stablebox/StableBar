@@ -76,7 +76,7 @@ struct PopupView: View {
                                    store.widgetScripts.providers[name]?.refresh(ScriptEvent(sender: "popup.opened"))
                                }
                            }, openSubmenu: { [screenKind] element, row in
-                            store.appMenu.openSubmenu(element, beside: row) { submenu in
+                            store.appMenu.openSubmenu(element, beside: row, style: style) { submenu in
                                 PopupView(popup: submenu, style: style, store: store, widget: widget).environment(\.screenKind, screenKind)
                             }
                         }, pressMenuItem: { entry in

@@ -399,6 +399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.menuBarDelay.onAccessChange = { [weak self] in
             Task { @MainActor in self?.updatePanels() }
         }
+        store.appMenu.tracking.startTap = AppMenuTap.init
         store.onConfigurationChange = { [weak self] in
             guard let self else { return }
             updatePanels()
