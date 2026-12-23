@@ -95,7 +95,8 @@ struct LaterTimePicker: View {
     @ViewBuilder
     private var reminder: some View {
         let today = Self.calendar.startOfDay(for: now), first = Self.firstDay(now: now), quarter = Self.quarter(of: date)
-        let lowest = Self.calendar.isDate(date, inSameDayAs: today) ? Self.firstQuarter(now: now) : 0
+        // What's overdue moves to the first day that's left.
+        let lowest = max(date, first) < Self.calendar.date(byAdding: .day, value: 1, to: today)! ? Self.firstQuarter(now: now) : 0
         HStack(spacing: 2) {
             page("chevron.left", "Earlier days", by: -1).disabled(week == 0)
             ForEach(0..<7) { index in
@@ -142,10 +143,12 @@ struct LaterTimePicker: View {
         .accessibilityLabel(name)
     }
 
+    private func choose(_ day: Date, quarter: Int) { choose(.at(Self.time(quarter, on: day, now: now))) }
+
     /// The quarter hour on `day`, or the next one still to come.
-    private func choose(_ day: Date, quarter: Int) {
-        let quarter = Self.calendar.isDate(day, inSameDayAs: now) ? max(quarter, Self.firstQuarter(now: now)) : quarter
-        choose(.at(Self.calendar.date(bySettingHour: quarter / 4, minute: quarter % 4 * 15, second: 0, of: day)!))
+    static func time(_ quarter: Int, on day: Date, now: Date) -> Date {
+        let day = max(day, firstDay(now: now)), quarter = calendar.isDate(day, inSameDayAs: now) ? max(quarter, firstQuarter(now: now)) : quarter
+        return calendar.date(bySettingHour: quarter / 4, minute: quarter % 4 * 15, second: 0, of: day)!
     }
 }
 

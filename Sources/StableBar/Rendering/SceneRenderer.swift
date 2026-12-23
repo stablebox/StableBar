@@ -565,9 +565,9 @@ enum SceneRenderer {
             let palette = CommandPalette()
             let sample = scene.palette ?? SceneFile.Palette()
             let clockCount = sample.clocks ? CommandPalette.clockPlaces(at: DocsImages.date).count : 0
+            let ids = sample.commands.enumerated().map { $1.kind == .stableBar && $1.fallback ? CommandPaletteStateMachine.laterID : "scene:\($0)" }
             palette.showSample(sample.commands.enumerated().map { index, command in
-                let isLater = command.kind == .stableBar && command.fallback
-                var sampled = PaletteCommand(id: isLater ? CommandPaletteStateMachine.laterID : "scene:\(index)", title: command.title, kind: command.kind, path: command.path,
+                var sampled = PaletteCommand(id: ids[index], title: command.title, kind: command.kind, path: command.path,
                                              subtitle: command.subtitle, shortcut: command.shortcut, symbol: command.symbol,
                                              isEnabled: command.enabled, isOn: command.on)
                 sampled.isFallback = command.fallback
@@ -578,10 +578,10 @@ enum SceneRenderer {
             }, query: sample.query, look: PaletteLook(store.configuration, on: ScreenKind(Self.display),
                                                        mode: store.barPresentation.modePresentation(on: ScreenKind(Self.display))),
                                clocks: clockCount,
-                               input: sample.commands.enumerated().lazy.compactMap { index, command in command.input.map { ("scene:\(index)", $0) } }.first,
+                               input: sample.commands.enumerated().lazy.compactMap { index, command in command.input.map { (ids[index], $0) } }.first,
                                reply: sample.reply, showsActions: sample.showsActions,
-                               favorites: sample.commands.indices.filter { sample.commands[$0].favorite }.map { "scene:\($0)" },
-                               recents: sample.commands.indices.filter { sample.commands[$0].suggested }.map { "scene:\($0)" },
+                               favorites: sample.commands.indices.filter { sample.commands[$0].favorite }.map { ids[$0] },
+                               recents: sample.commands.indices.filter { sample.commands[$0].suggested }.map { ids[$0] },
                                later: LaterContext(projects: scene.later.projects, agentProjects: scene.agents.map(\.project)), kept: Later.shared.contents)
             // The palette wears the theme's own light or dark, as its panel does on screen; the wallpaper stays the scene's.
             let paletteScheme = palette.look.appearance?.colorScheme ?? (dark ? .dark : .light)

@@ -245,7 +245,7 @@
             "required": ["text"],
             "properties": {
               "text": { "type": "string" },
-              "minutes": { "description": "How many minutes ago it was kept; 0 by default.", "type": "integer" },
+              "minutes": { "description": "How many minutes ago it was kept; 0 by default.", "type": "integer", "minimum": 0 },
               "paused": { "description": "Whether its timer is paused.", "type": "boolean" }
             }
           }
@@ -259,7 +259,7 @@
             "required": ["text"],
             "properties": {
               "text": { "type": "string" },
-              "minutes": { "description": "How many minutes ago it was done; 0 by default.", "type": "integer" },
+              "minutes": { "description": "How many minutes ago it was done; 0 by default.", "type": "integer", "minimum": 0 },
               "paused": { "type": "boolean" }
             }
           }

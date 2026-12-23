@@ -184,8 +184,8 @@ struct LaterPillView: View {
         .foregroundStyle(appearance.foreground)
         .padding(padding)
         .modifier(LaterLanding(count: later.items.count))
-        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: due.map(\.id))
-        .animation(reduceMotion ? nil : .snappy(duration: 0.3), value: shown?.id)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.3), value: due.map(\.id))
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.3), value: shown?.id)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(later.status.map { "Later, \($0)" } ?? "Later")
     }
@@ -218,7 +218,7 @@ private struct LaterRing: View {
     }
 }
 
-/// The widget takes in something newly kept: it swells slightly and glides back to rest.
+/// The widget takes in something newly kept: it swells slightly and glides back to rest, or fades with Reduce Motion on.
 private struct LaterLanding: ViewModifier {
     let count: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -226,9 +226,10 @@ private struct LaterLanding: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .scaleEffect(1 + swell * 0.1)
+            .scaleEffect(reduceMotion ? 1 : 1 + swell * 0.1)
+            .opacity(reduceMotion ? 1 - swell * 0.5 : 1)
             .onChange(of: count) { old, new in
-                guard new > old, !reduceMotion else { return }
+                guard new > old else { return }
                 withAnimation(.snappy(duration: 0.12)) { swell = 1 } completion: {
                     withAnimation(.spring(duration: 0.42, bounce: 0.14)) { swell = 0 }
                 }

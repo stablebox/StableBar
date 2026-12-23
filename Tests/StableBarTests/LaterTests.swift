@@ -3,7 +3,12 @@ import Foundation
 @testable import StableBar
 import Testing
 
-private let calendar = Calendar.autoupdatingCurrent
+private let calendar = {
+    // Tests that draw scenes set the whole process to UTC, which would move a time these have read already.
+    setenv("TZ", "UTC", 1)
+    NSTimeZone.resetSystemTimeZone()
+    return Calendar.autoupdatingCurrent
+}()
 
 /// A date in December 2026; the 23rd is a Wednesday.
 private func december(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
@@ -217,6 +222,14 @@ func otherWordsDontRepeat(text: String) {
     #expect(times(LaterRepeat(unit: .month), from: january(31, 9), count: 2).map { calendar.component(.day, from: $0) } == [31, 28, 31])
     #expect(times(.onWeekdays, from: december(24, 9)) == [december(24, 9), december(25, 9), december(28, 9), december(29, 9)])
     #expect(times(LaterRepeat(every: 2, unit: .week), from: december(18, 16), count: 1) == [december(18, 16), january(1, 16)])
+    // Every other Monday and Thursday are in the same week, and so is a weekend. They start with the next one.
+    func said(_ text: String, on date: Date) -> [Date] {
+        let reading = LaterSentence.analyze(text, LaterContext(), now: date, calendar: calendar).reading
+        return times(reading.repeats!, from: reading.when!.date(from: date))
+    }
+    #expect(said("every other monday and thursday 9", on: december(20, 10)) == [december(21, 9), december(24, 9), january(4, 9), january(7, 9)])
+    #expect(said("every other monday and thursday 9", on: december(23, 10)) == [december(24, 9), january(4, 9), january(7, 9), january(18, 9)])
+    #expect(said("every other weekend at 10", on: december(23, 10)) == [december(26, 10), december(27, 10), january(9, 10), january(10, 10)])
     // Said on the 31st once its time has passed, it starts on the next 31st, not on February 28.
     let late = LaterSentence.analyze("every 31st at 9", LaterContext(), now: january(31, 10), calendar: calendar).reading.when?.date(from: now)
     #expect(late == calendar.date(from: DateComponents(year: 2027, month: 3, day: 31, hour: 9)))
@@ -342,6 +355,14 @@ func theRestIsAnIdea(text: String, title: String) {
     #expect(timer?.when == .after(60) && timer?.hitsEnd == true)
     let reminder = LaterTimeStep.nudge(.at(december(23, 15)), by: -3, now: now, calendar: calendar)
     #expect(reminder?.when == .at(december(23, 14, 50)) && reminder?.hitsEnd == true)
+}
+
+@Test @MainActor func thePickerMovesWhatsOverdueToATimeThatsLeft() {
+    #expect(LaterTimePicker.time(80, on: december(23, 14), now: now) == december(23, 20))
+    #expect(LaterTimePicker.time(40, on: december(23, 10), now: now) == december(23, 14, 45))
+    #expect(LaterTimePicker.time(80, on: december(22, 20), now: now) == december(23, 20))
+    // The last quarter hour of the day leaves none.
+    #expect(LaterTimePicker.time(95, on: december(23, 20), now: december(23, 23, 50)) == december(24, 23, 45))
 }
 
 // MARK: Command palette shorthand & safety
@@ -591,6 +612,33 @@ private func item(_ id: String, _ kind: LaterReading.Kind = .idea, _ when: Later
     #expect(machine.handle(.add(errands, analyze(errands).reading, at: now)).contains { if case .understand = $0 { true } else { false } })
     _ = machine.handle(.understood(machine.contents.items[1].id, text: errands, answer, at: now))
     #expect(machine.contents.items.map(\.title) == ["1", "Call Alex", "Buy milk", "A dark theme for the site"])
+}
+
+@Test func severalThingsGoUnderTheProjectChosenForThem() {
+    let parts = [LaterPart(text: "call Alex tomorrow at 9", reading: read("call Alex tomorrow at 9")),
+                 LaterPart(text: "#Home buy milk on friday", reading: read("#Home buy milk on friday"))]
+    let split = LaterAnswer(reading: read(errands), parts: parts), offer = LaterAnswer(reading: read(errands), requests: parts)
+    var machine = on()
+    _ = machine.handle(.typed(errands, at: now))
+    let id = machine.draft!.id
+    var offered = machine, saved = machine
+
+    _ = machine.handle(.file(nil, under: "ACME", at: now))
+    _ = machine.handle(.understood(id, text: errands, split, at: now))
+    _ = machine.handle(.submit(at: now))
+    #expect(machine.contents.items.map(\.project) == ["ACME", "Home"])
+
+    _ = offered.handle(.understood(id, text: errands, offer, at: now))
+    _ = offered.handle(.file(nil, under: "ACME", at: now))
+    _ = offered.handle(.acceptRequests)
+    _ = offered.handle(.submit(at: now))
+    #expect(offered.contents.items.map(\.project) == ["ACME", "Home"])
+
+    // Filed in the list before the answer came.
+    _ = saved.handle(.submit(at: now))
+    _ = saved.handle(.file(id, under: "ACME", at: now))
+    _ = saved.handle(.understood(id, text: errands, split, at: now))
+    #expect(saved.contents.items.map(\.project) == ["ACME", "Home"])
 }
 
 @Test func withoutAppleIntelligenceNothingIsAsked() {

@@ -253,6 +253,7 @@ struct LaterTimeChip: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(.default, open)
         .accessibilityAdjustableAction { step($0 == .increment ? 1 : -1, .normal) }
+        .accessibilityActions { if isPill { Button("Remove time") { onChange(nil) } } }
     }
 
     private func drag(_ value: DragGesture.Value) {

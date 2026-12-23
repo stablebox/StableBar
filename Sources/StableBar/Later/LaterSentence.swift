@@ -108,7 +108,14 @@ struct LaterAnalysis: Equatable, Sendable {
 /// One of several things a sentence holds, in the person's own words.
 struct LaterPart: Equatable, Sendable {
     let text: String
-    let reading: LaterReading
+    var reading: LaterReading
+
+    /// The same part under the project chosen for them all, unless its own words name one.
+    func filed(under project: String?) -> LaterPart {
+        var part = self
+        part.reading.project = reading.project ?? project
+        return part
+    }
 }
 
 /// What Apple's on-device model adds to a sentence.
@@ -394,7 +401,10 @@ struct LaterReader {
         var repeats = repeating?.repeats
         if let every = repeats {
             let first = date
-            date = every.next(after: now, from: first, calendar: calendar)
+            var start = every
+            // Every other Monday starts with the next one.
+            if !every.weekdays.isEmpty { start.every = 1 }
+            date = start.next(after: now, from: first, calendar: calendar)
             // The later ones are counted from this one, so for the 31st it can't be February 28.
             while every.unit == .month, calendar.component(.day, from: date) != calendar.component(.day, from: first) {
                 date = every.next(after: date, from: first, calendar: calendar)

@@ -359,7 +359,8 @@ struct LaterStateMachine: StateMachine, Equatable {
                 guard draft!.text == text, draft!.isWaiting else { return [] }
                 draft!.isWaiting = false
                 draft!.suggestion = answer?.suggestion
-                draft!.parts = draft!.chosen == nil && !draft!.staysWhole ? answer?.parts ?? [] : []
+                let project = draft!.chosenProject
+                draft!.parts = draft!.chosen == nil && !draft!.staysWhole ? answer?.parts.map { $0.filed(under: project) } ?? [] : []
                 draft!.requests = draft!.chosen == nil && !draft!.staysWhole ? answer?.requests ?? [] : []
                 if let reading = answer?.reading {
                     draft!.reading.title = reading.title
@@ -372,7 +373,7 @@ struct LaterStateMachine: StateMachine, Equatable {
             guard let answer else { return [] }
             guard answer.parts.isEmpty || saved.chosen != nil || saved.staysWhole else {
                 let started = contents.items.remove(at: index).started
-                keep(answer.parts, from: id, at: started)
+                keep(answer.parts.map { $0.filed(under: saved.chosenProject) }, from: id, at: started)
                 return update(at: now)
             }
             contents.items[index].title = answer.reading.title
@@ -419,7 +420,8 @@ struct LaterStateMachine: StateMachine, Equatable {
             contents.items[index].put(off: now.addingTimeInterval(Double(configuration.snooze) * 60), from: now)
             return changed
         case .acceptRequests:
-            draft!.parts = draft!.requests
+            let project = draft!.chosenProject
+            draft!.parts = draft!.requests.map { $0.filed(under: project) }
             draft!.requests = []
             return []
         case let .keepWhole(now):
@@ -438,6 +440,7 @@ struct LaterStateMachine: StateMachine, Equatable {
             }
             guard let index = index(of: id) else { return [] }
             contents.items[index].project = saved(project)
+            waiting[id]?.chosenProject = project
             return changed
         case let .togglePause(id, now):
             guard let index = index(of: id), contents.items[index].due != nil else { return [] }
