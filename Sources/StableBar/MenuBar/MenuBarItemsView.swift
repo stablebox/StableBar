@@ -29,7 +29,7 @@ struct MenuBarItemsView: View {
                     .contextMenu { symbolCommands(position, count: shown.count) }
                 case let .item(reference):
                     ForEach(Array(store.appMenu.menuBarItems.filter(reference.matches).enumerated()), id: \.offset) { _, item in
-                        itemCell(item, icon: reference.icon, live: reference.display == .live ? store.appMenu.mirror.images[item.key] : nil,
+                        itemCell(item, icon: reference.icon, live: (reference.display ?? widget.menuBarItemDisplay) == .live ? store.appMenu.mirror.images[item.key] : nil,
                                  openAnchor: openAnchor)
                     }
                 }
@@ -52,7 +52,7 @@ struct MenuBarItemsView: View {
             open(item, anchor: anchor)
         } hover: { anchor, inside in
             if inside, switches(to: anchor) {
-                if item.entry.hasSubmenu { open(item, anchor: anchor) } else { store.popup.close() }
+                if item.opensOnHover { open(item, anchor: anchor) } else { store.popup.close() }
             }
             store.popup.hover(inside, store: store, anchor: anchor) {
                 store.popup.showTooltip(item.entry.title, widget: widget, defaults: defaults, store: store, anchor: anchor)
@@ -92,7 +92,7 @@ struct MenuBarItemsView: View {
             store.popup.toggle(store.appMenu.popup(forMenuBarItem: item.entry.element), widget: widget, defaults: defaults, store: store, anchor: anchor)
         } else if store.barEditing.allowsWidgetActions {
             store.popup.close()
-            store.appMenu.pressUnlessOpen(item.entry)
+            store.appMenu.pressUnlessOpen(item.entry, modifiers: NSEvent.modifierFlags)
         }
     }
 
@@ -103,7 +103,7 @@ struct MenuBarItemsView: View {
             open(item, anchor: anchor)
         } else if store.barEditing.allowsWidgetActions {
             store.popup.close()
-            store.appMenu.rightClick(item.entry)
+            store.appMenu.rightClick(item.entry, modifiers: NSEvent.modifierFlags)
         }
     }
 }
@@ -203,27 +203,31 @@ final class MouseDownView: NSView {
     override func mouseDown(with event: NSEvent) { action() }
 }
 
-/// Runs `action` on a right-click over the view, in place of the menu around it.
-private struct RightClickCapture: NSViewRepresentable {
+/// Runs `action` on a right-click over the view with `modifiers` held, in place of the menu around it.
+struct RightClickCapture: NSViewRepresentable {
+    var modifiers: NSEvent.ModifierFlags = []
     let action: () -> Void
 
-    func makeNSView(context: Context) -> RightClickView { RightClickView(action: action) }
+    func makeNSView(context: Context) -> RightClickView { RightClickView(modifiers: modifiers, action: action) }
     func updateNSView(_ nsView: RightClickView, context: Context) { nsView.action = action }
 }
 
 final class RightClickView: NSView {
+    private let modifiers: NSEvent.ModifierFlags
     var action: () -> Void
 
-    init(action: @escaping () -> Void) {
+    init(modifiers: NSEvent.ModifierFlags = [], action: @escaping () -> Void) {
+        self.modifiers = modifiers
         self.action = action
         super.init(frame: .zero)
     }
 
     required init?(coder: NSCoder) { fatalError("RightClickView is created programmatically.") }
 
-    // Only a right-click stops here; every other event goes on to the SwiftUI view beneath.
+    // Only its right-click stops here; every other event goes on to the SwiftUI view beneath.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        NSApp?.currentEvent?.type == .rightMouseDown ? super.hitTest(point) : nil
+        guard let event = NSApp?.currentEvent, event.type == .rightMouseDown, event.modifierFlags.isSuperset(of: modifiers) else { return nil }
+        return super.hitTest(point)
     }
 
     override func rightMouseDown(with event: NSEvent) { action() }

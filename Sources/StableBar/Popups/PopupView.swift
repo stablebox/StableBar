@@ -81,7 +81,10 @@ struct PopupView: View {
                             }
                         }, pressMenuItem: { entry in
                             store.popup.close()
-                            store.appMenu.press(entry)
+                            store.appMenu.press(entry, modifiers: NSEvent.modifierFlags)
+                        }, rightClickMenuBarItem: { entry in
+                            store.popup.close()
+                            store.appMenu.rightClick(entry)
                         }, openMenuBarItem: { [screenKind] element, anchor in
                             guard let element else { return store.innerPopup.close() }
                             let look = store.configuration!.onScreen(screenKind)

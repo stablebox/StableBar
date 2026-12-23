@@ -534,17 +534,17 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
     {"widgets":[{"id":"items","type":"menuBarItems","position":"right"},
                 {"id":"clicked","type":"menuBarItems","position":"right","openOnHover":false}]}
     """#.utf8))
-    #expect(configuration.widgets.map(\.content) == [.menuBarItems(openOnHover: true, rightClickInMenuBar: false, shown: [], hidden: [], columns: nil),
-                                                     .menuBarItems(openOnHover: false, rightClickInMenuBar: false, shown: [], hidden: [], columns: nil)])
+    #expect(configuration.widgets.map(\.content) == [.menuBarItems(openOnHover: true, rightClickInMenuBar: true, itemDisplay: .icon, shown: [], hidden: [], columns: nil),
+                                                     .menuBarItems(openOnHover: false, rightClickInMenuBar: true, itemDisplay: .icon, shown: [], hidden: [], columns: nil)])
 }
 
-@Test func menuBarItemsRightClickInTheMenuBarOnlyWhenTurnedOn() throws {
+@Test func menuBarItemsRightClickInTheMenuBarUnlessTurnedOff() throws {
     let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
     {"widgets":[{"id":"items","type":"menuBarItems","position":"right"},
-                {"id":"rightClicked","type":"menuBarItems","position":"right","rightClickInMenuBar":true}]}
+                {"id":"clicked","type":"menuBarItems","position":"right","rightClickInMenuBar":false}]}
     """#.utf8))
-    #expect(configuration.widgets.map(\.content) == [.menuBarItems(openOnHover: true, rightClickInMenuBar: false, shown: [], hidden: [], columns: nil),
-                                                     .menuBarItems(openOnHover: true, rightClickInMenuBar: true, shown: [], hidden: [], columns: nil)])
+    #expect(configuration.widgets.map(\.content) == [.menuBarItems(openOnHover: true, rightClickInMenuBar: true, itemDisplay: .icon, shown: [], hidden: [], columns: nil),
+                                                     .menuBarItems(openOnHover: true, rightClickInMenuBar: false, itemDisplay: .icon, shown: [], hidden: [], columns: nil)])
 }
 
 @Test func menuBarItemsPutTheirSymbolLastUnlessPlacedOrHidden() throws {

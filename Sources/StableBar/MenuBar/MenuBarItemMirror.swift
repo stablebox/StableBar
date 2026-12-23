@@ -8,10 +8,14 @@ import Observation
 /// window holds every item. Before macOS 27 there is no such window, and live items keep their icons.
 @MainActor @Observable
 final class MenuBarItemMirror {
-    /// The copies, by `MenuBarItem.key`.
+    /// The latest copies, by `MenuBarItem.key`. The row's stay while it's closed, so it opens with them.
     private(set) var images: [String: MenuBarItemImage] = [:]
     @ObservationIgnored var references: [MenuBarItemReference] = [] {
-        didSet { if references != oldValue { perform(refresh.handle(.itemsChanged(live: !references.isEmpty))) } }
+        didSet { if references != oldValue { itemsChanged() } }
+    }
+    /// The items of the open row, by `MenuBarItem.key`.
+    @ObservationIgnored var row: Set<String> = [] {
+        didSet { if row != oldValue { itemsChanged() } }
     }
     @ObservationIgnored var items: () -> [MenuBarItem] = { [] }
     @ObservationIgnored private let readAttribute: @Sendable (String, AXUIElement) -> CFTypeRef?
@@ -24,7 +28,11 @@ final class MenuBarItemMirror {
         self.readAttribute = readAttribute
     }
 
-    private func perform(_ effects: [MenuBarMirrorRefresh.Effect], copied: [String: MenuBarItemImage] = [:]) {
+    private func itemsChanged() {
+        perform(refresh.handle(.itemsChanged(live: !references.isEmpty || !row.isEmpty)))
+    }
+
+    private func perform(_ effects: [MenuBarMirrorRefresh.Effect], copied: [String: MenuBarItemImage?] = [:]) {
         for effect in effects {
             switch effect {
             case .startTimer:
@@ -39,15 +47,16 @@ final class MenuBarItemMirror {
             case .stopTimer:
                 timer?.invalidate()
                 timer = nil
-            case .clearImages:
-                images = [:]
             case .copy:
                 Task {
-                    let images = await copies()
-                    perform(refresh.handle(.copied), copied: images)
+                    let targets = items().filter { item in row.contains(item.key) || references.contains { $0.matches(item) } }
+                        .map { Target(key: $0.key, element: $0.entry.element) }
+                    let images = await copies(of: targets)
+                    perform(refresh.handle(.copied), copied: Dictionary(targets.map { ($0.key, images[$0.key]) }) { first, _ in first })
                 }
             case .publish:
-                if copied != images { images = copied }
+                let next = copied.reduce(into: images) { $0[$1.key] = $1.value }
+                if next != images { images = next }
             }
         }
     }
@@ -56,8 +65,7 @@ final class MenuBarItemMirror {
         perform(refresh.handle(.due(displayAwake: CGDisplayIsAsleep(CGMainDisplayID()) == 0)))
     }
 
-    private func copies() async -> [String: MenuBarItemImage] {
-        let targets = items().filter { item in references.contains { $0.matches(item) } }.map { Target(key: $0.key, element: $0.entry.element) }
+    private func copies(of targets: [Target]) async -> [String: MenuBarItemImage] {
         guard !targets.isEmpty, CGPreflightScreenCaptureAccess(),
               let agent = NSRunningApplication.runningApplications(withBundleIdentifier: menuBarAgentID).first?.processIdentifier
         else { return [:] }
@@ -69,7 +77,7 @@ final class MenuBarItemMirror {
                 let frame = frame(of: target.element, readAttribute)
                 if !frame.isEmpty { frames[target.key] = frame }
             }
-            return (frames, foldedMenuBarAreas(agent: agent, readAttribute))
+            return (frames, menuBarOverflows(agent: agent, readAttribute).map(\.area))
         }) else { return [:] }
         // macOS doesn't draw the items it folds behind the overflow button; they keep their icons.
         let collapsed = collapsedMenuBarItems(frames, in: folded)
@@ -152,18 +160,23 @@ private func currentWindowFrames(_ windows: [CGWindowID]) -> [CGWindowID: CGRect
     return frames
 }
 
-/// The part of each menu bar where MenuBarAgent folds the items that don't fit: from the bar's left edge to the
-/// right edge of its overflow button, which it puts over them.
-func foldedMenuBarAreas(agent: pid_t, _ readAttribute: (String, AXUIElement) -> CFTypeRef?) -> [CGRect] {
+/// The « of a menu bar whose items don't all fit, and the part of the bar where MenuBarAgent folds those: from the
+/// bar's left edge to the right edge of the button, which it puts over them. Pressing the button unfolds them.
+struct MenuBarOverflow {
+    let button: AXUIElement
+    let area: CGRect
+}
+
+func menuBarOverflows(agent: pid_t, _ readAttribute: (String, AXUIElement) -> CFTypeRef?) -> [MenuBarOverflow] {
     let app = AXUIElementCreateApplication(agent)
     AXUIElementSetMessagingTimeout(app, 0.1)
     return (readAttribute(kAXWindowsAttribute, app) as? [AXUIElement] ?? []).flatMap { window in
         let bar = frame(of: window, readAttribute)
         return (readAttribute(kAXChildrenAttribute, window) as? [AXUIElement] ?? [])
             .filter { readAttribute(kAXIdentifierAttribute, $0) as? String == "menu-bar-overflow-indicator" }
-            .map { frame(of: $0, readAttribute) }
-            .filter { !$0.isEmpty }
-            .map { CGRect(x: bar.minX, y: $0.minY, width: $0.maxX - bar.minX, height: $0.height) }
+            .map { ($0, frame(of: $0, readAttribute)) }
+            .filter { !$1.isEmpty }
+            .map { MenuBarOverflow(button: $0, area: CGRect(x: bar.minX, y: $1.minY, width: $1.maxX - bar.minX, height: $1.height)) }
     }
 }
 

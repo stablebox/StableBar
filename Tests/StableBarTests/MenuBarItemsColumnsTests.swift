@@ -19,7 +19,7 @@ private func columns(of json: String) throws -> Int? {
     let url = FileManager.default.temporaryDirectory.appending(path: "menu-bar-items-columns-\(UUID().uuidString).json")
     var loader = ConfigurationLoader()
     let configuration = try loader.load(url, data: Data(json.utf8))
-    guard case let .menuBarItems(_, _, _, _, columns) = configuration.widgets.first?.content else {
+    guard case let .menuBarItems(_, _, _, _, _, columns) = configuration.widgets.first?.content else {
         Issue.record("Expected a menuBarItems widget.")
         return nil
     }
@@ -55,17 +55,18 @@ func menuBarItemsColumnsRejectsInvalidValues(value: String) {
 }
 
 @Test @MainActor func menuBarItemsPopupWidthAndContentRespectColumns() {
-    #expect(MenuBarItemsRow.popupWidth(itemCount: 10, columns: nil) == 290)
-    #expect(MenuBarItemsRow.popupWidth(itemCount: 13, columns: 5) == 150)
-    #expect(MenuBarItemsRow.popupWidth(itemCount: 3, columns: 6) == 94)
-    #expect(MenuBarItemsRow.popupWidth(itemCount: 0, columns: 6) == 10)
-    #expect(MenuBarItemsRow.popupWidth(itemCount: 5, columns: 0) == 150)
+    #expect(MenuBarItemsRow.popupWidth(itemWidths: Array(repeating: 28, count: 10), columns: nil) == 290)
+    #expect(MenuBarItemsRow.popupWidth(itemWidths: Array(repeating: 28, count: 13), columns: 5) == 150)
+    #expect(MenuBarItemsRow.popupWidth(itemWidths: Array(repeating: 28, count: 3), columns: 6) == 94)
+    #expect(MenuBarItemsRow.popupWidth(itemWidths: [], columns: 6) == 10)
+    #expect(MenuBarItemsRow.popupWidth(itemWidths: Array(repeating: 28, count: 5), columns: 0) == 150)
+    #expect(MenuBarItemsRow.popupWidth(itemWidths: [30, 60, 40, 34], columns: 2) == 100)
     #expect(MenuBarItemsRow.lines(for: Array(0..<5), columns: 0) == [Array(0..<5)])
 
     let items = sampleMenuBarItems(count: 13)
     let popup = AppMenu.menuBarItemsPopup(items, columns: 5)
     #expect(popup.style.width == 150)
-    guard case let .menuBarItems(popupItems, columns) = popup.layout.content else {
+    guard case let .menuBarItems(popupItems, columns, _) = popup.layout.content else {
         Issue.record("Expected menuBarItems popup content.")
         return
     }
@@ -78,13 +79,13 @@ func menuBarItemsColumnsRejectsInvalidValues(value: String) {
     let appearance = WidgetAppearance(WidgetStyle(), defaults: WidgetStyle())
 
     let wrapped = NSHostingView(rootView: MenuBarItemsRow(
-        items: items, columns: 4, appearance: appearance, openAnchor: nil,
-        open: { _, _ in }, hover: { _, _, _ in }, press: { _ in }, place: { _, _ in }))
+        items: items, columns: 4, mirror: nil, appearance: appearance, openAnchor: nil,
+        open: { _, _ in }, hover: { _, _, _ in }, press: { _ in }, rightClick: { _ in }, place: { _, _ in }))
     #expect(wrapped.fittingSize == NSSize(width: 4 * 28, height: 3 * 28))
 
     let singleLine = NSHostingView(rootView: MenuBarItemsRow(
-        items: items, columns: nil, appearance: appearance, openAnchor: nil,
-        open: { _, _ in }, hover: { _, _, _ in }, press: { _ in }, place: { _, _ in }))
+        items: items, columns: nil, mirror: nil, appearance: appearance, openAnchor: nil,
+        open: { _, _ in }, hover: { _, _, _ in }, press: { _ in }, rightClick: { _ in }, place: { _, _ in }))
     #expect(singleLine.fittingSize == NSSize(width: 10 * 28, height: 28))
 }
 
@@ -107,12 +108,12 @@ func menuBarItemsColumnsRejectsInvalidValues(value: String) {
 
     editor.set(["columns": .number(6)], for: "items")
     #expect(editor.properties(for: "items")["columns"] == .number(6))
-    #expect(store.configuration?.widgets.first?.content == .menuBarItems(openOnHover: true, rightClickInMenuBar: false, shown: [], hidden: [], columns: 6))
+    #expect(store.configuration?.widgets.first?.content == .menuBarItems(openOnHover: true, rightClickInMenuBar: true, itemDisplay: .icon, shown: [], hidden: [], columns: 6))
     #expect(editor.error == nil)
 
     editor.set(["columns": .null], for: "items")
     #expect(editor.properties(for: "items")["columns"] == .null)
-    #expect(store.configuration?.widgets.first?.content == .menuBarItems(openOnHover: true, rightClickInMenuBar: false, shown: [], hidden: [], columns: nil))
+    #expect(store.configuration?.widgets.first?.content == .menuBarItems(openOnHover: true, rightClickInMenuBar: true, itemDisplay: .icon, shown: [], hidden: [], columns: nil))
     #expect(editor.error == nil)
 
     editor.set(["columns": .number(6)], for: "items")

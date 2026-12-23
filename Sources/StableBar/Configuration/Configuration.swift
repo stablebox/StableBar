@@ -509,7 +509,7 @@ enum WidgetContent: Equatable, Sendable {
     case appleMenu(click: AppleMenuClick)
     case controlCenter
     case stableBar
-    case menuBarItems(openOnHover: Bool, rightClickInMenuBar: Bool, shown: [MenuBarItemsEntry], hidden: [MenuBarItemsEntry], columns: Int?)
+    case menuBarItems(openOnHover: Bool, rightClickInMenuBar: Bool, itemDisplay: MenuBarItemDisplay, shown: [MenuBarItemsEntry], hidden: [MenuBarItemsEntry], columns: Int?)
     case quickToggles(tiles: [QuickTile])
     case clock(format: String)
     case text(String)
@@ -587,7 +587,7 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
     enum CodingKeys: String, CodingKey, CaseIterable {
         case id, role, position, type, icon, tooltip, onClick, open, menu, popup, popupName, style, format, text, command, interval
         case display, layout, hoverLayout, overlay, animation, workspace, events, environment, timeout, actions, enabled, provider, group, autoGroup, priority, overflow, rules, transition
-        case expandOnHover, displayMode, openOnHover, rightClickInMenuBar, shown, hidden, columns, tiles, details, hideWhenIdle, timeZone, weekNumbers, click, background, popupBackground, tooltipBackground
+        case expandOnHover, displayMode, openOnHover, rightClickInMenuBar, itemDisplay, shown, hidden, columns, tiles, details, hideWhenIdle, timeZone, weekNumbers, click, background, popupBackground, tooltipBackground
         case dock, apps
     }
 
@@ -673,7 +673,8 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
                 throw DecodingError.dataCorruptedError(forKey: .columns, in: values, debugDescription: "Menu bar items need at least 1 column.")
             }
             content = .menuBarItems(openOnHover: try values.decodeIfPresent(Bool.self, forKey: .openOnHover) ?? true,
-                                    rightClickInMenuBar: try values.decodeIfPresent(Bool.self, forKey: .rightClickInMenuBar) ?? false,
+                                    rightClickInMenuBar: try values.decodeIfPresent(Bool.self, forKey: .rightClickInMenuBar) ?? true,
+                                    itemDisplay: try values.decodeIfPresent(MenuBarItemDisplay.self, forKey: .itemDisplay) ?? .icon,
                                     shown: try values.decodeIfPresent([MenuBarItemsEntry].self, forKey: .shown) ?? [],
                                     hidden: try values.decodeIfPresent([MenuBarItemsEntry].self, forKey: .hidden) ?? [],
                                     columns: columns)
@@ -734,8 +735,14 @@ extension WidgetConfiguration {
     }
 
     var shownMenuBarItems: [MenuBarItemsEntry] {
-        guard case let .menuBarItems(_, _, shown, hidden, _) = content else { return [] }
+        guard case let .menuBarItems(_, _, _, shown, hidden, _) = content else { return [] }
         return shown.contains(.symbol) || hidden.contains(.symbol) ? shown : shown + [.symbol]
+    }
+
+    /// How the widget's menu bar items draw, on the bar and in its row, unless they set their own `display`.
+    var menuBarItemDisplay: MenuBarItemDisplay {
+        guard case let .menuBarItems(_, _, itemDisplay, _, _, _) = content else { return .icon }
+        return itemDisplay
     }
 
     var drawsMenuBarItems: Bool {
@@ -748,7 +755,9 @@ extension Configuration {
     /// The menu bar items a bar draws as macOS does, on any screen.
     var liveMenuBarItems: [MenuBarItemReference] {
         ([self] + screenLooks.values).flatMap { look in
-            look.widgets.filter { $0.enabled && $0.drawsMenuBarItems }.flatMap { $0.shownMenuBarItems.references.filter { $0.display == .live } }
+            look.widgets.filter { $0.enabled && $0.drawsMenuBarItems }.flatMap { widget in
+                widget.shownMenuBarItems.references.filter { ($0.display ?? widget.menuBarItemDisplay) == .live }
+            }
         }
     }
 }
