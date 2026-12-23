@@ -59,6 +59,13 @@ final class AppFullScreen {
         covered.filter { !showsOnFullScreen($0) }
     }
 
+    /// Whether the macOS menu bar can stay invisible, given which displays show a StableBar. It hides on every display at
+    /// once: where macOS hides it automatically, it comes back as soon as one display has no StableBar, such as under a
+    /// full-screen app; otherwise it would cover the bars of the others, so it stays invisible until none shows.
+    nonisolated static func keepsMenuBarHidden(barsShown: [Bool], autoHides: Bool) -> Bool {
+        autoHides ? barsShown.allSatisfy { $0 } : barsShown.contains(true)
+    }
+
     /// The bounds of these displays, in window-list coordinates.
     nonisolated static func displays(_ ids: [CGDirectDisplayID]) -> [CGDirectDisplayID: CGRect] {
         Dictionary(ids.map { ($0, CGDisplayBounds($0)) }, uniquingKeysWith: { first, _ in first })

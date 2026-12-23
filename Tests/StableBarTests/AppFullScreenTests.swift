@@ -270,3 +270,8 @@ private let displays: [CGDirectDisplayID: CGRect] = [1: CGRect(x: 0, y: 0, width
     controller.barClosed(trialBar)
     #expect(controller.panel == nil)
 }
+
+@Test func anAutomaticallyHiddenMenuBarComesBackOnceNoDisplayShowsABar() {
+    #expect(AppFullScreen.keepsMenuBarHidden(barsShown: [true, false], autoHides: false))
+    #expect(!AppFullScreen.keepsMenuBarHidden(barsShown: [false, false], autoHides: false))
+}
