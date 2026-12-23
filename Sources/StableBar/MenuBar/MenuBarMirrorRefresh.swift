@@ -20,7 +20,6 @@ struct MenuBarMirrorRefresh: StateMachine {
         /// Starts the timer over, then sends `due` now and on each tick.
         case startTimer
         case stopTimer
-        case clearImages
         /// Copies the items, then sends `copied`.
         case copy
         case publish
@@ -35,10 +34,10 @@ struct MenuBarMirrorRefresh: StateMachine {
         switch (event, mode) {
         case let (.itemsChanged(live), .copying), let (.itemsChanged(live), .discarding):
             mode = .discarding(live: live)
-            return live ? [.startTimer] : [.stopTimer, .clearImages]
+            return live ? [.startTimer] : [.stopTimer]
         case let (.itemsChanged(live), _):
             mode = live ? .waiting : .off
-            return live ? [.startTimer] : [.stopTimer, .clearImages]
+            return live ? [.startTimer] : [.stopTimer]
         case (.due(displayAwake: true), .waiting):
             mode = .copying
             return [.copy]

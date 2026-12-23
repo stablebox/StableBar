@@ -156,7 +156,7 @@ indirect enum PopupContent: Sendable {
     case appUpdate
     /// An app's menu, drawn by an app menu widget's popup. Configurations can't use it.
     case appMenu([AppMenuEntry])
-    case menuBarItems([MenuBarItem], columns: Int?)
+    case menuBarItems([MenuBarItem], columns: Int?, mirror: MenuBarItemMirror?)
     case essentials(EssentialsPopup, timeZone: String?, weekNumbers: Bool)
     /// The Quick toggles widget's panel. Configurations can't use it.
     case quickToggles([QuickTile])

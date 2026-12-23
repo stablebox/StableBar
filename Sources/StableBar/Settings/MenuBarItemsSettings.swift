@@ -136,9 +136,9 @@ struct MenuBarItemsSettings: View {
                 }
             } else if case let .shown(position) = cell.source, case let .item(reference) = shown[position] {
                 SettingRow(title: "Show", hint: "As in the menu bar needs macOS 27 and Screen Recording; until then, its icon") {
-                    SettingsSegments(selection: Binding(get: { reference.display ?? .icon }, set: { display in
+                    SettingsSegments(selection: Binding(get: { reference.display ?? widget.menuBarItemDisplay }, set: { display in
                         var next = reference
-                        next.display = display == .icon ? nil : display
+                        next.display = display == widget.menuBarItemDisplay ? nil : display
                         set(next, at: position)
                         if display == .live, !CGPreflightScreenCaptureAccess() { requestScreenRecording() }
                     }), options: [(.icon, "Icon"), (.live, "As in the menu bar")], stretches: false)

@@ -70,10 +70,15 @@ extension SourcePermission {
 extension WidgetContent {
     var permissions: [SourcePermission] {
         switch self {
-        case let .menuBarItems(_, _, shown, _, _) where shown.references.contains { $0.display == .live }: [.accessibility, .screenRecording]
+        case .menuBarItems where showsLiveMenuBarItems: [.accessibility, .screenRecording]
         case .appMenu, .appleMenu(click: .menu), .controlCenter, .menuBarItems, .dockedApp: [.accessibility]
         default: []
         }
+    }
+
+    var showsLiveMenuBarItems: Bool {
+        guard case let .menuBarItems(_, _, itemDisplay, shown, _, _) = self else { return false }
+        return itemDisplay == .live || shown.references.contains { $0.display == .live }
     }
 }
 
@@ -129,7 +134,7 @@ struct DataSourceRegistry: Sendable {
         var listed = Set<SourcePermission>()
         return (types.filter { running.contains($0.name) }.compactMap(\.permission)
                 + configuration.widgets.filter(\.enabled).flatMap { $0.permissions(source: configuration.workspaceSource) }
-                + (configuration.liveMenuBarItems.isEmpty ? [] : [.accessibility, .screenRecording]))
+                + configuration.screenLooks.values.flatMap(\.widgets).filter { $0.enabled && $0.content.showsLiveMenuBarItems }.flatMap(\.content.permissions))
             .filter { listed.insert($0).inserted }
     }
 

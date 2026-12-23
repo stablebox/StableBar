@@ -82,7 +82,8 @@ import Testing
     #expect(bar.menu(at: CGPoint(x: 300, y: 18)).contains("Try Themes…"))
 }
 
-/// A menu bar item of `owner`'s, with a one-row menu if `hasMenu`, as Accessibility reports it.
+/// A menu bar item of `owner`'s, with a one-row menu if `hasMenu`, as Accessibility reports it. A `folded` one sits
+/// under MenuBarAgent's « until that's pressed.
 private final class FakeMenuBarItem: @unchecked Sendable {
     let owner: pid_t
     let hasMenu: Bool
@@ -91,19 +92,32 @@ private final class FakeMenuBarItem: @unchecked Sendable {
     let item = AXUIElementCreateApplication(900_002)
     let menu = AXUIElementCreateApplication(900_003)
     let row = AXUIElementCreateApplication(900_004)
+    let menuBar = AXUIElementCreateApplication(900_005)
+    let overflow = AXUIElementCreateApplication(900_006)
+    private let lock = NSLock()
+    private var folded: Bool
 
-    init(owner: pid_t, hasMenu: Bool = true) {
+    init(owner: pid_t, hasMenu: Bool = true, folded: Bool = false) {
         self.owner = owner
         self.hasMenu = hasMenu
+        self.folded = folded
         let display = CGDisplayBounds(CGMainDisplayID())
         frame = CGRect(x: display.minX + 100, y: display.minY, width: 24, height: 24)
     }
 
+    func unfold() { lock.withLock { folded = false } }
+
     func read(_ name: String, _ element: AXUIElement) -> CFTypeRef? {
         var pid: pid_t = 0
         AXUIElementGetPid(element, &pid)
-        var origin = frame.origin, size = frame.size
+        let folded = lock.withLock { folded }
+        var origin = folded ? CGPoint(x: frame.minX + 200, y: frame.minY) : frame.origin, size = frame.size
         switch (name, pid) {
+        case (kAXWindowsAttribute, FakeMenuBar.window.agent): return [menuBar] as CFArray
+        case (kAXChildrenAttribute, 900_005): return [overflow] as CFArray
+        case (kAXIdentifierAttribute, 900_006): return (folded ? "menu-bar-overflow-indicator" : "menu-bar-overflow-indicator-expanded") as CFString
+        case (kAXPositionAttribute, 900_006): return AXValueCreate(.cgPoint, &origin)
+        case (kAXSizeAttribute, 900_006): return AXValueCreate(.cgSize, &size)
         case (kAXExtrasMenuBarAttribute, owner): return bar
         case (kAXChildrenAttribute, 900_001): return [item] as CFArray
         case (kAXChildrenAttribute, 900_002): return hasMenu ? [menu] as CFArray : nil
@@ -217,7 +231,7 @@ extension KeyWindowTests {
     }
 }
 
-@Test @MainActor func rightClickingAnItemWithoutAMenuClicksItUnlessTurnedOn() async throws {
+@Test @MainActor func rightClickingAnItemWithoutAMenuClicksItWhenTurnedOff() async throws {
     let dock = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first)
     let fake = FakeMenuBarItem(owner: dock.processIdentifier, hasMenu: false)
     let menuBar = FakeMenuBar(shown: true)
@@ -226,7 +240,7 @@ extension KeyWindowTests {
     try await click(.right, itemOf: fake, with: appMenu, inMenuBar: false) { store in
         try await awaitCondition { menuBar.steps.contains("click") }
         for _ in 0..<20 { await Task.yield() }
-        #expect(menuBar.clicks.map(\.button) == [.left], "Off by default: the item gets one click, as on a click")
+        #expect(menuBar.clicks.map(\.button) == [.left], "The item gets one click, as on a click")
         #expect(menuBar.heldPolls == 3, "Nothing waits for the right button to come up")
         #expect(!store.popup.isOpen)
     }
@@ -249,6 +263,21 @@ extension KeyWindowTests {
         #expect(menuBar.heldPolls == 3, "The click goes out on the press, without waiting for a button")
         #expect(menuBar.steps == ["click"], "A menu bar that shows is clicked as it is")
         #expect(!store.popup.isOpen, "The bar opens no menu of its own for the item")
+    }
+}
+
+/// macOS folds the items that don't fit behind «, all in one place, where a click would press the button.
+@Test @MainActor func anItemFoldedBehindTheOverflowButtonIsUnfoldedBeforeTheClick() async throws {
+    let dock = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first)
+    let fake = FakeMenuBarItem(owner: dock.processIdentifier, hasMenu: false, folded: true)
+    let menuBar = FakeMenuBar(shown: false)
+    menuBar.overflowPressed = fake.unfold
+    let appMenu = AppMenu(checkAccess: { true }, readAttribute: fake.read, sleep: { _ in await Task.yield() },
+                          menuBar: menuBar.visibility, mouse: menuBar.mouse)
+    try await click(.left, itemOf: fake, with: appMenu) { _ in
+        try await awaitCondition { menuBar.steps.last == "visible" }
+        #expect(menuBar.steps == ["transparent", "revealed", "unfolded", "click", "hidden", "visible"])
+        #expect(menuBar.clicks.map(\.point) == [CGPoint(x: fake.frame.midX, y: fake.frame.midY)], "The click goes where the item shows")
     }
 }
 
@@ -297,12 +326,13 @@ func aClickForMenuBarAgentNamesItsWindow(button: CGMouseButton, types: [CGEventT
     let field = try #require(PrivateAPI.eventWindowField)
     try #require(PrivateAPI.setEventWindowLocation != nil)
     let window = MenuBarWindow(agent: 77, number: 4242, frame: CGRect(x: 1000, y: 0, width: 800, height: 33))
-    let events = menuBarClick(at: CGPoint(x: 1300, y: 14), in: window, button: button)
+    let events = menuBarClick(at: CGPoint(x: 1300, y: 14), in: window, button: button, modifiers: .maskAlternate)
     #expect(events.map(\.type) == types)
     #expect(events.map { $0.getIntegerValueField(.mouseEventButtonNumber) } == Array(repeating: Int64(button.rawValue), count: 2))
     #expect(events.map { $0.getIntegerValueField(field) } == [4242, 4242])
     #expect(events.map(\.location) == [CGPoint(x: 1300, y: 14), CGPoint(x: 1300, y: 14)])
     #expect(events.map { $0.getIntegerValueField(.mouseEventClickState) } == [1, 1])
+    #expect(events.allSatisfy { $0.flags.contains(.maskAlternate) })
 }
 
 /// The window list of a MacBook whose menu bar hides automatically, as macOS 27.2 describes it, beside an external display.
@@ -340,6 +370,7 @@ private final class FakeMenuBar: @unchecked Sendable {
 
     private let lock = NSLock()
     private let window: MenuBarWindow?
+    var overflowPressed: () -> Void = {}
     private var shown: Bool
     private var showsChecked = 0
     private var held = 3
@@ -388,7 +419,10 @@ private final class FakeMenuBar: @unchecked Sendable {
                 self.looked.append(display)
                 return self.window
             }
-        }, click: { point, window, button in
+        }, press: { _ in
+            self.lock.withLock { self.recorded.append("unfolded") }
+            self.overflowPressed()
+        }, click: { point, window, button, _ in
             self.lock.withLock {
                 self.recorded.append("click")
                 self.clicked.append(Click(point: point, window: window, button: button))

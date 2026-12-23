@@ -394,7 +394,7 @@ enum SceneRenderer {
             }
             var samplePopup: PopupConfiguration?
             if scene.menu == nil, scene.menuBarItems != nil,
-               case let .menuBarItems(_, _, _, hidden, columns) = widget.content {
+               case let .menuBarItems(_, _, _, _, hidden, columns) = widget.content {
                 let leftOut = (widget.drawsMenuBarItems ? widget.shownMenuBarItems.references : []) + hidden.references
                 let filtered = store.appMenu.menuBarItems.filter { item in !leftOut.contains { $0.matches(item) } }
                 samplePopup = AppMenu.menuBarItemsPopup(filtered, columns: columns)

@@ -146,6 +146,8 @@ final class WidgetPopup {
     private var editingControls = false
     private(set) var pinned = false
     private var closesAfterClick = false
+    /// Copies the items of the row the popup shows, while it's open.
+    private var mirror: MenuBarItemMirror?
     private var shown: (inset: CGFloat, cornerRadius: CGFloat)?
     private var morph: Morph?
     /// The popup a morph sets off from, where its card starts, and where the card may still swing through.
@@ -519,6 +521,10 @@ final class WidgetPopup {
                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.opensUpward = upward
         if case .appMenu = popup.layout.content { panel.leavesKeyboard = !window.isKeyWindow }
+        if case let .menuBarItems(items, _, mirror?) = popup.layout.content {
+            self.mirror = mirror
+            mirror.row = Set(items.map(\.key))
+        }
         let backgrounds = flow == nil ? self.backgrounds : PopupBackgrounds()
         if flow != nil { backgrounds.hidden = true }
         let host = NSHostingView(rootView: PopupCanvas(size: panel.size, inset: shadowInset, upward: upward) {
@@ -1100,6 +1106,8 @@ final class WidgetPopup {
         if let onClose { store?.widgetScripts.runAction(onClose.command, widget: onClose.widget, event: ScriptEvent(sender: "popup.closed")) }
         onClose = nil
         stopWatching()
+        mirror?.row = []
+        mirror = nil
         if let widgetID { pins.resized.remove(widgetID) }
         if parentPopup == nil {
             store?.setPopupVisibleWidget(nil)

@@ -17,7 +17,7 @@ import Testing
     #expect(refresh.handle(.due(displayAwake: true)) == [])
     _ = refresh.handle(.itemsChanged(live: true))
     #expect(refresh.handle(.due(displayAwake: false)) == [])
-    #expect(refresh.handle(.itemsChanged(live: false)) == [.stopTimer, .clearImages])
+    #expect(refresh.handle(.itemsChanged(live: false)) == [.stopTimer])
     #expect(refresh.handle(.due(displayAwake: true)) == [])
 }
 
@@ -25,7 +25,7 @@ import Testing
     var refresh = MenuBarMirrorRefresh()
     _ = refresh.handle(.itemsChanged(live: true))
     _ = refresh.handle(.due(displayAwake: true))
-    #expect(refresh.handle(.itemsChanged(live: false)) == [.stopTimer, .clearImages])
+    #expect(refresh.handle(.itemsChanged(live: false)) == [.stopTimer])
     #expect(!refresh.copiesCurrentItems)
     #expect(refresh.handle(.copied) == [])
     #expect(refresh.handle(.due(displayAwake: true)) == [])

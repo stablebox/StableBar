@@ -1001,7 +1001,7 @@
         },
         "display": {
           "enum": ["icon", "live"],
-          "description": "How a shown item draws: \"icon\", its app's icon (the default), or \"live\", a copy of the item as macOS draws it in the menu bar, which needs macOS 27 or later and Screen Recording access. A live item that macOS isn't drawing shows its icon."
+          "description": "How a shown item draws, in place of the widget's itemDisplay: \"icon\", its app's icon, or \"live\", a copy of the item as macOS draws it in the menu bar, which needs macOS 27 or later and Screen Recording access. A live item that macOS isn't drawing shows its icon."
         }
       }
     },
@@ -1835,7 +1835,14 @@
         },
         "rightClickInMenuBar": {
           "$ref": "#/definitions/boolean",
-          "description": "Experimental. A right-click on an item of a menuBarItems widget whose menu the bar doesn't draw right-clicks the item in the macOS menu bar, for apps that give right-clicks an action of their own. Needs macOS 27 or later. Off by default: a right-click opens the item as a click does."
+          "description": "A right-click on an item of a menuBarItems widget whose menu the bar doesn't draw right-clicks the item in the macOS menu bar, for apps that give right-clicks an action of their own. Needs macOS 27 or later. On by default; false opens the item as a click does."
+        },
+        "itemDisplay": {
+          "anyOf": [
+            { "enum": ["icon", "live"] },
+            { "type": "null" }
+          ],
+          "description": "How a menuBarItems widget draws its items, on the bar and in its row: \"icon\" (default) with their apps' icons, or \"live\" as in the macOS menu bar, which needs macOS 27 or later and Screen Recording access. An item in shown can set its own display."
         },
         "shown": {
           "type": [
