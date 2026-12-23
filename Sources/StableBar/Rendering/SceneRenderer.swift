@@ -64,6 +64,10 @@ enum SceneRenderer {
                 break
             }
         }
+        for (id, error) in scene.errors {
+            store.widgetScripts.scripts[id]?.error = error
+            store.widgetScripts.scripts[id]?.diagnostics.lastUpdated = DocsImages.date.addingTimeInterval(-14 * 60)
+        }
         AudioMixer.shared = AudioMixer(sample: scene.mixer?.state ?? MixerState(), rewind: scene.mixer?.rewind ?? [:],
                                        replay: scene.mixer?.replay.map { ($0.app, $0.seconds, $0.elapsed) })
         QuickToggles.shared = quickToggles(scene.quickToggles)
@@ -217,6 +221,28 @@ enum SceneRenderer {
                     let store = try store(for: scene, at: file, in: work.appending(path: "\(name)-\(appearance.rawValue)"),
                                           themes: bundledThemesDirectory, appearance: appearance)
                     defer { store.stop() }
+                    let described = store.packageLibrary.described
+                    described.choice.showSample()
+                    if !scene.packages.isEmpty { await described.load() }
+                    if let describing = scene.describing {
+                        var draft = DescribedWidgetDraft()
+                        if let written = describing.answer {
+                            let files = try DescribedWidgetFiles(in: URL(filePath: written.package, relativeTo: file.deletingLastPathComponent()))
+                            let texts = ["package": files.package, "config": files.config, "sample": files.sample, "script": files.script].merging(written.notes) { $1 }
+                            var answer = "{"
+                            for field in DescribedWidgetFiles.Field.allCases {
+                                let text = texts[field.rawValue] ?? "", isLast = field == written.writing
+                                let value = String(decoding: try JSONEncoder().encode(isLast ? String(text.prefix(text.count / 2)) : text), as: UTF8.self)
+                                answer += "\"\(field.rawValue)\":\(isLast ? String(value.dropLast()) : value + ",")"
+                                if isLast { break }
+                            }
+                            draft = DescribedWidgetDraft(answer)
+                        }
+                        draft.thoughts = describing.thoughts ?? 0
+                        let changing = scene.package.flatMap { described.widgets[$0]?.last?.manifest }
+                        await described.showSample(draft, of: .init(text: describing.text, changing: changing.map { .init(id: $0.id, version: $0.version) }, model: "sonnet"),
+                                                   idea: describing.idea, reply: describing.reply, started: DocsImages.date.addingTimeInterval(-14))
+                    }
                     let image = "\(name)-\(appearance.rawValue).png"
                     try await draw(scene, store: store, appearance: appearance, wallpaper: wallpaper, to: output.appending(path: image))
                     images.append(.string(image))
@@ -455,6 +481,10 @@ enum SceneRenderer {
                 case .commandPalette:
                     editor.section = .labs
                     editor.labsFeature = .commandPalette
+                case .describeWidget:
+                    editor.section = .labs
+                    editor.labsFeature = .describeWidget
+                    editor.describedPage = scene.package.map(DescribedPage.widget) ?? (scene.describing == nil ? nil : .new)
                 case .bar: editor.section = .widgets
                 case .theme: editor.section = .appearance
                 case .profiles: editor.section = .profiles
@@ -502,6 +532,7 @@ enum SceneRenderer {
                 .environment(\.calendarsSample, calendarsSample)
                 .environment(\.sceneWallpaper, wallpaper)
                 .environment(\.storeItemInFront, scene.store?.open)
+                .environment(\.pointedPart, scene.pointedPart)
                 .environment(\.storeLayout, scene.store?.layout ?? .grid)
                 .environment(\.workspaceManagersSample, Set(scene.workspaceManagers ?? WorkspaceSource.windowManagers))
                 .environment(\.iCloudSyncSample, iCloudSample)
@@ -514,6 +545,8 @@ enum SceneRenderer {
                     // Crashes marks what it shows as seen once it has read the reports.
                     && (!waitsForCrashes || (!store.crashReports.reports.isEmpty && store.crashReports.unseen.isEmpty))
                     && (!waitsForQuits || !store.crashReports.quits.isEmpty)
+                    && (editor.labsFeature != .describeWidget || library.described.widgets.count == Set(library.installed.map(\.id)).count
+                        && (scene.package != nil || library.previews.count == library.described.widgets.count))
                     // The Store selects an included widget once it has loaded.
                     && (scene.package.map { id in
                         WidgetAddCatalog.builtIns.contains { $0.id == id } ? !library.loadedSources.isEmpty : library.draft?.inspection.manifest.id == id

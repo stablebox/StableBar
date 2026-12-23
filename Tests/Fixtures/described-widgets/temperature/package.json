@@ -1,0 +1,11 @@
+{
+  "id": "my-lausanne-temperature",
+  "name": "Lausanne temperature",
+  "description": "Shows the current temperature in Lausanne, with feels-like, humidity and wind, from Open-Meteo.",
+  "kind": "widgets",
+  "hosts": [
+    "api.open-meteo.com"
+  ],
+  "version": "1.0.0",
+  "entry": "config.json"
+}

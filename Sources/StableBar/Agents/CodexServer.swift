@@ -15,14 +15,19 @@ actor CodexServer {
                                       timeout: Duration = .seconds(30),
                                       _ work: @Sendable (CodexServer) async throws -> Result) async throws -> Result {
         let server = try CodexServer(codex, arguments: arguments, environment: environment)
-        do {
-            try await server.greet(timeout: timeout)
-            let result = try await work(server)
-            await server.stop()
-            return result
-        } catch {
-            await server.stop()
-            throw error
+        return try await withTaskCancellationHandler {
+            do {
+                try await server.greet(timeout: timeout)
+                let result = try await work(server)
+                await server.stop()
+                return result
+            } catch {
+                await server.stop()
+                throw error
+            }
+        } onCancel: {
+            // A write that waits for Codex to read ends only with it.
+            Task { await server.stop() }
         }
     }
 
@@ -65,14 +70,14 @@ actor CodexServer {
             await self?.stop()
         }
         _ = try await call("initialize", #"{"clientInfo":{"name":"stablebar","version":"1"}}"#)
-        try send(#"{"method":"initialized"}"#)
+        try await send(#"{"method":"initialized"}"#)
     }
 
     /// Codex's reply to `method` with `params`, a JSON object.
     func call(_ method: String, _ params: String = "{}") async throws -> Data {
         requests += 1
         let id = requests
-        try send(#"{"id":\#(id),"method":"\#(method)","params":\#(params)}"#)
+        try await send(#"{"id":\#(id),"method":"\#(method)","params":\#(params)}"#)
         while let line = await next() {
             guard let envelope = try? JSONDecoder().decode(Envelope.self, from: line), envelope.id == id else { continue }
             if let error = envelope.error { throw CommandFailure(message: error.message) }
@@ -94,8 +99,10 @@ actor CodexServer {
         continuation.finish()
     }
 
-    private func send(_ line: String) throws {
-        try input.fileHandleForWriting.write(contentsOf: Data("\(line)\n".utf8))
+    /// Off the actor, since writing blocks while Codex doesn't read, and `stop` has to get through then.
+    private func send(_ line: String) async throws {
+        let input = input.fileHandleForWriting
+        try await BlockingWork.run { try input.write(contentsOf: Data("\(line)\n".utf8)) }
     }
 
     private struct Envelope: Decodable {

@@ -80,6 +80,8 @@ struct BlockContext {
     var defaultIcon: String? = nil
     /// Active temporary field overrides for leaf blocks that fall back to fields.
     var temporaryFields: [String: String]? = nil
+    /// The block's place in the configuration, in a preview whose blocks can be pointed at.
+    var path: BlockPath?
     let runAction: (BlockAction, [String: String]) -> Void
 }
 
@@ -272,6 +274,7 @@ struct PopupBlockView: View {
             .modifier(OptionalFilledSliderBox(active: stretchesWithSlider))
             .offset(x: box.offsetX ?? 0, y: box.offsetY ?? 0)
             .opacity(box.opacity ?? 1)
+            .modifier(ReportsPointedBlock(block: block, path: context.path))
             .modifier(OptionalBlockHover(enabled: context.tracksHover && !measuring) { pointerInside = $0 })
             .modifier(OptionalBlockAnimation(enabled: !measuring, animation: reduceMotion ? nil : block.animation, box: box, hovered: hovered))
             .frame(maxWidth: block.fitsWidth && context.fillsWidth ? .infinity : nil, alignment: alignment)
@@ -301,8 +304,9 @@ struct PopupBlockView: View {
     }
 
     /// A child block, built as a concrete view so SwiftUI diffs it without type erasure.
-    private func child(_ block: PopupBlock, of style: BlockStyle, fields: [String: String], listRow: Bool = false) -> PopupBlockView {
+    private func child(_ block: PopupBlock, at index: Int = 0, of style: BlockStyle, fields: [String: String], listRow: Bool = false) -> PopupBlockView {
         var context = context
+        context.path = context.path.flatMap { $0.root == .tile ? nil : BlockPath(root: $0.root, steps: $0.steps + [index]) }
         if listRow {
             context.liveScript = nil
             context.temporaryFields = nil
@@ -319,7 +323,7 @@ struct PopupBlockView: View {
     private func content(_ style: BlockStyle, appearance: WidgetAppearance, foreground: Color, alignment: Alignment) -> some View {
         switch block.content {
         case let .row(children):
-            let items = ForEach(Array(children.enumerated()), id: \.offset) { _, item in child(item, of: style, fields: fields) }
+            let items = ForEach(Array(children.enumerated()), id: \.offset) { index, item in child(item, at: index, of: style, fields: fields) }
             if context.fillsWidth {
                 HStack(spacing: appearance.spacing) { items }
             } else {
@@ -331,10 +335,10 @@ struct PopupBlockView: View {
                     if index == 0, let back, block.startsWithTitle(fields: fields, values: context.values) {
                         HStack(spacing: 4) {
                             CornerButton(symbol: "chevron.left", label: "Back", foreground: appearance.foreground, action: back)
-                            child(item, of: style, fields: fields)
+                            child(item, at: index, of: style, fields: fields)
                         }
                     } else {
-                        child(item, of: style, fields: fields)
+                        child(item, at: index, of: style, fields: fields)
                     }
                 }
             }
@@ -493,7 +497,7 @@ struct PopupBlockView: View {
                                  animation: block.animation ?? WidgetAnimation(), color: appearance.accent,
                                  track: style.text.background?.shapeStyle ?? AnyShapeStyle(Color.clear), lineWidth: lineWidth, gap: gap)
                 // Children take their content's width, as in the bar, so a popup centers them too.
-                ForEach(Array(children.enumerated()), id: \.offset) { _, item in child(item, of: style, fields: fields).fixedSize() }
+                ForEach(Array(children.enumerated()), id: \.offset) { index, item in child(item, at: index, of: style, fields: fields).fixedSize() }
             }
             .frame(width: appearance.iconSize, height: appearance.iconSize)
         case let .equalizer(source, height):

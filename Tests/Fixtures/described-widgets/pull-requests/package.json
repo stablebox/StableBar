@@ -1,0 +1,17 @@
+{
+  "id": "my-pull-requests",
+  "name": "Pull requests to review",
+  "description": "Shows how many pull requests wait for your review, from api.github.com.",
+  "hosts": [
+    "api.github.com"
+  ],
+  "settings": {
+    "token": {
+      "type": "secret",
+      "title": "GitHub token",
+      "description": "A token that can read pull requests, from GitHub › Settings › Developer settings."
+    }
+  },
+  "version": "1.0.0",
+  "entry": "config.json"
+}

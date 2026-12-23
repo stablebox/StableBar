@@ -1,11 +1,16 @@
 import Foundation
 import Security
 
-func packageSecret(_ account: String) -> String {
+func packageSecret(_ account: String) -> String { (try? savedPackageSecret(account)) ?? "" }
+
+/// Nil when nothing is saved for `account`.
+func savedPackageSecret(_ account: String) throws -> String? {
     var data: CFTypeRef?
     let query = [kSecClass: kSecClassGenericPassword, kSecAttrService: "StableBar", kSecAttrAccount: account,
                  kSecReturnData: true] as CFDictionary
-    guard SecItemCopyMatching(query, &data) == errSecSuccess else { return "" }
+    let status = SecItemCopyMatching(query, &data)
+    if status == errSecItemNotFound { return nil }
+    guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
     return String(decoding: data as! Data, as: UTF8.self)
 }
 
@@ -35,6 +40,19 @@ func savePackageSecret(_ value: String, account: String) throws {
 func packageSecretsExist() -> Bool {
     let query = [kSecClass: kSecClassGenericPassword, kSecAttrService: "StableBar", kSecReturnAttributes: true] as CFDictionary
     return SecItemCopyMatching(query, nil) == errSecSuccess
+}
+
+/// Deletes every token of package `id`, also one that only an earlier version asked for.
+func deletePackageSecrets(of id: String) throws {
+    let query = [kSecClass: kSecClassGenericPassword, kSecAttrService: "StableBar", kSecReturnAttributes: true,
+                 kSecMatchLimit: kSecMatchLimitAll] as CFDictionary
+    var items: CFTypeRef?
+    let status = SecItemCopyMatching(query, &items)
+    if status == errSecItemNotFound { return }
+    guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+    for case let account as String in (items as! [[CFString: Any]]).map({ $0[kSecAttrAccount] }) where account.hasPrefix("\(id)/") {
+        try savePackageSecret("", account: account)
+    }
 }
 
 /// Deletes every package and source token, for Uninstall.

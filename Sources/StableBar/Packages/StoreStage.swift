@@ -16,6 +16,7 @@ struct StoreStage: View {
     let content: Content
     /// The user's own look, which widgets are shown in. A theme shows its own.
     let look: Configuration
+    private let caption: StageCaption?
 
     static let height: CGFloat = 400
     /// The screen the stage's bar is drawn for.
@@ -28,9 +29,10 @@ struct StoreStage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// `state` is the index of the sample state shown first.
-    init(content: Content, look: Configuration, state: Int = 0) {
+    init(content: Content, look: Configuration, state: Int = 0, caption: StageCaption? = nil) {
         self.content = content
         self.look = look
+        self.caption = caption
         _stateIndex = State(initialValue: state)
     }
 
@@ -44,7 +46,9 @@ struct StoreStage: View {
                 .id(widgetIndex)
                 .transition(.opacity)
             HStack(spacing: 6) {
-                if !samples.isEmpty, samples[min(widgetIndex, samples.count - 1)].showsDashes {
+                if let caption {
+                    caption
+                } else if !samples.isEmpty, samples[min(widgetIndex, samples.count - 1)].showsDashes {
                     StageCaption(text: "Its values appear once it’s on your bar")
                 }
                 Spacer(minLength: 0)
@@ -304,6 +308,7 @@ private struct CloseUpScene: View {
             let strip = geometry.visibleRect(width: proxy.size.width)
             let tile = CGRect(x: frame.minX, y: upward ? geometry.panelHeight - strip.maxY : strip.minY, width: frame.width, height: strip.height)
             let bar = BarView(store: store, display: StoreStage.display, preview: true)
+                .environment(\.pointedWidget, nil)
                 .frame(height: geometry.panelHeight)
                 .overlayPreferenceValue(BarAnchorPreference.self) { anchors in
                     GeometryReader { bar in
@@ -338,18 +343,22 @@ struct StageBackdrop: View {
     }
 }
 
-/// A short note in the stage's corner on what it shows.
-private struct StageCaption: View {
+/// A short note in the stage's corner on what it shows, or on what's being done to it.
+struct StageCaption: View {
     let text: String
+    var isWorking = false
 
     var body: some View {
-        Text(text)
-            .font(.system(size: 11, weight: .medium))
-            .padding(.horizontal, 10)
-            .frame(height: 26)
-            .background(.regularMaterial, in: Capsule())
-            .overlay(Capsule().pixelBorder(SettingsPalette.groupBorder))
-            .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
+        HStack(spacing: 6) {
+            if isWorking { ProgressView().controlSize(.mini) }
+            Text(text)
+        }
+        .font(.system(size: 11, weight: .medium))
+        .padding(.horizontal, 10)
+        .frame(height: 26)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().pixelBorder(SettingsPalette.groupBorder))
+        .shadow(color: .black.opacity(0.18), radius: 6, y: 2)
     }
 }
 

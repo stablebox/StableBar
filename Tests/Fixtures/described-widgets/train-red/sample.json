@@ -1,0 +1,52 @@
+{
+  "states": [
+    {
+      "outputs": {
+        "my-zurich-bern-train": {
+          "text": "IC1 7 min",
+          "color": "#e5533d",
+          "tooltip": "14:02 to Bern, platform 32",
+          "lists": {
+            "trains": [
+              {
+                "time": "14:02",
+                "delay": "",
+                "line": "IC1",
+                "platform": "Pl. 32",
+                "wait": "7 min"
+              },
+              {
+                "time": "14:32",
+                "delay": "+3",
+                "line": "IC8",
+                "platform": "Pl. 32",
+                "wait": "40 min"
+              },
+              {
+                "time": "15:02",
+                "delay": "",
+                "line": "IC1",
+                "platform": "Pl. 33",
+                "wait": "1 h 7 min"
+              },
+              {
+                "time": "15:32",
+                "delay": "",
+                "line": "IC8",
+                "platform": "Pl. 32",
+                "wait": "1 h 37 min"
+              },
+              {
+                "time": "16:02",
+                "delay": "",
+                "line": "IC1",
+                "platform": "Pl. 31",
+                "wait": "2 h 7 min"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

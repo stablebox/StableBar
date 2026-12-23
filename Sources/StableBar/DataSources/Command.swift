@@ -58,6 +58,7 @@ struct CommandFailure: LocalizedError {
     var timedOut = false
     /// Only a completed, unsuccessful exit is definitive; a timeout or signal leaves the outcome unknown.
     var exitStatus: Int32?
+    var cpuTime = 0.0
     var errorDescription: String? { message }
 }
 
@@ -88,14 +89,16 @@ func runCommandResult(_ executable: String, arguments: [String], timeout: Double
     return result
 }
 
-func commandLines(_ executable: String, arguments: [String], environment: [String: String] = [:]) -> AsyncThrowingStream<CommandResult, Error> {
-    AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { updates in
+/// The lines `executable` prints. While one is being used, only the newest waits, unless `keepsEveryLine`.
+func commandLines(_ executable: String, arguments: [String], timeout: Double? = nil, environment: [String: String] = [:],
+                  directory: String? = nil, keepsEveryLine: Bool = false) -> AsyncThrowingStream<CommandResult, Error> {
+    AsyncThrowingStream(bufferingPolicy: keepsEveryLine ? .unbounded : .bufferingNewest(1)) { updates in
         let command = CommandProcess()
         let task = Task {
             do {
                 _ = try await withTaskCancellationHandler {
                     try await withCheckedThrowingContinuation { continuation in
-                        command.start(executable, arguments: arguments, timeout: nil, environment: environment,
+                        command.start(executable, arguments: arguments, timeout: timeout, environment: environment, directory: directory,
                                       onLine: { updates.yield($0) }, continuation: continuation)
                     }
                 } onCancel: {
@@ -283,6 +286,7 @@ private final class CommandProcess: @unchecked Sendable {
         if var failure = failure as? CommandFailure {
             failure.stdout = onLine == nil ? stdout : lastLine
             failure.stderr = stderr
+            failure.cpuTime = cpuTime
             continuation.resume(throwing: failure)
         } else if let failure {
             continuation.resume(throwing: failure)
@@ -294,7 +298,7 @@ private final class CommandProcess: @unchecked Sendable {
                 : "Command terminated by signal \(exitStatus & 0x7f)."
             continuation.resume(throwing: CommandFailure(message: message.isEmpty ? status : message,
                                                        stdout: onLine == nil ? stdout : lastLine, stderr: stderr,
-                                                       exitStatus: exitStatus & 0x7f == 0 ? exitStatus >> 8 : nil))
+                                                       exitStatus: exitStatus & 0x7f == 0 ? exitStatus >> 8 : nil, cpuTime: cpuTime))
         } else {
             if let onLine, !stdout.isEmpty {
                 onLine(CommandResult(stdout: stdout, stderr: stderr, cpuTime: cpuTime))

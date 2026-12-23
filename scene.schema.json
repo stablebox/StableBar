@@ -51,6 +51,11 @@
       "type": "object",
       "additionalProperties": { "type": ["object", "string"] }
     },
+    "errors": {
+      "description": "What each script widget, by id, has failed with since it printed its output 14 minutes ago.",
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
     "history": {
       "description": "Graph samples by widget id or provider name.",
       "type": "object",
@@ -445,9 +450,37 @@
     "view": { "description": "For `popup`: the view of the widget's popup to draw in place of its layout, under its back arrow.", "type": "string" },
     "section": {
       "description": "The Settings section to draw when no widget is named. `help` opens the first answer of its Questions; `feedback` draws Send feedback in Help, with a sample bug, bug report, GitHub account and coding agent; `crashes` draws Crashes in Status, with sample crash reports of a release, of a development build and of a launch that dyld stopped, which Crashes leaves out; `quits` draws Unexpected quits in Status, with sample quits that loginwindow and `osascript` asked for.",
-      "enum": ["general", "bar", "theme", "screens", "motion", "profiles", "packages", "labs", "autopilot", "commandPalette", "workspaces", "permissions", "configuration", "help", "feedback", "crashes", "quits", "support"]
+      "enum": ["general", "bar", "theme", "screens", "motion", "profiles", "packages", "labs", "autopilot", "commandPalette", "describeWidget", "workspaces", "permissions", "configuration", "help", "feedback", "crashes", "quits", "support"]
     },
-    "package": { "description": "With section packages, the installed package whose page the Store draws, on its Settings tab, or the included widget, by its ID in the widget catalog, whose page it draws. With storeStage, without a widget, the installed package whose preview to draw.", "type": "string" },
+    "package": { "description": "With section packages, the installed package whose page the Store draws, on its Settings tab, or the included widget, by its ID in the widget catalog, whose page it draws. With section describeWidget, the described widget whose page to draw. With storeStage, without a widget, the installed package whose preview to draw.", "type": "string" },
+    "describing": {
+      "description": "With section describeWidget, a widget being written, or with a package, a change to it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": { "description": "What it was asked for, or empty for a fix.", "type": "string" },
+        "idea": { "description": "What its writer's quickest model expects it to be.", "type": "string" },
+        "thoughts": { "description": "How many tokens its writer has thought so far.", "type": "integer" },
+        "answer": {
+          "description": "What's written so far: the package it becomes, what its writer says about it, and what it's in the middle of.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["package", "notes", "writing"],
+          "properties": {
+            "package": { "description": "The package's folder, relative to this file.", "type": "string" },
+            "notes": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": { "plan": { "type": "string" }, "layoutNote": { "type": "string" }, "scriptNote": { "type": "string" } }
+            },
+            "writing": { "enum": ["reply", "plan", "package", "layoutNote", "config", "sample", "scriptNote", "script", "summary"] }
+          }
+        },
+        "reply": { "description": "What its writer said instead of writing it.", "type": "string" }
+      }
+    },
+    "pointedPart": { "description": "With section describeWidget and a package, the part of its preview the pointer is on, by its name.", "type": "string" },
     "sampleState": { "description": "With storeStage and a package, the state of the package's sample.json to draw, by name, in place of its first.", "type": "string" },
     "store": {
       "description": "With section packages, without a package: what the Store's wall shows.",

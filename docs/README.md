@@ -12,6 +12,7 @@ StableBar reads one JSON configuration, by default `~/.config/stablebar/config.j
 | [Themes](themes.md) | The included themes, making and sharing your own, and Liquid Glass |
 | [Built-in widgets](widgets.md) | Workspaces, app menus, tooltips and mouse actions |
 | [Create a widget](create-a-widget.md) | Script output, events, widget layouts, animation and controls on hover |
+| [Describe a widget](describe-a-widget.md) | Building a widget from plain words with Claude Code, Codex or another assistant, changing it, and keeping or deleting it |
 | [Shared providers and native data](providers.md) | Data sources shared by several widgets, system data, the calendar and merged providers |
 | [Custom popups](popups.md) | Popup layouts, blocks and controls |
 | [Drop zone and shelf](drop-zone.md) | Dropping files, images, links and text at the top of the screen, and the shelf |

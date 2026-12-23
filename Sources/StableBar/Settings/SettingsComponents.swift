@@ -570,7 +570,7 @@ extension SettingsCallout where Trailing == EmptyView {
 }
 
 enum PackageOrigin: Equatable {
-    case builtIn, included, store, listed, installed, local, saved, themeLink, barLink, retired
+    case builtIn, included, store, listed, installed, local, saved, themeLink, barLink, retired, described
     /// A private package source, by its name.
     case privateSource(String)
 
@@ -586,6 +586,7 @@ enum PackageOrigin: Equatable {
         case .themeLink: "From a link"
         case .barLink: "Shared"
         case .retired: "Retired"
+        case .described: "Described by you"
         case let .privateSource(name): name
         }
     }
@@ -600,6 +601,7 @@ enum PackageOrigin: Equatable {
         case .themeLink: "link"
         case .barLink: "person.2.fill"
         case .retired: "archivebox.fill"
+        case .described: "text.bubble.fill"
         case .privateSource: "lock.fill"
         }
     }
@@ -608,7 +610,7 @@ enum PackageOrigin: Equatable {
         switch self {
         case .builtIn, .included, .installed, .local, .retired: .secondary
         case .store, .listed: .blue
-        case .saved: .purple
+        case .saved, .described: .purple
         case .themeLink, .barLink: .indigo
         case .privateSource: .accentColor
         }
@@ -669,7 +671,7 @@ struct PackageOriginBadge: View {
     private var background: AnyShapeStyle {
         switch source {
         case .builtIn, .included, .installed, .local, .retired: AnyShapeStyle(SettingsPalette.control)
-        case .store, .listed, .saved, .themeLink, .barLink, .privateSource: AnyShapeStyle(source.tint.opacity(0.15))
+        case .store, .listed, .saved, .themeLink, .barLink, .described, .privateSource: AnyShapeStyle(source.tint.opacity(0.15))
         }
     }
 }

@@ -230,6 +230,8 @@ struct ScriptDiagnostics: Codable, Sendable {
     var consecutiveFailures = 0
     var nextDelay: Double?
     var cpuTime = 0.0
+    /// Whether the next run waits longer than its interval, since the last one worked the processor hard.
+    var slowedDown = false
 }
 
 func providerRetryDelay(interval: Double, failures: Int) -> Double {

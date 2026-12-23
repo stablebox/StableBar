@@ -1,0 +1,10 @@
+{
+  "id": "my-zurich-bern-train",
+  "name": "Zürich Bern train",
+  "description": "Shows the next direct train from Zürich HB to Bern and the next five on click, from transport.opendata.ch.",
+  "hosts": [
+    "transport.opendata.ch"
+  ],
+  "version": "1.0.0",
+  "entry": "config.json"
+}

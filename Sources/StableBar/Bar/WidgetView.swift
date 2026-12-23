@@ -3,8 +3,14 @@ import SwiftUI
 @MainActor
 func widgetPopup(_ widget: WidgetConfiguration, store: BarStore) -> PopupConfiguration? {
     if widget.id == AppUpdate.widgetID { return AppUpdate.popup }
-    return widgetPopup(widget, popups: store.configuration?.popups ?? [:], chrome: store.widgetScripts.scripts[widget.id]?.chrome,
-                       providerType: store.configuration?.providerType(of: widget))
+    let script = store.widgetScripts.scripts[widget.id]
+    if let popup = widgetPopup(widget, popups: store.configuration?.popups ?? [:], chrome: script?.chrome,
+                               providerType: store.configuration?.providerType(of: widget)) { return popup }
+    // A described widget that stopped offers a fix in its popup, so it opens one also when it has none.
+    if script?.error != nil, widget.onClick == nil, widget.open == nil, store.packageLibrary.described.widgets[widget.id] != nil {
+        return PopupConfiguration(style: WidgetStyle(fontSize: 13, width: 340), layout: PopupBlock(content: .column([])))
+    }
+    return nil
 }
 
 /// `widget`'s popup from its configuration. `chrome`, from its script's latest output, can bring its own menu or click.
@@ -660,9 +666,12 @@ struct WidgetBlocks: View {
     var accessibilityName: String? = nil
     let runAction: (BlockAction, [String: String]) -> Void
     @Environment(\.screenKind) private var screenKind
+    @Environment(\.pointedWidget) private var pointedWidget
+    @Environment(\.measuringBarWidths) private var measuring
 
     var body: some View {
         let script = store.widgetScripts.scripts[widget.id]
+        let path = pointedWidget == widget.id && inline && !measuring ? BlockPath(root: widget.layout == nil ? .tile : .layout) : nil
         let temporaryFields = store.barPresentation.presentations[widget.id]?.temporaryFields
         let providerType = store.configuration?.providerType(of: widget)
         if let script, widget.isScriptOrProvider {
@@ -695,7 +704,7 @@ struct WidgetBlocks: View {
                                                                      selectAudioDevice: { if store.barEditing.allowsWidgetActions { store.widgetScripts.selectAudioDevice($0, input: $1, widget: widget) } },
                                                                      states: style.states, tracksHover: style.tracksHover, appIcon: nil,
                                                                      motion: motion, liveScript: script, defaultIcon: widget.icon,
-                                                                     temporaryFields: temporaryFields,
+                                                                     temporaryFields: temporaryFields, path: path,
                                                                      runAction: runAction))
                 if let accessibilityName {
                     blockView
@@ -727,7 +736,7 @@ struct WidgetBlocks: View {
                                                                      selectInputSource: { if store.barEditing.allowsWidgetActions { store.widgetScripts.selectInputSource($0, widget: widget) } },
                                                                      selectAudioDevice: { if store.barEditing.allowsWidgetActions { store.widgetScripts.selectAudioDevice($0, input: $1, widget: widget) } },
                                                                      states: style.states, tracksHover: style.tracksHover, appIcon: appIcon,
-                                                                     motion: motion, runAction: runAction))
+                                                                     motion: motion, path: path, runAction: runAction))
                 if let accessibilityName {
                     blockView
                         .accessibilityElement(children: .combine)

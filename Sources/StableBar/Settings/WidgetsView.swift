@@ -802,8 +802,8 @@ private struct GroupCardHeader: View {
     }
 }
 
-/// Follows ⌥, which shows X-Ray while value sources show.
-private struct OptionKeyWatch: ViewModifier {
+/// Follows ⌥, such as to show X-Ray while value sources show.
+struct OptionKeyWatch: ViewModifier {
     @Binding var held: Bool
     @State private var monitor: Any?
 
