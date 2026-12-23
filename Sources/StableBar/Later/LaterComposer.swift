@@ -139,6 +139,8 @@ struct LaterWhenChips: View {
             if each == reading.kind, let when {
                 LaterTimeChip(when: when, repeats: reading.repeats, now: now, fontSize: fontSize, appearance: appearance, isPill: true,
                               label: LaterTime.label(reading, now: now)) { pick(each) } onChange: { choose($0, each) }
+                    // A long project name is cut short before the time is.
+                    .layoutPriority(1)
                     .transition(.laterSwap)
             } else if each == .reminder, when == nil, let suggestion, let label = LaterTime.label(suggestion, now: now) {
                 Button { choose(suggestion, nil) } label: {

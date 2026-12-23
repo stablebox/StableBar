@@ -17,7 +17,7 @@ enum LaterTime {
 
     /// A time and, on another day, its day, such as 16:42, Tomorrow 09:00, Fri 14:00 or 5 Jan 09:00.
     static func label(_ date: Date, now: Date) -> String {
-        [dayLabel(date, now: now), date.formatted(timeStyle)].compactMap { $0 }.joined(separator: " ")
+        [dayLabel(date, now: now), time(date)].compactMap { $0 }.joined(separator: " ")
     }
 
     /// The day of a date, or nil for today.
@@ -46,7 +46,7 @@ enum LaterTime {
 
     static func label(_ repeats: LaterRepeat, from first: Date) -> String {
         if repeats.unit == .second { return "Every \(left(Double(repeats.every)))" }
-        let time = first.formatted(timeStyle), calendar = Calendar.autoupdatingCurrent
+        let time = time(first), calendar = Calendar.autoupdatingCurrent
         let days = switch repeats.weekdays {
         case []: first.formatted(weekdayStyle)
         case LaterRepeat.onWeekdays.weekdays: "Weekdays"
@@ -97,7 +97,11 @@ enum LaterTime {
         return date.formatted(longDayStyle)
     }
 
-    static func time(_ date: Date) -> String { date.formatted(timeStyle) }
+    /// With a 12-hour clock, a full hour is 9 AM: 9:00 AM doesn't fit everywhere.
+    static func time(_ date: Date) -> String {
+        let is12Hour = [.oneToTwelve, .zeroToEleven].contains(Locale.autoupdatingCurrent.hourCycle)
+        return date.formatted(is12Hour && Calendar.autoupdatingCurrent.component(.minute, from: date) == 0 ? hourStyle : timeStyle)
+    }
     /// The time that many minutes after midnight.
     static func time(minutes: Int) -> String {
         time(Calendar.autoupdatingCurrent.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: .now)!)
@@ -841,8 +845,7 @@ private struct LaterRow: View {
                         change { $0.project = project }
                     }
                 }
-                .layoutPriority(1)
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Button(action: keep) {
                     Text("Keep").fontWeight(.semibold).fixedSize().padding(.horizontal, 10).padding(.vertical, 3.5)
                         .background(appearance.accent.opacity(0.28), in: Capsule())

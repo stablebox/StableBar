@@ -624,7 +624,7 @@ private struct PaletteHeroAnswerView: View {
                     }
                 } else {
                     let expression = answer.detail.trimmingCharacters(in: Self.expressionTrimSet)
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
                         answerValue(chosenAnswer.value, size: answer.later == nil ? 24 : 19)
                         if case let .keep(reading) = answer.later, let project = reading.project {
                             Text(project)
