@@ -135,7 +135,7 @@ A click on the Quick toggles widget opens a panel in the theme's colors, in card
   - The bottom of each slider goes darker than the display can, with a black window over the apps' windows that clicks go through and screenshots leave out. StableBar's bar and popups stay above it, and so do the Dock and the macOS menu bar. It doesn't fight Night Shift or True Tone, and it's gone when StableBar quits: a relaunch starts undimmed.
   - Click a display's resolution for the others, as System Settings lists them, from **Larger Text** to **More Space**. A resolution or mirroring you choose stays, as in System Settings.
 - **Hide Icons** hides the desktop's icons, **Hide Dock** hides the Dock until the pointer reaches it, **Dotfiles** shows hidden files in Finder and **Mute Mic** mutes the microphone. Hide Icons and Dotfiles restart Finder, which reads them only as it starts.
-- **Tools**, whose names show when the pointer rests on them: Lock Screen, Sleep Display, Screen Saver, Screenshot, Color Picker, which copies the color's hex code, Camera, Clear Clipboard, Hide Apps, Empty Trash, which asks first, and Eject Disks, shown while a disk can be ejected. **Camera** shows the camera as a mirror in a small window over every app, which you can drag; click it again or the window's close button to turn the camera off. It asks for camera access the first time.
+- **Tools**, whose names show when the pointer rests on them: Do Not Disturb, Lock Screen, Sleep Display, Screen Saver, Screenshot, Color Picker, which copies the color's hex code, Camera, Clear Clipboard, Hide Apps, Empty Trash, which asks first, and Eject Disks, shown while a disk can be ejected. **Camera** shows the camera as a mirror in a small window over every app, which you can drag; click it again or the window's close button to turn the camera off. It asks for camera access the first time. **Do Not Disturb** turns it on or off as the key on Apple's keyboards does, F6, and needs Accessibility access. macOS doesn't tell apps whether a Focus is on, so the button shows no state, but macOS says which way it went. To see on the bar that a Focus is on, put macOS's Focus item [on the bar](#items-on-the-bar), where it shows while one is.
 
 The panel reads each setting when it opens and every second while it's open, so changes made elsewhere show. Dark Mode and Hide Dock go through System Events, and Empty Trash through Finder, which macOS asks you to allow once. A tile the Mac can't use hides, such as True Tone on a Mac without it, and so does the built-in display's brightness slider while the lid is closed. Night Shift and its warmth, True Tone, the built-in display's brightness and DDC/CI use private macOS calls, so what needs them also hides on a macOS without them. Bluetooth's button uses one too: without it, Bluetooth still lists its devices, but only macOS turns it on or off.
 
@@ -147,9 +147,9 @@ The panel reads each setting when it opens and every second while it's open, so 
 | Keep Awake | `keepAwake` |
 | Display | `brightness`, `darkMode`, `nightShift`, `trueTone`, `mirror` |
 | Desktop | `desktopIcons`, `dockAutohide`, `hiddenFiles`, `microphone` |
-| Tools | `lockScreen`, `sleepDisplay`, `screenSaver`, `screenshot`, `colorPicker`, `cameraMirror`, `clearClipboard`, `hideApps`, `emptyTrash`, `ejectDisks` |
+| Tools | `doNotDisturb`, `lockScreen`, `sleepDisplay`, `screenSaver`, `screenshot`, `colorPicker`, `cameraMirror`, `clearClipboard`, `hideApps`, `emptyTrash`, `ejectDisks` |
 
-Without `tiles`, it shows `wifi`, `bluetooth`, `keepAwake`, `brightness`, `darkMode`, `nightShift`, `trueTone`, `mirror`, `desktopIcons`, `dockAutohide`, `lockScreen`, `screenshot`, `colorPicker`, `cameraMirror`, `emptyTrash` and `ejectDisks`.
+Without `tiles`, it shows `wifi`, `bluetooth`, `keepAwake`, `brightness`, `darkMode`, `nightShift`, `trueTone`, `mirror`, `desktopIcons`, `dockAutohide`, `doNotDisturb`, `lockScreen`, `screenshot`, `colorPicker`, `cameraMirror`, `emptyTrash` and `ejectDisks`.
 
 ```json
 { "id": "toggles", "type": "quickToggles", "position": "right", "tiles": ["wifi", "bluetooth", "keepAwake", "darkMode", "lockScreen", "screenshot"] }

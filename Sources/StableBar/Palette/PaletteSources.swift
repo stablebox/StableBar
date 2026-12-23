@@ -581,7 +581,7 @@ enum PaletteSources {
             }
         }
         // Tools run at once; Empty Trash stays out, since a mistyped search shouldn't delete files.
-        let tools: [QuickTile] = [.lockScreen, .sleepDisplay, .screenSaver, .screenshot, .colorPicker, .cameraMirror, .clearClipboard, .hideApps, .ejectDisks]
+        let tools: [QuickTile] = [.doNotDisturb, .lockScreen, .sleepDisplay, .screenSaver, .screenshot, .colorPicker, .cameraMirror, .clearClipboard, .hideApps, .ejectDisks]
         for tile in tools {
             entries.append(PaletteEntry(command: PaletteCommand(id: "tool:\(tile.rawValue)", title: tile == .cameraMirror ? "Camera Mirror" : tile.title,
                                                                 kind: .toggle, symbol: tile.symbol, keywords: [tile.help])) {
