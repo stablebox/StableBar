@@ -1,3 +1,4 @@
+import Foundation
 @testable import StableBar
 import Testing
 
@@ -46,6 +47,24 @@ private final class Calls {
     }, polls: 1_000, interval: .milliseconds(1)) { calls.refreshes += 1 }
     await calls.task?.value
     #expect(calls.checks == 2 && calls.refreshes == 0)
+}
+
+@MainActor @Test func itemsOnTheBarAreReadAgainWhenAnAppStartsOrQuits() async throws {
+    let fixture = try ThemeGalleryFixture(#"{"widgets":[{"id":"items","type":"menuBarItems","position":"left","shown":[{"app":"com.apple.dock"}]}]}"#)
+    defer { fixture.close() }
+    let calls = Calls()
+    let store = try fixture.store(appMenu: AppMenu(checkAccess: { calls.checks += 1; return false }))
+    var appsChanged: (@MainActor () -> Void)?
+    store.appWatcher.observeRunningApps = { changed in
+        appsChanged = changed
+        return NSObject()
+    }
+    store.appWatcher.start()
+    defer { store.stop() }
+    let before = calls.checks
+    let change = try #require(appsChanged)
+    change()
+    try await awaitCondition { calls.checks > before }
 }
 
 @Test func theProfilesFollowTheFrontAppAtOnceOrOnceDockedAppsSettle() {

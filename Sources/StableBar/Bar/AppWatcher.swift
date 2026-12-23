@@ -13,6 +13,18 @@ final class AppWatcher: NSObject {
         NSWorkspace.shared.observe(\.menuBarOwningApplication) { _, _ in MainActor.assumeIsolated { changed() } }
     }
     private var menuBarAppObservation: AnyObject?
+    /// How the bar hears that an app started or quit. macOS posts no notification for a menu bar app, so this watches the
+    /// running apps instead, without the helpers that can't have a menu bar item.
+    @ObservationIgnored var observeRunningApps: (@escaping @MainActor () -> Void) -> AnyObject = { changed in
+        NSWorkspace.shared.observe(\.runningApplications, options: [.old, .new]) { _, change in
+            let apps = (change.newValue ?? []) + (change.oldValue ?? [])
+            guard apps.contains(where: { $0.activationPolicy != .prohibited }) else { return }
+            MainActor.assumeIsolated { changed() }
+        }
+    }
+    private var runningAppsObservation: AnyObject?
+    @ObservationIgnored private var menuBarItemsObserver: MenuBarItemsObserver?
+    @ObservationIgnored private var menuBarItemsRead: Task<Void, Never>?
     @ObservationIgnored private var contextRefresh: Task<Void, Never>?
     @ObservationIgnored private var refresh = FrontAppRefreshStateMachine()
 
@@ -25,10 +37,7 @@ final class AppWatcher: NSObject {
         for name in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
             NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(refreshAppMenu), name: name, object: nil)
         }
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(readLaunchedAppMenuBarItems), name: NSWorkspace.didLaunchApplicationNotification, object: nil)
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(readMenuBarItems), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
+        runningAppsObservation = observeRunningApps { [weak self] in self?.readMenuBarItemsOnceSettled() }
         DistributedNotificationCenter.default().addObserver(
             self, selector: #selector(refreshAppMenu), name: Notification.Name("com.apple.screenIsUnlocked"), object: nil)
     }
@@ -119,15 +128,27 @@ final class AppWatcher: NSObject {
         readAppMenu()
     }
 
-    @objc func readMenuBarItems() {
-        guard let store, store.configuration?.widgets.contains(where: { $0.enabled && $0.drawsMenuBarItems }) == true else { return }
+    func readMenuBarItems() {
+        guard let store, let configuration = store.configuration,
+              ([configuration] + configuration.screenLooks.values).contains(where: { look in
+                  look.widgets.contains { $0.enabled && $0.drawsMenuBarItems }
+              }) else { return }
         Task { _ = await store.appMenu.readMenuBarItems(requestingAccess: false) }
+        let agent = NSRunningApplication.runningApplications(withBundleIdentifier: menuBarAgentID).first?.processIdentifier
+        guard let agent, agent != menuBarItemsObserver?.agent,
+              let observer = MenuBarItemsObserver(agent: agent, changed: { [weak self] in self?.readMenuBarItemsOnceSettled() })
+        else { return }
+        menuBarItemsObserver = observer
+        Task { if await !observer.start(), menuBarItemsObserver === observer { menuBarItemsObserver = nil } }
     }
 
-    @objc private func readLaunchedAppMenuBarItems() {
-        Task {
-            for delay in [1, 5] {
-                try? await Task.sleep(for: .seconds(delay))
+    /// Reads the items again after apps started or quit, or items came or went: once a burst of them is over, then twice
+    /// more for an app that adds its item late.
+    private func readMenuBarItemsOnceSettled() {
+        menuBarItemsRead?.cancel()
+        menuBarItemsRead = Task {
+            for delay in [0.25, 1, 5] {
+                guard (try? await Task.sleep(for: .seconds(delay))) != nil else { return }
                 readMenuBarItems()
             }
         }
@@ -138,6 +159,9 @@ final class AppWatcher: NSObject {
         contextRefresh = nil
         refresh = FrontAppRefreshStateMachine()
         menuBarAppObservation = nil
+        runningAppsObservation = nil
+        menuBarItemsObserver = nil
+        menuBarItemsRead?.cancel()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         DistributedNotificationCenter.default().removeObserver(self)
     }
