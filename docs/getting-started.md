@@ -146,7 +146,7 @@ Only an app signed with a Developer ID updates itself, because the update must b
 
 When the macOS menu bar hides automatically, **Settings → Position & visibility → Native menu bar → Reveal delay** sets how long to hold the pointer at the top edge before it appears. Enter milliseconds: `1000` is one second, `2000` is two, and `3000` is three. `0`, the default, adds no delay. Allow StableBar in **System Settings → Privacy & Security → Accessibility** (**Device Control and Data Access** on macOS 27.0–27.2, **System & App Protection Override** from 27.3).
 
-Where [StableBar auto-hides](#auto-hide-stablebar) at the top, push up to show the macOS menu bar instead of waiting. Elsewhere, StableBar holds the pointer six points below the top edge until the delay expires. Moving away cancels the wait. Drag events pass through. The wait comes before macOS's own reveal animation.
+Where [StableBar auto-hides](#auto-hide-stablebar) at the top, push up to show the macOS menu bar instead of waiting. Elsewhere, StableBar holds the pointer six points below the top edge until the delay expires. Moving away cancels the wait. The pointer still reaches a top corner that has an action in **System Settings → Desktop & Dock → Hot Corners**. Drag events pass through. The wait comes before macOS's own reveal animation.
 
 Set `bar.menuBarRevealDelay` in JSON, including in an included file or a profile. See the [menu-bar delay example](../examples/menu-bar-delay/config.json):
 

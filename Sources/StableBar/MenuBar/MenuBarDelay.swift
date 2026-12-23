@@ -46,6 +46,7 @@ struct MenuBarHover {
 
     let milliseconds: Double
     let menuBars: [CGRect]
+    var hotCorners: TopHotCorners = []
     private var state = MenuBarReveal()
     private var hoveredBar: Int?
     var deadline: TimeInterval? { state.deadline }
@@ -63,6 +64,10 @@ struct MenuBarHover {
         }
         guard let index else { return point }
         let bar = menuBars[index]
+        if hotCorners.contain(point, in: bar) {
+            _ = state.handle(.leftEdge)
+            return point
+        }
         let event: MenuBarReveal.Event
         if point.y > bar.minY + Self.holdDepth { event = .leftEdge }
         else if push(index) { event = .push(at: now, deltaY: deltaY) }
@@ -89,8 +94,31 @@ struct MenuBarHover {
     }
 }
 
+/// The top corners that run an action from **System Settings → Desktop & Dock → Hot Corners**, once the pointer is all
+/// the way in them.
+struct TopHotCorners: OptionSet {
+    let rawValue: Int
+    static let left = TopHotCorners(rawValue: 1)
+    static let right = TopHotCorners(rawValue: 2)
+
+    /// Reads them from the Dock's settings, where 1 stands for no action. The keys aren't documented.
+    static func read(from dock: UserDefaults) -> TopHotCorners {
+        var corners: TopHotCorners = []
+        if dock.integer(forKey: "wvous-tl-corner") > 1 { corners.insert(.left) }
+        if dock.integer(forKey: "wvous-tr-corner") > 1 { corners.insert(.right) }
+        return corners
+    }
+
+    func contain(_ point: CGPoint, in bar: CGRect) -> Bool {
+        let depth = MenuBarHover.holdDepth
+        guard point.y <= bar.minY + depth else { return false }
+        return contains(.left) && point.x <= bar.minX + depth || contains(.right) && point.x >= bar.maxX - depth
+    }
+}
+
 @MainActor
 final class MenuBarDelay {
+    private let dock = UserDefaults(suiteName: "com.apple.dock")!
     private var hover = MenuBarHover(milliseconds: 0, menuBars: [])
     private var pushBars: [Int: BarHover] = [:]
     private var tap: CFMachPort?
@@ -125,6 +153,7 @@ final class MenuBarDelay {
             removeTap()
             return
         }
+        hover.hotCorners = .read(from: dock)
         guard tap == nil else { return }
         tap = CGEvent.tapCreate(tap: .cghidEventTap, place: .headInsertEventTap,
             options: .defaultTap, eventsOfInterest: 1 << CGEventType.mouseMoved.rawValue,
