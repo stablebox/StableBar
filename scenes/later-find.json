@@ -1,0 +1,73 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      {
+        "id": "later",
+        "type": "later",
+        "position": "right"
+      },
+      {
+        "id": "clock",
+        "type": "clock",
+        "position": "right"
+      }
+    ]
+  },
+  "later": {
+    "projects": [
+      "ACME"
+    ],
+    "kept": [
+      {
+        "text": "16:30 call Alex ACME",
+        "minutes": 30
+      },
+      {
+        "text": "tomorrow at 9 send the invoice",
+        "minutes": 40
+      },
+      {
+        "text": "every friday 16h timesheet",
+        "minutes": 50
+      },
+      {
+        "text": "Migrate the app to Rust",
+        "minutes": 300
+      },
+      {
+        "text": "25m pasta",
+        "minutes": 10
+      }
+    ],
+    "done": [
+      {
+        "text": "#ACME audit the slow queries",
+        "minutes": 10300
+      },
+      {
+        "text": "#ACME review the pricing page",
+        "minutes": 10100
+      },
+      {
+        "text": "book the train to Lyon",
+        "minutes": 9900
+      },
+      {
+        "text": "every friday 16h timesheet",
+        "minutes": 7200
+      },
+      {
+        "text": "order coffee",
+        "minutes": 70
+      }
+    ],
+    "typed": "what did I do last week?"
+  },
+  "appearances": [
+    "dark"
+  ],
+  "draw": "popup",
+  "widget": "later",
+  "height": 380
+}

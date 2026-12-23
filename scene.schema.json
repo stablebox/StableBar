@@ -200,7 +200,7 @@
               "symbol": { "description": "An SF Symbol drawn in place of the kind's.", "type": "string" },
               "enabled": { "description": "Whether it can run; true by default.", "type": "boolean" },
               "on": { "description": "Live switch state for an in-place toggle row.", "type": "boolean" },
-              "fallback": { "description": "Whether it's offered below the results of any search; false by default.", "type": "boolean" },
+              "fallback": { "description": "Whether it's offered below the results of any search; false by default. A `stableBar` command that is one stands for Save for Later, so a sentence that says it's a timer, a reminder or an idea lists what it becomes first.", "type": "boolean" },
               "favorite": { "description": "Whether it's a favorite, listed first before anything's typed; false by default.", "type": "boolean" },
               "suggested": { "description": "Whether it ran lately, so it's listed under Suggestions before anything's typed; false by default.", "type": "boolean" },
               "argument": { "description": "The name of the text it asks for before it runs, such as Query.", "type": "string" },
@@ -230,6 +230,60 @@
       "description": "For `notes`: the texts of the floating notes, newest first; the window shows the first.",
       "type": "array",
       "items": { "type": "string" }
+    },
+    "later": {
+      "description": "What the Later widget keeps, and what's typed in its popup.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kept": {
+          "description": "Sentences kept earlier, each read as the field reads it, so one whose time has passed is due.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text"],
+            "properties": {
+              "text": { "type": "string" },
+              "minutes": { "description": "How many minutes ago it was kept; 0 by default.", "type": "integer" },
+              "paused": { "description": "Whether its timer is paused.", "type": "boolean" }
+            }
+          }
+        },
+        "done": {
+          "description": "Sentences done this many minutes ago, oldest first, which History lists.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text"],
+            "properties": {
+              "text": { "type": "string" },
+              "minutes": { "description": "How many minutes ago it was done; 0 by default.", "type": "integer" },
+              "paused": { "type": "boolean" }
+            }
+          }
+        },
+        "showsHistory": { "description": "Shows History in place of what's kept; false by default.", "type": "boolean" },
+        "projects": {
+          "description": "The projects a sentence can name without a #.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "typed": { "description": "What's typed in the popup's field, which shows what it becomes.", "type": "string" },
+        "picking": { "description": "Opens the time picker below the field for a timer or a reminder.", "enum": ["timer", "reminder"] },
+        "things": {
+          "description": "The separate things Apple Intelligence found in what's typed, in its own words.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "asks": {
+          "description": "What Apple Intelligence found that a message in the field asks for, in its exact words, which a button offers to keep instead.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "editing": { "description": "The index of the kept item open for editing.", "type": "integer", "minimum": 0 }
+      }
     },
     "agents": {
       "description": "The coding agents' sessions the Agents widget shows, in the order they started: working on task unless done or stopped with an error, and waiting while they ask to run tools.",

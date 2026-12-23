@@ -12,7 +12,7 @@ extension WidgetConfiguration {
 extension WidgetContent {
     var drawsOwnView: Bool {
         switch self {
-        case .workspaces, .appMenu, .appleMenu, .stableBar, .spacer: true
+        case .workspaces, .appMenu, .appleMenu, .stableBar, .spacer, .later: true
         default: false
         }
     }
@@ -36,6 +36,7 @@ extension WidgetContent {
         case .contextualHUD: "rectangle.split.3x1"
         case .dropShelf: "tray"
         case .agents: "sparkles"
+        case .later: "bookmark"
         }
     }
 }

@@ -123,6 +123,7 @@ struct PopupView: View {
                 }
             }
             .environment(\.popupFillsHeight, fillsHeight)
+            .environment(\.popupNavigation, navigation)
             // With an animation of its own, a popup also animates what its data changes, as it animates its height.
             .animation(reduceMotion ? nil : popup.animation?.value, value: script?.outputNumber)
             .animation((popup.animation ?? WidgetAnimation()).value, value: navigation.view)
@@ -197,7 +198,7 @@ struct PopupBackground: ViewModifier {
 
 /// Sizes its scroll view directly to its content up to `maxHeight` while an inner spring moves, and otherwise passes
 /// through the height proposed by `PopupCanvas`.
-private struct CappedScrollLayout: Layout {
+struct CappedScrollLayout: Layout {
     var maxHeight: CGFloat?
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

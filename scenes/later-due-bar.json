@@ -1,0 +1,18 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      { "id": "later", "type": "later", "position": "right" },
+      { "id": "clock", "type": "clock", "format": "EEE MMM d  h:mm a", "position": "right" }
+    ]
+  },
+  "later": {
+    "kept": [
+      { "text": "remind me in 20 minutes to call the garage", "minutes": 21 },
+      { "text": "start a 5 minute timer", "minutes": 6 }
+    ]
+  },
+  "appearances": ["dark"],
+  "draw": "bar",
+  "width": 700
+}

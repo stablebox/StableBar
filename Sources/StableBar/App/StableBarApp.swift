@@ -420,6 +420,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             AgentSessions.shared.store = store
             AgentSessions.shared.configure(store.configuration?.agents ?? AgentsConfiguration(),
                                            active: store.configuration?.widgets.contains { $0.enabled && $0.content == .agents } == true)
+            Later.shared.store = store
+            Later.shared.configure(active: store.configuration?.widgets.contains { $0.enabled && $0.content == .later } == true,
+                                   store.configuration?.later ?? LaterConfiguration(),
+                                   file: LaterFile(configuration: store.configurationStore.sharedConfigurationURL))
             Autopilot.shared.store = store
             Autopilot.shared.configure(store.configuration?.autopilot ?? AutopilotConfiguration(),
                                        audio: store.configuration?.audio ?? AudioConfiguration())
@@ -890,11 +894,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         QuitLog.recordQuit(pauses: store.widgetScripts.pauses, history: quitHistory)
         let reply: @MainActor () -> Void = { sender.reply(toApplicationShouldTerminate: true) }
         let shelfDone: @MainActor () -> Void = { if !DropShelfStore.shared.finishShuttingDown(done: reply) { reply() } }
-        let notesSaved: @MainActor () -> Void = { if !FloatingNotes.shared.finishSaving(done: shelfDone) { shelfDone() } }
+        let laterSaved: @MainActor () -> Void = { if !Later.shared.finishSaving(done: shelfDone) { shelfDone() } }
+        let notesSaved: @MainActor () -> Void = { if !FloatingNotes.shared.finishSaving(done: laterSaved) { laterSaved() } }
         let saved: @MainActor () -> Void = { if !ClipboardHistory.shared.finishSaving(done: notesSaved) { notesSaved() } }
         if Autopilot.shared.stopBeforeQuitting(done: saved) { return .terminateLater }
         if ClipboardHistory.shared.finishSaving(done: notesSaved) { return .terminateLater }
-        if FloatingNotes.shared.finishSaving(done: shelfDone) { return .terminateLater }
+        if FloatingNotes.shared.finishSaving(done: laterSaved) { return .terminateLater }
+        if Later.shared.finishSaving(done: shelfDone) { return .terminateLater }
         if DropShelfStore.shared.finishShuttingDown(done: reply) { return .terminateLater }
         return .terminateNow
     }

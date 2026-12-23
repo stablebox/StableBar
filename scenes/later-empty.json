@@ -1,0 +1,14 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      { "id": "later", "type": "later", "position": "right" },
+      { "id": "clock", "type": "clock", "position": "right" }
+    ]
+  },
+  "later": {},
+  "appearances": ["dark"],
+  "draw": "popup",
+  "widget": "later",
+  "height": 340
+}

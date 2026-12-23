@@ -14,6 +14,7 @@ enum PaletteAnnouncement {
         case .time: "Time"
         case .date: "Date"
         case .currency: "Currency"
+        case .later: if case .ask = answer.later { answer.command.verb! } else { "Save for Later" }
         }
     }
 

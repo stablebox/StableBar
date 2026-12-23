@@ -21,6 +21,7 @@ struct WidgetSampleContent: View {
             case let .appMenu(expandOnHover, _): Text(expandOnHover ? "Finder" : "File   Edit   View")
             case .spacer: Label("Space", systemImage: "arrow.left.and.right")
             case .agents: Label("Agents", systemImage: "sparkles")
+            case .later: Label("Later", systemImage: "bookmark")
             case .dropShelf: Image(systemName: "tray")
             case .quickToggles: Image(systemName: widget.icon ?? widget.content.symbol)
             case let .dockedApp(apps):

@@ -1,0 +1,22 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      { "id": "later", "type": "later", "position": "right" },
+      { "id": "clock", "type": "clock", "position": "right" }
+    ]
+  },
+  "later": {
+    "projects": ["ACME", "StableBar"],
+    "kept": [
+      { "text": "#StableBar Polish release notes before tagging", "minutes": 120 },
+      { "text": "2hr pasta", "minutes": 35, "paused": true },
+      { "text": "tom 9 ACME send the invoice", "minutes": 10 }
+    ],
+    "editing": 2
+  },
+  "appearances": ["dark"],
+  "draw": "popup",
+  "widget": "later",
+  "height": 420
+}

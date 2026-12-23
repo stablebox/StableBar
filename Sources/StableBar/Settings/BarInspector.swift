@@ -616,6 +616,10 @@ struct BarInspector: View {
                 SettingsGroup("Coding agents") {
                     AgentsSettings(editor: editor)
                 }
+            case .later:
+                SettingsGroup("Later") {
+                    LaterSettings(editor: editor)
+                }
             default:
                 if widget.content.drawsOwnView {
                     SettingsCallout(systemImage: "sparkle",

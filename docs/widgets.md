@@ -10,6 +10,7 @@
 | `stableBar` | StableBar's menu bar icon; click to open Settings | — |
 | `menuBarItems` | Grid symbol; rest the pointer on it or click it to list the items in the macOS menu bar, with their apps' icons, and open one | `openOnHover`: list them when the pointer rests on it (default `true`); `false` lists them only on click. `columns`: wrap the row onto a new line after this many items (default: one line). `itemDisplay`: draw items as their apps' icons (`icon`, default) or as in the macOS menu bar (`live`). `rightClickInMenuBar`: right-click items as in the macOS menu bar (default `true`) |
 | `quickToggles` | A panel of switches and tools like Control Center's: Wi-Fi, Bluetooth, Keep Awake, brightness, Dark Mode and more; see [Quick toggles](#quick-toggles) | `tiles`: the tiles it shows, in order |
+| `later` | Timers, reminders and ideas you keep from one field; see [Later](#later) | — |
 | `clock` | Local date/time, updated each minute, or each second when the format shows seconds | `format`: DateFormatter format. A layout can show its date and time apart, with the `date` and `time` fields. `timeZone`: a time zone identifier, such as `Europe/Zurich`. `weekNumbers`: number the weeks in its details popup (default `false`) |
 | `text` | Static text and optional icon | `text` |
 | `script` | Output of a shell command | `command`, `interval` in seconds or `null` for event-only updates |
@@ -18,7 +19,7 @@
 | `inputSource` | The keyboard input source, such as `FR`, or with its provider's `label` set to `icon` (**Show** in Content), the icon the Input menu shows for it, such as `あ`, or its language when it has none; a `layout` you give the widget draws instead, where an [`image`](popups.md) block with `source: "image"` shows the icon. Clicking it switches to the next enabled one, unless it has its own `onClick`, `open`, popup or menu | — |
 | `privacy` | A microphone and a camera, lit orange and green while an app records from a microphone or uses a camera, as macOS's privacy indicators show; see [`privacy`](providers.md) for macOS 14.0 and 14.1 | `hideWhenIdle`: show only what is in use, and hide while nothing is (default `false`) |
 
-**Add widget** includes Clock & date, Active app, Apple menu, App menus, Control Center, StableBar, Menu bar items, Battery, Sound, Quick toggles, Input source, Microphone & camera, System monitor, Network, Disk, Calendar, Workspaces, Docked apps, Text and Spacer. Text starts with “New widget”. App menus, Control Center, Menu bar items and an Apple menu that opens the menu need Accessibility access; Calendar asks for Calendar access; Workspaces needs AeroSpace, yabai, [OmniWM](#omniwm-workspaces) or [macOS Spaces](#macos-spaces-workspaces); adding it picks the window manager [as setup does](getting-started.md#install-and-set-up), and macOS Spaces when none is running. Script starts with a clock command you can change through **More → Edit as JSON…**.
+**Add widget** includes Clock & date, Active app, Apple menu, App menus, Control Center, StableBar, Menu bar items, Battery, Sound, Quick toggles, Input source, Microphone & camera, System monitor, Network, Disk, Calendar, Workspaces, Docked apps, Later, Text and Spacer. Text starts with “New widget”. App menus, Control Center, Menu bar items and an Apple menu that opens the menu need Accessibility access; Calendar asks for Calendar access; Workspaces needs AeroSpace, yabai, [OmniWM](#omniwm-workspaces) or [macOS Spaces](#macos-spaces-workspaces); adding it picks the window manager [as setup does](getting-started.md#install-and-set-up), and macOS Spaces when none is running. Script starts with a clock command you can change through **More → Edit as JSON…**.
 
 The AeroSpace connection subscribes to workspace, monitor, window and focus events. It loads an initial snapshot, coalesces pending events and reconnects after a disconnect with exponential backoff, capped at five minutes, and at once when AeroSpace launches. Ten seconds of connection resets the backoff. The accent color marks the focused workspace; an outline marks a workspace visible on another monitor. Empty, inactive workspaces are hidden unless the widget's [`showEmpty`](#workspace-appearance) is on. App icons are deduplicated per workspace unless `workspace.windows` is enabled. Active-app updates come from NSWorkspace notifications.
 
@@ -122,6 +123,74 @@ A **Shelf** widget holds files, links and text you drop on it, to drag out later
 ## Agents
 
 An **Agents** widget shows the sessions of your coding agents, such as Claude Code, Codex, OpenCode or Cursor, working, waiting for you or done, and lets you approve or deny the tools Claude Code, Codex and OpenCode ask to run. It leaves the bar while no session runs. See [Coding agents](agents.md).
+
+## Later
+
+A **Later** widget keeps what you want to come back to. Click it, then write a sentence in English or French, or click **Timer**, **Reminder** or **Project**. The words it understands are highlighted, the buttons below fill in with what the sentence says, and **Return** keeps it.
+
+- **Timers**: `2hr`, `25m`, `1h30 pasta`, `start a 2 hour timer` or `minuteur 20m`. Or click **Timer**, choose a length or drag the ruler to any minute, and click **Start**. The next one to end shows on the bar as a ring that empties, with the time left. Rest the pointer on a timer in the list to pause it.
+- **Reminders**: `tom 9 invoice`, `fri 10 standup`, `in 20 call Alex`, `jan 15 dentist`, `next week plan the sprint`, `dem 14h deploy`, `ven 10h dentiste`, `ce soir appeler maman` or `remind me at 4pm to call Alex`. Or click **Reminder** and choose a day and a time. A day on its own means 9:00, an afternoon 14:00 and an evening 19:00, unless you [change them](#later-settings). After `remind me to call Alex`, which doesn't say when, **Return** asks for the time first. Text that completes a word, such as `tom`, shows after the cursor; **Tab** or **→** accepts it.
+- **Repeats**: `every friday 16h timesheet`, `weekdays 9:30 standup`, `every monday and thursday 18h gym`, `every 2 weeks on friday 10 retro`, `the 1st of every month pay the rent`, `every jan 15 renew the domain`, `tous les soirs journal` or `le 1er de chaque mois payer le loyer`. `every 45m stretch` is a timer that starts over once it's done. Or choose how often at the bottom of the time picker. See [Repeating reminders](#repeating-reminders).
+- **Projects**: `#acme` files a sentence under a project, wherever it stands. From then on `acme` at the start or the end of a sentence is enough, and so is `ACME` anywhere in it. While you type for a project, what's filed under others fades. `ACME` also works for a project your coding agents work in, such as `acme-website`. To forget a project, click **×** beside it in the list **Project** opens.
+- **Ideas**: everything else, such as `I had an idea, I want to migrate my app to Rust`, or a prompt for later. **Shift-Return** starts a new line.
+
+When it guessed wrong, click **×** on the time or the project, or **Option-click** the highlighted word, and the word stays plain text. To change a time, click it for the time picker, or drag it sideways or scroll over it. While you type, **⌥↑** and **⌥↓** move it by 15 minutes, or by an hour with **Shift**; when you drag or scroll, **Option** moves it by a day.
+
+Click something in the list to open it: all of its words, and its title, time and project to change. **Return** keeps the change and **Escape** drops it. Click its circle once it's done; **Undo**, or **⌘Z** in the empty field, brings it back until the popup closes. From the empty field, **↓** and **↑** choose an item, **Return** opens it and **Space** marks it done.
+
+When something is due, StableBar plays a sound, shows it on the bar and opens the popup with **Done** and **+15m**, without taking the keyboard from the app you're in. For another time, open it. While Autopilot counts your screen as shared, the popup stays closed; the bar still shows what's due. Nothing rings while the Mac sleeps or StableBar isn't running: what came due meanwhile rings once it's back.
+
+The [command palette](command-palette.md#answers) keeps things for later too, while the widget is on the bar. Search it for **Save for Later** and choose **Set Hotkey…** in its [actions](command-palette.md#actions) to write one from any app. What you keep is saved in `~/Library/Application Support/StableBar/Later`, which only your account can read.
+
+### Change or find what's kept
+
+The same field changes and finds what's already there. The list narrows to what you mean, a button says what will happen, and **Return** does it. **×** keeps the sentence as something new instead, and **Undo** takes the change back.
+
+- **Move**: `push the call to friday 15h`, `décale l'appel à demain matin` or `move everything to tomorrow`, which moves what's due before then and doesn't repeat. A day without a time keeps the reminder's own time.
+- **Put off**: `push the call back 30 minutes` or `add 5 min to the pasta timer`.
+- **Finish**: `done with the invoice` or `j'ai fini la facture`. `cancel the pasta timer` and `supprime la timesheet` also stop what repeats. Both go to [History](#history).
+- **Pause**: `pause the timer`, then `resume the timer`.
+- **Find**: `find pricing`, `what was that idea about Rust?` or `when is the dentist`, in the list and in History.
+- **Look back**: `what did I do last week?`, `done yesterday`, `what did I do for ACME this month` or `qu'est-ce que j'ai fait aujourd'hui`. **Return** copies the list by project, ready to paste in a timesheet or a standup.
+
+A sentence that matches nothing you keep is something new: without a gym in the list, `cancel my gym membership` is kept as it is. So is one that gives a time to do it, such as `cancel the subscription on friday`.
+
+### Repeating reminders
+
+Click the circle of something that repeats and it goes to its next time. **Stop Repeating**, in the line that then shows below the list, ends it for good, as does **Once** in its time picker. **+15m** puts off only this time: a 9:00 reminder done at 9:20 is back the next day at 9:00. Moving its time, in the picker or by dragging, moves every time after it too.
+
+One you leave waiting rings again at its next time. If the Mac slept through several, it rings once for the last one.
+
+### History
+
+**History**, below the list, shows what's done, by day. Rest the pointer on something to copy it or to keep it again: a timer starts over, and a reminder whose time has passed comes back without one. **Clear All** empties it, and **Undo** brings it back until the popup closes. What's done clears itself after 30 days.
+
+### Later settings
+
+Select the widget in **Settings → Layout & widgets**, or set `later` in the configuration. These are the defaults:
+
+```json
+{ "later": { "shows": "timer", "sounds": true, "openPopup": true, "snooze": 15, "timer": 25,
+             "morning": "09:00", "afternoon": "14:00", "evening": "19:00",
+             "historyDays": 30, "appleIntelligence": true } }
+```
+
+- `shows` is what the bar shows until something is due: `timer` for the next timer, `next` for the next timer or reminder with its name, or `icon`.
+- `snooze` is how many minutes the snooze button adds, and `timer` the length **Timer** starts at.
+- `morning`, `afternoon` and `evening` are the times those words mean, in quarter hours. A day without a time means `morning`.
+- `historyDays` is how long [History](#history) keeps what's done. `0` keeps nothing.
+
+### Apple Intelligence in Later
+
+StableBar reads times and requests in English and French by itself. On macOS 26 and later with Apple Intelligence turned on, Apple's on-device model adds what that can't do:
+
+- **Several things in one breath**: type or dictate `call Alex tomorrow at 9, buy milk on friday and an idea: a dark theme for the site`, and it shows three things that **Return** keeps one by one. **×** keeps them as one.
+- **Messages**: paste an email, a chat message or meeting notes, and it gets a short title while its own words stay in it. When it asks you for something, a **2 to-dos** button shows: **Tab** or a click keeps those, with their times, instead of the message.
+- **Other words**: `done with the bill` finds `Send the invoice`, and `annule les pâtes` the `Pasta` timer. It's asked only when no words match, and Return waits for its answer.
+- **Vague times**: for `send the slides before the weekend`, the reminder button suggests Friday at 16:00. It's never set by itself: **Tab** or a click accepts it.
+- **Other languages**: times in the other languages the model knows.
+
+A title or a split can appear a moment after you press **Return**. Nothing leaves your Mac. To turn it off, open the widget in **Settings** and switch off **Apple Intelligence**, or set `"later": { "appleIntelligence": false }`.
 
 ## Quick toggles
 

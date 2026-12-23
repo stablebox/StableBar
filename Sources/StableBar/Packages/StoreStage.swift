@@ -217,6 +217,7 @@ extension View {
             .environment(\.fixedDate, DocsImages.date)
             .environment(\.offline, true)
             .environment(\.agentSessionsSample, StoreSamples.agents)
+            .environment(\.laterSample, StoreSamples.later)
             .environment(\.quickTogglesSample, StoreSamples.toggles)
             .environment(\.audioMixerSample, StoreSamples.mixer)
     }

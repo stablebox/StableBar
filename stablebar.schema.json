@@ -324,6 +324,9 @@
     "agents": {
       "$ref": "#/definitions/agents"
     },
+    "later": {
+      "$ref": "#/definitions/later"
+    },
     "tokens": {
       "type": "object",
       "description": "Values referenced as \"@token.name\"."
@@ -1707,6 +1710,7 @@
                 "contextualHUD",
                 "dropShelf",
                 "agents",
+                "later",
                 "clock",
                 "text",
                 "script",
@@ -2368,6 +2372,7 @@
                 "contextualHUD",
                 "dropShelf",
                 "agents",
+                "later",
                 "clock",
                 "text",
                 "script",
@@ -3533,6 +3538,62 @@
             }
           ],
           "description": "The longest side in pixels; larger images shrink to it."
+        }
+      }
+    },
+    "later": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The Later widget: what the bar shows ahead of time, what happens when something is due, the times that words such as tomorrow and tonight mean, how long its history goes back, and Apple Intelligence.",
+      "properties": {
+        "shows": {
+          "enum": ["timer", "next", "icon"],
+          "description": "What the bar shows until something is due: the next timer, the next timer or reminder, or only the icon. timer when omitted."
+        },
+        "sounds": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether the bar plays a sound when something is due. On when omitted."
+        },
+        "openPopup": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether the popup opens when something is due, leaving the keyboard with the app you type in. On when omitted."
+        },
+        "snooze": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440,
+          "description": "How many minutes the snooze button puts off what's due. 15 when omitted."
+        },
+        "timer": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1440,
+          "description": "The minutes a timer set with the Timer button starts at. 25 when omitted."
+        },
+        "morning": {
+          "type": "string",
+          "pattern": "^([01]?[0-9]|2[0-3]):(00|15|30|45)$",
+          "description": "The time a day without one means, and morning. 09:00 when omitted."
+        },
+        "afternoon": {
+          "type": "string",
+          "pattern": "^([01]?[0-9]|2[0-3]):(00|15|30|45)$",
+          "description": "The time afternoon means. 14:00 when omitted."
+        },
+        "evening": {
+          "type": "string",
+          "pattern": "^([01]?[0-9]|2[0-3]):(00|15|30|45)$",
+          "description": "The time evening and tonight mean. 19:00 when omitted."
+        },
+        "historyDays": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3650,
+          "description": "How many days what's done stays in the history; 0 keeps none. 30 when omitted."
+        },
+        "appleIntelligence": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether Apple's on-device model reads what you type. Needs macOS 26 and Apple Intelligence; nothing leaves the Mac. On when omitted."
         }
       }
     },

@@ -365,6 +365,18 @@ private final class FakeBackgroundMonitor: ChangeMonitor {
     }
 }
 
+@Test @MainActor func typingInLaterLeavesTheBarQuiet() async {
+    let milk = LaterItem(id: "1", text: "Milk", reading: LaterReading(kind: .idea, title: "Milk"), at: .now)
+    let later = Later(sample: LaterContents(items: [milk]), at: .now)
+    await confirmation("Typing and editing change only the popup", expectedCount: 0) { changed in
+        withObservationTracking { _ = later.items } onChange: { changed() }
+        later.type("start a 2 hour timer")
+        later.beginEdit("1")
+        later.change(LaterStateMachine.Edit(id: "1", title: "Oat milk", kind: .idea))
+    }
+    #expect(later.draft?.reading.kind == .timer && later.edit?.title == "Oat milk")
+}
+
 @Test @MainActor func systemWidgetViewAndBlocksStayQuietWhenOnlyGraphSeriesListsAndSubPercentValuesChange() async throws {
     let json = #"""
     {"providers":{"system":{"type":"system"}},

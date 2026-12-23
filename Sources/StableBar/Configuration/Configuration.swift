@@ -439,6 +439,7 @@ struct WidgetAppearance {
     let borderWidth: Double
     let cornerRadius: Double
     let font: Font
+    let fontSize: Double
     let iconSize: Double
     let appIcons: AppIcons
     let paddingHorizontal: Double
@@ -479,6 +480,7 @@ struct WidgetAppearance {
         shadowFrom = style.shadowFrom ?? defaults.shadowFrom ?? .content
         let size = style.fontSize ?? defaults.fontSize ?? 13
         let name = style.fontName ?? defaults.fontName ?? "system"
+        fontSize = size
         font = WidgetFont.font(name: name, size: size, weight: style.fontWeight ?? defaults.fontWeight ?? "regular")
     }
 }
@@ -523,6 +525,8 @@ enum WidgetContent: Equatable, Sendable {
     case dropShelf
     /// Coding agents' sessions, as their hooks report them.
     case agents
+    /// Timers, reminders and ideas kept for later.
+    case later
 }
 
 enum AppMenuDisplayMode: String, Decodable, Sendable {
@@ -537,7 +541,7 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
     /// The types besides those of native providers, such as `battery`.
     private static let fixedTypeNames: Set<String> = ["spacer", "provider", "aerospace", "workspaces", "activeApp", "appMenu", "appleMenu",
                                                       "controlCenter", "stableBar", "menuBarItems", "quickToggles", "clock", "text", "script",
-                                                      "dockedApp", "contextualHUD", "dropShelf", "agents"]
+                                                      "dockedApp", "contextualHUD", "dropShelf", "agents", "later"]
 
     let id: String
     /// The `type` the widget declares, with `aerospace` as `workspaces`.
@@ -709,6 +713,7 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
         case "contextualHUD": content = .contextualHUD
         case "dropShelf": content = .dropShelf
         case "agents": content = .agents
+        case "later": content = .later
         case let type: content = .provider(type)
         }
         if !rules.isEmpty {
@@ -1024,6 +1029,7 @@ struct Configuration: Decodable, Sendable {
     let dropZone: DropZoneConfiguration
     let autopilot: AutopilotConfiguration
     let agents: AgentsConfiguration
+    let later: LaterConfiguration
     /// Events that enabled widgets, and the providers they show, subscribe to.
     let subscribedEvents: Set<String>
     /// The providers to run: those enabled widgets show, with the inputs of a merge among them, and,
@@ -1037,7 +1043,7 @@ struct Configuration: Decodable, Sendable {
     enum CodingKeys: String, CodingKey, CaseIterable {
         case workspaceSource, modeAliases, bar, defaults, popupDefaults, groupDefaults, roles, workspaceDefaults, widgets, screens, popups, templates
         case widgetOverrides, environment, providers, groups, themeMembers, audio, commandPalette, contextualHUD, dropZone
-        case autopilot, agents
+        case autopilot, agents, later
     }
 
     init(from decoder: Decoder) throws {
@@ -1106,6 +1112,7 @@ struct Configuration: Decodable, Sendable {
         dropZone = try values.decodeIfPresent(DropZoneConfiguration.self, forKey: .dropZone) ?? DropZoneConfiguration()
         autopilot = try values.decodeIfPresent(AutopilotConfiguration.self, forKey: .autopilot) ?? AutopilotConfiguration()
         agents = try values.decodeIfPresent(AgentsConfiguration.self, forKey: .agents) ?? AgentsConfiguration()
+        later = try values.decodeIfPresent(LaterConfiguration.self, forKey: .later) ?? LaterConfiguration()
         popups = try values.decodeIfPresent([String: PopupConfiguration].self, forKey: .popups) ?? [:]
         var providers = try values.decodeIfPresent([String: ProviderConfiguration].self, forKey: .providers) ?? [:]
         for (name, provider) in providers.sorted(by: { $0.key < $1.key }) {

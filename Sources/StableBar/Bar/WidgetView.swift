@@ -24,6 +24,11 @@ func widgetPopup(_ widget: WidgetConfiguration, popups: [String: PopupConfigurat
         popup.animation = WidgetAnimation()
         return popup
     }
+    if widget.content == .later, widget.onClick == nil, widget.open == nil {
+        var popup = PopupConfiguration(style: WidgetStyle(width: 380), layout: PopupBlock(content: .later))
+        popup.animation = LaterDetails.motion
+        return popup
+    }
     if case let .quickToggles(tiles) = widget.content, widget.onClick == nil, widget.open == nil {
         var popup = PopupConfiguration(style: WidgetStyle(fontSize: 13, width: 360), layout: PopupBlock(content: .quickToggles(tiles)))
         // Wi-Fi, Bluetooth and Keep awake open their details in place, and the popup grows and shrinks with them.
@@ -195,6 +200,8 @@ struct WidgetView: View {
             let text = temporary?["text"] ?? script?.text ?? "…"
             guard text.isEmpty else { return text }
             return script?.valuePercent ?? ""
+        case .later:
+            return Later.shared.status ?? ""
         default:
             return store.label(for: widget, date: date).overlaid(by: store.barPresentation.presentations[widget.id]?.temporaryFields).text
         }
@@ -284,7 +291,7 @@ struct WidgetView: View {
         let hasCells = switch widget.content {
         case .workspaces, .appMenu, .appleMenu: widget.layout == nil
         case .menuBarItems: widget.drawsMenuBarItems
-        case .contextualHUD, .dropShelf, .dockedApp, .agents: widget.layout == nil
+        case .contextualHUD, .dropShelf, .dockedApp, .agents, .later: widget.layout == nil
         default: false
         }
         let tile = Group {
@@ -571,6 +578,10 @@ struct WidgetView: View {
             AgentsPillView(appearance: WidgetAppearance(resolution.style(hovered: hovered, open: open), defaults: WidgetStyle()),
                            colors: AgentStatusColors(popupStateAccents(resolution.base, mode: resolution.mode)),
                            padding: EdgeInsets(top: padding.top, leading: 0, bottom: padding.bottom, trailing: 0))
+        case .later where widget.layout == nil:
+            LaterPillView(appearance: WidgetAppearance(resolution.style(hovered: hovered, open: open), defaults: WidgetStyle()),
+                          colors: AgentStatusColors(popupStateAccents(resolution.base, mode: resolution.mode)),
+                          padding: EdgeInsets(top: padding.top, leading: 0, bottom: padding.bottom, trailing: 0))
         case .contextualHUD where widget.layout == nil:
             ContextualHUDStripView(widget: widget, appearance: WidgetAppearance(resolution.style(hovered: false, open: open), defaults: WidgetStyle()),
                                    padding: padding)

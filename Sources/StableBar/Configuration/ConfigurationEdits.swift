@@ -2,7 +2,7 @@ import Foundation
 
 struct ConfigurationEdit: Codable, Equatable, Sendable {
     enum Action: String, Codable { case set, add, remove, reorder, screens, bar, defaults, popupDefaults, groupDefaults, roles, workspaceDefaults, tokens, providers, modeAliases, groups, workspaceSource, unset, profile, profiles, package, packageSource, theme
-        case audio, commandPalette, contextualHUD, dropZone, autopilot, agents
+        case audio, commandPalette, contextualHUD, dropZone, autopilot, agents, later
         /// Sets the top-level `themeMembers`, from `properties["themeMembers"]`; `null` removes it.
         case themeMembers
     }
@@ -87,7 +87,7 @@ struct ConfigurationEdit: Codable, Equatable, Sendable {
             }
             widgetIDs = order
         case .screens, .bar, .defaults, .popupDefaults, .groupDefaults, .roles, .workspaceDefaults, .tokens, .providers, .modeAliases, .groups,
-             .audio, .commandPalette, .contextualHUD, .dropZone, .autopilot, .agents:
+             .audio, .commandPalette, .contextualHUD, .dropZone, .autopilot, .agents, .later:
             let key = action.rawValue
             root[key] = .object(try requiredProperties()).overriding(root[key] ?? .object([:]))
         case .unset:

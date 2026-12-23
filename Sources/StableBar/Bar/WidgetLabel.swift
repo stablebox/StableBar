@@ -39,7 +39,7 @@ extension WidgetConfiguration {
             icon = output?.icon ?? icon
         case .stableBar:
             text = ""
-        case .workspaces, .appMenu, .appleMenu, .spacer, .contextualHUD, .dropShelf, .dockedApp, .agents:
+        case .workspaces, .appMenu, .appleMenu, .spacer, .contextualHUD, .dropShelf, .dockedApp, .agents, .later:
             return WidgetLabel(text: "", icon: icon, fields: fields)
         }
         fields["text"] = text
@@ -190,7 +190,7 @@ extension WidgetConfiguration {
                 : PopupBlock(content: .graph(height: 16, source: nil, lineWidth: 1.2), style: WidgetStyle(width: 40))
             let label = PopupBlock(content: .row([icon, text].compactMap { $0 }), keepsLineHeight: true)
             return PopupBlock(content: .row([graph, label].compactMap { $0 }))
-        case .workspaces, .appMenu, .appleMenu, .stableBar, .spacer, .contextualHUD, .dropShelf, .dockedApp, .agents:
+        case .workspaces, .appMenu, .appleMenu, .stableBar, .spacer, .contextualHUD, .dropShelf, .dockedApp, .agents, .later:
             return nil
         }
     }

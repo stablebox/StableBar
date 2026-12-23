@@ -523,6 +523,8 @@ struct PopupBlockView: View {
             QuickTogglesDetails(tiles: tiles, style: inheritedStyle, context: context, appearance: appearance, toggles: quickTogglesSample ?? .shared)
         case .agentSessions:
             AgentSessionsDetails(appearance: appearance, hover: hoverAppearance, colors: AgentStatusColors(context.stateAccents))
+        case .later:
+            LaterDetails(appearance: appearance, hover: hoverAppearance, colors: AgentStatusColors(context.stateAccents))
         }
     }
 }

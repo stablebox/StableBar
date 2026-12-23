@@ -47,7 +47,7 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
         case .everyWidget: ("Look of every widget", .appearance, "All widgets", "defaults font size color padding corners shadow px pt")
         case .everyGroup: ("Look of every group", .appearance, "All groups", "groups defaults background border corners padding spacing px pt")
         case .clockFormat: ("Clock format", .widgets, "Clock & date › Content", "time date hour seconds")
-        case .widgetContent: ("Widget content", .widgets, "Widget › Content", "bar text icon package settings location units")
+        case .widgetContent: ("Widget content", .widgets, "Widget › Content", "bar text icon package settings location units later timer reminder snooze history apple intelligence ai")
         case .widgetStyle: ("Widget style", .widgets, "Widget › Style", "bar color gradient font size padding corners border px pt")
         case .widgetBehavior: ("Widget clicks, screens and position", .widgets, "Widget › Behavior", "bar click popup hover screens display position tooltip hide")
         case .addWidget: ("Add a widget", .widgets, "Add widget", "bar new widget clock battery calendar store package")

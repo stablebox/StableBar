@@ -1,0 +1,17 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": "../Resources/config.json",
+  "agents": [
+    { "project": "acme-website", "task": "Deploy release" }
+  ],
+  "appearances": ["dark"],
+  "draw": "palette",
+  "palette": {
+    "query": "dem 14h ACME deploy",
+    "commands": [
+      {"title": "Search Google", "kind": "script", "symbol": "magnifyingglass", "argument": "Query", "fallback": true},
+      {"title": "Save for Later", "kind": "stableBar", "symbol": "bookmark", "subtitle": "A timer, a reminder or an idea", "argument": "Timer, reminder or idea", "fallback": true},
+      {"title": "Ask Claude Code", "kind": "agent", "argument": "Question", "fallback": true}
+    ]
+  }
+}

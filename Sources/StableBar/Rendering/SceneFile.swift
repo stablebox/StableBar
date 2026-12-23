@@ -89,6 +89,8 @@ struct SceneFile: Decodable {
     var quickToggles: QuickToggles?
     /// The coding agents' sessions the Agents widget shows, in the order they started.
     var agents: [Agent] = []
+    /// What the Later widget keeps, and what's typed in its popup.
+    var later = Later()
     /// What the command palette lists and what's typed in it, for `palette`.
     var palette: Palette?
     /// The texts of the floating notes, newest first, for `notes`, which shows the first.
@@ -156,7 +158,7 @@ struct SceneFile: Decodable {
     var height: Double?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case configuration, packages, packageOrigins, storeIndex, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, appMenus, menu, menuBarItems, mixer, dock, quickToggles, agents, palette, notes, dropZone, draw, widget, group, view, section, tab, package, sampleState, store, uninstall,
+        case configuration, packages, packageOrigins, storeIndex, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, appMenus, menu, menuBarItems, mixer, dock, quickToggles, agents, later, palette, notes, dropZone, draw, widget, group, view, section, tab, package, sampleState, store, uninstall,
              themeLink, barLink, untickedWidgets, xray, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, iCloudFiles, shareScreen, sharePreset, macOSMajorVersion, macOSMinorVersion, guideStep, appearances,
              accessibilityDisplay, wallpaper, width, height
     }
@@ -201,6 +203,30 @@ struct SceneFile: Decodable {
         var suggested: [PackageIndex.Entry] = []
         /// The Store's widgets presets can add, as if the Store listed them; without them, the Store can't be reached.
         var storeWidgets: [PackageIndex.Entry]?
+    }
+
+    struct Later: Equatable {
+        /// A sentence kept this many minutes ago, read as the field reads it.
+        struct Kept: Equatable {
+            var text: String
+            var minutes: Int
+            var paused = false
+        }
+
+        var kept: [Kept] = []
+        /// What's done, oldest first, this many minutes ago.
+        var done: [Kept] = []
+        var showsHistory = false
+        var projects: [String] = []
+        var typed = ""
+        /// The kind of time the picker below the field is open for.
+        var picking: LaterReading.Kind?
+        /// The separate things the model found in what's typed.
+        var things: [String] = []
+        /// What the model found that a message in the field asks for, in its words.
+        var asks: [String] = []
+        /// The index of the kept item open for editing.
+        var editing: Int?
     }
 
     /// A coding agent's session: working on `task` unless it's `done` or stopped with an `error`, and waiting while it
@@ -536,6 +562,7 @@ struct SceneFile: Decodable {
         dock = try values.decodeIfPresent(Dock.self, forKey: .dock)
         quickToggles = try values.decodeIfPresent(QuickToggles.self, forKey: .quickToggles)
         agents = try values.decodeIfPresent([Agent].self, forKey: .agents) ?? []
+        later = try values.decodeIfPresent(Later.self, forKey: .later) ?? Later()
         palette = try values.decodeIfPresent(Palette.self, forKey: .palette)
         dropZone = try values.decodeIfPresent(DropZone.self, forKey: .dropZone)
         draw = try values.decode(Draw.self, forKey: .draw)
@@ -937,6 +964,36 @@ extension SceneFile.Agent: Decodable {
         window = try values.decodeIfPresent(Int.self, forKey: .window)
         threads = try values.decodeIfPresent([Subthread].self, forKey: .threads) ?? []
         expanded = try values.decodeIfPresent(Bool.self, forKey: .expanded) ?? false
+    }
+}
+
+extension SceneFile.Later: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case kept, done, showsHistory, projects, typed, picking, things, asks, editing }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        kept = try values.decodeIfPresent([Kept].self, forKey: .kept) ?? []
+        done = try values.decodeIfPresent([Kept].self, forKey: .done) ?? []
+        showsHistory = try values.decodeIfPresent(Bool.self, forKey: .showsHistory) ?? false
+        projects = try values.decodeIfPresent([String].self, forKey: .projects) ?? []
+        typed = try values.decodeIfPresent(String.self, forKey: .typed) ?? ""
+        picking = try values.decodeIfPresent(LaterReading.Kind.self, forKey: .picking)
+        things = try values.decodeIfPresent([String].self, forKey: .things) ?? []
+        asks = try values.decodeIfPresent([String].self, forKey: .asks) ?? []
+        editing = try values.decodeIfPresent(Int.self, forKey: .editing)
+    }
+}
+
+extension SceneFile.Later.Kept: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case text, minutes, paused }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        text = try values.decode(String.self, forKey: .text)
+        minutes = try values.decodeIfPresent(Int.self, forKey: .minutes) ?? 0
+        paused = try values.decodeIfPresent(Bool.self, forKey: .paused) ?? false
     }
 }
 

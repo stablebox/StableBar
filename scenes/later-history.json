@@ -1,0 +1,65 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      {
+        "id": "later",
+        "type": "later",
+        "position": "right"
+      },
+      {
+        "id": "clock",
+        "type": "clock",
+        "position": "right"
+      }
+    ]
+  },
+  "later": {
+    "showsHistory": true,
+    "projects": [
+      "ACME"
+    ],
+    "done": [
+      {
+        "text": "#ACME send the invoice",
+        "minutes": 2990
+      },
+      {
+        "text": "Look at the new pricing page",
+        "minutes": 2900
+      },
+      {
+        "text": "tom 9 call the garage",
+        "minutes": 1500
+      },
+      {
+        "text": "1h30 deep work",
+        "minutes": 1300
+      },
+      {
+        "text": "every 45m stretch",
+        "minutes": 95
+      },
+      {
+        "text": "weekdays 9:30 standup",
+        "minutes": 70
+      },
+      {
+        "text": "25m pasta",
+        "minutes": 20
+      }
+    ],
+    "kept": [
+      {
+        "text": "Migrate the app to Rust",
+        "minutes": 200
+      }
+    ]
+  },
+  "appearances": [
+    "dark"
+  ],
+  "draw": "popup",
+  "widget": "later",
+  "height": 520
+}

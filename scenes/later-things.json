@@ -1,0 +1,31 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      { "id": "later", "type": "later", "position": "right" },
+      { "id": "clock", "type": "clock", "position": "right" }
+    ]
+  },
+  "later": {
+    "typed": "call Alex tomorrow at 9, buy milk on friday and an idea: a dark theme for the site",
+    "things": [
+      "call Alex tomorrow at 9",
+      "buy milk on friday",
+      "an idea: a dark theme for the site"
+    ],
+    "kept": [
+      {
+        "text": "I had an idea, I want to migrate my app to rust",
+        "minutes": 300
+      },
+      {
+        "text": "in 2 hours call the garage",
+        "minutes": 10
+      }
+    ]
+  },
+  "appearances": ["dark"],
+  "draw": "popup",
+  "widget": "later",
+  "height": 360
+}

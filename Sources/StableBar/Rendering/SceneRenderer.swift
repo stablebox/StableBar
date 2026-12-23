@@ -69,6 +69,7 @@ enum SceneRenderer {
         QuickToggles.shared = quickToggles(scene.quickToggles)
         Autopilot.shared = Autopilot(sample: configuration.autopilot)
         AgentSessions.shared = AgentSessions(sample: scene.agents.enumerated().map { agentSession($1, id: $0) }, configuration: configuration.agents)
+        Later.shared = later(scene.later, configuration: configuration.later)
         AgentSessions.shared.expanded = Set(scene.agents.indices.filter { scene.agents[$0].expanded }.map(String.init))
         DockedApps.shared = DockedApps(sample: configuration.widgets, open: Set(scene.dock?.open ?? []), revealed: Set(scene.dock?.revealed ?? []),
                                        revealing: Set(scene.dock?.revealing ?? []))
@@ -565,7 +566,8 @@ enum SceneRenderer {
             let sample = scene.palette ?? SceneFile.Palette()
             let clockCount = sample.clocks ? CommandPalette.clockPlaces(at: DocsImages.date).count : 0
             palette.showSample(sample.commands.enumerated().map { index, command in
-                var sampled = PaletteCommand(id: "scene:\(index)", title: command.title, kind: command.kind, path: command.path,
+                let isLater = command.kind == .stableBar && command.fallback
+                var sampled = PaletteCommand(id: isLater ? CommandPaletteStateMachine.laterID : "scene:\(index)", title: command.title, kind: command.kind, path: command.path,
                                              subtitle: command.subtitle, shortcut: command.shortcut, symbol: command.symbol,
                                              isEnabled: command.enabled, isOn: command.on)
                 sampled.isFallback = command.fallback
@@ -579,7 +581,8 @@ enum SceneRenderer {
                                input: sample.commands.enumerated().lazy.compactMap { index, command in command.input.map { ("scene:\(index)", $0) } }.first,
                                reply: sample.reply, showsActions: sample.showsActions,
                                favorites: sample.commands.indices.filter { sample.commands[$0].favorite }.map { "scene:\($0)" },
-                               recents: sample.commands.indices.filter { sample.commands[$0].suggested }.map { "scene:\($0)" })
+                               recents: sample.commands.indices.filter { sample.commands[$0].suggested }.map { "scene:\($0)" },
+                               later: LaterContext(projects: scene.later.projects, agentProjects: scene.agents.map(\.project)), kept: Later.shared.contents)
             // The palette wears the theme's own light or dark, as its panel does on screen; the wallpaper stays the scene's.
             let paletteScheme = palette.look.appearance?.colorScheme ?? (dark ? .dark : .light)
             try await OffscreenSnapshot.write(CommandPaletteView(palette: palette, focusOnAppear: false, insetsForMotion: false,
@@ -1087,6 +1090,22 @@ enum SceneRenderer {
                             subthreads: sample.threads.enumerated().map { index, thread in
                                 AgentSubthread(id: String(index), title: thread.title, status: thread.error ? .failed : thread.done ? .done : .working)
                             })
+    }
+
+    static func later(_ sample: SceneFile.Later, configuration: LaterConfiguration = LaterConfiguration()) -> Later {
+        func item(_ kept: SceneFile.Later.Kept, id: Int) -> LaterItem {
+            let started = DocsImages.date.addingTimeInterval(Double(-kept.minutes * 60))
+            let reading = LaterSentence.analyze(kept.text, LaterContext(projects: sample.projects, hours: configuration.hours), now: started).reading
+            var item = LaterItem(id: String(id), text: kept.text, reading: reading, at: started)
+            if kept.paused { item.pausedAt = DocsImages.date }
+            return item
+        }
+        let history = sample.done.enumerated().map { LaterDone(item: item($1, id: -$0 - 1), date: DocsImages.date.addingTimeInterval(Double(-$1.minutes * 60))) }
+        let later = Later(sample: LaterContents(items: sample.kept.enumerated().map { item($1, id: $0) }, history: history, projects: sample.projects),
+                          configuration: configuration, typed: sample.typed, picking: sample.picking, things: sample.things, asks: sample.asks,
+                          editing: sample.editing.map(String.init), at: DocsImages.date)
+        later.showsHistory = sample.showsHistory
+        return later
     }
 
     static func quickToggles(_ sample: SceneFile.QuickToggles?) -> QuickToggles {
