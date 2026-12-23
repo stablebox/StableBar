@@ -89,14 +89,16 @@ func menuBarItemsColumnsRejectsInvalidValues(value: String) {
     #expect(singleLine.fittingSize == NSSize(width: 10 * 28, height: 28))
 }
 
-@Test func barLinkCarriesMenuBarItemsColumns() {
+@Test func barLinkCarriesHowMenuBarItemsShow() {
     let carried = BarLink.carried([
         "id": .string("items"),
         "type": .string("menuBarItems"),
         "position": .string("right"),
         "columns": .number(5),
+        "itemDisplay": .string("live"),
     ])
     #expect(carried?["columns"] == .number(5))
+    #expect(carried?["itemDisplay"] == .string("live"))
 }
 
 @Test @MainActor func configurationEditorSetsClearsAndResetsMenuBarItemsColumns() throws {

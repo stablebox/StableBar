@@ -160,7 +160,7 @@ Set `bar.menuBarRevealDelay` in JSON, including in an included file or a profile
 
 On macOS 27, while the menu bar hides automatically, a display with a notch shows the menu bar when you click where it would be. StableBar keeps its bar above that area there, so clicks reach the bar, and steps under the menu bar while macOS shows it.
 
-**Settings → Position & visibility → Native menu bar → Always hide** keeps the macOS menu bar invisible while StableBar runs, even when the pointer reaches the top edge. Where no StableBar shows, such as in a full-screen app or while StableBar is hidden, the menu bar works as usual. Quitting StableBar shows it again. In JSON, set `"bar": { "hideMenuBar": true }`.
+**Settings → Position & visibility → Native menu bar → Always hide** keeps the macOS menu bar invisible while StableBar runs, even when the pointer reaches the top edge. Where no StableBar shows, such as in a full-screen app or while StableBar is hidden, the menu bar works as usual. With several displays, it comes back only once none of them shows StableBar, unless macOS hides the menu bar automatically. Quitting StableBar shows it again. In JSON, set `"bar": { "hideMenuBar": true }`.
 
 Without it, the menu bar shows on hover as usual. StableBar makes it invisible only while its [Control Center and Menu bar items](widgets.md#menu-bar-items) widgets open an item, and shows it again once the item closes.
 

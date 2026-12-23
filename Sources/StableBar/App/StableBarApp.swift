@@ -505,7 +505,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
         appFullScreen.start()
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(updateHiddenMenuBar),
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(spaceChanged),
                                                           name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(sleeping),
                                                           name: NSWorkspace.willSleepNotification, object: nil)
@@ -758,7 +758,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Always hide keeps the macOS menu bar invisible only while a StableBar stands in for it.
-    @objc private func updateHiddenMenuBar() {
+    @objc private func spaceChanged() {
+        // An app menu takes every app's keys while it's open, and doesn't show on a full-screen app's Space.
+        if store.appMenu.tracking.isOpen { store.popup.close() }
+        updateHiddenMenuBar()
+    }
+
+    private func updateHiddenMenuBar() {
         let shown = NSScreen.screens.map { screen in
             panels[(screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as! NSNumber).uint32Value]?.isOnActiveSpace == true
         }
