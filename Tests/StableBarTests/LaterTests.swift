@@ -5,7 +5,8 @@ import Testing
 
 private let calendar = {
     // Tests that draw scenes set the whole process to UTC, which would move a time these have read already.
-    setenv("TZ", "UTC", 1)
+    // A TZ given to the run stays, so these can also run in other zones on their own.
+    setenv("TZ", "UTC", 0)
     NSTimeZone.resetSystemTimeZone()
     return Calendar.autoupdatingCurrent
 }()
