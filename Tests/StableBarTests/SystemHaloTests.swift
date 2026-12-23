@@ -440,3 +440,41 @@ import Testing
     let critTextured = try renderPixels(cpu: 97, disk: 97, memory: 58, textured: true)
     #expect(red(critClean) > 0 && red(critTextured) < red(critClean))
 }
+
+/// Scenes and the docs images draw the still halo, so the bar's live layers have to match it: a layer bitmap that lands
+/// between pixels blurs the numeral and the dots, on 1x screens most of all.
+@Test(arguments: [1.0, 2.0], [22.0, 23.0]) @MainActor
+func systemHaloLiveLayersMatchTheStillHalo(scale: Double, diameter: Double) throws {
+    let side = Int(diameter * scale)
+    func pixels(_ draw: (CGContext) -> Void) throws -> [UInt8] {
+        let context = try #require(CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                                             space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        draw(context)
+        return Array(UnsafeRawBufferPointer(start: try #require(context.data), count: side * side * 4))
+    }
+
+    for (cpu, disk, memory, textured) in [(42, 62, 58, false), (8, 62, 58, false), (91, 62, 89, false),
+                                          (97, 98, 58, false), (34, 62, 97, true), (100, 90, 100, true)] {
+        let glyph = SystemHaloGlyph(cpu: cpu, disk: disk, memory: memory, textured: textured, diameter: diameter, foreground: .white)
+        let renderer = ImageRenderer(content: glyph.environment(\.colorScheme, .dark))
+        renderer.scale = scale
+        let image = try #require(renderer.cgImage)
+        let still = try pixels { $0.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side)) }
+
+        let view = SystemHaloNSView(frame: NSRect(x: 0, y: 0, width: diameter, height: diameter))
+        view.update(cpu: cpu, disk: disk, memory: memory, textured: textured, diameter: diameter,
+                    palette: .init(darkSurface: true, foreground: Color.white.resolve(in: EnvironmentValues())),
+                    animation: WidgetAnimation(duration: 0), reduceMotion: false, scale: scale)
+        let layer = try #require(view.layer)
+        let live = try pixels { context in
+            context.translateBy(x: 0, y: Double(side))
+            context.scaleBy(x: scale, y: -scale)
+            layer.render(in: context)
+        }
+
+        // The arcs' antialiasing differs slightly between Core Animation and Core Graphics.
+        let differing = zip(still, live).count { abs(Int($0) - Int($1)) > 48 }
+        #expect(differing <= still.count / 100, "\(cpu)/\(disk)/\(memory) at \(diameter)pt @\(scale)x: \(differing) of \(still.count) channels differ")
+    }
+}
