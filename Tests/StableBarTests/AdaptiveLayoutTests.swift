@@ -59,6 +59,15 @@ func menuBarDelayReleasesAStationaryPointerAfterTheFullWait(milliseconds: Double
     #expect(hover.deadline == nil)
 }
 
+@Test func menuBarDelayLetsThePointerIntoATopHotCorner() {
+    var hover = MenuBarHover(milliseconds: 1000, menuBars: [CGRect(x: 0, y: 0, width: 1440, height: 30)])
+    hover.hotCorners = .right
+    #expect(hover.move(CGPoint(x: 1400, y: 0), now: 1) == CGPoint(x: 1400, y: 6))
+    #expect(hover.move(CGPoint(x: 1439, y: 0), now: 1.1) == CGPoint(x: 1439, y: 0))
+    #expect(hover.deadline == nil)
+    #expect(hover.move(CGPoint(x: 0, y: 0), now: 1.2) == CGPoint(x: 0, y: 6), "The left corner has no action")
+}
+
 @Test func menuBarDelayZeroLeavesThePointerUnchanged() {
     var hover = MenuBarHover(milliseconds: 0, menuBars: [CGRect(x: 0, y: 0, width: 1440, height: 30)])
     let edge = CGPoint(x: 100, y: 0)
