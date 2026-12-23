@@ -31,7 +31,11 @@ struct EssentialsDetails: View {
         VStack(alignment: .leading, spacing: 16) {
             switch kind {
             case .clock:
-                ClockCalendar(timeZone: timeZone, weekNumbers: weekNumbers, appearance: appearance) { context.open(OpenTarget("com.apple.iCal")!) }
+                ClockCalendar(timeZone: timeZone, weekNumbers: weekNumbers, appearance: appearance) {
+                    context.pressMenuBarItem(MenuBarItemReference(app: "com.apple.controlcenter", item: "com.apple.menuextra.clock"))
+                } openCalendar: {
+                    context.open(OpenTarget("com.apple.iCal")!)
+                }
             case .battery: battery
             case .system: system
             case .network: network
