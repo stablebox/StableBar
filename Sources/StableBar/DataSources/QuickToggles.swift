@@ -310,6 +310,8 @@ final class QuickToggles {
     func press(_ tile: QuickTile) -> Task<String?, Never>? {
         guard acts, !running.contains(tile) else { return nil }
         switch tile {
+        case .doNotDisturb:
+            return run(tile) { try Self.pressDoNotDisturbKey() }
         case .lockScreen:
             let failure = lockScreen()
             error = failure
@@ -348,6 +350,19 @@ final class QuickToggles {
             break
         }
         return nil
+    }
+
+    /// Presses the Do Not Disturb key, F6 on Apple's keyboards: macOS has no call that switches a Focus, nor one that tells
+    /// whether one is on.
+    private static func pressDoNotDisturbKey() throws {
+        guard AXIsProcessTrusted() else {
+            throw CommandFailure(message: "Allow StableBar in System Settings → Privacy & Security → \(MacOSVersion().accessibilityName) to switch Do Not Disturb.")
+        }
+        for keyDown in [true, false] {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: 178, keyDown: keyDown)!
+            event.flags = .maskSecondaryFn
+            event.post(tap: .cghidEventTap)
+        }
     }
 
     /// Ejects the drives of `volumes`, each once since ejecting a drive ejects its other volumes too, and then says which

@@ -3,11 +3,11 @@
 enum QuickTile: String, CaseIterable, Decodable, Sendable {
     case wifi, bluetooth, network, keepAwake, brightness, darkMode, nightShift, trueTone, mirror
     case desktopIcons, dockAutohide, hiddenFiles, microphone
-    case lockScreen, sleepDisplay, screenSaver, screenshot, colorPicker, cameraMirror, clearClipboard, hideApps, emptyTrash, ejectDisks
+    case doNotDisturb, lockScreen, sleepDisplay, screenSaver, screenshot, colorPicker, cameraMirror, clearClipboard, hideApps, emptyTrash, ejectDisks
 
     /// What the panel shows without `tiles`. A tile this Mac can't use, such as True Tone on a Mac without it, hides.
     static let standard: [QuickTile] = [.wifi, .bluetooth, .keepAwake, .brightness, .darkMode, .nightShift, .trueTone, .mirror, .desktopIcons,
-                                        .dockAutohide, .lockScreen, .screenshot, .colorPicker, .cameraMirror, .emptyTrash, .ejectDisks]
+                                        .dockAutohide, .doNotDisturb, .lockScreen, .screenshot, .colorPicker, .cameraMirror, .emptyTrash, .ejectDisks]
 
     /// The card a tile goes in, which decides how it's drawn: connections and Keep awake as wide toggles that open
     /// their details, the displays' brightness as sliders, the display's and the Mac's settings as switches, and the
@@ -32,8 +32,8 @@ enum QuickTile: String, CaseIterable, Decodable, Sendable {
         case .keepAwake: .keepAwake
         case .brightness, .darkMode, .nightShift, .trueTone, .mirror: .display
         case .desktopIcons, .dockAutohide, .hiddenFiles, .microphone: .system
-        case .lockScreen, .sleepDisplay, .screenSaver, .screenshot, .colorPicker, .cameraMirror, .clearClipboard, .hideApps, .emptyTrash,
-             .ejectDisks: .tools
+        case .doNotDisturb, .lockScreen, .sleepDisplay, .screenSaver, .screenshot, .colorPicker, .cameraMirror, .clearClipboard, .hideApps,
+             .emptyTrash, .ejectDisks: .tools
         }
     }
 
@@ -53,6 +53,7 @@ enum QuickTile: String, CaseIterable, Decodable, Sendable {
         case .dockAutohide: "Hide Dock"
         case .hiddenFiles: "Dotfiles"
         case .microphone: "Mute Mic"
+        case .doNotDisturb: "Do Not Disturb"
         case .lockScreen: "Lock Screen"
         case .sleepDisplay: "Sleep Display"
         case .screenSaver: "Screen Saver"
@@ -76,6 +77,7 @@ enum QuickTile: String, CaseIterable, Decodable, Sendable {
         case .dockAutohide: "Hide the Dock until the pointer reaches it"
         case .hiddenFiles: "Show hidden files in Finder"
         case .microphone: "Mute the microphone"
+        case .doNotDisturb: "Turn the Do Not Disturb Focus on or off"
         case .sleepDisplay: "Turn the displays off"
         case .colorPicker: "Pick a color on screen and copy its hex code"
         case .cameraMirror: "Show the camera in a small window"
@@ -100,6 +102,7 @@ enum QuickTile: String, CaseIterable, Decodable, Sendable {
         case .dockAutohide: "dock.rectangle"
         case .hiddenFiles: "eye"
         case .microphone: "mic.slash.fill"
+        case .doNotDisturb: "moon.fill"
         case .lockScreen: "lock.fill"
         case .sleepDisplay: "moon.zzz.fill"
         case .screenSaver: "sparkles.tv"
