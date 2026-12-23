@@ -136,11 +136,11 @@ private func item(_ title: String, key: String? = nil, virtualKey: Int? = nil, g
 
 @MainActor private func entries(_ tree: MenuTree) throws -> [AppMenuEntry] {
     let menu = AppMenu(checkAccess: { true }, readAttribute: tree.read, readAttributes: tree.readAll)
-    guard case let .appMenu(entries) = menu.popup(forMenuBarItem: AXUIElementCreateApplication(MenuTree.title)).layout.content else {
+    guard case let .appMenu(opened) = menu.popup(forMenuBarItem: AXUIElementCreateApplication(MenuTree.title)).layout.content else {
         Issue.record("The popup isn't an app menu")
         return []
     }
-    return entries
+    return opened.entries
 }
 
 @Test @MainActor func appMenuEntriesShowEachItemsShortcut() throws {

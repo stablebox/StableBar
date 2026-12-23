@@ -38,6 +38,13 @@ struct PopupConfiguration: Decodable, Sendable {
         resolveStyle([Self.defaultPadding, defaults, widget.style.withoutSpacing, style, WidgetStyle(background: widget.popupBackground)])
     }
 
+    /// The popup's width with `style`, its resolved base style: an app's menu is as wide as its entries need in its font.
+    @MainActor func width(in style: WidgetStyle) -> CGFloat {
+        guard case let .appMenu(menu) = layout.content else { return CGFloat(self.style.width ?? 360) }
+        return AppMenuList.width(of: menu.entries, font: RollingFontSpec(style: style, monospacedDigits: false).makeNSFont())
+            + CGFloat(self.style.paddingHorizontal! * 2)
+    }
+
     /// The gap below what the popup opens from: the bar, or with `inPopup` a row of another popup.
     func gap(below bar: BarSettings, inPopup: Bool = false) -> Double {
         offset ?? bar.popupGap(inPopup: inPopup)
@@ -155,7 +162,7 @@ indirect enum PopupContent: Sendable {
     /// The update on offer and its download button, drawn by the update tile's popup. Configurations can't use it.
     case appUpdate
     /// An app's menu, drawn by an app menu widget's popup. Configurations can't use it.
-    case appMenu([AppMenuEntry])
+    case appMenu(OpenAppMenu)
     case menuBarItems([MenuBarItem], columns: Int?)
     case essentials(EssentialsPopup, timeZone: String?, weekNumbers: Bool)
     /// The Quick toggles widget's panel. Configurations can't use it.

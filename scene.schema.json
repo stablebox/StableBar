@@ -415,6 +415,7 @@
           },
           "enabled": { "description": "Whether the item can be chosen. True by default.", "type": "boolean" },
           "checked": { "description": "Whether the item has a checkmark.", "type": "boolean" },
+          "mixed": { "description": "Whether the item has a dash, on for some of what it applies to.", "type": "boolean" },
           "submenu": { "description": "Whether the item opens a submenu.", "type": "boolean" }
         }
       }

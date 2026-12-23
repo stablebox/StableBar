@@ -1,0 +1,17 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": "../Resources/config.json",
+  "appearances": ["dark"],
+  "draw": "popup",
+  "widget": "app-menu",
+  "menu": [
+    { "title": "New Window", "key": "N" },
+    { "title": "New Private Window", "key": "N", "modifiers": 1 },
+    { "title": "" },
+    { "title": "Quarterly planning notes and open questions, final draft" },
+    { "title": "Export the Current Selection as a Searchable Document…", "key": "E", "modifiers": 3 },
+    { "title": "" },
+    { "title": "Recently Closed", "submenu": true }
+  ],
+  "height": 220
+}

@@ -1,17 +1,15 @@
 import SwiftUI
 
 struct AppMenuList: View {
-    let entries: [AppMenuEntry]
+    let menu: OpenAppMenu
     let appearance: WidgetAppearance
-    let openSubmenu: (AXUIElement?, NSView) -> Void
+    let openSubmenu: (AXUIElement?, NSView) -> OpenAppMenu?
     let press: (AppMenuEntry) -> Void
-    @State private var submenu: AXUIElement?
     @State private var keyWidth: CGFloat = 0
-    @State private var optionHeld = false
     @State private var flagsMonitors: [Any] = []
 
     var body: some View {
-        let rows = rows
+        let rows = menu.rows
         let checks = rows.contains(where: \.isChecked)
         let iconColumns = iconColumns(rows)
         let iconWidth = rows.compactMap(\.icon).map(\.size.width).max() ?? 0
@@ -21,29 +19,30 @@ struct AppMenuList: View {
                     Rectangle().fill(appearance.foreground.opacity(0.12)).frame(height: 1).padding(.vertical, 4)
                 } else {
                     AppMenuRow(entry: entry, checks: checks, iconColumn: iconColumns.contains(index), iconWidth: iconWidth, keyWidth: keyWidth,
-                               appearance: appearance, open: submenu == entry.element) { row in
-                        guard submenu != entry.element else { return }
-                        let opens = entry.hasSubmenu && entry.isEnabled
-                        submenu = opens ? entry.element : nil
-                        openSubmenu(opens ? entry.element : nil, row)
-                    } press: {
-                        press(entry)
+                               appearance: appearance, highlighted: menu.selected == index || menu.opened == index) { inside in
+                        menu.send(inside ? .entered(menu.place(index)) : .left(menu.place(index)))
+                    } click: {
+                        menu.send(.clicked(menu.place(index)))
+                    } shown: { row in
+                        menu.rowViews[index] = row
                     }
                 }
             }
         }
         .onPreferenceChange(MenuKeyWidth.self) { keyWidth = $0 }
         .onAppear {
-            optionHeld = NSEvent.modifierFlags.contains(.option)
+            menu.openSubmenu = openSubmenu
+            menu.press = press
+            menu.optionHeld = NSEvent.modifierFlags.contains(.option)
             // A menu that leaves the keyboard with the app in front gets no modifier events, as that app does. The global
             // monitor hears those, with the Accessibility access that app menus need anyway.
             flagsMonitors = [
                 NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
-                    optionHeld = event.modifierFlags.contains(.option)
+                    menu.optionHeld = event.modifierFlags.contains(.option)
                     return event
                 },
                 NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { event in
-                    optionHeld = event.modifierFlags.contains(.option)
+                    menu.optionHeld = event.modifierFlags.contains(.option)
                 },
             ].compactMap { $0 }
         }
@@ -51,19 +50,6 @@ struct AppMenuList: View {
             flagsMonitors.forEach(NSEvent.removeMonitor)
             flagsMonitors = []
         }
-    }
-
-    /// The entries the menu shows: each alternate takes the place of the entry before it while Option is held.
-    private var rows: [AppMenuEntry] {
-        var rows: [AppMenuEntry] = []
-        for entry in entries {
-            if !entry.isAlternate {
-                rows.append(entry)
-            } else if optionHeld {
-                rows[rows.count - 1] = entry
-            }
-        }
-        return rows
     }
 
     /// The entries whose titles line up after an icon column. As in macOS 27 menus, a section, the entries between two
@@ -75,6 +61,23 @@ struct AppMenuList: View {
             indices.formUnion(section.indices)
         }
         return indices
+    }
+
+    /// The narrowest and the widest a menu gets, without its popup's padding.
+    private static let widths: ClosedRange<CGFloat> = 250...590
+
+    /// The width that shows every entry whole in `font`, with the columns `AppMenuRow` lays out around the titles.
+    static func width(of entries: [AppMenuEntry], font: NSFont) -> CGFloat {
+        func text(_ string: String) -> CGFloat { (string as NSString).size(withAttributes: [.font: font]).width }
+        let symbol = font.pointSize * 1.3
+        let checks: CGFloat = entries.contains(where: \.isChecked) ? 19 : 0
+        let icons = entries.compactMap(\.icon).map { $0.size.width + 2.5 }.max() ?? 0
+        let keys = entries.compactMap(\.shortcut).map { $0.keySymbol == nil ? text($0.key) : symbol }.max() ?? 0
+        let widest = entries.map { entry -> CGFloat in
+            if let shortcut = entry.shortcut { return text(entry.title) + (shortcut.function ? symbol : 0) + text(shortcut.modifiers) + keys + 4 }
+            return text(entry.title) + (entry.hasSubmenu ? max(keys, 8) + 4 : 0)
+        }.max() ?? 0
+        return min(max((16 + checks + icons + widest + 14).rounded(.up), widths.lowerBound), widths.upperBound)
     }
 }
 
@@ -94,10 +97,10 @@ private struct AppMenuRow: View {
     let iconWidth: CGFloat
     let keyWidth: CGFloat
     let appearance: WidgetAppearance
-    let open: Bool
-    let rest: (NSView) -> Void
-    let press: () -> Void
-    @State private var hovered = false
+    let highlighted: Bool
+    let hover: (Bool) -> Void
+    let click: () -> Void
+    let shown: (NSView) -> Void
     @FocusState private var focused: Bool
     @State private var anchor = NSView()
 
@@ -108,21 +111,15 @@ private struct AppMenuRow: View {
         }
         .focused($focused)
         .opacity(entry.isEnabled ? 1 : 0.4)
-        .onHover { hovered = $0 }
-        .task(id: hovered) {
-            guard hovered, (try? await Task.sleep(for: .milliseconds(200))) != nil else { return }
-            rest(anchor)
-        }
-        .onChange(of: entry.element) { if hovered { rest(anchor) } }
+        .onHover(perform: hover)
+        .onAppear { shown(anchor) }
     }
 
     private var button: some View {
-        Button {
-            if entry.hasSubmenu { rest(anchor) } else if entry.isEnabled { press() }
-        } label: {
+        Button(action: click) {
             HStack(spacing: 4) {
                 if checks {
-                    Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold)).frame(width: 15, alignment: .leading)
+                    Image(systemName: entry.isMixed ? "minus" : "checkmark").font(.system(size: 10, weight: .semibold)).frame(width: 15, alignment: .leading)
                         .opacity(entry.isChecked ? 1 : 0)
                 }
                 // As in macOS 27 menus: icons centered in a slot as wide as the menu's widest, which starts 2.5 points
@@ -145,7 +142,7 @@ private struct AppMenuRow: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background((hovered || open) && entry.isEnabled ? appearance.hoverBackground : AnyShapeStyle(Color.clear),
+            .background(highlighted && entry.isEnabled ? appearance.hoverBackground : AnyShapeStyle(Color.clear),
                         in: RoundedRectangle(cornerRadius: max(appearance.cornerRadius - 4, 0)))
             .overlay { if focused { FocusRingShape(shape: RoundedRectangle(cornerRadius: max(appearance.cornerRadius - 4, 0)), outset: 0) } }
             .background(MenuAnchor(view: anchor))

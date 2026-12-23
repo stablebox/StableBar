@@ -486,6 +486,7 @@ struct SceneFile: Decodable {
         var modifiers = 0
         var enabled = true
         var checked = false
+        var mixed = false
         var submenu = false
     }
 
@@ -1080,7 +1081,7 @@ extension SceneFile.Mixer.Output: Decodable {
 }
 
 extension SceneFile.MenuItem: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case title, key, virtualKey, glyph, modifiers, enabled, checked, submenu }
+    enum CodingKeys: String, CodingKey, CaseIterable { case title, key, virtualKey, glyph, modifiers, enabled, checked, mixed, submenu }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
@@ -1096,6 +1097,7 @@ extension SceneFile.MenuItem: Decodable {
         }
         enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         checked = try values.decodeIfPresent(Bool.self, forKey: .checked) ?? false
+        mixed = try values.decodeIfPresent(Bool.self, forKey: .mixed) ?? false
         submenu = try values.decodeIfPresent(Bool.self, forKey: .submenu) ?? false
     }
 }

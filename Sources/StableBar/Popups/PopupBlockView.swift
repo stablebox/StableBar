@@ -53,7 +53,7 @@ struct BlockContext {
     var refreshProvider: (String) -> Void = { _ in }
     /// Opens the submenu of an app menu block's item beside the item's row, or without an item, closes the one open
     /// beside the block.
-    var openSubmenu: (AXUIElement?, NSView) -> Void = { _, _ in }
+    var openSubmenu: (AXUIElement?, NSView) -> OpenAppMenu? = { _, _ in nil }
     /// Presses an app menu block's item.
     var pressMenuItem: (AppMenuEntry) -> Void = { _ in }
     var openMenuBarItem: (AXUIElement?, NSView) -> Void = { _, _ in }
@@ -509,8 +509,8 @@ struct PopupBlockView: View {
             if let update = context.update, let version = update.version {
                 UpdateDetails(update: update, version: version, appearance: appearance)
             }
-        case let .appMenu(entries):
-            AppMenuList(entries: entries, appearance: appearance, openSubmenu: context.openSubmenu, press: context.pressMenuItem)
+        case let .appMenu(menu):
+            AppMenuList(menu: menu, appearance: appearance, openSubmenu: context.openSubmenu, press: context.pressMenuItem)
         case let .menuBarItems(items, columns):
             MenuBarItemsRow(items: items, columns: columns, appearance: appearance, openAnchor: context.menuBarItemAnchor, open: context.openMenuBarItem,
                             hover: context.hoverMenuBarItem, press: context.pressMenuItem, place: context.placeMenuBarItem)

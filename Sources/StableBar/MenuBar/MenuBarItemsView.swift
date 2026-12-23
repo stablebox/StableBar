@@ -80,7 +80,9 @@ struct MenuBarItemsView: View {
         WidgetContextMenu(widget: widget, store: store, display: display, dividerAbove: true)
     }
 
+    /// Whether the pointer moves here from a menu that's open, an app's or one of this widget's.
     private func switches(to anchor: NSView) -> Bool {
+        if store.appMenu.tracking.isOpen { return true }
         let openAnchor = store.barPresentation.presentations[widget.id]?.popupAnchor
         return openAnchor != nil && openAnchor != ObjectIdentifier(anchor) && store.popup.pinned
     }

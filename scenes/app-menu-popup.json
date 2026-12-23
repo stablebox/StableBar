@@ -24,7 +24,7 @@
     { "title": "Bring All to Front" },
     { "title": "" },
     { "title": "Downloads", "checked": true },
-    { "title": "Documents" }
+    { "title": "Documents", "mixed": true }
   ],
   "height": 450
 }

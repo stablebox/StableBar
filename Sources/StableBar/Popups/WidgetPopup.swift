@@ -146,6 +146,8 @@ final class WidgetPopup {
     private var editingControls = false
     private(set) var pinned = false
     private var closesAfterClick = false
+    /// The app menu the open popup shows.
+    private var menu: OpenAppMenu?
     private var shown: (inset: CGFloat, cornerRadius: CGFloat)?
     private var morph: Morph?
     /// The popup a morph sets off from, where its card starts, and where the card may still swing through.
@@ -508,7 +510,7 @@ final class WidgetPopup {
         let appearance = WidgetAppearance(style, defaults: WidgetStyle())
         // On the flow surface the popup draws no shadow, and a margin for one would take clicks meant for the bar above it.
         let shadowInset = flow == nil ? CGFloat(appearance.shadowRadius * 2 + 1 + max(abs(appearance.shadowOffsetX), abs(appearance.shadowOffsetY))) : 0
-        let width = min(sizes[widget.id]?.width ?? CGFloat(popup.style.width ?? 360), screen.visibleFrame.width - shadowInset * 2 - 16)
+        let width = min(sizes[widget.id]?.width ?? popup.width(in: style), screen.visibleFrame.width - shadowInset * 2 - 16)
         // On the flow surface the popup hangs from the strip, as part of its glass.
         let gap = flow == nil ? CGFloat(popup.gap(below: bar, inPopup: parentPopup != nil)) : 0
         let maximumHeight = (upward ? screen.visibleFrame.maxY - edge : edge - screen.visibleFrame.minY) - shadowInset * 2 - 8 - gap
@@ -518,7 +520,11 @@ final class WidgetPopup {
                                                   width: width + shadowInset * 2, height: 0),
                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.opensUpward = upward
-        if case .appMenu = popup.layout.content { panel.leavesKeyboard = !window.isKeyWindow }
+        if case let .appMenu(menu) = popup.layout.content {
+            panel.leavesKeyboard = !window.isKeyWindow
+            self.menu = menu
+            store.appMenu.tracking.open(menu, under: anchor) { [weak self] in self?.close() }
+        }
         let backgrounds = flow == nil ? self.backgrounds : PopupBackgrounds()
         if flow != nil { backgrounds.hidden = true }
         let host = NSHostingView(rootView: PopupCanvas(size: panel.size, inset: shadowInset, upward: upward) {
@@ -1100,6 +1106,8 @@ final class WidgetPopup {
         if let onClose { store?.widgetScripts.runAction(onClose.command, widget: onClose.widget, event: ScriptEvent(sender: "popup.closed")) }
         onClose = nil
         stopWatching()
+        if let menu { store?.appMenu.tracking.close(menu) }
+        menu = nil
         if let widgetID { pins.resized.remove(widgetID) }
         if parentPopup == nil {
             store?.setPopupVisibleWidget(nil)

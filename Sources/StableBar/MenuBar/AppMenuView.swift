@@ -67,11 +67,11 @@ struct AppMenuView: View {
     /// Opens the menus that don't fit, from the overflow button.
     var openOverflow: ([AppMenuItem], NSView) -> Void = { _, _ in }
     @State private var hoveredItem: AppMenuItem?
-    @State private var anchors: [Int: NSView] = [:]
+    @State private var anchors: [Int: AppMenuTitleView] = [:]
     /// Each menu title's width by its place and title, measured in a hidden row.
     @State private var titleWidths: [String: CGFloat] = [:]
     @State private var overflowWidth: CGFloat = 0
-    @State private var overflowAnchor = NSView()
+    @State private var overflowAnchor = AppMenuTitleView()
     @State private var hoveringOverflow = false
     @Environment(\.appMenuShrink) private var shrink
     @Environment(\.sampleHoveredAppMenu) private var sampleHovered
@@ -100,7 +100,9 @@ struct AppMenuView: View {
                 AppMenuTitle(item: item, index: index, isAppleMenu: isAppleMenu,
                              appIcon: displayMode.showsIcon(forMenuIndex: index, isAppleMenu: isAppleMenu) ? appIcon : nil,
                              appleLogo: appleLogo, appearance: appearance, padding: padding,
-                             highlighted: openAnchor.map { $0 == anchor } ?? (hoveredItem == item || index == sampleHovered), anchors: $anchors) {
+                             highlighted: openAnchor.map { $0 == anchor } ?? (hoveredItem == item || index == sampleHovered),
+                             isOpen: openAnchor != nil && openAnchor == anchor, anchors: $anchors,
+                             titles: appMenu.tracking.titles) {
                     open(item, anchors[index]!)
                 }
                 .onHover { inside in
@@ -111,7 +113,9 @@ struct AppMenuView: View {
             }
             if !collapsed && count < items.count {
                 AppMenuOverflowButton(appearance: appearance, padding: padding, anchor: overflowAnchor,
-                                      highlighted: openAnchor.map { $0 == ObjectIdentifier(overflowAnchor) } ?? hoveringOverflow) {
+                                      highlighted: openAnchor.map { $0 == ObjectIdentifier(overflowAnchor) } ?? hoveringOverflow,
+                                      isOpen: openAnchor == ObjectIdentifier(overflowAnchor),
+                                      titles: appMenu.tracking.titles) {
                     openOverflow(Array(items.dropFirst(count)), overflowAnchor)
                 }
                 .onHover { inside in
@@ -163,8 +167,10 @@ extension AppMenuView {
 private struct AppMenuOverflowButton: View {
     let appearance: WidgetAppearance
     let padding: EdgeInsets
-    let anchor: NSView
+    let anchor: AppMenuTitleView
     let highlighted: Bool
+    let isOpen: Bool
+    let titles: NSHashTable<AppMenuTitleView>
     let open: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -182,12 +188,12 @@ private struct AppMenuOverflowButton: View {
                 .background {
                     if highlighted { RoundedRectangle(cornerRadius: appearance.cornerRadius).fill(appearance.hoverBackground) }
                 }
-                .background(MenuAnchor(view: anchor))
+                .background(AppMenuTitleAnchor(view: anchor, titles: titles, open: open))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MouseDownButtonStyle())
         .help("More menus")
-        .accessibilityLabel("More menus")
+        .accessibilityRepresentation { PopupButtonAccessibility(label: "More menus", value: { "" }, expanded: isOpen, press: open) }
         .animation(hoverAnimation(highlighted, reduceMotion: reduceMotion), value: highlighted)
     }
 }
@@ -201,9 +207,11 @@ private struct AppMenuTitle: View {
     let appearance: WidgetAppearance
     let padding: EdgeInsets
     let highlighted: Bool
-    @Binding var anchors: [Int: NSView]
+    let isOpen: Bool
+    @Binding var anchors: [Int: AppMenuTitleView]
+    let titles: NSHashTable<AppMenuTitleView>
     let open: () -> Void
-    @State private var anchor = NSView()
+    @State private var anchor = AppMenuTitleView()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -211,11 +219,10 @@ private struct AppMenuTitle: View {
         Button(action: open) {
             Group {
                 if isAppleMenu {
-                    Image(systemName: appleLogo).accessibilityLabel(item.title)
+                    Image(systemName: appleLogo)
                 } else if let appIcon {
                     Image(nsImage: appIcon).resizable().scaledToFit().frame(width: appearance.iconSize, height: appearance.iconSize)
                         .styledAppIcon(appearance.appIcons, color: foreground)
-                        .accessibilityLabel(item.title)
                 } else {
                     Text(item.title).fontWeight(index == 0 ? .bold : nil)
                 }
@@ -227,13 +234,29 @@ private struct AppMenuTitle: View {
             .background {
                 if highlighted { RoundedRectangle(cornerRadius: appearance.cornerRadius).fill(appearance.hoverBackground) }
             }
-            .background(MenuAnchor(view: anchor))
+            .background(AppMenuTitleAnchor(view: anchor, titles: titles, open: open))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MouseDownButtonStyle())
+        .accessibilityRepresentation { PopupButtonAccessibility(label: item.title, value: { "" }, expanded: isOpen, press: open) }
         .animation(hoverAnimation(highlighted, reduceMotion: reduceMotion), value: highlighted)
         .onAppear { anchors[index] = anchor }
     }
+}
+
+/// Places a menu title's view, which the open menu finds its neighbors by.
+private struct AppMenuTitleAnchor: NSViewRepresentable {
+    let view: AppMenuTitleView
+    let titles: NSHashTable<AppMenuTitleView>
+    let open: () -> Void
+    @Environment(\.measuringBarWidths) private var measuring
+
+    func makeNSView(context: Context) -> AppMenuTitleView {
+        if !measuring { titles.add(view) }
+        return view
+    }
+
+    func updateNSView(_ nsView: AppMenuTitleView, context: Context) { nsView.open = open }
 }
 
 struct MenuAnchor: NSViewRepresentable {
