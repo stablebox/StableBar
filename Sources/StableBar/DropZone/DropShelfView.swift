@@ -162,16 +162,18 @@ final class DropShelfActionRunner {
     }
 
     /// Runs `perFile` over every URL, preserving partial successes when individual files fail and deleting partial
-    /// owned files if the task is cancelled mid-loop.
+    /// owned files if the task is cancelled mid-loop. `keptTitle` counts the files whose original was kept.
     static func collectPerFile(
         _ files: [DropFileReference],
         toastTitle: (Int) -> String,
+        keptTitle: (Int) -> String = { "\($0) unchanged" },
         toastSymbol: String,
         perFile: @escaping @MainActor (URL) async throws -> ShelfActionOutput
     ) async throws -> ShelfActionOutput {
         var outputs: [ShelfItem] = []
         var owned: Set<URL> = []
         var failures: [any Error] = []
+        var kept: [ShelfActionOutput] = []
         for file in files {
             if Task.isCancelled {
                 discardOwnedFiles(owned)
@@ -181,6 +183,7 @@ final class DropShelfActionRunner {
                 let res = try await perFile(try file.resolve())
                 outputs.append(contentsOf: res.items)
                 owned.formUnion(res.ownedFiles)
+                if res.keptOriginal { kept.append(res) }
             } catch is CancellationError {
                 discardOwnedFiles(owned)
                 throw CancellationError()
@@ -193,13 +196,20 @@ final class DropShelfActionRunner {
             throw CancellationError()
         }
         if outputs.isEmpty, let failure = failures.first { throw failure }
+        let made = outputs.count - kept.reduce(0) { $0 + $1.items.count }
+        let onlyKept = made == 0 && kept.count == 1 ? kept[0] : nil
         let detail: String? = if let firstFailure = failures.first {
             "\(failures.count) failed: \(errorMessage(firstFailure))"
+        } else if let onlyKept {
+            onlyKept.toastDetail
+        } else if made > 0, !kept.isEmpty {
+            keptTitle(kept.count)
         } else {
             outputs.count == 1 ? outputs[0].detail : nil
         }
+        let title = made == 0 && !kept.isEmpty ? onlyKept?.toastTitle ?? keptTitle(kept.count) : toastTitle(made)
         return ShelfActionOutput(items: outputs, ownedFiles: owned,
-                                 toastTitle: toastTitle(outputs.count),
+                                 toastTitle: title,
                                  toastDetail: detail,
                                  toastSymbol: toastSymbol)
     }

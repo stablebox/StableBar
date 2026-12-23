@@ -688,6 +688,7 @@ final class DropZone {
                         try await DropShelfActionRunner.collectPerFile(
                             files,
                             toastTitle: { $0 == 1 ? "Compressed video" : "Compressed \($0) videos" },
+                            keptTitle: { "\($0) video\($0 == 1 ? "" : "s") already compact" },
                             toastSymbol: "film"
                         ) { file in
                             try await DropShelfActions.compressVideo(file: file, preset: preset, into: folder)

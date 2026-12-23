@@ -15,14 +15,17 @@ struct ShelfActionOutput: Sendable {
     var toastTitle: String?
     var toastDetail: String?
     var toastSymbol: String
+    /// The action had nothing to improve: `items` holds the original file, not a copy of it.
+    var keptOriginal: Bool
 
     init(items: [ShelfItem] = [], ownedFiles: Set<URL> = [], toastTitle: String? = nil,
-         toastDetail: String? = nil, toastSymbol: String = "checkmark.circle.fill") {
+         toastDetail: String? = nil, toastSymbol: String = "checkmark.circle.fill", keptOriginal: Bool = false) {
         self.items = items
         self.ownedFiles = ownedFiles
         self.toastTitle = toastTitle
         self.toastDetail = toastDetail
         self.toastSymbol = toastSymbol
+        self.keptOriginal = keptOriginal
     }
 }
 
@@ -905,7 +908,8 @@ enum DropShelfActions {
 
     // MARK: Video & Audio
 
-    /// Transcodes a video to a smaller MP4/MOV file using `AVAssetExportSession`.
+    /// Transcodes a video to a smaller MP4/MOV file using `AVAssetExportSession`, or returns the original when no smaller
+    /// file of acceptable quality can be made.
     static func compressVideo(file: URL, preset: DropShelfSettings.VideoPreset, into folder: URL) async throws -> ShelfActionOutput {
         let beforeSize = fileSize(of: file)
         let asset = AVURLAsset(url: file)
@@ -929,11 +933,24 @@ enum DropShelfActions {
             throw CommandFailure(message: "No supported video export container is available for \(file.lastPathComponent).")
         }
         let stem = file.deletingPathExtension().lastPathComponent
-        let output = try await writeUniqueAsync(in: folder, stem: stem, suffix: preset.rawValue, extension: ext) { destination in
-            session.outputURL = destination
-            session.outputFileType = fileType
-            session.shouldOptimizeForNetworkUse = true
-            try await export(session)
+        let output: URL
+        do {
+            output = try await writeUniqueAsync(in: folder, stem: stem, suffix: preset.rawValue, extension: ext) { destination in
+                session.outputURL = destination
+                session.outputFileType = fileType
+                session.shouldOptimizeForNetworkUse = true
+                let limit = VideoCompression.sizeLimit(original: beforeSize ?? 0,
+                                                       estimate: try? await session.estimatedOutputFileLengthInBytes)
+                if let limit { session.fileLengthLimit = limit }
+                try await export(session)
+                try await VideoCompression.checkWorthKeeping(destination, original: file, limited: limit != nil)
+            }
+        } catch is VideoCompression.AlreadyCompact {
+            let size = beforeSize.map(formatBytes)
+            let item = ShelfItem(.file(file), detail: [size, "already compact"].compactMap(\.self).joined(separator: " · "))
+            return ShelfActionOutput(items: [item], toastTitle: "Video already compact",
+                                     toastDetail: [size, "kept the original"].compactMap(\.self).joined(separator: " · "),
+                                     toastSymbol: "film", keptOriginal: true)
         }
         let summary = sizeSummary(before: beforeSize, after: fileSize(of: output), fallbackBadge: preset.displayName)
         let item = ShelfItem(.file(output), badge: summary.badge ?? preset.displayName, detail: summary.detail, sourceURL: file)

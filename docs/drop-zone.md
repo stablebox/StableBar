@@ -11,7 +11,7 @@ Drag files, images, links or text from another app to the bar, and the drop zone
 - **Remove BG** (`removeBackground`) isolates the foreground subject of dropped images on-device using macOS Vision and places transparent PNG cutouts on the shelf.
 - **Reduce PDF** (`reducePDF`) creates compressed PDF copies using `dropZone.shelf.pdfQuality` (`light`, `balanced`, or `small`) and places the results on the shelf; already-compact PDFs may not shrink.
 - **Read Text** (`extractText`) extracts text from dropped images or PDFs using Vision OCR, copies it to the clipboard, and adds it to the shelf.
-- **Compress** (`compressVideo`) shrinks dropped videos using `dropZone.shelf.videoPreset` (`hd1080`, `hd720`, or `hevc`) and places them on the shelf.
+- **Compress** (`compressVideo`) shrinks dropped videos using `dropZone.shelf.videoPreset` (`hd1080`, `hd720`, or `hevc`) and places the smaller copies on the shelf. A video that can't get at least 5% smaller, or only by looking clearly worse, stays as it is: StableBar says **Video already compact**, makes no copy and shows the original on the shelf.
 - **Zip** (`zip`) archives dropped files or folders into a `.zip` file on the shelf.
 - Scripts of your own, below.
 
@@ -29,7 +29,7 @@ Only targets that can handle what you're dragging appear—for example, with the
 - `targets` lists the slots in order. Omitted, all built-in targets are available and filtered to what's being dragged. A script runs `command` with the dropped files' paths as its arguments, so write `"$@"` in the shell and paths with spaces or quotes stay whole. The paths also come in `STABLEBAR_DROP_FILES`, one per line, and dropped text or links in `STABLEBAR_DROP_TEXT`. `types` (uniform type identifiers such as `public.image`) and `extensions` choose the files it takes; with neither it takes any files, text or links, but not an image that has no file. Run on a mixed selection from the shelf, a script with either gets only the files it takes. If you change or remove a script while it waits behind another action, it doesn't run. A package that adds a script asks before it installs, as one with any command does.
 - `image.format` is `jpeg`, `png`, `webp` or `heic`, `image.quality` 0.1 to 1, and `image.maxSize` the longest side in pixels, 2400 unless you set it. WebP and HEIC need a macOS that writes them.
 - `shelf.pdfQuality` sets the default preset for **Reduce PDF Size** (`light`, `balanced` or `small`, default `balanced`).
-- `shelf.videoPreset` sets the default preset for **Compress Video** (`hd1080`, `hd720` or `hevc`, default `hd1080`).
+- `shelf.videoPreset` sets the default preset for **Compress Video** (`hd1080`, `hd720` or `hevc`, default `hd1080`). When a preset alone would leave a video near its size or make it bigger, StableBar aims for about 60% of the original's size instead.
 - `shelf.autoCatchScreenshots` watches macOS's screenshot folder and adds new screenshots to the shelf automatically. Turning it on prompts macOS once for access to your screenshot folder (Desktop by default).
 - `shelf.persistPinned` keeps pinned shelf items across restarts (on by default), stored under `~/Library/Application Support/StableBar/Shelf`. Turning it off deletes the saved pins, and so does [Uninstall](getting-started.md#uninstall). If StableBar can't read the saved list, turning it off keeps the list beside the original as `pinned-unreadable.json`.
 - `shelf.autoRemoveAfterDrag` removes unpinned items once you drop them into another app (off by default).
@@ -46,7 +46,7 @@ Hover an item for its primary one-click action, or click **`…`** (or right-cli
 
 - **Images:** Remove Background, Extract Text (OCR), Convert & Resize (PNG, JPEG, WebP, HEIC, 1920 px, 1080 px, 50%), Strip Metadata (EXIF/GPS), Rotate 90°, Save as PDF, Scan QR / Barcode.
 - **PDFs:** Reduce PDF Size (Light / Balanced / Small, showing before → after size savings), Extract Text (OCR), Export Pages as PNG, Split Pages, Rotate 90°, Strip Metadata, Lock with Password.
-- **Video:** Compress Video (1080p / 720p / HEVC), Convert to GIF, Mute (Strip Audio), Extract Audio (M4A).
+- **Video:** Compress Video (1080p / 720p / HEVC, showing before → after size savings), Convert to GIF, Mute (Strip Audio), Extract Audio (M4A).
 - **Archives:** Compress (Zip) any file or folder, Unzip `.zip` archives straight onto the shelf.
 - **Links & text:** Clean Tracking Parameters, Generate QR Code, Copy Markdown Link, Save as `.txt` or `.md`, Format JSON.
 - **File actions:** Quick Look, Save Beside Original (for transformed copies), Rename (for shelf-owned files), Share…, AirDrop, Copy File / Copy Path, Open, Reveal in Finder, and Pin to Top.
