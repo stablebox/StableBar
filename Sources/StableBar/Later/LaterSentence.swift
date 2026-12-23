@@ -347,8 +347,7 @@ struct LaterReader {
                 seconds = ((amount ?? 1) + (match.andHalf == nil ? 0 : 0.5)) * (unit.hasPrefix("h") ? 3600 : unit.hasPrefix("m") ? 60 : 1)
                     + (match.minutes.map { Double($0)! } ?? 0) * 60
             }
-            // Longer than a month is a slip of the keyboard, and Date's own limits aren't far behind it.
-            guard seconds > 0, seconds <= 31 * 86400 else { continue }
+            guard seconds > 0, seconds <= LaterTimeStep.longestTimer else { continue }
             return (seconds, match.range)
         }
         return nil

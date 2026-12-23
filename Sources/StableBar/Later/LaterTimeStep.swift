@@ -11,9 +11,11 @@ enum LaterTimeStep {
         case option
     }
 
-    /// `when` moved by `steps`, and whether that ran into the earliest or the latest time it can have. Something without a
-    /// time gets the next quarter hour, and nil when it's moved earlier. The latest is a day for a timer and a year for a
-    /// reminder, or what was typed when that's later.
+    /// Longer than a month is a slip of the keyboard, and Date's own limits aren't far behind it.
+    static let longestTimer: TimeInterval = 31 * 86400
+
+    /// `when` moved by `steps`, and whether that ran into the earliest time or the longest timer it can have. Something
+    /// without a time gets the next quarter hour, and nil when it's moved earlier.
     static func nudge(_ when: LaterReading.When?, by steps: Int, size: Size = .normal, now: Date,
                       calendar: Calendar = .autoupdatingCurrent) -> (when: LaterReading.When, hitsEnd: Bool)? {
         switch when {
@@ -22,12 +24,11 @@ enum LaterTimeStep {
             let first = roundedUp(now.addingTimeInterval(15 * 60), to: 15, calendar: calendar)
             return steps == 1 ? (.at(first), false) : nudge(.at(first), by: steps - 1, size: size, now: now, calendar: calendar)
         case var .after(seconds):
-            let longest = max(seconds, 86400)
             for _ in 0..<abs(steps) {
                 let step = timerStep(seconds, up: steps > 0, size: size)
                 seconds = steps > 0 ? (seconds / step).rounded(.down) * step + step : (seconds / step).rounded(.up) * step - step
             }
-            let clamped = min(max(seconds, 60), longest)
+            let clamped = min(max(seconds, 60), longestTimer)
             return (.after(clamped), clamped != seconds)
         case let .at(date):
             let moved = switch size {
@@ -36,8 +37,7 @@ enum LaterTimeStep {
             case .normal: roundedUp(date, to: 15, calendar: calendar).addingTimeInterval(
                     Double(steps - (steps > 0 && calendar.component(.minute, from: date) % 15 != 0 ? 1 : 0)) * 15 * 60)
             }
-            let clamped = min(max(moved, roundedUp(now.addingTimeInterval(5 * 60), to: 5, calendar: calendar)),
-                              max(date, calendar.date(byAdding: .year, value: 1, to: now)!))
+            let clamped = max(moved, roundedUp(now.addingTimeInterval(5 * 60), to: 5, calendar: calendar))
             return (.at(clamped), clamped != moved)
         }
     }

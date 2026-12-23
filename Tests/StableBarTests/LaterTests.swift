@@ -340,6 +340,9 @@ func theRestIsAnIdea(text: String, title: String) {
     #expect(step(.after(3600), 1) == .after(4500))
     #expect(step(.after(3600), -1) == .after(3300))
     #expect(step(.after(600), 1, .shift) == .after(660))
+    // Whatever a sentence can say goes back and forth.
+    #expect(step(.after(48 * 3600), -1) == .after(47.5 * 3600) && step(.after(47.5 * 3600), 1) == .after(48 * 3600))
+    #expect(step(.at(january(3, 9).addingTimeInterval(500 * 86400)), 1, .option) == .at(january(3, 9).addingTimeInterval(501 * 86400)))
     #expect(step(.at(december(23, 16)), 1) == .at(december(23, 16, 15)))
     #expect(step(.at(december(23, 16, 5)), 1) == .at(december(23, 16, 15)))
     #expect(step(.at(december(23, 16, 5)), -1) == .at(december(23, 16)))
@@ -356,11 +359,8 @@ func theRestIsAnIdea(text: String, title: String) {
     #expect(timer?.when == .after(60) && timer?.hitsEnd == true)
     let reminder = LaterTimeStep.nudge(.at(december(23, 15)), by: -3, now: now, calendar: calendar)
     #expect(reminder?.when == .at(december(23, 14, 50)) && reminder?.hitsEnd == true)
-    // A longer time that was typed isn't cut short.
-    let long = LaterTimeStep.nudge(.after(48 * 3600), by: 1, now: now, calendar: calendar)
-    #expect(long?.when == .after(48 * 3600) && long?.hitsEnd == true)
-    let far = calendar.date(byAdding: .year, value: 2, to: december(23, 9))!
-    #expect(LaterTimeStep.nudge(.at(far), by: 1, now: now, calendar: calendar)?.when == .at(far))
+    let longest = LaterTimeStep.nudge(.after(LaterTimeStep.longestTimer), by: 1, now: now, calendar: calendar)
+    #expect(longest?.when == .after(LaterTimeStep.longestTimer) && longest?.hitsEnd == true)
 }
 
 @Test @MainActor func thePickerMovesWhatsOverdueToATimeThatsLeft() {
