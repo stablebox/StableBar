@@ -83,7 +83,9 @@ final class Later {
 
     /// `active` while a Later widget is on the bar.
     func configure(active: Bool, _ configuration: LaterConfiguration, file: LaterFile) {
+        let old = self.file
         self.file = file
+        if let old, old.url != file.url { send(.moved) }
         if self.configuration != configuration { self.configuration = configuration }
         send(.configure(active: active, configuration, at: .now))
     }
@@ -139,8 +141,10 @@ final class Later {
         return PaletteEntry(command: command, runWithInput: { shared.add($0) }) {}
     }
 
-    /// Calls `done` once the saves under way are written; false when none is, and `done` isn't called.
+    /// Saves what isn't saved yet and calls `done` once it's written; false when there's nothing to write, and `done`
+    /// isn't called.
     func finishSaving(done: @escaping @MainActor () -> Void) -> Bool {
+        send(.flush(at: .now))
         guard saving.mode != .idle else { return false }
         saved = done
         return true
@@ -235,6 +239,7 @@ final class Later {
             Task {
                 do {
                     try await BlockingWork.run { try file.save(contents) }
+                    send(.saved(contents))
                 } catch {
                     FeedbackToast.shared.show("Couldn’t save what you kept for later", detail: errorMessage(error), symbol: "bookmark", tone: .warning)
                 }

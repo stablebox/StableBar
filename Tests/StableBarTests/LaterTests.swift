@@ -356,6 +356,11 @@ func theRestIsAnIdea(text: String, title: String) {
     #expect(timer?.when == .after(60) && timer?.hitsEnd == true)
     let reminder = LaterTimeStep.nudge(.at(december(23, 15)), by: -3, now: now, calendar: calendar)
     #expect(reminder?.when == .at(december(23, 14, 50)) && reminder?.hitsEnd == true)
+    // A longer time that was typed isn't cut short.
+    let long = LaterTimeStep.nudge(.after(48 * 3600), by: 1, now: now, calendar: calendar)
+    #expect(long?.when == .after(48 * 3600) && long?.hitsEnd == true)
+    let far = calendar.date(byAdding: .year, value: 2, to: december(23, 9))!
+    #expect(LaterTimeStep.nudge(.at(far), by: 1, now: now, calendar: calendar)?.when == .at(far))
 }
 
 @Test @MainActor func thePickerMovesWhatsOverdueToATimeThatsLeft() {
@@ -550,6 +555,69 @@ private func item(_ id: String, _ kind: LaterReading.Kind = .idea, _ when: Later
     #expect(kept { _ = $0.handle(.keepWhole(at: now)) }.map(\.title) == ["Errands"])
     let timed = kept { _ = $0.handle(.choose($0.draft!.id, .at(december(24, 12)), at: now)) }
     #expect(timed.map(\.due) == [december(24, 12)])
+}
+
+@Test func aLateAnswerLeavesWhatWasChangedSince() throws {
+    let text = "tomorrow 9 call Alex, friday 10 buy milk"
+    let split = LaterAnswer(reading: read(text), parts: LaterSentence.parts(["tomorrow 9 call Alex", "friday 10 buy milk"], of: text, LaterContext(), now: now))
+    /// What's kept once the answer comes after a change to it.
+    func kept(_ change: (LaterStateMachine, String) throws -> LaterStateMachine.Event) rethrows -> [LaterItem] {
+        var machine = on()
+        _ = machine.handle(.typed(text, at: now))
+        let id = machine.draft!.id
+        _ = machine.handle(.submit(at: now))
+        _ = machine.handle(try change(machine, id))
+        let changed = machine.contents.items
+        _ = machine.handle(.understood(id, text: text, split, at: now))
+        #expect(machine.contents.items == changed)
+        return changed
+    }
+    #expect(try kept { machine, _ in .apply(try #require(request("push the call to dec 30", machine)), at: now) }.map(\.due) == [december(30, 9)])
+    #expect(kept { .togglePause($1, at: now) }.map(\.pausedAt) == [now])
+    #expect(kept { .snooze($1, at: now) }.map(\.due) == [now.addingTimeInterval(15 * 60)])
+}
+
+@Test func theCommandPaletteChangesOnlyWhatItShowed() throws {
+    let text = "#ACME redesign site, tomorrow 9 call Alex"
+    let split = LaterAnswer(reading: read(text), parts: LaterSentence.parts(["#ACME redesign site", "tomorrow 9 call Alex"], of: text, LaterContext(), now: now))
+    var machine = on()
+    _ = machine.handle(.typed(text, at: now))
+    let id = machine.draft!.id
+    _ = machine.handle(.submit(at: now))
+    let stale = try ["add 5 min to redesign", "done with call Alex"].map { try #require(request($0, machine)) }
+    #expect(stale.map(\.ids) == [[id], [id]])
+    // The site keeps the sentence's id, but has no time, and it isn't the call.
+    _ = machine.handle(.understood(id, text: text, split, at: now))
+    let items = machine.contents.items
+    #expect(items.count == 2 && items[0].id == id && items[0].due == nil)
+    for request in stale { #expect(machine.handle(.apply(request, at: now)).isEmpty) }
+    #expect(machine.contents.items == items && machine.contents.history.isEmpty)
+}
+
+@Test func quittingSavesWhatTheFileDoesntHold() {
+    var machine = on([item("1")])
+    #expect(machine.handle(.flush(at: now)).isEmpty)
+    // Its save failed, so no `saved` came.
+    _ = machine.handle(.file("1", under: "ACME", at: now))
+    #expect(machine.handle(.flush(at: now)) == [.save(machine.contents)])
+    _ = machine.handle(.saved(machine.contents))
+    #expect(machine.handle(.flush(at: now)).isEmpty)
+    _ = machine.handle(.beginEdit("1", at: now))
+    _ = machine.handle(.edit(LaterStateMachine.Edit(id: "1", title: "Renamed", kind: .idea, project: "ACME")))
+    #expect(machine.handle(.flush(at: now)).contains(.save(machine.contents)) && machine.contents.items[0].title == "Renamed")
+}
+
+@Test @MainActor func whatsKeptStaysWhenSyncMovesTheConfiguration() async throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let before = LaterFile(configuration: URL(filePath: "/tmp/config.json"), root: root)
+    let after = LaterFile(configuration: URL(filePath: "/tmp/icloud/config.json"), root: root)
+    try before.save(LaterContents(items: [item("1")]))
+    let later = Later()
+    later.configure(active: true, LaterConfiguration(), file: before)
+    try await awaitCondition { later.isOn }
+    later.configure(active: true, LaterConfiguration(), file: after)
+    try await awaitCondition { (try? after.load())?.items.map(\.id) == ["1"] }
 }
 
 @Test func aTimerCanStartWithoutWords() {
@@ -895,6 +963,11 @@ private let keptDone = [
     LaterDone(item: kept("review the pricing page ACME", id: "pricing"), date: now.addingTimeInterval(-7 * day)),
     LaterDone(item: kept("order coffee", id: "coffee"), date: now.addingTimeInterval(-3600)),
 ]
+
+/// What `text` asks of what `machine` keeps.
+private func request(_ text: String, _ machine: LaterStateMachine) -> LaterRequest? {
+    LaterSentence.request(in: text, LaterContext(), now: now)?.matching(machine.contents, now: now)
+}
 
 private func ask(_ text: String) -> LaterRequest? {
     LaterSentence.request(in: text, LaterContext(), now: now)?.matching(LaterContents(items: keptItems, history: keptDone), now: now)

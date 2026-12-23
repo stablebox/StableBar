@@ -385,8 +385,12 @@ final class ConfigurationEditor {
             showWidget(clock.id)
             return
         }
+        if result == .later, let later = store.configuration?.widgets.first(where: { $0.content == .later }) {
+            showWidget(later.id)
+            return
+        }
         if [.menuBar, .windows].contains(result) { endProfileEditing() }
-        searchTarget = result == .clockFormat ? SettingsSearchResult.addWidget.id : result.id
+        searchTarget = [.clockFormat, .later].contains(result) ? SettingsSearchResult.addWidget.id : result.id
         section = result.section
     }
 

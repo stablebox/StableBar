@@ -143,7 +143,7 @@ struct LaterTimePicker: View {
         .accessibilityLabel(name)
     }
 
-    private func choose(_ day: Date, quarter: Int) { choose(.at(Self.time(quarter, on: day, now: now))) }
+    private func choose(_ day: Date, quarter: Int) { choose(.at(Self.time(quarter, on: day, now: .now))) }
 
     /// The quarter hour on `day`, or the next one still to come.
     static func time(_ quarter: Int, on day: Date, now: Date) -> Date {

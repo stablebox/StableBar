@@ -304,7 +304,7 @@ struct LaterDetails: View {
                    value: Layout(items: later.items, draft: later.draft, edit: later.edit, undoable: later.undoable, history: later.history, showsHistory: later.showsHistory))
         .onAppear {
             navigation?.cancel = goBack
-            later.popupOpened()
+            if !preview, !offscreen { later.popupOpened() }
         }
         .onDisappear {
             navigation?.cancel = nil
@@ -643,6 +643,7 @@ private struct LaterRow: View {
     @State private var finished = false
     @FocusState private var titleFocused: Bool
     @Environment(\.fixedDate) private var fixedDate
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var size: Double { appearance.fontSize }
 
@@ -713,7 +714,7 @@ private struct LaterRow: View {
                     .font(.system(size: size + 1.5))
                     .foregroundStyle(finished ? appearance.accent : appearance.foreground)
                     .opacity(onCircle || finished ? 1 : 0)
-                    .scaleEffect(finished ? 1.12 : 1)
+                    .scaleEffect(finished && !reduceMotion ? 1.12 : 1)
             }
             .frame(width: 17, height: 17)
             .contentShape(Rectangle())
@@ -727,6 +728,7 @@ private struct LaterRow: View {
 
     /// The row is ticked off where it is before it leaves.
     private func finish() {
+        guard !finished else { return }
         Haptic.detent()
         withAnimation(.snappy(duration: 0.24)) { finished = true } completion: { later.done(item.id) }
     }

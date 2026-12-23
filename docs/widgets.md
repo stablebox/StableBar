@@ -163,7 +163,7 @@ One you leave waiting rings again at its next time. If the Mac slept through sev
 
 ### History
 
-**History**, below the list, shows what's done, by day. Rest the pointer on something to copy it or to keep it again: a timer starts over, and a reminder whose time has passed comes back without one. **Clear All** empties it, and **Undo** brings it back until the popup closes. What's done clears itself after 30 days.
+**History**, below the list, shows what's done, by day. Rest the pointer on something to copy it or to keep it again: a timer starts over, and a reminder whose time has passed comes back without one, or at its next time if it repeats and you had stopped it. **Clear All** empties it, and **Undo** brings it back until the popup closes. What's done clears itself after 30 days.
 
 ### Later settings
 

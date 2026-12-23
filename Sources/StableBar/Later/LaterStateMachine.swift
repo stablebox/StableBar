@@ -190,6 +190,12 @@ struct LaterStateMachine: StateMachine, Equatable {
         case loaded(LaterContents, at: Date)
         /// The file couldn't be read, which is tried again with the next configuration.
         case loadFailed
+        /// The file holds these.
+        case saved(LaterContents)
+        /// Turning Sync with iCloud on or off gave the file another name.
+        case moved
+        /// StableBar quits: keeps the open edit, and saves what the file doesn't hold yet.
+        case flush(at: Date)
         /// The field holds this text, while coding agents work in these projects.
         case typed(String, agentProjects: [String] = [], at: Date)
         /// The field shows this search from the command palette until the popup closes.
@@ -265,6 +271,8 @@ struct LaterStateMachine: StateMachine, Equatable {
 
     private(set) var mode = Mode.unloaded
     private(set) var contents = LaterContents()
+    /// What the file holds, which a save that failed leaves behind.
+    private var onDisk = LaterContents()
     private(set) var draft: Draft?
     /// What was being written when a search from the command palette took the field.
     private var setAside: Draft?
@@ -302,11 +310,20 @@ struct LaterStateMachine: StateMachine, Equatable {
         case let .loaded(contents, now):
             guard mode == .loading else { return [] }
             self.contents = contents
+            onDisk = contents
             mode = .on
             return update(at: now, saves: false)
         case .loadFailed:
             if mode == .loading { mode = .unloaded }
             return []
+        case let .saved(contents):
+            onDisk = contents
+            return []
+        case .moved:
+            return mode == .on || mode == .off ? [.save(contents)] : []
+        case let .flush(now):
+            let effects = commitEdit(at: now)
+            return effects.isEmpty && contents != onDisk ? [.save(contents)] : effects
         case let .typed(text, agentProjects, now):
             guard mode == .on, text != draft?.text else { return [] }
             guard text.contains(where: { !$0.isWhitespace }) || draft?.chosen?.when != nil || draft?.chosenProject != nil else {
@@ -342,7 +359,10 @@ struct LaterStateMachine: StateMachine, Equatable {
             guard mode == .on else { return [] }
             let draft = Draft(id: Self.id(at: now), text: text, reading: reading, isWaiting: asksModel(text, reading))
             return keep(draft, at: now) + [.confirm(contents.items.last!)]
-        case let .apply(request, now):
+        case var .apply(request, now):
+            // It was matched when the command palette showed it, and what it named can have been split or done since.
+            request.ids = request.matching(contents, now: now).ids.filter(request.ids.contains)
+            guard !request.ids.isEmpty else { return [] }
             let items = request.items(in: contents)
             return apply(request, at: now) + [.confirmChange(request, items)]
         case let .matched(id, text, title, now):
@@ -417,6 +437,7 @@ struct LaterStateMachine: StateMachine, Equatable {
             return []
         case let .snooze(id, now):
             guard let index = index(of: id) else { return [] }
+            waiting[id] = nil
             contents.items[index].put(off: now.addingTimeInterval(Double(configuration.snooze) * 60), from: now)
             return changed
         case .acceptRequests:
@@ -444,6 +465,7 @@ struct LaterStateMachine: StateMachine, Equatable {
             return changed
         case let .togglePause(id, now):
             guard let index = index(of: id), contents.items[index].due != nil else { return [] }
+            waiting[id] = nil
             contents.items[index].togglePause(at: now)
             return update(at: now)
         case let .beginEdit(id, isPicking, now):
@@ -609,6 +631,7 @@ struct LaterStateMachine: StateMachine, Equatable {
         switch request.action {
         case .finish, .remove: finish(request.ids, ends: request.action == .remove, at: now)
         default:
+            for id in request.ids { waiting[id] = nil }
             undoable = .changed(request.items(in: contents))
             for index in contents.items.indices where request.ids.contains(contents.items[index].id) {
                 contents.items[index] = request.applied(to: contents.items[index], at: now)
