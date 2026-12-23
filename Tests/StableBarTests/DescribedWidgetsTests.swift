@@ -267,6 +267,7 @@ private actor Writer {
         #expect(store.configuration?.widgets.map(\.id) == ["my-tested-train"])
         await described.delete("my-tested-train")
         #expect(described.error == "A file that your configuration includes also adds “Train”. Take it out of that file first.")
+        #expect(await library.loadInstalled())
         #expect(library.installed.count == 2)
     }
 

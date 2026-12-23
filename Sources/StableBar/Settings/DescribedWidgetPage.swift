@@ -193,7 +193,7 @@ struct DescribedWidgetPage: View {
                 let next = PackagePreviewData(try await described.inspect(edit.edited()))
                 if !Task.isCancelled { edited = next }
             } catch {
-                editError = errorMessage(error)
+                if !Task.isCancelled { editError = errorMessage(error) }
             }
         }
     }
