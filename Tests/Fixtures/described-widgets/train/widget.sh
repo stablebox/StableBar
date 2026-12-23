@@ -1,7 +1,7 @@
 #!/bin/zsh
 state=${STABLEBAR_STATE_DIR:?}
-cache="$state/my-zurich-bern-train.answer.json"
-stamp="$state/my-zurich-bern-train.asked"
+cache="$state/$FROM to $TO.json"
+stamp="$state/$FROM to $TO.asked"
 
 now=$(date +%s)
 asked=0
@@ -11,8 +11,8 @@ asked=0
 if (( now - asked >= 60 )); then
   touch "$stamp"
   if curl -sfG --max-time 8 "https://transport.opendata.ch/v1/connections" \
-      --data-urlencode "from=Zürich HB" \
-      --data-urlencode "to=Bern" \
+      --data-urlencode "from=$FROM" \
+      --data-urlencode "to=$TO" \
       --data-urlencode "direct=1" \
       --data-urlencode "transportations[]=train" \
       --data-urlencode "limit=10" \
@@ -28,20 +28,20 @@ if [[ ! -f "$cache" ]] || (( now - $(stat -f %m "$cache") > 900 )); then
   exit 1
 fi
 
-/usr/bin/jq -ce '
+/usr/bin/jq -ce --arg from "$FROM" --arg to "$TO" '
   def wait: if . < 1 then "now" elif . < 60 then "\(.) min" else "\(. / 60 | floor) h \(. % 60) min" end;
   [ .connections[]
-    | .from as $from
+    | .from as $stop
     | (first(.sections[] | select(.journey != null) | .journey)) as $j
-    | ($from.delay // 0) as $delay
-    | ($from.departureTimestamp + $delay * 60) as $at
+    | ($stop.delay // 0) as $delay
+    | ($stop.departureTimestamp + $delay * 60) as $at
     | select($at > now - 30)
     | {
         at: $at,
-        time: ($from.departureTimestamp | strflocaltime("%H:%M")),
+        time: ($stop.departureTimestamp | strflocaltime("%H:%M")),
         delay: (if $delay > 0 then "+\($delay)" else "" end),
         line: "\($j.category // "")\($j.number // "")",
-        platform: (if ($from.platform // "") != "" then "Pl. \($from.platform)" else "" end),
+        platform: (if ($stop.platform // "") != "" then "Pl. \($stop.platform)" else "" end),
         minutes: ((($at - now) / 60 | ceil) as $m | if $m < 0 then 0 else $m end)
       }
   ]
@@ -51,7 +51,8 @@ fi
   | .[0] as $next
   | {
       text: "\($next.line) \(if $next.minutes < 60 then ($next.minutes | wait) else $next.time end)",
-      tooltip: "\($next.time)\($next.delay | if . == "" then "" else " " + . end) to Bern\(if $next.platform == "" then "" else ", " + $next.platform end)",
+      tooltip: "\($next.time)\($next.delay | if . == "" then "" else " " + . end) to \($to)\(if $next.platform == "" then "" else ", " + $next.platform end)",
+      fields: { route: "\($from) → \($to)" },
       lists: { trains: map({time, delay, line, platform, wait: (.minutes | wait)}) }
     }
 ' "$cache" || { print -u2 "No upcoming trains found"; exit 1; }

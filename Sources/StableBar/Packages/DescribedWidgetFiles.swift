@@ -70,6 +70,8 @@ struct DescribedWidgetRequest: Codable, Sendable {
     /// The name of the part the text is about.
     var part: String?
     var isFix: Bool?
+    /// Whether it came in a file from someone else.
+    var isShared: Bool?
     /// The name of its writer and what that said about it.
     var writer: String?
     var plan: String?

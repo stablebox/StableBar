@@ -5,6 +5,10 @@
       "type": "script",
       "position": "right",
       "command": "\"$PACKAGE_DIR/widget.sh\"",
+      "environment": {
+        "FROM": "@setting.from",
+        "TO": "@setting.to"
+      },
       "interval": 15,
       "timeout": 15,
       "icon": "tram.fill",
@@ -16,8 +20,8 @@
           "type": "column",
           "children": [
             {
-              "type": "text",
-              "text": "Zürich HB → Bern",
+              "type": "field",
+              "field": "route",
               "style": {
                 "fontWeight": "bold"
               }

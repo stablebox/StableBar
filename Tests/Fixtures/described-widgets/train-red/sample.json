@@ -6,6 +6,9 @@
           "text": "IC1 7 min",
           "color": "#e5533d",
           "tooltip": "14:02 to Bern, platform 32",
+          "fields": {
+            "route": "Zürich HB → Bern"
+          },
           "lists": {
             "trains": [
               {

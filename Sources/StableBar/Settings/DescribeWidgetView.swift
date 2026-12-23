@@ -181,13 +181,19 @@ private struct DescribedWidgetRow: View {
         // One that was on the bar comes back as it was there.
         let kept = versions.first { version in library.selections.contains { $0.id == version.manifest.id && $0.version == version.manifest.version } }
         let manifest = active ?? kept?.manifest ?? versions.last!.manifest
+        let ready = library.described.ready(manifest.id)
         HStack(spacing: 12) {
             Button { editor.describedPage = .widget(manifest.id) } label: {
                 HStack(spacing: 12) {
                     DescribedWidgetTile(manifest: manifest, editor: editor).opacity(active == nil ? 0.55 : 1)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(manifest.name).fontWeight(.medium).lineLimit(1)
-                        DescribedWidgetStatus(isOnBar: active != nil, error: editor.store.widgetScripts.scripts[manifest.id]?.error)
+                        if let ready {
+                            Label(ready.number == 1 ? "Ready" : "Version \(ready.number) is ready", systemImage: "checkmark.circle.fill")
+                                .font(.system(size: 11.5, weight: .medium)).foregroundStyle(.tint)
+                        } else {
+                            DescribedWidgetStatus(isOnBar: active != nil, error: editor.store.widgetScripts.scripts[manifest.id]?.error)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -195,7 +201,9 @@ private struct DescribedWidgetRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityHint("Shows its changes and what it runs")
-            if let active {
+            if ready != nil {
+                Button("See it") { editor.describedPage = .widget(manifest.id) }.buttonStyle(.borderedProminent)
+            } else if let active {
                 Button("Remove from bar") { library.removeDescribed(active) }
             } else if kept != nil {
                 Button("Add to bar") { add(manifest) }

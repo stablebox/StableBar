@@ -114,7 +114,7 @@ struct PopupView: View {
                 .clipShape(Rectangle().inset(by: -8))
                 if let script, script.error != nil, let versions = store.packageLibrary.described.widgets[widget.id] {
                     if !popup.layout.isBlank(fields: fields, values: script.output.values ?? [:]) { Divider() }
-                    DescribedWidgetErrorCard(name: versions.last!.manifest.name, script: script, widget: widget, appearance: appearance, store: store)
+                    DescribedWidgetErrorCard(name: (store.packageLibrary.described.onBar(widget.id) ?? versions.last!).manifest.name, script: script, widget: widget, appearance: appearance, store: store)
                 } else if let error {
                     Text(error).foregroundStyle(.red).textSelection(.enabled)
                 }

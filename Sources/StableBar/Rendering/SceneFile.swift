@@ -32,12 +32,34 @@ struct SceneFile: Decodable {
             let package: String
             let notes: [String: String]
             let writing: DescribedWidgetFiles.Field
+
+            enum CodingKeys: String, CodingKey, CaseIterable { case package, notes, writing }
+
+            init(from decoder: Decoder) throws {
+                try decoder.rejectUnknownKeys(CodingKeys.self)
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                package = try values.decode(String.self, forKey: .package)
+                notes = try values.decode([String: String].self, forKey: .notes)
+                writing = try values.decode(DescribedWidgetFiles.Field.self, forKey: .writing)
+            }
         }
         let text: String
         let idea: String?
         let thoughts: Int?
         let answer: Answer?
         let reply: String?
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case text, idea, thoughts, answer, reply }
+
+        init(from decoder: Decoder) throws {
+            try decoder.rejectUnknownKeys(CodingKeys.self)
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            text = try values.decode(String.self, forKey: .text)
+            idea = try values.decodeIfPresent(String.self, forKey: .idea)
+            thoughts = try values.decodeIfPresent(Int.self, forKey: .thoughts)
+            answer = try values.decodeIfPresent(Answer.self, forKey: .answer)
+            reply = try values.decodeIfPresent(String.self, forKey: .reply)
+        }
     }
     enum StarRequestLine: String, Decodable, CaseIterable {
         case repository, gitHubCLI, thanked

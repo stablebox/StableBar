@@ -7,7 +7,7 @@ func widgetPopup(_ widget: WidgetConfiguration, store: BarStore) -> PopupConfigu
     if let popup = widgetPopup(widget, popups: store.configuration?.popups ?? [:], chrome: script?.chrome,
                                providerType: store.configuration?.providerType(of: widget)) { return popup }
     // A described widget that stopped offers a fix in its popup, so it opens one also when it has none.
-    if script?.error != nil, widget.onClick == nil, widget.open == nil, store.packageLibrary.described.widgets[widget.id] != nil {
+    if script?.error != nil, widget.onClick == nil, script?.chrome.onClick == nil, widget.open == nil, store.packageLibrary.described.widgets[widget.id] != nil {
         return PopupConfiguration(style: WidgetStyle(fontSize: 13, width: 340), layout: PopupBlock(content: .column([])))
     }
     return nil

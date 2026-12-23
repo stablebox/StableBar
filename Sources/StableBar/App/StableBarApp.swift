@@ -873,8 +873,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// `stablebar://add-source` opens Settings › Store with the Add source form filled in, and `stablebar://package`
     /// opens it on a package; nothing is added until the user confirms.
     func application(_ application: NSApplication, open urls: [URL]) {
+        let files = urls.filter(\.isFileURL)
+        if !files.isEmpty { Task { await openSharedWidgets(files) } }
         guard let section = store.receive(urls) else { return }
         customization.show(store: store, section: section)
+    }
+
+    private func openSharedWidgets(_ files: [URL]) async {
+        for file in files {
+            do {
+                customization.showDescribed(try await store.packageLibrary.described.open(file), store: store)
+            } catch {
+                NSApp.activate(ignoringOtherApps: true)
+                NSAlert(error: error).runModal()
+            }
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

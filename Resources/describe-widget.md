@@ -40,7 +40,7 @@ Use only properties that this page and the pages after it describe. Unknown prop
 - `hosts`: every host it contacts, without `https://` or a path. Leave it out when there is none.
 - `permissions`: those of `calendars`, `automation`, `accessibility`, `bluetooth` and `location` it needs. Leave it out when it needs none.
 - `requires`: command-line tools that macOS doesn't come with, only when the person names one.
-- `settings`: only for what the person has to fill in, such as an API token, and left out otherwise. Each is `"name": { "type": "string", "title": "City", "description": "…", "default": "Zürich" }` with the type `string`, `number`, `bool` or `secret`. Every setting needs a `default`, except a `secret`, which can't have one. A `string` can list its `"choices"`. Use a setting only as a whole value, such as `"@setting.city"`, never inside a URL or another text; a script gets it through the widget's `"environment": { "CITY": "@setting.city" }`. A `secret` works only in `environment` or as a provider's `"token": "@setting.apiKey"`. Never write a token into a file.
+- `settings`: what the person has to fill in, such as an API token, and what they may want to change later without asking you, such as a place, a limit, a unit or how many rows it shows. At most five, with their own words as the defaults, and left out when there's nothing to choose. The widget's page shows them as fields; how often it refreshes and where it sits on the bar are there already. Never use a script only to have a setting. Each is `"name": { "type": "string", "title": "City", "description": "…", "default": "Zürich" }` with the type `string`, `number`, `bool` or `secret`. Every setting needs a `default`, except a `secret`, which can't have one. A `string` can list its `"choices"`. Use a setting only as a whole value, such as `"@setting.city"`, never inside a URL or another text; a script gets it through the widget's `"environment": { "CITY": "@setting.city" }`, which takes only the types `string` and `secret`, so a number for a script is a `string` such as `"5"`. A `secret` works only in `environment` or as a provider's `"token": "@setting.apiKey"`. Never write a token into a file.
 
 Leave out `version` and `entry`, which StableBar sets, and everything not listed here.
 
@@ -71,7 +71,7 @@ The whole script, or empty text when the widget has none. It starts with `#!/bin
 - Text from elsewhere, such as a title, goes into the JSON through `jq` or `osascript`, never by pasting it between quotes.
 - It has 10 seconds, so `curl` gets `--max-time 8`.
 - When it can't get what it shows, it writes a short reason to stderr and exits with 1. When a token it can't do without is empty, it does that first, with the title of the setting.
-- It saves files only in `$STABLEBAR_STATE_DIR`, a folder of its own, quoted since its path has a space: `"$STABLEBAR_STATE_DIR/answer.json"`.
+- It saves files only in `$STABLEBAR_STATE_DIR`, a folder of its own, quoted since its path has a space: `"$STABLEBAR_STATE_DIR/answer.json"`. When an answer depends on a setting, the file's name does too, so a changed setting shows at once.
 - It doesn't ask a website more often than every minute, unless the person asks for that: it keeps the last answer and counts down from it.
 - It asks an app only while that runs, since AppleScript opens an app that doesn't: `pgrep -x "Name"` first, or `application "Name" is running`.
 - It changes nothing on the Mac that the person didn't ask for.

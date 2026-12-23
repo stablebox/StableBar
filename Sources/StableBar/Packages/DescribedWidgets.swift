@@ -100,6 +100,12 @@ final class DescribedWidgets {
         widgets[id]?.first { library?.isActive($0.manifest) == true }
     }
 
+    /// The version of a widget that was written last, until it's on the bar.
+    func ready(_ id: String) -> Version? {
+        guard case let .written(_, version) = machine.mode, version.id == id, onBar(id)?.manifest.version != version.version else { return nil }
+        return widgets[id]?.first { $0.manifest.version == version.version }
+    }
+
     /// Whether the version on the bar has a fix, which waits to be used.
     func hasFix(for id: String) -> Bool {
         let version = onBar(id)?.manifest.version
@@ -206,6 +212,9 @@ final class DescribedWidgets {
             if !Task.isCancelled {
                 if request.changing == nil { description = "" }
                 send(.installed(version))
+                if let ready = ready(version.id), NSApp?.isActive == false {
+                    FeedbackToast.shared.show("“\(ready.manifest.name)” is ready", detail: "See it in Settings → Labs", duration: 4)
+                }
             }
         } catch {
             if !Task.isCancelled { send(.refused(.init(answer: answer, error: errorMessage(error)))) }
@@ -270,6 +279,23 @@ final class DescribedWidgets {
         _ = try await client.install(directory, from: nil)
         await load()
         return .init(id: widget, version: version)
+    }
+
+    /// Adds the widget in a file that someone shared, and returns its ID. Nothing in it runs before it's on the bar.
+    func open(_ file: URL) async throws -> String {
+        let name = file.lastPathComponent
+        let files: DescribedWidgetFiles, manifest: WidgetPackageManifest
+        do {
+            files = try await BlockingWork.run { try JSONDecoder().decode(DescribedWidgetFiles.self, from: Data(contentsOf: file)) }
+            manifest = try JSONDecoder().decode(WidgetPackageManifest.self, from: Data(files.package.utf8))
+        } catch {
+            throw CommandFailure(message: "StableBar can’t read “\(name)”. \(errorMessage(error))")
+        }
+        guard try await !client.installed().contains(where: { $0.id == manifest.id }) else {
+            throw CommandFailure(message: "You already have “\(manifest.name)”, or another widget with the ID \(manifest.id). Delete that one first to open “\(name)”.")
+        }
+        return try await install(files, id: nil, for: DescribedWidgetRequest(
+            text: "Opened from “\(name)”", changing: nil, isShared: true, writer: "whoever shared it")).id
     }
 
     /// Deletes one version of a widget that has others and isn't on the bar as this one.

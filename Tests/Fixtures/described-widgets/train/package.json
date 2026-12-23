@@ -5,6 +5,18 @@
   "hosts": [
     "transport.opendata.ch"
   ],
+  "settings": {
+    "from": {
+      "type": "string",
+      "title": "From",
+      "default": "Zürich HB"
+    },
+    "to": {
+      "type": "string",
+      "title": "To",
+      "default": "Bern"
+    }
+  },
   "version": "1.0.0",
   "entry": "config.json"
 }

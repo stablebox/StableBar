@@ -40,11 +40,19 @@ The preview shows the new widget on your bar, drawn from sample data that the as
 
 **Add to bar**, at the top, adds it. A widget that needs an API token has a field for it under **Settings**, below the preview, which StableBar keeps in your Keychain like any [package's secret](packages.md#local-widget-packages). The assistant never gets the token, only that it's missing. Don't put a token in your description.
 
+## Its settings
+
+**Settings**, below the preview, holds what you can change without the assistant:
+
+- What the assistant made a setting, such as a station or how many rows to show. When something you'd like to change is missing, ask for it under **Changes**, such as "Make the station a setting".
+- **Refresh**, for a widget with a script, and **Place**, once it's on your bar. When you use a version that you asked to refresh more or less often, its interval replaces the one you chose.
+- **More settings…** goes to its colors, clicks and screens in **Layout & widgets**.
+
 ### How often it refreshes
 
 StableBar limits how much a widget you described works, whatever you ask for:
 
-- Nothing in it refreshes more often than every second, or every 10 seconds when it contacts a website.
+- Nothing in it refreshes more often than every second, or every 10 seconds when it contacts a website. For a script, StableBar goes by the websites the assistant lists, since it can't see what a script contacts.
 - A script that works hard waits longer between runs, until it uses at most 5% of one processor core on average. **What it runs** says when that happens.
 - It can't use a [`stream` provider](providers.md), which would run all the time.
 - [Events](create-a-widget.md#script-events), such as a change of volume, wait for these limits too. What you do yourself, such as a click or **Try again**, refreshes it at once.
@@ -58,7 +66,7 @@ Type a change under **Changes**, such as "Red when it leaves in less than 10 min
 - A color, **B** for bold and **Hide** change it at once, without the assistant. Click a color again to go back. In a list, the change applies to every row.
 - What you type there goes to the assistant with the part you clicked, so "make it shorter" is enough.
 
-Each change makes a new version from the one you're looking at. In the script, **+** and **−** mark the lines a change added and took out. Hold **⌥** to see the version on your bar in place of the one you're looking at.
+Each change makes a new version from the one you're looking at. When it's ready, a banner at the top says so, with **Use this version**: your bar keeps the version it has until you choose that. If you're in another app by then, a note under the bar tells you. In the script, **+** and **−** mark the lines a change added and took out. Hold **⌥** to see the version on your bar in place of the one you're looking at.
 
 ### Go back
 
@@ -66,7 +74,7 @@ Each change makes a new version from the one you're looking at. In the script, *
 
 - **Go back to this version**, or **Use this version** for a later one, puts it on your bar. It's at the top and in the version's **…** menu.
 - Ask for a change while you look at an earlier version to continue from there. The new one says which version it came from.
-- **Delete this version…** in the **…** menu deletes only that one. The version on your bar can't be deleted.
+- **Delete this version…** in the **…** menu deletes only that one. The version on your bar can't be deleted, nor the one that's being changed.
 
 While a version is on your bar, the preview switches between **On your bar**, what the widget shows right now, and **Sample**.
 
@@ -77,6 +85,14 @@ A widget whose script fails keeps showing what it knew, with a red mark on the b
 - **Try again** runs it once more.
 - **Fix with…** and the name of your assistant sends the widget and the error, and what the script printed when StableBar couldn't read that. Your saved tokens are replaced with •••. The fix is a new version, marked **Fix**, with the changed lines of its script open to read. Your bar changes when you choose **Use this version**. When the cause is yours to fix, such as a missing token, the assistant says that instead.
 - To add something, such as what you already tried, type it under **Changes**: the error goes along.
+
+## Share it
+
+The share button at the top of a widget's page puts the version you're looking at in a `.stablebarwidget` file. **Send…** opens the macOS share menu, with AirDrop, Messages and Mail, and **Save…** keeps the file for anywhere else, such as a team chat.
+
+The file holds the widget's package: its layout, sample values and script. Those can name what you did, such as a place or a server, so read the script before you send it to someone you don't know. Your saved tokens, the settings you chose and what you typed stay on your Mac.
+
+Opening the file shows the widget in **Describe a widget**, with its script open to read. Nothing in it runs until **Add to bar**, and the [same limits](#how-often-it-refreshes) hold. A widget whose ID you already have isn't opened, since it would get the tokens saved for yours: delete that one first. It needs a StableBar that has **Describe a widget**.
 
 ## Keep it or delete it
 

@@ -63,6 +63,12 @@ private actor Writer {
         // Earlier releases read the record, and refuse one with a property value they don't know.
         #expect(library.records["my-tested-train"] == .local)
         #expect(try fixture.document() == ["widgets": .array([])])
+
+        #expect(described.ready("my-tested-train")?.number == 2)
+        described.send(.used(.init(id: "my-tested-train", version: "1.0.0")))
+        #expect(described.ready("my-tested-train")?.number == 2)
+        described.send(.used(.init(id: "my-tested-train", version: "1.0.1")))
+        #expect(described.ready("my-tested-train") == nil)
     }
 
     @Test func aRefusedAnswerGoesBackOnceWithItsError() async throws {
@@ -166,6 +172,30 @@ private actor Writer {
         try await ask(described, .init(text: "Bigger still", changing: first))
         await described.delete(first.id)
         #expect(described.machine.mode == .idle)
+    }
+
+    @Test func aSharedFileOpensAsANewWidgetButNotOverOneThatIsThere() async throws {
+        let sender = try ThemeGalleryFixture(), receiver = try ThemeGalleryFixture()
+        defer { sender.close(); receiver.close() }
+        let senderStore = try sender.store(), receiverStore = try receiver.store()
+        defer { senderStore.stop(); receiverStore.stop() }
+        let (sentLibrary, sent) = described(sender, senderStore, Writer([files(), files(name: "Red train")]))
+        let (receivedLibrary, received) = described(receiver, receiverStore, Writer([]))
+        try await ask(sent, .init(text: "The train from my home"))
+        try await ask(sent, .init(text: "Make it red", changing: .init(id: "my-tested-train", version: "1.0.0")))
+        #expect(sentLibrary.installed.count == 2)
+        let file = receiver.directory.appending(path: "Red train.stablebarwidget")
+        try JSONEncoder().encode(try #require(sent.widgets["my-tested-train"]?.last?.files)).write(to: file)
+        #expect(try !String(contentsOf: file, encoding: .utf8).contains("my home"))
+
+        #expect(try await received.open(file) == "my-tested-train")
+        let opened = try #require(received.widgets["my-tested-train"])
+        #expect(opened.map(\.manifest.version) == ["1.0.0"])
+        #expect(opened[0].manifest.name == "Red train")
+        #expect(opened[0].request.isShared == true)
+        #expect(try receiver.document() == ["widgets": .array([])])
+        await #expect { _ = try await received.open(file) } throws: { errorMessage($0).hasPrefix("You already have “Red train”") }
+        #expect(receivedLibrary.installed.count == 1)
     }
 
     @Test func deletingAVersionKeepsTheOthersAndTheBar() async throws {

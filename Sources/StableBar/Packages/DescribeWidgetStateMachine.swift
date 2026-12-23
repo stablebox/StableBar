@@ -47,6 +47,7 @@ struct DescribeWidgetStateMachine: StateMachine, Equatable {
         case idle
         /// `correcting` is the refused answer that went back.
         case writing(Request, correcting: Refusal?)
+        /// The version waits to be looked at and put on the bar.
         case written(Request, Version)
         /// The writer wrote no widget, and says why.
         case answered(Request, reply: String)
@@ -59,6 +60,8 @@ struct DescribeWidgetStateMachine: StateMachine, Equatable {
         case installed(Version)
         case answered(String)
         case failed(String)
+        /// A version went on the bar.
+        case used(Version)
         case cancel
     }
 
@@ -120,7 +123,10 @@ struct DescribeWidgetStateMachine: StateMachine, Equatable {
         case (.answered, .cancel), (.failed, .cancel):
             mode = .idle
             return []
-        case (_, .refused), (_, .installed), (_, .answered), (_, .failed), (_, .cancel):
+        case let (.written(_, version), .used(used)) where version == used:
+            mode = .idle
+            return []
+        case (_, .refused), (_, .installed), (_, .answered), (_, .failed), (_, .used), (_, .cancel):
             return []
         }
     }

@@ -35,6 +35,13 @@ struct DescribedWidgetPage: View {
     }
     /// The shown version, or as much of a new widget as is written.
     private var inspection: WidgetPackageInspection? { draft?.inspection ?? building }
+    /// The widget on the bar, with what the person set for it.
+    private var widget: WidgetConfiguration? { active.flatMap { active in editor.store.configuration?.widgets.first { $0.id == active.manifest.id } } }
+    /// The shown version while it's newer than the bar's, which waits for the person to use it.
+    private var ready: DescribedWidgets.Version? {
+        guard let shown, shown.number > active?.number ?? 0, described.machine.request?.changing?.id != id else { return nil }
+        return shown
+    }
     private var script: ScriptWidget? { active.flatMap { editor.store.widgetScripts.scripts[$0.manifest.id] } }
     private var text: String { change.trimmingCharacters(in: .whitespacesAndNewlines) }
     /// What the writer said last about the shown version instead of changing it.
@@ -56,6 +63,11 @@ struct DescribedWidgetPage: View {
                 if let shown { actions(for: shown).animation(motion, value: active?.manifest.version) }
             }
             Divider()
+            VStack(spacing: 0) {
+                if let ready { banner(for: ready).transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity)) }
+            }
+            .clipped()
+            .animation(motion, value: ready?.manifest.version)
             SettingsScrollView { width in
                 VStack(alignment: .leading, spacing: 0) {
                     if let error = draft?.error ?? draft?.credentialsError ?? described.error ?? library.error {
@@ -96,7 +108,8 @@ struct DescribedWidgetPage: View {
             chosen = script?.error == nil || described.hasFix(for: id!) ? nil : active?.manifest.version
             if case let .answered(request, _) = described.machine.mode, request.changing?.id == id { chosen = request.changing?.version }
             change = ""
-            readsScript = false
+            // Read what someone else wrote before it's on the bar.
+            readsScript = active == nil && shown?.request.isShared == true
         }
         .onChange(of: described.machine.mode) { _, mode in
             if case let .answered(request, _) = mode, request.changing?.id == id {
@@ -110,7 +123,7 @@ struct DescribedWidgetPage: View {
         }
         .confirmationDialog("Review additional access", isPresented: Binding(get: { !additions.isEmpty }, set: { if !$0 { additions = [] } })) {
             Button(versions.first { $0.manifest.version == reviewed?.inspection.manifest.version }.map(putOnBar) ?? "") {
-                if let reviewed { Task { await library.add(reviewed) } }
+                if let reviewed { Task { await add(reviewed) } }
             }
         } message: {
             Text("This version adds:\n\(additions.joined(separator: "\n"))")
@@ -159,8 +172,7 @@ struct DescribedWidgetPage: View {
         }
         if compared != nil { return StageCaption(text: "On your bar now") }
         guard described.machine.request == nil else { return nil }
-        let isOther = active != nil && active?.manifest.version != shown?.manifest.version
-        return StageCaption(text: isOther ? "Click a part to change it. Hold ⌥ to see what’s on your bar." : "Click a part to change it")
+        return StageCaption(text: "Click a part to change it")
     }
 
     /// The preview with what the widget shows on the bar now, beside its sample.
@@ -236,10 +248,11 @@ struct DescribedWidgetPage: View {
             .groupRow()
             ForEach(versions.reversed(), id: \.manifest.version) { version in
                 let isOnBar = version.manifest.version == active?.manifest.version
+                let isBeingChanged = described.machine.request?.changing == .init(id: version.manifest.id, version: version.manifest.version)
                 DescribedWidgetVersionRow(version: version, base: base(of: version), isShown: version.manifest.version == shown.manifest.version,
                                           isOnBar: isOnBar, error: script?.error, putOnBar: putOnBar(version),
                                           show: { chosen = version.manifest.version }, use: { show(andUse: version) },
-                                          delete: versions.count == 1 ? nil : { deletingVersion = version })
+                                          delete: versions.count == 1 || isBeingChanged ? nil : { deletingVersion = version })
             }
         } else if let answered {
             Text(answered.request.text).groupRow().background(SettingsPalette.control)
@@ -337,7 +350,7 @@ struct DescribedWidgetPage: View {
             }
             if let interval = interval(of: inspection) {
                 let isSlowedDown = script?.diagnostics.slowedDown == true
-                fact("arrow.clockwise", "Refreshes every \(Duration.seconds(interval).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide)))",
+                fact("arrow.clockwise", "Refreshes every \(Self.duration(interval))",
                      hint: isSlowedDown ? "It works your Mac hard, so StableBar waits longer between runs."
                          : interval == DescribedWidgets.leastInterval || (interval == DescribedWidgets.leastWebInterval && !hosts.isEmpty)
                          ? "StableBar doesn’t let it refresh more often, to keep your Mac fast." : nil,
@@ -364,7 +377,7 @@ struct DescribedWidgetPage: View {
         let hosts = inspection.manifest.hosts
         var intervals = inspection.providers.values.filter { editor.store.registry[$0.type]?.continuous == false }
             .map { max($0.interval, DescribedWidgets.leastInterval(of: $0.type, hosts: hosts)) }
-        if case let .script(_, interval?)? = inspection.widgets.first?.content {
+        if case let .script(_, interval?)? = (inspection.manifest.version == active?.manifest.version ? widget : inspection.widgets.first)?.content {
             intervals.append(max(interval, DescribedWidgets.leastInterval(of: "script", hosts: hosts)))
         }
         return intervals.min()
@@ -420,20 +433,54 @@ struct DescribedWidgetPage: View {
     }
 
     @ViewBuilder private var settings: some View {
-        if let draft, !draft.inspection.manifest.settings.isEmpty {
+        let draft = draft.flatMap { $0.inspection.manifest.settings.isEmpty ? nil : $0 }
+        if draft != nil || widget != nil {
             SettingsGroup("Settings") {
-                VStack(alignment: .leading, spacing: 12) {
-                    PackageSettingsFields(draft: draft, set: { name, value in library.setSetting(name, value: value, in: draft) })
-                        .labeledContentStyle(.automatic)
-                    if library.isActive(draft) && !draft.secrets.isEmpty {
-                        Button("Save credentials") { Task { await library.saveCredentials(draft) } }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(draft.working || draft.checking)
+                if let draft {
+                    VStack(alignment: .leading, spacing: 12) {
+                        PackageSettingsFields(draft: draft, set: { name, value in library.setSetting(name, value: value, in: draft) })
+                            .labeledContentStyle(.automatic)
+                        if library.isActive(draft) && !draft.secrets.isEmpty {
+                            Button("Save credentials") { Task { await library.saveCredentials(draft) } }
+                                .buttonStyle(.borderedProminent)
+                                .disabled(draft.working || draft.checking)
+                        }
                     }
+                    .groupRow()
                 }
-                .groupRow()
+                if let widget { onBarSettings(widget) }
             }
         }
+    }
+
+    private func onBarSettings(_ widget: WidgetConfiguration) -> some View {
+        HStack(spacing: 16) {
+            if case let .script(_, interval?) = widget.content {
+                let least = DescribedWidgets.leastInterval(of: "script", hosts: active!.manifest.hosts), current = max(interval, least)
+                Picker("Refresh", selection: Binding(get: { current }, set: { editor.set(["interval": .number($0)], for: widget.id) })) {
+                    ForEach(Set([1, 5, 10, 30, 60, 300, 900, 1800, 3600, current]).filter { $0 >= least }.sorted(), id: \.self) {
+                        Text("Every \(Self.duration($0))").tag($0)
+                    }
+                }
+                .fixedSize()
+            }
+            Picker("Place", selection: Binding(get: { widget.position }, set: { move(widget.id, to: $0) })) {
+                ForEach(WidgetPlacement.destinations, id: \.self) { Text($0.title).tag($0) }
+            }
+            .fixedSize()
+            Spacer(minLength: 0)
+            Button("More settings…") { editor.showWidget(widget.id) }.help("Its colors, clicks and screens, in Layout & widgets")
+        }
+        .labeledContentStyle(.automatic)
+        .groupRow()
+    }
+
+    private func move(_ id: String, to position: WidgetPosition) {
+        do { try WidgetSetup(store: editor.store).move(id, to: position, on: editor.barScreen) } catch { editError = errorMessage(error) }
+    }
+
+    private static func duration(_ seconds: Double) -> String {
+        Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))
     }
 
     // MARK: On the bar
@@ -444,11 +491,8 @@ struct DescribedWidgetPage: View {
             if draft?.working == true { ProgressView().controlSize(.small) }
             if active == nil || isActive { DescribedWidgetStatus(isOnBar: active != nil, error: script?.error).padding(.trailing, 4) }
             if let active { Button("Remove from bar") { library.removeDescribed(active.manifest) } }
-            if !isActive {
-                Button(putOnBar(shown)) { use(shown) }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(draft?.inspection.manifest.version != shown.manifest.version || draft?.working == true || draft?.checking == true)
-            }
+            if !isActive && ready == nil { useButton(shown) }
+            DescribedWidgetShareButton(version: shown)
             Menu {
                 Button("Show in Finder") {
                     if let directory = draft?.inspection.directory { NSWorkspace.shared.activateFileViewerSelecting([directory]) }
@@ -467,6 +511,37 @@ struct DescribedWidgetPage: View {
         .fixedSize()
     }
 
+    private func useButton(_ version: DescribedWidgets.Version) -> some View {
+        Button(putOnBar(version)) { use(version) }
+            .buttonStyle(.borderedProminent)
+            .disabled(draft?.inspection.manifest.version != version.manifest.version || draft?.working == true || draft?.checking == true)
+    }
+
+    /// Stays under the header while the page scrolls, since a version can be ready while the person reads further down.
+    private func banner(for version: DescribedWidgets.Version) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 20)).foregroundStyle(.tint)
+            VStack(alignment: .leading, spacing: 2) {
+                if let active {
+                    Text("Version \(version.number) is ready").fontWeight(.semibold)
+                    Text("Your bar still shows version \(active.number). Hold ⌥ to see that one.").font(.system(size: 12)).foregroundStyle(.secondary)
+                } else {
+                    Text("“\(version.manifest.name)” is ready").fontWeight(.semibold)
+                    Text(version.request.isShared == true ? "Someone shared it with you. Check what it runs before you add it."
+                         : "It isn’t on your bar, and nothing in it runs until you add it.")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            useButton(version).controlSize(.large)
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+        .background(Color.accentColor.opacity(0.14))
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
     private func use(_ version: DescribedWidgets.Version) {
         guard let draft, draft.inspection.manifest.version == version.manifest.version else { return }
         draft.working = true
@@ -474,11 +549,23 @@ struct DescribedWidgetPage: View {
             do {
                 reviewed = draft
                 additions = try await library.accessChanges(draft)
-                if additions.isEmpty { await library.add(draft) }
+                if additions.isEmpty { await add(draft) }
             } catch {
                 draft.error = errorMessage(error)
             }
             draft.working = false
+        }
+    }
+
+    private func add(_ draft: PackageDraft) async {
+        let manifest = draft.inspection.manifest, current = widget?.content
+        let old = active.flatMap { library.previews[$0.manifest.versionKey]?.widgets.first?.content }
+        await library.add(draft)
+        guard library.isActive(draft) else { return }
+        described.send(.used(.init(id: manifest.id, version: manifest.version)))
+        // An interval the new version was asked for replaces the one set by hand for the version before.
+        if current != old, case let .script(_, before)? = old, case let .script(_, after)? = draft.inspection.widgets.first?.content, before != after {
+            editor.change(ConfigurationEdit(action: .unset, id: manifest.id, properties: ["interval": .null]))
         }
     }
 }
@@ -493,7 +580,7 @@ private struct DescribedWidgetVersionRow: View {
     let putOnBar: String
     let show: () -> Void
     let use: () -> Void
-    /// Nil for the only version.
+    /// Nil for the only version, and for the one that's being changed.
     let delete: (() -> Void)?
     @State private var hovering = false
 
