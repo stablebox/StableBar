@@ -87,8 +87,13 @@ private func opened(pressed: Bool = false) -> Machine {
     alternates[0] = .init(title: "New Window")
     #expect(machine.handle(.changedRows(alternates, menu: 0)) == [])
     alternates[2] = .init(title: "Open Recent Elsewhere")
-    #expect(machine.handle(.changedRows(alternates, menu: 0)) == [.closeSubmenus(of: 0)])
+    let inTheSubmenu = Place(menu: 1, row: 1)
+    _ = machine.handle(.pressed(inTheSubmenu))
+    #expect(machine.handle(.dragged(inTheSubmenu)) == [.waitForRest(inTheSubmenu)])
+    #expect(machine.handle(.changedRows(alternates, menu: 0)) == [.cancelRest, .closeSubmenus(of: 0)])
     #expect(machine.menus.map(\.selected) == [2])
+    #expect(machine.handle(.rested(inTheSubmenu)) == [], "The row it rested on is gone")
+    #expect(machine.handle(.released(outside: false)) == [.close])
     #expect(machine.handle(.key(.down)) == [.cancelRest, .scroll(to: Place(menu: 0, row: 4))])
 }
 

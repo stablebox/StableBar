@@ -359,7 +359,9 @@ final class QuickToggles {
             throw CommandFailure(message: "Allow StableBar in System Settings → Privacy & Security → \(MacOSVersion().accessibilityName) to switch Do Not Disturb.")
         }
         for keyDown in [true, false] {
-            let event = CGEvent(keyboardEventSource: nil, virtualKey: 178, keyDown: keyDown)!
+            guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 178, keyDown: keyDown) else {
+                throw CommandFailure(message: "macOS couldn't send the Do Not Disturb key. Try again.")
+            }
             event.flags = .maskSecondaryFn
             event.post(tap: .cghidEventTap)
         }

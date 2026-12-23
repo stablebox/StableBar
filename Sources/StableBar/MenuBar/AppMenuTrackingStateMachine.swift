@@ -92,15 +92,13 @@ struct AppMenuTrackingStateMachine: StateMachine {
             let replaced = parent.map { menus[menu].rows[$0] != rows[$0] } ?? false
             menus[menu].rows = rows
             guard replaced else { return [] }
-            menus.removeSubrange((menu + 1)...)
-            menus[menu].opened = nil
-            active = min(active, menu)
-            return [.closeSubmenus(of: menu)]
+            removeSubmenus(of: menu)
+            return [.cancelRest, .closeSubmenus(of: menu)]
         case let .key(key): return handle(key)
         case let .typed(text, now): return find(text, at: now)
         case let .entered(place): return point(at: place)
         case let .left(place): return pointer == place ? point(at: nil) : []
-        case let .rested(place): return rest(on: place)
+        case let .rested(place): return place == pointer ? rest(on: place) : []
         case let .clicked(place): return choose(place, selectsFirst: false)
         case let .pressed(place):
             mode = .pressed(from: place, reachedRow: true)
@@ -132,9 +130,8 @@ struct AppMenuTrackingStateMachine: StateMachine {
         case .left:
             guard active > 0 else { return [.cancelRest, .step(-1)] }
             active -= 1
-            menus.removeSubrange((active + 1)...)
             menus[active].selected = menus[active].opened
-            menus[active].opened = nil
+            removeSubmenus(of: active)
             return [.cancelRest, .closeSubmenus(of: active)]
         case .right:
             guard let selected, menus[active].rows[selected].hasSubmenu else { return [.cancelRest, .step(1)] }
@@ -151,11 +148,8 @@ struct AppMenuTrackingStateMachine: StateMachine {
     private mutating func select(_ row: Int?) -> [Effect] {
         guard let row else { return [.cancelRest] }
         var effects: [Effect] = [.cancelRest]
-        if menus.count > active + 1 {
-            menus.removeSubrange((active + 1)...)
-            effects.append(.closeSubmenus(of: active))
-        }
-        menus[active].opened = nil
+        if menus.count > active + 1 { effects.append(.closeSubmenus(of: active)) }
+        removeSubmenus(of: active)
         menus[active].selected = row
         return effects + [.scroll(to: Place(menu: active, row: row))]
     }
@@ -181,8 +175,7 @@ struct AppMenuTrackingStateMachine: StateMachine {
         guard menus[place.menu].opened != place.row else { return [] }
         if menus[place.menu].rows[place.row].opensSubmenu { return open(place, selectsFirst: false) }
         guard menus.count > place.menu + 1 else { return [] }
-        menus.removeSubrange((place.menu + 1)...)
-        menus[place.menu].opened = nil
+        removeSubmenus(of: place.menu)
         return [.closeSubmenus(of: place.menu)]
     }
 
@@ -199,9 +192,17 @@ struct AppMenuTrackingStateMachine: StateMachine {
             menus[active].selected = menus[active].rows.firstIndex(where: \.isSelectable)
             return [.cancelRest]
         }
-        menus.removeSubrange((place.menu + 1)...)
+        removeSubmenus(of: place.menu)
         menus[place.menu].opened = place.row
         return [.cancelRest, .openSubmenu(place, selectsFirst: selectsFirst)]
+    }
+
+    /// Forgets the submenus of `menu`, with a pointer or a selection in one of them.
+    private mutating func removeSubmenus(of menu: Int) {
+        menus.removeSubrange((menu + 1)...)
+        menus[menu].opened = nil
+        active = min(active, menu)
+        if let place = pointer, place.menu > menu { pointer = nil }
     }
 }
 
