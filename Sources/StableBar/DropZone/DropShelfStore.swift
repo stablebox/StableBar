@@ -380,8 +380,18 @@ final class DropShelfStore {
         return max(added, items.count - before)
     }
 
+    /// Adds the items that aren't on the shelf yet. One that is keeps its place and takes the new one's detail, which
+    /// says what an action just found out about it.
     func add(_ new: [ShelfItem], owned: Set<URL> = []) {
         for url in owned { ownedFiles.insert(url.standardizedFileURL) }
+        var items = items
+        var changedPinned = false
+        for item in new {
+            guard let detail = item.detail,
+                  let index = items.firstIndex(where: { $0.content == item.content }), items[index].detail != detail else { continue }
+            items[index].detail = detail
+            if items[index].isPinned { changedPinned = true }
+        }
         var seen = Set(items.map(\.content))
         let fresh = new.filter { seen.insert($0.content).inserted }
         for item in fresh where insertionOrder[item.id] == nil {
@@ -395,13 +405,13 @@ final class DropShelfStore {
         let combined = Array(freshPinned) + existingPinned + Array(freshUnpinned) + existingUnpinned
         let kept = Array(combined.prefix(Self.limit))
         let evicted = combined.dropFirst(Self.limit)
-        items = kept
+        self.items = kept
         for item in evicted {
             insertionOrder.removeValue(forKey: item.id)
             deleteOwnFile(of: item)
         }
-        onItemsChange?(!items.isEmpty)
-        if !freshPinned.isEmpty { savePersistedPinned() }
+        onItemsChange?(!kept.isEmpty)
+        if !freshPinned.isEmpty || changedPinned { savePersistedPinned() }
     }
 
     /// Orders `selection` by when each item was added (first dropped first), independent of visual pin grouping.
