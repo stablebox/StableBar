@@ -455,8 +455,8 @@ struct SceneFile: Decodable {
     struct DropZone: Equatable {
         enum Payload: String, Decodable, CaseIterable { case files, image, text, link }
         enum Item: Equatable {
-            /// A file's name; nothing reads it.
-            case file(String)
+            /// A file's name, which nothing reads, and what an action wrote beside it.
+            case file(String, badge: String? = nil, detail: String? = nil)
             case link(URL)
             case text(String)
         }
@@ -834,18 +834,21 @@ extension SceneFile.DropZone: Decodable {
 }
 
 extension SceneFile.DropZone.Item: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case file, link, text }
+    enum CodingKeys: String, CodingKey, CaseIterable { case file, link, text, badge, detail }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        guard values.allKeys.count == 1, let key = values.allKeys.first else {
-            throw DecodingError.dataCorruptedError(forKey: .file, in: values, debugDescription: "A shelf item is one file, link or text.")
-        }
-        switch key {
-        case .file: self = .file(try values.decode(String.self, forKey: .file))
-        case .link: self = .link(try values.decode(URL.self, forKey: .link))
-        case .text: self = .text(try values.decode(String.self, forKey: .text))
+        if values.contains(.file), !values.contains(.link), !values.contains(.text) {
+            self = .file(try values.decode(String.self, forKey: .file), badge: try values.decodeIfPresent(String.self, forKey: .badge),
+                         detail: try values.decodeIfPresent(String.self, forKey: .detail))
+        } else if values.allKeys == [.link] {
+            self = .link(try values.decode(URL.self, forKey: .link))
+        } else if values.allKeys == [.text] {
+            self = .text(try values.decode(String.self, forKey: .text))
+        } else {
+            throw DecodingError.dataCorruptedError(forKey: .file, in: values, debugDescription:
+                "A shelf item is one file, link or text, and only a file has a badge or detail.")
         }
     }
 }

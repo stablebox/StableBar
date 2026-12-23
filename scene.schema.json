@@ -164,12 +164,14 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "minProperties": 1,
-            "maxProperties": 1,
+            "oneOf": [{ "required": ["file"] }, { "required": ["link"] }, { "required": ["text"] }],
+            "dependencies": { "badge": ["file"], "detail": ["file"] },
             "properties": {
               "file": { "description": "A file's name.", "type": "string" },
               "link": { "type": "string", "format": "uri" },
-              "text": { "type": "string" }
+              "text": { "type": "string" },
+              "badge": { "description": "What an action wrote beside a file's name, such as `-44%`.", "type": "string" },
+              "detail": { "description": "What an action wrote under a file's name, in place of its size.", "type": "string" }
             }
           }
         },

@@ -896,7 +896,8 @@ enum SceneRenderer {
         // The shelf puts the last item it's given on top.
         DropShelfStore.shared.add(sample.items.reversed().map { item in
             switch item {
-            case let .file(name): ShelfItem(.file(URL(filePath: "/Users/Shared").appending(path: name)))
+            case let .file(name, badge, detail):
+                ShelfItem(.file(URL(filePath: "/Users/Shared").appending(path: name)), badge: badge, detail: detail)
             case let .link(link): ShelfItem(.link(link))
             case let .text(text): ShelfItem(.text(text))
             }
