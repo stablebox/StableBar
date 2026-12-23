@@ -36,6 +36,7 @@ struct ClockCalendar: View {
     let timeZone: String?
     var weekNumbers = false
     let appearance: WidgetAppearance
+    let openNotifications: () -> Void
     let openCalendar: () -> Void
     @State private var offset = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -97,14 +98,16 @@ struct ClockCalendar: View {
                 }
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: offset)
                 Divider().overlay(appearance.foreground.opacity(0.12))
-                HStack {
+                HStack(spacing: 12) {
                     Button("Today") { offset = 0 }.disabled(offset == 0)
                         .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
                     Spacer()
+                    Button(action: openNotifications) { Label("Notifications", systemImage: "bell") }.help("Open Notification Center")
+                        .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
                     Button(action: openCalendar) { Label("Open Calendar", systemImage: "arrow.up.right") }
                         .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
                 }
-                .buttonStyle(.borderless).font(.system(size: 12, weight: .medium))
+                .buttonStyle(.borderless).font(.system(size: 12, weight: .medium)).imageScale(.small)
             }
         }
     }

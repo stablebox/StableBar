@@ -42,7 +42,7 @@ private func difference(_ first: [UInt8], _ second: [UInt8]) -> Int {
 
 @Test @MainActor func clockCalendarDrawsTheFixedDate() throws {
     func calendar(_ date: Date) throws -> [UInt8] {
-        try pixels(ClockCalendar(timeZone: "UTC", appearance: WidgetAppearance(WidgetStyle(), defaults: WidgetStyle()), openCalendar: {})
+        try pixels(ClockCalendar(timeZone: "UTC", appearance: WidgetAppearance(WidgetStyle(), defaults: WidgetStyle()), openNotifications: {}, openCalendar: {})
             .frame(width: 320)
             .environment(\.fixedDate, date))
     }
