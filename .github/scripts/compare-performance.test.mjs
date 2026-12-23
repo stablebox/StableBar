@@ -4,6 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { compare, confirmed, limits, median, table } from "./compare-performance.mjs";
 
 const cost = (instructions, layouts) => ({ instructions, layouts, cpuSeconds: 0.1 });
@@ -55,12 +56,13 @@ test("the table names what got worse", () => {
   assert.match(text, /\nWorse: .*\nMeasured on Apple M5, macOS 27\.2\.$/);
 });
 
-/** A stand-in for StableBar.app whose --measure prints `values`, or fails with `error`. */
+/** A stand-in for StableBar.app whose --measure FILE prints `values`, or fails with `error`. */
 function app(folder, name, values, error) {
   const directory = join(folder, `${name}.app/Contents/MacOS`);
   mkdirSync(directory, { recursive: true });
   const file = join(directory, "StableBar");
-  writeFileSync(file, error ? `#!/bin/sh\necho '${error}' >&2\nexit 1\n` : `#!/bin/sh\necho '${JSON.stringify(report(values))}'\n`);
+  const answer = error ? `echo '${error}' >&2; exit 1` : `echo '${JSON.stringify(report(values))}'`;
+  writeFileSync(file, `#!/bin/sh\n[ "$1" = --measure ] && [ -f "$2" ] || { echo "unexpected arguments: $*" >&2; exit 1; }\n${answer}\n`);
   chmodSync(file, 0o755);
   return join(folder, `${name}.app`);
 }
@@ -70,7 +72,7 @@ test("the exit status says no worse, worse or not measured", () => {
   const workloads = join(folder, "performance");
   mkdirSync(workloads);
   writeFileSync(join(workloads, "quiet-updates.json"), "{}");
-  const script = new URL("./compare-performance.mjs", import.meta.url).pathname;
+  const script = fileURLToPath(new URL("./compare-performance.mjs", import.meta.url));
   const base = app(folder, "base", {});
   const status = (head, ...options) => spawnSync(process.execPath, [script, base, head, workloads, ...options], { encoding: "utf8" });
   assert.equal(status(app(folder, "same", {})).status, 0);

@@ -29,6 +29,9 @@ private let bar = #"""
     #expect(throws: DecodingError.self) { try workload(#"{"scene": \#(bar), "count": 2}"#) }
     #expect(throws: DecodingError.self) { try workload(#"{"scene": \#(bar), "updates": [{"mail": "4"}], "count": 0}"#) }
     #expect(throws: DecodingError.self) { try workload(#"{"scene": \#(bar), "updates": [{"mail": "4"}], "count": 2, "times": 3}"#) }
+    let popup = #""configuration": {"widgets": [{"id": "mail", "type": "text", "text": "3"}]}, "draw": "popup", "widget": "mail""#
+    #expect(try workload(#"{"scene": {\#(popup)}, "count": 2}"#).updates.isEmpty)
+    #expect(throws: DecodingError.self) { try workload(#"{"scene": {\#(popup), "view": "details"}, "count": 2}"#) }
 }
 
 /// Drawn updates lay the bar out and undrawn ones don't, so the layouts a workload reports tell the two apart.

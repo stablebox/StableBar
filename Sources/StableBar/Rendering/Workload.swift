@@ -28,6 +28,10 @@ struct Workload: Decodable {
             throw DecodingError.dataCorruptedError(forKey: .scene, in: values,
                                                    debugDescription: "A workload draws a bar and has updates, or draws a popup and has none.")
         }
+        guard scene.draw == .bar || (scene.menu == nil && scene.menuBarItems == nil && scene.view == nil) else {
+            throw DecodingError.dataCorruptedError(forKey: .scene, in: values,
+                                                   debugDescription: "A workload opens the widget's own popup: its scene has no menu, menuBarItems or view.")
+        }
         guard count > 0, interval >= 0, interval <= 60 else {
             throw DecodingError.dataCorruptedError(forKey: .count, in: values,
                                                    debugDescription: "A workload's count is at least 1, and its interval 0 to 60 seconds.")

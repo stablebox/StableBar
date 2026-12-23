@@ -114,6 +114,7 @@ struct StableBarApp {
                 NSApplication.shared.run()
             case let .measure(url):
                 NSApplication.shared.setActivationPolicy(.accessory)
+                OffscreenSnapshot.showScrollBars()
                 Task {
                     do {
                         let report = try await WorkloadRunner.run(Workload.read(url), at: url)

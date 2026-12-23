@@ -30,15 +30,16 @@ base=$(git rev-parse --verify --quiet "${base:-$(git merge-base origin/main HEAD
 inputs=(Sources Resources Package.swift Package.resolved)
 if git diff --quiet "$base" -- $inputs && [[ -z "$(git ls-files --others --exclude-standard -- $inputs)" ]]; then
     print -u2 "The app is the same as at ${base:0:8}: nothing to compare."
+    (( ! $#json )) || print '{"verdict": "same", "rows": []}'
     exit 0
 fi
 git grep -q -e '"--measure"' "$base" -- Sources/StableBar/App/LaunchCommand.swift ||
     fail "${base:0:8} is from before StableBar could measure itself."
 
 cache=~/Library/Caches/org.stablebar.compare-performance
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
-mkdir -p "$cache/apps"
+work=$(mktemp -d) && mkdir -p "$cache/apps" || fail "can't write to $cache."
+# A build still running when the other fails finishes first: the next comparison finds the base built.
+trap 'wait; rm -rf "$work"' EXIT
 toolchain=$({ swift --version; xcrun --show-sdk-version; } 2> /dev/null | shasum | cut -c 1-8)
 base_app=$cache/apps/$base-$toolchain.app
 
@@ -55,14 +56,17 @@ build_base() {
     local lock
     : >> "$cache/lock"
     zsystem flock -f lock "$cache/lock"
-    [[ ! -d $base_app ]] || return 0
-    mkdir -p "$work/base" "$cache/source"
-    git archive "$base" | tar -x -C "$work/base"
-    # Files that didn't change keep their dates, so only the others compile again.
-    rsync -rlpc --delete --exclude /.build "$work/base/" "$cache/source/"
-    (build "$cache/source" "$work/base.app")
-    mv "$work/base.app" "$base_app"
-    # The five newest apps stay.
+    if [[ ! -d $base_app ]]; then
+        mkdir -p "$work/base" "$cache/source"
+        git archive "$base" | tar -x -C "$work/base"
+        # Files that didn't change keep their dates, so only the others compile again.
+        rsync -rlpc --delete --exclude /.build "$work/base/" "$cache/source/"
+        (build "$cache/source" "$work/built.app")
+        mv "$work/built.app" "$base_app"
+    fi
+    touch "$base_app"
+    # Measured from a copy, since a comparison in another worktree can delete it: only the five newest apps stay.
+    cp -cR "$base_app" "$work/base.app"
     rm -rf -- "$cache"/apps/*.app(N/om[6,-1])
 }
 
@@ -78,6 +82,5 @@ for name in head base; do
     print -u2 -r -- "$errors"
     [[ $name == head ]] && fail "this checkout doesn't build." || fail "${base:0:8} doesn't build."
 done
-touch "$base_app"
 print -u2 "Measuring…"
-node .github/scripts/compare-performance.mjs "$base_app" "$work/head.app" performance $json
+node .github/scripts/compare-performance.mjs "$work/base.app" "$work/head.app" performance $json
