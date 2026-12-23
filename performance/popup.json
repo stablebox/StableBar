@@ -1,0 +1,187 @@
+{
+  "scene": {
+    "configuration": {
+      "theme": {
+        "id": "clear"
+      },
+      "providers": {
+        "system": {
+          "type": "system"
+        }
+      },
+      "widgets": [
+        {
+          "id": "system",
+          "type": "system",
+          "provider": "system",
+          "position": "right",
+          "popup": {
+            "style": {
+              "width": 320
+            },
+            "layout": {
+              "type": "column",
+              "children": [
+                {
+                  "type": "text",
+                  "text": "System",
+                  "role": "heading"
+                },
+                {
+                  "type": "row",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "CPU"
+                    },
+                    {
+                      "type": "field",
+                      "field": "cpu",
+                      "alignment": "trailing"
+                    }
+                  ]
+                },
+                {
+                  "type": "graph",
+                  "source": "cpu",
+                  "height": 40
+                },
+                {
+                  "type": "row",
+                  "children": [
+                    {
+                      "type": "text",
+                      "text": "Memory"
+                    },
+                    {
+                      "type": "field",
+                      "field": "memory",
+                      "alignment": "trailing"
+                    }
+                  ]
+                },
+                {
+                  "type": "progress",
+                  "source": "memory",
+                  "height": 4
+                },
+                {
+                  "type": "divider"
+                },
+                {
+                  "type": "list",
+                  "source": "apps",
+                  "row": {
+                    "type": "row",
+                    "children": [
+                      {
+                        "type": "symbol",
+                        "name": "app"
+                      },
+                      {
+                        "type": "field",
+                        "field": "name"
+                      },
+                      {
+                        "type": "field",
+                        "field": "cpu",
+                        "alignment": "trailing"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "outputs": {
+      "system": {
+        "text": "14%",
+        "fields": {
+          "cpu": "14",
+          "memory": "64"
+        },
+        "values": {
+          "cpu": 0.14,
+          "memory": 0.64
+        },
+        "series": {
+          "cpu": [
+            0.24000000000000002,
+            0.31,
+            0.38,
+            0.44999999999999996,
+            0.12000000000000001,
+            0.19,
+            0.26,
+            0.33,
+            0.4,
+            0.47,
+            0.14,
+            0.21000000000000002,
+            0.28,
+            0.35,
+            0.42000000000000004,
+            0.49,
+            0.16,
+            0.23,
+            0.30000000000000004,
+            0.37,
+            0.44000000000000006,
+            0.11,
+            0.18,
+            0.25,
+            0.32,
+            0.39,
+            0.45999999999999996,
+            0.13,
+            0.2,
+            0.27
+          ]
+        },
+        "lists": {
+          "apps": [
+            {
+              "name": "Xcode",
+              "cpu": "12%"
+            },
+            {
+              "name": "Safari",
+              "cpu": "9%"
+            },
+            {
+              "name": "Mail",
+              "cpu": "4%"
+            },
+            {
+              "name": "Music",
+              "cpu": "3%"
+            },
+            {
+              "name": "Notes",
+              "cpu": "2%"
+            },
+            {
+              "name": "Terminal",
+              "cpu": "1%"
+            },
+            {
+              "name": "Finder",
+              "cpu": "1%"
+            },
+            {
+              "name": "Calendar",
+              "cpu": "1%"
+            }
+          ]
+        }
+      }
+    },
+    "draw": "popup",
+    "widget": "system",
+    "height": 420
+  },
+  "count": 20
+}

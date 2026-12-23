@@ -76,6 +76,8 @@ The bar runs all day, so a small cost on every update adds up. `ArchitectureRule
 - Accessibility, window-list, CoreAudio and SystemConfiguration calls wait on another process: new ones are written inside a `BlockingWork.run` closure, off the main thread. The check reads only the closure's own text, so a helper it calls still counts.
 - An update that changes nothing visible redraws nothing: observe the narrowest value a view draws, and don't write state that didn't change. `PerformanceOptimizationsTests` counts redraws for this; add a case there when you add a widget or a data source.
 
+Before opening a pull request that changes `Sources`, run `scripts/compare-performance.sh`, which takes a minute or two and shows nothing on screen, and put its table in the pull request's Testing section. Exit status 1 means the branch costs more than its base: fix it, or say in the pull request what the cost buys. See [Compare performance](CONTRIBUTING.md#compare-performance).
+
 ## Make it feel physical
 
 StableBar should feel like the Dock: what the user touches responds at once, moves continuously and settles naturally. New interactions start this way; existing ones move over when they're next changed. In every drag, hover and change of state:
