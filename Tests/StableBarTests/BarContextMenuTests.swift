@@ -110,7 +110,7 @@ private final class FakeMenuBarItem: @unchecked Sendable {
     func read(_ name: String, _ element: AXUIElement) -> CFTypeRef? {
         var pid: pid_t = 0
         AXUIElementGetPid(element, &pid)
-        let folded = lock.withLock { folded }
+        let folded = lock.withLock { self.folded }
         var origin = folded ? CGPoint(x: frame.minX + 200, y: frame.minY) : frame.origin, size = frame.size
         switch (name, pid) {
         case (kAXWindowsAttribute, FakeMenuBar.window.agent): return [menuBar] as CFArray
