@@ -1261,7 +1261,11 @@ func reducePDFAddsACopyThatIsSmaller(quality: DropShelfSettings.PDFQuality) asyn
         try? FileManager.default.removeItem(at: out)
     }
 
-    // Create a 300x300 page with a crop box of 100x80 inside it.
+    // Create a 300x300 page with a crop box of 100x80 inside it. The noise around it gives every macOS room to shrink it.
+    var noise = [UInt8](repeating: 0, count: 100 * 100 * 4)
+    arc4random_buf(&noise, noise.count)
+    let bitmap = try #require(CGContext(data: &noise, width: 100, height: 100, bitsPerComponent: 8, bytesPerRow: 400,
+                                        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
     let pdfURL = src.appending(path: "cropped.pdf")
     var media = CGRect(x: 0, y: 0, width: 300, height: 300)
     var crop = CGRect(x: 50, y: 60, width: 100, height: 80)
@@ -1272,8 +1276,7 @@ func reducePDFAddsACopyThatIsSmaller(quality: DropShelfSettings.PDFQuality) asyn
         kCGPDFContextCropBox: Data(bytes: &crop, count: MemoryLayout<CGRect>.size),
     ]
     ctx.beginPDFPage(pageInfo as CFDictionary)
-    ctx.setFillColor(CGColor(red: 1, green: 0, blue: 0, alpha: 1))
-    ctx.fill(media)
+    ctx.draw(try #require(bitmap.makeImage()), in: media)
     ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
     ctx.fill(crop)
     ctx.endPDFPage()
