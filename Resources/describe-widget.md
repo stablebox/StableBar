@@ -71,7 +71,7 @@ The whole script, or empty text when the widget has none. It starts with `#!/bin
 - Text from elsewhere, such as a title, goes into the JSON through `jq` or `osascript`, never by pasting it between quotes.
 - It has 10 seconds, so `curl` gets `--max-time 8`.
 - When it can't get what it shows, it writes a short reason to stderr and exits with 1. When a token it can't do without is empty, it does that first, with the title of the setting.
-- It saves files only in `$STABLEBAR_STATE_DIR`, a folder of its own, quoted since its path has a space: `"$STABLEBAR_STATE_DIR/answer.json"`. When an answer depends on a setting, the file's name does too, so a changed setting shows at once.
+- It saves files only in `$STABLEBAR_STATE_DIR`, a folder of its own, quoted since its path has a space: `"$STABLEBAR_STATE_DIR/answer.json"`. When an answer depends on a setting, the file's name has that setting's hash, such as `"$STABLEBAR_STATE_DIR/$(md5 -qs "$STATION").json"`, so a changed setting shows at once and a `/` in it can't lead out of the folder.
 - It doesn't ask a website more often than every minute, unless the person asks for that: it keeps the last answer and counts down from it.
 - It asks an app only while that runs, since AppleScript opens an app that doesn't: `pgrep -x "Name"` first, or `application "Name" is running`.
 - It changes nothing on the Mac that the person didn't ask for.

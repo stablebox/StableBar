@@ -558,13 +558,13 @@ struct DescribedWidgetPage: View {
     }
 
     private func add(_ draft: PackageDraft) async {
-        let manifest = draft.inspection.manifest, current = widget?.content
+        let manifest = draft.inspection.manifest
         let old = active.flatMap { library.previews[$0.manifest.versionKey]?.widgets.first?.content }
         await library.add(draft)
         guard library.isActive(draft) else { return }
         described.send(.used(.init(id: manifest.id, version: manifest.version)))
         // An interval the new version was asked for replaces the one set by hand for the version before.
-        if current != old, case let .script(_, before)? = old, case let .script(_, after)? = draft.inspection.widgets.first?.content, before != after {
+        if case let .script(_, before)? = old, case let .script(_, after)? = draft.inspection.widgets.first?.content, before != after {
             editor.change(ConfigurationEdit(action: .unset, id: manifest.id, properties: ["interval": .null]))
         }
     }

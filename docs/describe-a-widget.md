@@ -45,7 +45,7 @@ The preview shows the new widget on your bar, drawn from sample data that the as
 **Settings**, below the preview, holds what you can change without the assistant:
 
 - What the assistant made a setting, such as a station or how many rows to show. When something you'd like to change is missing, ask for it under **Changes**, such as "Make the station a setting".
-- **Refresh**, for a widget with a script, and **Place**, once it's on your bar. When you use a version that you asked to refresh more or less often, its interval replaces the one you chose.
+- **Refresh**, for a widget whose script runs at an interval, and **Place**, once it's on your bar. When you use a version that you asked to refresh more or less often, its interval replaces the one you chose.
 - **More settings…** goes to its colors, clicks and screens in **Layout & widgets**.
 
 ### How often it refreshes

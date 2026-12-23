@@ -24,6 +24,9 @@ struct DescribedWidgetShare: View {
     let version: DescribedWidgets.Version
     @State private var anchor = NSView()
 
+    /// Where the sent files go, emptied each time Share opens.
+    private static let folder = FileManager.default.temporaryDirectory.appending(path: "Shared Widgets", directoryHint: .isDirectory)
+
     private var fileName: String { "\(version.manifest.name.replacing("/", with: "-")).stablebarwidget" }
 
     var body: some View {
@@ -43,6 +46,7 @@ struct DescribedWidgetShare: View {
             .padding(.top, 2)
         }
         .font(.system(size: 12))
+        .onAppear { try? FileManager.default.removeItem(at: Self.folder) }
     }
 
     private func row(_ symbol: String, _ text: String) -> some View {
@@ -62,7 +66,7 @@ struct DescribedWidgetShare: View {
 
     private func send() {
         // A folder of its own: a later file mustn't replace one that an app still sends.
-        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        let folder = Self.folder.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let file = folder.appending(path: fileName)
