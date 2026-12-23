@@ -120,7 +120,8 @@ struct PopupView: View {
                 }
             }
             .onChange(of: error == nil) { _, works in
-                if works, popup.layout.isBlank(fields: fields, values: script?.output.values ?? [:]) { store.popup.close() }
+                guard works, navigation.view == nil, popup.layout.isBlank(fields: fields, values: script?.output.values ?? [:]) else { return }
+                if store.popup.pins.ids.contains(widget.id) { store.popup.closePinned(widget.id) } else { store.popup.close() }
             }
             .padding(.horizontal, appearance.paddingHorizontal)
             .padding(.vertical, appearance.paddingVertical)

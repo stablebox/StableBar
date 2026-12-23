@@ -13,7 +13,7 @@ The menu under the field lists the assistants StableBar finds on your Mac, each 
 | **Antigravity** | [`agy`](https://antigravity.google) on your `PATH`, signed in | Google |
 | **A chat app** | Any app or website you can chat with, such as the Claude app | Wherever you paste them |
 
-StableBar runs your own tool with your description and its guide to widgets, without tools or a saved session, so it can't read your files or run anything. When you name an app that's on your Mac, such as a browser, StableBar adds what that app offers to AppleScript. StableBar has no API key and doesn't read your sign-in: what you ask counts toward your plan. Codex also reads your own `~/.codex/AGENTS.md`, which it doesn't let other apps turn off.
+StableBar runs your own tool with your description and its guide to widgets, without tools, so it can't read your files or run anything. Antigravity keeps these requests in its own list, `agy conversations list`; the others save nothing. When you name an app that's on your Mac, such as a browser, StableBar adds what that app offers to AppleScript. StableBar has no API key and doesn't read your sign-in: what you ask counts toward your plan. Codex also reads your own `~/.codex/AGENTS.md`, which it doesn't let other apps turn off.
 
 With **A chat app**, choose **Copy request**, paste it into the app, copy its whole answer and choose **Paste** in StableBar. When StableBar can't use the answer, it copies what's wrong for you to paste into the same chat.
 
@@ -52,7 +52,7 @@ The preview shows the new widget on your bar, drawn from sample data that the as
 
 StableBar limits how much a widget you described works, whatever you ask for:
 
-- Nothing in it refreshes more often than every second, or every 10 seconds when it contacts a website. For a script, StableBar goes by the websites the assistant lists, since it can't see what a script contacts.
+- Nothing in it refreshes more often than every second, or every 10 seconds when it contacts a website. What macOS reports by itself, such as the volume from an `audio` provider, still shows at once. For a script, StableBar goes by the websites the assistant lists, since it can't see what a script contacts.
 - A script that works hard waits longer between runs, until it uses at most 5% of one processor core on average. **What it runs** says when that happens.
 - It can't use a [`stream` provider](providers.md), which would run all the time.
 - [Events](create-a-widget.md#script-events), such as a change of volume, wait for these limits too. What you do yourself, such as a click or **Try again**, refreshes it at once.

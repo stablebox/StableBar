@@ -57,6 +57,8 @@ final class DescribedWidgets {
     /// Package ID → its versions, oldest first.
     private(set) var widgets: [String: [Version]] = [:]
     private(set) var error: String?
+    /// Counts the times the widgets were read, so an earlier read that ends later doesn't replace them.
+    @ObservationIgnored private var loads = 0
     /// The text typed for a new widget, kept while Settings shows something else.
     var description = ""
 
@@ -72,7 +74,8 @@ final class DescribedWidgets {
 
     func load() async {
         guard let library, await library.loadInstalled() else { return }
-        let packages = packages
+        loads += 1
+        let load = loads, packages = packages
         // Their record is a plain local one, since earlier releases can't read a record with an origin they don't know.
         let manifests = library.installed.filter { library.records[$0.id]?.isLocal == true }
         do {
@@ -86,6 +89,7 @@ final class DescribedWidgets {
                     return Version(manifest: manifest, request: request, files: try DescribedWidgetFiles(in: directory), number: change + 1)
                 }
             }
+            guard load == loads else { return }
             widgets = Dictionary(grouping: versions, by: \.manifest.id).mapValues { versions in
                 versions.sorted { $0.manifest.version.compare($1.manifest.version, options: .numeric) == .orderedAscending }
             }

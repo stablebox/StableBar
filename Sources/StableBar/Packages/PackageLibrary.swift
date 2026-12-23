@@ -810,10 +810,14 @@ final class PackageLibrary {
 
     /// Deletes a described widget for good: every version, its settings, its saved credentials and the files its script saved.
     func deleteDescribed(id: String) async throws {
-        // First, so the widget is still there to delete again when the Keychain refuses.
+        guard let store else { return }
+        for manifest in try await client.installed() where manifest.id == id {
+            _ = try store.configurationStore.editsUninstalling(manifest, keepingSettings: false)
+        }
+        // Before the widget, so it's still there to delete again when the Keychain refuses.
         try await BlockingWork.run { try deletePackageSecrets(of: id) }
         try await uninstallEveryVersion(of: id, keepingSettings: false)
-        if let folder = store?.widgetScripts.stateFolder?.folder(ofDescribed: id) { try await BlockingWork.run { try folder.remove() } }
+        if let folder = store.widgetScripts.stateFolder?.folder(ofDescribed: id) { try await BlockingWork.run { try folder.remove() } }
     }
 
     private func uninstallEveryVersion(of id: String, keepingSettings: Bool) async throws {

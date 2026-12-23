@@ -535,6 +535,7 @@ private extension DataSourceRegistry {
     let script = ScriptWidget()
     defer { script.stop() }
     script.leastInterval = 1
+    script.clock = TestClock()
     script.start(schedule: SourceSchedule(interval: delay == 5 ? 5 : 0.001)) { sources.make() }
     try await awaitCondition { sources.made.first?.emit != nil }
     // An output's own interval is limited as well.
@@ -552,10 +553,12 @@ private extension DataSourceRegistry {
     defer { try? FileManager.default.removeItem(at: flag) }
     let script = ScriptWidget()
     defer { script.stop() }
+    script.clock = TestClock()
     let command = "if [ -e '\(flag.path)' ]; then echo 'No trains.' >&2; exit 1; fi; touch '\(flag.path)'; echo '{\"text\": s3cret'"
     script.start(schedule: SourceSchedule(interval: 0.01)) { PollingSource.command(command, timeout: 60, environment: [:]) }
     try await awaitCondition { script.error != nil }
     #expect(script.report.contains("It printed:\n{\"text\": s3cret"))
+    script.refresh(ScriptEvent(sender: "routine"))
     try await awaitCondition { script.error == "No trains." }
     #expect(script.diagnostics.lastStdout.contains("s3cret"))
     #expect(script.report == "No trains.")

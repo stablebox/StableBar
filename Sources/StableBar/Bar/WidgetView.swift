@@ -671,7 +671,7 @@ struct WidgetBlocks: View {
 
     var body: some View {
         let script = store.widgetScripts.scripts[widget.id]
-        let path = pointedWidget == widget.id && inline && !measuring ? BlockPath(root: widget.layout == nil ? .tile : .layout) : nil
+        let path = pointedWidget == widget.id && block == nil && !measuring ? BlockPath(root: widget.layout == nil ? .tile : .layout) : nil
         let temporaryFields = store.barPresentation.presentations[widget.id]?.temporaryFields
         let providerType = store.configuration?.providerType(of: widget)
         if let script, widget.isScriptOrProvider {

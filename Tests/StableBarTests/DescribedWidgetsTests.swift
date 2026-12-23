@@ -252,6 +252,24 @@ private actor Writer {
         #expect(try FileManager.default.contentsOfDirectory(atPath: state.url.path) == ["my-tested-train.json"])
     }
 
+    @Test func deletingAWidgetThatAnIncludedFileAddsIsRefusedBeforeAnythingGoes() async throws {
+        let fixture = try ThemeGalleryFixture(#"{"includes":["shared.json"],"widgets":[]}"#)
+        defer { fixture.close() }
+        let shared = fixture.directory.appending(path: "shared.json")
+        try fixture.write("{}", to: shared)
+        let store = try fixture.store()
+        defer { store.stop() }
+        let (library, described) = described(fixture, store, Writer([files(), files()]))
+        try await ask(described, .init(text: "The next train"))
+        try await ask(described, .init(text: "Bigger", changing: .init(id: "my-tested-train", version: "1.0.0")))
+        try fixture.write(#"{"packages":[{"id":"my-tested-train","version":"1.0.1"}]}"#, to: shared)
+        store.configurationStore.reloadConfiguration()
+        #expect(store.configuration?.widgets.map(\.id) == ["my-tested-train"])
+        await described.delete("my-tested-train")
+        #expect(described.error == "A file that your configuration includes also adds “Train”. Take it out of that file first.")
+        #expect(library.installed.count == 2)
+    }
+
     @Test(arguments: [false, true]) func deletingTakesTheSettingsOfAWidgetOnTheBarOrOfAnUninstalledVersion(uninstalls: Bool) async throws {
         let fixture = try ThemeGalleryFixture()
         defer { fixture.close() }

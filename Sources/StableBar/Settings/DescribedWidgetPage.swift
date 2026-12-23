@@ -17,6 +17,7 @@ struct DescribedWidgetPage: View {
     @State private var deletingVersion: DescribedWidgets.Version?
     /// The shown version with an edit made by hand, until that's a version of its own.
     @State private var edited: PackagePreviewData?
+    @State private var previewing: Task<Void, Never>?
     @State private var editError: String?
     @State private var holdsOption = false
     @FocusState private var asksForChange: Bool
@@ -96,8 +97,9 @@ struct DescribedWidgetPage: View {
         .task(id: shown?.manifest.versionKey) {
             guard let shown else { return }
             await library.selectInstalled(shown.manifest)
+            previewing?.cancel()
             edited = nil
-            if usedOnceShown == shown.manifest.version {
+            if usedOnceShown == shown.manifest.versionKey {
                 usedOnceShown = nil
                 use(shown)
             }
@@ -185,8 +187,14 @@ struct DescribedWidgetPage: View {
     }
 
     private func preview(_ edit: DescribedWidgetEdit) {
-        Task {
-            do { edited = PackagePreviewData(try await described.inspect(edit.edited())) } catch { editError = errorMessage(error) }
+        previewing?.cancel()
+        previewing = Task {
+            do {
+                let next = PackagePreviewData(try await described.inspect(edit.edited()))
+                if !Task.isCancelled { edited = next }
+            } catch {
+                editError = errorMessage(error)
+            }
         }
     }
 
@@ -286,11 +294,11 @@ struct DescribedWidgetPage: View {
     }
 
     private func show(andUse version: DescribedWidgets.Version) {
-        if shown?.manifest.version == version.manifest.version, draft?.inspection.manifest.version == version.manifest.version {
+        if shown?.manifest.version == version.manifest.version, draft?.inspection.manifest.versionKey == version.manifest.versionKey {
             use(version)
         } else {
             chosen = version.manifest.version
-            usedOnceShown = version.manifest.version
+            usedOnceShown = version.manifest.versionKey
         }
     }
 
@@ -543,7 +551,7 @@ struct DescribedWidgetPage: View {
     }
 
     private func use(_ version: DescribedWidgets.Version) {
-        guard let draft, draft.inspection.manifest.version == version.manifest.version else { return }
+        guard let draft, draft.inspection.manifest.versionKey == version.manifest.versionKey else { return }
         draft.working = true
         Task {
             do {
