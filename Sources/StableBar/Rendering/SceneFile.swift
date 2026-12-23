@@ -16,7 +16,7 @@ struct SceneFile: Decodable {
     enum Appearance: String, Decodable, CaseIterable { case dark, light }
     enum Section: String, Decodable, CaseIterable {
         case general, bar, theme, screens, motion, profiles, packages, labs, autopilot, commandPalette
-        case workspaces, permissions, configuration, help, feedback, crashes, quits
+        case workspaces, permissions, configuration, help, feedback, crashes, quits, support
     }
     enum Tab: String, Decodable, CaseIterable {
         case content, members, style, behavior, look, placement
@@ -694,9 +694,9 @@ struct SceneFile: Decodable {
         if uninstall != nil, draw != .uninstall {
             throw DecodingError.dataCorruptedError(forKey: .uninstall, in: values, debugDescription: "uninstall belongs to an uninstall scene.")
         }
-        if starRequest != nil, draw != .update, !(draw == .settings && widget == nil && section == .help) {
+        if starRequest != nil, draw != .update, !(draw == .settings && widget == nil && section == .support) {
             throw DecodingError.dataCorruptedError(forKey: .starRequest, in: values,
-                                                   debugDescription: "starRequest belongs to an update scene or to Help in Settings.")
+                                                   debugDescription: "starRequest belongs to an update scene or to Support in Settings.")
         }
         if setup != nil, draw != .setup {
             throw DecodingError.dataCorruptedError(forKey: .setup, in: values, debugDescription: "setup belongs to a setup scene.")

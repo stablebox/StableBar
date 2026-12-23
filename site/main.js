@@ -1725,7 +1725,7 @@ function quietSpell() {
 /* ---------- The pen: every note, Download button, tag and key button gets a felt-pen outline,
    drawn at its size in three slightly different states that the CSS steps through (the boil).
    Inline SVG paths rather than images, so an outline never counts as the page's largest paint. ---------- */
-const INK = ".note, .cta, .tag, .keys button, .w.dl, .lt-p";
+const INK = ".note, .cta, .tag, .keys > *, .w.dl, .lt-p";
 const hash = n => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
 const noise = x => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return (hash(i) + (hash(i + 1) - hash(i)) * u) * 2 - 1; };
 const r1 = v => Math.round(v * 10) / 10;
@@ -1805,7 +1805,7 @@ function outlines(W, H, shape, radii, seed, weight) {
 }
 function readInk(el, seed, W = el.offsetWidth, H = el.offsetHeight) {
   if (!W || !H || el.dataset.inkSize === `${W}x${H}`) return null;
-  const shape = el.dataset.ink === "torn" ? "torn" : el.matches(".cta, .keys button, .w.dl") ? "pill" : "rect";
+  const shape = el.dataset.ink === "torn" ? "torn" : el.matches(".cta, .keys > *, .w.dl") ? "pill" : "rect";
   let radii;
   if (shape === "pill") radii = [H / 2, H / 2, H / 2, H / 2];
   else {

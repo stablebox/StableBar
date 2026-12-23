@@ -478,6 +478,7 @@ enum SceneRenderer {
                 case .quits:
                     editor.showCrashes()
                     editor.diagnosticSelection = .quits
+                case .support: editor.section = .support
                 }
             }
             let waitsForThemes = editor.section == .appearance

@@ -3,7 +3,6 @@
   "configuration": "../Resources/config.json",
   "appearances": ["dark"],
   "draw": "settings",
-  "section": "help",
-  "starRequest": "thanked",
-  "height": 520
+  "section": "support",
+  "starRequest": "thanked"
 }

@@ -5,16 +5,9 @@ enum HelpSelection: Hashable {
     case questions, feedback, status(DiagnosticsSelection)
 }
 
-extension EnvironmentValues {
-    /// What Star on GitHub shows instead of asking `gh`, so a scene draws the same sidebar everywhere.
-    @Entry var starRequestSample: StarRequest.State?
-}
-
-/// Settings › Help: the guide's questions, Send feedback, links to the guide, setup and the repository, and Status.
+/// Settings › Help: the guide's questions, Send feedback, links to the guide and setup, and Status.
 struct HelpView: View {
     @Bindable var editor: ConfigurationEditor
-    @Environment(\.starRequestSample) private var sample
-    @State private var starRequest = StarRequest(defaults: nil)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -56,26 +49,6 @@ struct HelpView: View {
                 } label: {
                     Label("Run setup again", systemImage: "sparkles")
                 }
-                Button {
-                    Task { await starRequest.star() }
-                } label: {
-                    Label {
-                        Text(isStarred ? "Starred on GitHub" : "Star on GitHub")
-                    } icon: {
-                        if starRequest.isStarring {
-                            ProgressView().controlSize(.mini)
-                        } else {
-                            Image(systemName: isStarred ? "star.fill" : "star")
-                        }
-                    }
-                }
-                .disabled(starRequest.isStarring || starRequest.state == .checking)
-                .help(starRequest.help)
-                Button {
-                    NSWorkspace.shared.open(URL(string: "https://ko-fi.com/stablebar")!)
-                } label: {
-                    Label("Buy us a coffee", systemImage: "cup.and.saucer")
-                }
             }
             .buttonStyle(.plain)
             .foregroundStyle(.primary)
@@ -86,21 +59,6 @@ struct HelpView: View {
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
         .background(SettingsPalette.sidebar)
-        .task {
-            if let sample {
-                starRequest = StarRequest(sample: sample)
-            } else {
-                await starRequest.refresh()
-            }
-        }
-    }
-
-    /// A request without defaults is answered only by a star.
-    private var isStarred: Bool {
-        switch starRequest.state {
-        case .thanked, .answered: true
-        default: false
-        }
     }
 }
 

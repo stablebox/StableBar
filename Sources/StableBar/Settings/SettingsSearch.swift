@@ -1,7 +1,7 @@
 import Foundation
 
 enum SettingsSearchResult: String, CaseIterable, Identifiable {
-    case login, barVisibility, menuBar, windows, hover, commandPalette, contextualHUD, dropZone, autopilot, agents, sound, workspaces, access, configuration, commandLine, updates, help, feedback, uninstall
+    case login, barVisibility, menuBar, windows, hover, commandPalette, contextualHUD, dropZone, autopilot, agents, sound, workspaces, access, configuration, commandLine, updates, help, feedback, support, uninstall
     case barSize, barLook, barPlacement, screenSetups, everyWidget, everyGroup, clockFormat, widgetContent, widgetStyle, widgetBehavior, addWidget
     case theme, colors, glass, popups, animation, roles, workspaceStyle, modeAliases
     case profiles, library, store, packageUpdates, packageSources, status
@@ -35,8 +35,9 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
         case .configuration: ("Configuration file", .configuration, "Configuration file", "json path reload finder temporary icloud sync macs")
         case .commandLine: ("Install the stablebar command", .configuration, "Command line", "terminal shell path cli script usr local bin")
         case .updates: ("Updates", .general, "", "version release beta stable automatic download about package notification")
-        case .help: ("Help and questions", .help, "", "onboarding setup guide star github questions answers faq")
+        case .help: ("Help and questions", .help, "", "onboarding setup guide questions answers faq")
         case .feedback: ("Send feedback", .help, "Send feedback", "bug idea issue report github post")
+        case .support: ("Buy us a coffee or star StableBar", .support, "", "donate donation sponsor tip ko-fi kofi github")
         case .uninstall: ("Uninstall StableBar", .general, "Uninstall", "remove delete trash app menu bar auto-hide restore login keychain homebrew")
         case .barSize: ("Bar height, side inset and margin", .appearance, "Bar style", "tall size px pt radius rounded corners inset spacing margin floating sides top bottom")
         case .barLook: ("Bar background and border", .appearance, "Bar style", "look color fill gradient edges line corners")

@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import SwiftUI
 
-/// A star on GitHub, asked for by the update popup's line and by Star on GitHub in Settings › Help. The line shows until
+/// A star on GitHub, asked for by the update popup's line and by Star on GitHub in Settings › Support. The line shows until
 /// it's dismissed or GitHub says StableBar is starred. With the GitHub CLI signed in, a click stars StableBar through
 /// it, as the account the tooltip names; otherwise the click opens the repository, where people press Star themselves.
 @MainActor @Observable
@@ -30,7 +30,7 @@ final class StarRequest {
     @ObservationIgnored private let gitHub: GitHubStars?
     @ObservationIgnored private var isRefreshing = false
 
-    /// Without `defaults`, the request remembers nothing and asks `gh` even after the popup's ×: Help's Star on GitHub.
+    /// Without `defaults`, the request remembers nothing and asks `gh` even after the popup's ×: Settings' Star on GitHub.
     init(defaults: UserDefaults? = .standard, gitHub: GitHubStars = .cli) {
         state = defaults?.bool(forKey: Self.answeredKey) == true ? .answered : .checking
         self.defaults = defaults
