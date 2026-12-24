@@ -1688,7 +1688,7 @@ func aSharedReferenceBudgetRetainsThePerCallLimitAndCountsFailedCalls(prefix: St
     #expect(configuration.activeProviders == ["system", "power", "status"])
     #expect(throws: WidgetPackageError.self) { try loader.load(root, data: Data(#"{"theme":{"id":"monitor","version":"1"}}"#.utf8)) }
     guard case let .column(controls) = configuration.popups["controls"]?.layout.content,
-          case .slider(_, _, _, _, _, _, .set(.volume)) = controls[0].content, case .toggle(_, _, .set(.wifiPower)) = controls[1].content else {
+          case .slider(_, _, _, _, _, _, .latest(.set(.volume))) = controls[0].content, case .toggle(_, _, .set(.wifiPower)) = controls[1].content else {
         Issue.record("Expected a slider that sets the volume and a toggle that turns Wi-Fi on or off")
         return
     }

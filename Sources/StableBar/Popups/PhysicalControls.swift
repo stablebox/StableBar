@@ -435,16 +435,19 @@ extension View {
 // MARK: - Stepped slider
 
 /// A popup slider that moves in steps: its knob is pulled toward the nearest step, ticks and pops each dot it crosses,
-/// and grows under the pointer. It sends its value when the drag ends, and at once for a key or VoiceOver step.
+/// and grows under the pointer. It sends its value when the drag ends, or with `continuous` each value it passes, and at
+/// once for a key or VoiceOver step.
 struct PhysicalSteppedSlider: View {
     let title: String
     let value: Double
     let range: ClosedRange<Double>
     let step: Double
     let appearance: WidgetAppearance
+    var continuous = false
     var onEditingChanged: (Bool) -> Void = { _ in }
     let onChange: (Double) -> Void
     @State private var local: Double?
+    @State private var echo = SliderEcho()
     @State private var editing = false
     @State private var startValue = 0.0
     @State private var labelWidth = 0.0
@@ -499,7 +502,8 @@ struct PhysicalSteppedSlider: View {
             @unknown default: break
             }
         }
-        .onChange(of: value) { if !editing { local = nil } }
+        .onChange(of: value) { if !editing, !echo.isOutdated(value, step: step) { settle() } }
+        .settlesSliderEcho(echo) { if !editing { settle() } }
         .preference(key: ControlEditingPreference.self, value: editing)
     }
 
@@ -545,22 +549,40 @@ struct PhysicalSteppedSlider: View {
             startValue = shown
             onEditingChanged(true)
         }
+        let previous = shown
         local = track.value(at: x)
         model.drag(x: x)
+        if continuous, shown != previous { send(shown) }
     }
 
     private func release(_ track: PopupStepTrack, cancelled: Bool) {
         guard editing else { return }
         editing = false
-        defer { onEditingChanged(false) }
+        defer {
+            echo.letGo()
+            onEditingChanged(false)
+        }
+        let sent = continuous ? shown : startValue
         guard !cancelled else {
             local = startValue
             model.cancel()
+            if startValue != sent { send(startValue) }
             return
         }
         let landed = model.release()
         local = landed
-        if landed != startValue { onChange(landed) }
+        if landed != sent { send(landed) }
+    }
+
+    private func send(_ value: Double) {
+        if continuous { echo.send(value) }
+        onChange(value)
+    }
+
+    /// Shows the source's value again.
+    private func settle() {
+        local = nil
+        echo.settle()
     }
 
     /// One step, sent as an edit of its own, as a drag is.
@@ -573,7 +595,8 @@ struct PhysicalSteppedSlider: View {
         onEditingChanged(true)
         local = next
         model.step(to: next)
-        onChange(next)
+        send(next)
+        echo.letGo()
         onEditingChanged(false)
     }
 }

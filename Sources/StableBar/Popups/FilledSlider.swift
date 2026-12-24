@@ -248,7 +248,7 @@ struct FilledSliderBox: ViewModifier {
 /// A slider drawn as a bar in the block's style rather than macOS's control: its background is the track, the
 /// accent fills it from the leading edge, and an optional symbol sits on the fill in the accent's text color. An end
 /// stop follows a notch at its trailing end and fills the whole bar. Clicking or dragging anywhere sets the value. It
-/// sends its value when the drag ends, or continuously for the built-in volume control.
+/// sends its value when the drag ends, or with `continuous`, as the built-in volume control does, each value it passes.
 struct FilledSlider: View {
     let title: String
     let value: Double
@@ -266,6 +266,7 @@ struct FilledSlider: View {
     var spokenValue: ((Double) -> String)?
     let onChange: (Double) -> Void
     @State private var dragged: FilledSliderTrack.Stop?
+    @State private var echo = SliderEcho()
     @State private var editing = false
     /// Where the pointer is while the detent holds the drag elsewhere: the bar stretches toward it and shows it faintly.
     @State private var reach: Double?
@@ -396,7 +397,8 @@ struct FilledSlider: View {
             @unknown default: break
             }
         }
-        .onChange(of: value) { if !editing { dragged = nil } }
+        .onChange(of: value) { if !editing, !echo.isOutdated(value, step: step) { settle() } }
+        .settlesSliderEcho(echo) { if !editing { settle() } }
         // A drag that ended without `onEnded` was cancelled: drop its value rather than keep showing it.
         .onChange(of: dragging) { _, active in
             if !active, editing {
@@ -439,7 +441,7 @@ struct FilledSlider: View {
             Haptic.detent()
         }
         dragged = stop
-        if continuous { onChange(sent(stop)) }
+        if continuous { send(stop) }
     }
 
     private func finish(_ track: FilledSliderTrack) {
@@ -449,16 +451,28 @@ struct FilledSlider: View {
         let landed = model.release(track: track, from: previous, flick: !held(previous))
         if landed != previous {
             dragged = landed
-            if continuous { onChange(sent(landed)) }
+            if continuous { send(landed) }
         }
-        if !continuous, let dragged { onChange(sent(dragged)) }
+        if continuous { echo.letGo() } else if let dragged { send(dragged) }
     }
 
     /// A keyboard or VoiceOver step, which applies at once.
     private func commit(_ stop: FilledSliderTrack.Stop) {
         guard stop != shown else { return }
         dragged = stop
+        send(stop)
+        echo.letGo()
+    }
+
+    private func send(_ stop: FilledSliderTrack.Stop) {
+        if continuous { echo.send(sent(stop)) }
         onChange(sent(stop))
+    }
+
+    /// Shows the source's value again.
+    private func settle() {
+        dragged = nil
+        echo.settle()
     }
 
     private func sent(_ stop: FilledSliderTrack.Stop) -> Double {

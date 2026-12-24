@@ -15,11 +15,12 @@ struct PopupSlider: View {
     let maximum: Double
     let step: Double
     let appearance: WidgetAppearance
+    var continuous = false
     let onChange: (Double) -> Void
 
     var body: some View {
         PhysicalSteppedSlider(title: title, value: min(max(value, minimum), maximum), range: minimum...maximum, step: step,
-                              appearance: appearance, onChange: onChange)
+                              appearance: appearance, continuous: continuous, onChange: onChange)
     }
 }
 

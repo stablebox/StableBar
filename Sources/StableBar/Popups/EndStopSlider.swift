@@ -187,7 +187,8 @@ final class EndStopSliderModel {
 
 /// A slider whose steps run from `minimum` to `maximum`, then past a notch to one more stop, such as ∞, drawn like
 /// macOS's own slider. Dragging past `maximum` holds the knob there until the pointer is well into the notch, then
-/// snaps it onto the end stop with a haptic tick. It sends its value when the drag ends, as the native slider does.
+/// snaps it onto the end stop with a haptic tick. It sends its value when the drag ends, as the native slider does, or
+/// with `continuous` each value it passes.
 struct EndStopSlider: View {
     let title: String
     let value: Double
@@ -195,8 +196,10 @@ struct EndStopSlider: View {
     let maximum: Double
     let step: Double
     let endStop: SliderEndStop
+    var continuous = false
     let onChange: (Double) -> Void
     @State private var dragged: EndStopSliderTrack.Stop?
+    @State private var echo = SliderEcho()
     @State private var editing = false
     /// Resets however the drag ends, unlike `onEnded`, which a cancelled drag skips.
     @GestureState private var dragging = false
@@ -308,7 +311,8 @@ struct EndStopSlider: View {
             @unknown default: break
             }
         }
-        .onChange(of: value) { if !editing { dragged = nil } }
+        .onChange(of: value) { if !editing, !echo.isOutdated(value, step: step) { settle() } }
+        .settlesSliderEcho(echo) { if !editing { settle() } }
         // A drag that ended without `onEnded` was cancelled: drop its value rather than keep showing it.
         .onChange(of: dragging) { _, active in
             if !active, editing {
@@ -342,21 +346,37 @@ struct EndStopSlider: View {
         guard stop != previous else { return }
         if (stop == .end) != (previous == .end) { Haptic.detent() }
         dragged = stop
+        if continuous { send(stop) }
     }
 
     private func finish(_ track: EndStopSliderTrack) {
         editing = false
         let previous = shown
         let landed = model.release(track: track, from: previous)
-        if landed != previous { dragged = landed }
-        if let dragged { onChange(sent(dragged)) }
+        if landed != previous {
+            dragged = landed
+            if continuous { send(landed) }
+        }
+        if continuous { echo.letGo() } else if let dragged { send(dragged) }
     }
 
     /// A keyboard or VoiceOver step, which applies at once.
     private func commit(_ stop: EndStopSliderTrack.Stop) {
         guard stop != shown else { return }
         dragged = stop
+        send(stop)
+        echo.letGo()
+    }
+
+    private func send(_ stop: EndStopSliderTrack.Stop) {
+        if continuous { echo.send(sent(stop)) }
         onChange(sent(stop))
+    }
+
+    /// Shows the source's value again.
+    private func settle() {
+        dragged = nil
+        echo.settle()
     }
 
     private func sent(_ stop: EndStopSliderTrack.Stop) -> Double {

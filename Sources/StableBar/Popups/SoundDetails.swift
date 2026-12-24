@@ -77,7 +77,7 @@ struct SoundDetails: View {
                             if let volume {
                                 level(volume, title: input ? "Input volume" : "Volume",
                                       symbol: input ? "mic.fill" : (muted || volume <= 0.005 ? "speaker.slash.fill" : "speaker.wave.3.fill")) {
-                                    context.runAction(.set(input ? .inputVolume : .volume), ["VALUE": String($0)])
+                                    context.runAction(.latest(.set(input ? .inputVolume : .volume)), ["VALUE": String($0)])
                                 }
                             } else {
                                 Spacer()
