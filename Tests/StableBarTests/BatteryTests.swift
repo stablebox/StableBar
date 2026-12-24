@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import IOKit.ps
+import os
 import SwiftUI
 import Testing
 @testable import StableBar
@@ -258,4 +259,417 @@ private func battery(_ extra: [String: Any] = [:]) -> [String: Any] {
     #expect(PowerMonitor.hasInternalBattery(in: [[kIOPSTypeKey: kIOPSInternalBatteryType]]))
     #expect(!PowerMonitor.hasInternalBattery(in: [[kIOPSTypeKey: kIOPSUPSType]]))
     #expect(!PowerMonitor.hasInternalBattery(in: []))
+}
+
+@Test func smartBatteryTelemetryPrefersBatteryPowerAndFallsBackToVoltageTimesAmperage() throws {
+    // Apple Silicon `PowerTelemetryData` is preferred over V × I, and documented adapter details win over registry.
+    let telemetryProps: [String: Any] = [
+        "UpdateTime": NSNumber(value: 1_700_000_000),
+        "Voltage": NSNumber(value: 12_800),
+        "InstantAmperage": NSNumber(value: 4_000), // 51.2 W via V × I
+        "PowerTelemetryData": [
+            "BatteryPower": NSNumber(value: 58_400),
+            "SystemPowerIn": NSNumber(value: 76_200),
+            "SystemLoad": NSNumber(value: 17_800),
+        ] as [String: Any],
+        "AdapterDetails": ["Watts": NSNumber(value: 67)] as [String: Any],
+    ]
+    let charging = SmartBatteryTelemetry.parse(
+        smartBattery: telemetryProps,
+        adapterDetails: [kIOPSPowerAdapterWattsKey: NSNumber(value: 96)],
+        onAC: true
+    )
+    #expect(charging.batteryWatts == 58.4)
+    #expect(charging.powerIn == 76.2)
+    #expect(charging.systemWatts == 17.8)
+    #expect(charging.adapterWatts == 96)
+    #expect(charging.updateTime == 1_700_000_000)
+
+    // Without `PowerTelemetryData` (e.g. Intel), fall back to `Voltage × InstantAmperage` and derive system draw on battery.
+    let intelProps: [String: Any] = [
+        "Voltage": NSNumber(value: 11_500),
+        "InstantAmperage": NSNumber(value: Int64(-1_200)),
+        "AdapterDetails": ["Watts": NSNumber(value: 67)] as [String: Any],
+    ]
+    let discharging = SmartBatteryTelemetry.parse(smartBattery: intelProps, onAC: false)
+    #expect(discharging.batteryWatts == -13.8)
+    #expect(discharging.systemWatts == 13.8)
+    #expect(discharging.powerIn == nil && discharging.adapterWatts == nil)
+
+    // Tiny noise snaps to 0.0 W, and corrupt out-of-range readings are ignored.
+    let quiet = SmartBatteryTelemetry.parse(smartBattery: ["PowerTelemetryData": ["BatteryPower": NSNumber(value: -30)]], onAC: true)
+    #expect(quiet.batteryWatts == 0)
+    let corrupt = SmartBatteryTelemetry.parse(smartBattery: ["PowerTelemetryData": ["BatteryPower": NSNumber(value: 900_000)]], onAC: true)
+    #expect(corrupt.batteryWatts == nil)
+}
+
+@Test func powerRateTrackerWithholdsStaleReadingsAndRequiresTwoUpdatesForACDrain() throws {
+    var tracker = PowerRateTracker()
+
+    // Discharging on battery at update 100.
+    let onBattery = SmartBatteryTelemetry(updateTime: 100, batteryWatts: -22.0, systemWatts: 22.0)
+    #expect(tracker.process(onBattery, onAC: false).batteryWatts == -22.0)
+
+    // Plugged in immediately: adapter updates via USB-PD, but registry `UpdateTime` is still 100 -> withhold stale watts.
+    let staleAfterPlug = SmartBatteryTelemetry(updateTime: 100, batteryWatts: -22.0, powerIn: 0, systemWatts: 22.0, adapterWatts: 96)
+    let withheld = tracker.process(staleAfterPlug, onAC: true)
+    #expect(withheld.batteryWatts == nil && withheld.powerIn == nil && withheld.systemWatts == nil && withheld.acDrain == nil)
+    #expect(withheld.adapterWatts == 96)
+
+    // Once `UpdateTime` advances, fresh readings flow through.
+    let freshCharge = SmartBatteryTelemetry(updateTime: 130, batteryWatts: 58.4, powerIn: 76.2, systemWatts: 17.8, adapterWatts: 96)
+    let active = tracker.process(freshCharge, onAC: true)
+    #expect(active.batteryWatts == 58.4 && active.powerIn == 76.2 && active.acDrain == nil)
+
+    // One draining update on a 20 W charger does not flag `acDrain` yet.
+    let weak1 = SmartBatteryTelemetry(updateTime: 160, batteryWatts: -6.4, powerIn: 19.2, systemWatts: 25.6, adapterWatts: 20)
+    #expect(tracker.process(weak1, onAC: true).acDrain == nil)
+    // Repeating the same `UpdateTime` still counts as one update.
+    #expect(tracker.process(weak1, onAC: true).acDrain == nil)
+    // Second distinct update confirms slow charger (`powerIn >= 85%` of `adapterWatts`).
+    let weak2 = SmartBatteryTelemetry(updateTime: 190, batteryWatts: -6.1, powerIn: 19.0, systemWatts: 25.1, adapterWatts: 20)
+    #expect(tracker.process(weak2, onAC: true).acDrain == .slow)
+
+    // On a 96 W charger not near its ceiling, confirmed drain reports `.load` rather than `.slow`.
+    let load1 = SmartBatteryTelemetry(updateTime: 220, batteryWatts: -4.2, powerIn: 45.0, systemWatts: 49.2, adapterWatts: 96)
+    #expect(tracker.process(load1, onAC: true).acDrain == .load)
+
+    // Mild flicker (-0.5 W) clears AC drain and resets the consecutive counter.
+    let holdFlicker = SmartBatteryTelemetry(updateTime: 250, batteryWatts: -0.5, powerIn: 15.0, systemWatts: 15.5, adapterWatts: 96)
+    #expect(tracker.process(holdFlicker, onAC: true).acDrain == nil)
+    #expect(tracker.process(SmartBatteryTelemetry(updateTime: 280, batteryWatts: -2.0, powerIn: 19.0, systemWatts: 21.0, adapterWatts: 20), onAC: true).acDrain == nil)
+
+    // Applying to `ScriptOutput` formats ASCII-signed strings in `fields` and raw numbers in `values`.
+    var output = try #require(PowerMonitor.output(battery: battery([kIOPSPowerSourceStateKey: kIOPSACPowerValue])))
+    PowerMonitor.apply(telemetry: SmartBatteryTelemetry(cycles: 389, capacity: 92), filtered: tracker.process(weak2, onAC: true), to: &output)
+    #expect(output.fields?["batteryWatts"] == "-6.1 W")
+    #expect(output.fields?["powerIn"] == "19.0 W")
+    #expect(output.fields?["adapterWatts"] == "20 W")
+    #expect(output.fields?["systemWatts"] == "25.1 W")
+    #expect(output.fields?["acDrain"] == "slow")
+    #expect(output.values?["batteryWatts"] == -6.1 && output.values?["adapterWatts"] == 20)
+
+    // Unplugging also withholds stale positive charging watts even if `UpdateTime` moved silently beforehand.
+    let silentBeforeUnplug = SmartBatteryTelemetry(updateTime: 320, batteryWatts: 42.0, systemWatts: 18.0)
+    let unpluggedStale = tracker.process(silentBeforeUnplug, onAC: false)
+    #expect(unpluggedStale.batteryWatts == nil && unpluggedStale.adapterWatts == nil)
+    #expect(tracker.process(SmartBatteryTelemetry(updateTime: 350, batteryWatts: -14.0, systemWatts: 14.0), onAC: false).batteryWatts == -14.0)
+
+    // Plugging in after a silent `UpdateTime` advance still withholds stale negative watts and doesn't count them toward `acDrain`.
+    let silentBeforePlug = SmartBatteryTelemetry(updateTime: 380, batteryWatts: -16.0, powerIn: 0, systemWatts: 16.0, adapterWatts: 20)
+    let pluggedStale = tracker.process(silentBeforePlug, onAC: true)
+    #expect(pluggedStale.batteryWatts == nil && pluggedStale.acDrain == nil && pluggedStale.adapterWatts == 20)
+    let postPlug1 = SmartBatteryTelemetry(updateTime: 410, batteryWatts: -5.5, powerIn: 19.0, systemWatts: 24.5, adapterWatts: 20)
+    #expect(tracker.process(postPlug1, onAC: true).acDrain == nil)
+    let postPlug2 = SmartBatteryTelemetry(updateTime: 440, batteryWatts: -5.8, powerIn: 19.1, systemWatts: 24.9, adapterWatts: 20)
+    #expect(tracker.process(postPlug2, onAC: true).acDrain == .slow)
+}
+
+@Test func powerMonitorPreservesRateTrackingAcrossMonitorRestartsAndCacheInvalidation() throws {
+    let base = Date(timeIntervalSince1970: 1_792_662_060)
+    let history = BatteryHistory(clock: { base })
+
+    // Run 1 ends on battery power before the screen locks.
+    let run1 = PowerMonitor(history: history)
+    history.beginRun()
+    var out1 = try #require(PowerMonitor.output(battery: battery()))
+    run1.process(battery: &out1, telemetry: SmartBatteryTelemetry(updateTime: 100, batteryWatts: -22.0, systemWatts: 22.0),
+                 onAC: false, at: base.addingTimeInterval(-300))
+    history.endRun(at: base.addingTimeInterval(-200))
+
+    // Run 2 starts on a fresh PowerMonitor after plugging in while paused; `invalidateCache()` must not clear state.
+    let run2 = PowerMonitor(history: history)
+    run2.invalidateCache()
+    history.beginRun()
+    var out2 = try #require(PowerMonitor.output(battery: battery([kIOPSIsChargingKey: NSNumber(value: true), kIOPSPowerSourceStateKey: kIOPSACPowerValue])))
+    run2.process(battery: &out2, telemetry: SmartBatteryTelemetry(updateTime: 120, batteryWatts: -22.0, powerIn: 0, systemWatts: 22.0, adapterWatts: 96),
+                 onAC: true, at: base.addingTimeInterval(-100))
+    #expect(out2.values?["batteryWatts"] == nil && out2.values?["adapterWatts"] == 96 && out2.fields?["acDrain"] == nil)
+    #expect(history.samples(at: base).last?.watts == nil)
+
+    // Once `UpdateTime` advances, fresh charging watts flow through and backfill the run-start sample.
+    var out3 = try #require(PowerMonitor.output(battery: battery([kIOPSIsChargingKey: NSNumber(value: true), kIOPSPowerSourceStateKey: kIOPSACPowerValue])))
+    run2.process(battery: &out3, telemetry: SmartBatteryTelemetry(updateTime: 150, batteryWatts: 58.4, powerIn: 76.2, systemWatts: 17.8, adapterWatts: 96),
+                 onAC: true, at: base.addingTimeInterval(-60))
+    #expect(out3.values?["batteryWatts"] == 58.4)
+    #expect(history.samples(at: base).last?.watts == 58.4)
+
+    // Confirm a slow charger on run 2, then verify a fresh run 3 keeps the `.slow` state on its very first read.
+    let slowA = SmartBatteryTelemetry(updateTime: 180, batteryWatts: -6.0, powerIn: 19.0, systemWatts: 25.0, adapterWatts: 20)
+    let slowB = SmartBatteryTelemetry(updateTime: 210, batteryWatts: -6.2, powerIn: 19.1, systemWatts: 25.3, adapterWatts: 20)
+    var out4 = try #require(PowerMonitor.output(battery: battery([kIOPSPowerSourceStateKey: kIOPSACPowerValue])))
+    run2.process(battery: &out4, telemetry: slowA, onAC: true, at: base.addingTimeInterval(-40))
+    var out5 = try #require(PowerMonitor.output(battery: battery([kIOPSPowerSourceStateKey: kIOPSACPowerValue])))
+    run2.process(battery: &out5, telemetry: slowB, onAC: true, at: base.addingTimeInterval(-20))
+    #expect(out5.fields?["acDrain"] == "slow")
+    history.endRun(at: base.addingTimeInterval(-10))
+
+    let run3 = PowerMonitor(history: history)
+    history.beginRun()
+    var out6 = try #require(PowerMonitor.output(battery: battery([kIOPSPowerSourceStateKey: kIOPSACPowerValue])))
+    run3.process(battery: &out6, telemetry: slowB, onAC: true, at: base)
+    #expect(out6.fields?["acDrain"] == "slow")
+    #expect(history.samples(at: base).last?.state == .weak)
+}
+
+@Test func batteryHistoryRecordsGapsKeepsOnePre24hAnchorAndPersistsSafely() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "battery-history-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = BatteryHistoryFile(configuration: dir.appending(path: "config.json"), root: dir.appending(path: "Battery"))
+    let base = Date(timeIntervalSince1970: 1_792_662_060)
+
+    let history = BatteryHistory(file: file, clock: { base })
+    history.beginRun()
+    history.record(percent: 0.90, state: .charged, watts: 0, at: base.addingTimeInterval(-30 * 3600))
+    history.record(percent: 0.95, state: .charged, watts: 0, at: base.addingTimeInterval(-25 * 3600))
+    history.record(percent: 0.80, state: .battery, watts: -12.0, at: base.addingTimeInterval(-20 * 3600))
+    history.endRun(at: base.addingTimeInterval(-20 * 3600))
+
+    // New run after a pause marks the next sample as `gap: true`.
+    history.beginRun()
+    history.record(percent: 0.72, state: .battery, watts: -11.5, at: base.addingTimeInterval(-10 * 3600))
+    // Same state and same whole percent within 5 min doesn't append a duplicate point.
+    history.record(percent: 0.72, state: .battery, watts: -13.0, at: base.addingTimeInterval(-10 * 3600 + 60))
+    history.record(percent: 0.64, state: .charging, watts: 58.4, at: base)
+    history.endRun(at: base)
+    history.flushForTesting()
+
+    let kept = history.samples(at: base)
+    // Only the nearest pre-24h anchor (-25h) survives; -30h is pruned.
+    #expect(kept.count == 4)
+    #expect(kept[0].timestamp == base.addingTimeInterval(-25 * 3600).timeIntervalSince1970)
+    #expect(kept[2].gap == true)
+    #expect(kept[3].watts == 58.4)
+
+    // File permissions are private (0700 dir, 0600 file), and a fresh instance reloads it while dropping future timestamps.
+    let fileAttrs = try FileManager.default.attributesOfItem(atPath: file.url.path)
+    #expect((fileAttrs[.posixPermissions] as? Int) == 0o600)
+    let dirAttrs = try FileManager.default.attributesOfItem(atPath: file.url.deletingLastPathComponent().path)
+    #expect((dirAttrs[.posixPermissions] as? Int) == 0o700)
+
+    let reloaded = BatteryHistory(file: file, clock: { base })
+    #expect(reloaded.samples(at: base) == kept)
+
+    // Round-trip `row` and `parse(rows:)`, including 0%, 1%, and 100% edge cases and sub-second floor rounding.
+    #expect(BatterySample.parse(rows: kept.map(\.row)) == kept)
+    let edgePercents = [0.0, 0.01, 0.02, 0.50, 1.0].enumerated().map { index, level in
+        BatterySample(timestamp: base.timeIntervalSince1970 + Double(index), percent: level, state: .battery, watts: -10.0)
+    }
+    #expect(BatterySample.parse(rows: edgePercents.map(\.row)) == edgePercents)
+    let fractional = BatterySample(timestamp: 1_792_662_060.85, percent: 0.64, state: .charging, watts: 58.4)
+    #expect(fractional.row["time"] == "1792662060")
+
+    // Corrupt file fails open to empty, and future samples are dropped on load.
+    try Data("not-json".utf8).write(to: file.url)
+    #expect(BatteryHistory(file: file, clock: { base }).samples(at: base).isEmpty)
+
+    try file.save([BatterySample(timestamp: base.addingTimeInterval(-600).timeIntervalSince1970, percent: 0.5, state: .battery),
+                   BatterySample(timestamp: base.addingTimeInterval(3600).timeIntervalSince1970, percent: 0.9, state: .charging)])
+    let filtered = BatteryHistory(file: file, clock: { base }).samples(at: base)
+    #expect(filtered.count == 1 && filtered[0].percent == 0.5)
+}
+
+@Test func batteryHistoryStampsClosingSampleOnEndRunAndPreservesGenuinePercentagePoints() {
+    let base = Date(timeIntervalSince1970: 1_792_662_060)
+    let history = BatteryHistory(clock: { base })
+
+    // Three idle hours on AC followed by a 10-second screen lock: closing sample keeps the 3h plateau solid,
+    // and the 10-second pause is under the dashed-gap threshold.
+    history.beginRun()
+    history.record(percent: 1.0, state: .charged, watts: 0, at: base.addingTimeInterval(-5 * 3600))
+    history.endRun(at: base.addingTimeInterval(-2 * 3600))
+    history.beginRun()
+    history.record(percent: 1.0, state: .charged, watts: 0, at: base.addingTimeInterval(-2 * 3600 + 10))
+    // A 30-minute real pause after that is cleanly bounded by its closing sample and resume sample.
+    history.endRun(at: base.addingTimeInterval(-3600))
+    history.beginRun()
+    history.record(percent: 0.96, state: .battery, watts: -12.0, at: base.addingTimeInterval(-1800))
+
+    let afterGaps = history.samples(at: base)
+    #expect(afterGaps.count == 5)
+    #expect(afterGaps[1].timestamp == base.addingTimeInterval(-2 * 3600).timeIntervalSince1970)
+    #expect(afterGaps[1].gap == false)
+    #expect(afterGaps[2].gap == true && afterGaps[2].timestamp - afterGaps[1].timestamp == 10)
+    #expect(afterGaps[3].gap == false && afterGaps[3].timestamp == base.addingTimeInterval(-3600).timeIntervalSince1970)
+    #expect(afterGaps[4].gap == true && afterGaps[4].timestamp - afterGaps[3].timestamp == 1800)
+
+    // A quick state change (< 5s) after a percentage drop appends rather than overwriting the percentage sample,
+    // while a subsequent pure state flip (< 5s) replaces only the prior state-change sample.
+    history.record(percent: 0.95, state: .battery, watts: -12.0, at: base.addingTimeInterval(-60))
+    history.record(percent: 0.95, state: .charged, watts: nil, at: base.addingTimeInterval(-58))
+    history.record(percent: 0.95, state: .charging, watts: 42.0, at: base.addingTimeInterval(-57))
+
+    let tail = Array(history.samples(at: base).suffix(2))
+    #expect(tail[0].timestamp == base.addingTimeInterval(-60).timeIntervalSince1970 && tail[0].state == .battery)
+    #expect(tail[1].timestamp == base.addingTimeInterval(-57).timeIntervalSince1970 && tail[1].state == .charging)
+}
+
+@Test @MainActor func batteryHistorySavesStateChangesImmediatelyAndWaitsInFinishSaving() async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "battery-quit-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = BatteryHistoryFile(configuration: dir.appending(path: "config.json"), root: dir.appending(path: "Battery"))
+    let nowBox = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_792_662_060))
+    let history = BatteryHistory(file: file, clock: { nowBox.withLock { $0 } })
+
+    // Idle history has nothing to wait for on quit.
+    #expect(history.finishSaving(done: {}) == false)
+
+    let t0 = Date(timeIntervalSince1970: 1_792_662_060)
+    nowBox.withLock { $0 = t0 }
+    history.beginRun()
+    history.record(percent: 0.70, state: .battery, watts: -12.0, at: t0)
+    history.flushForTesting()
+    #expect(try file.load().count == 1)
+
+    // Same-state percentage drop inside the 5-minute save interval stays buffered in memory.
+    history.record(percent: 0.69, state: .battery, watts: -12.0, at: t0.addingTimeInterval(60))
+    history.flushForTesting()
+    #expect(try file.load().count == 1)
+
+    // A state change bypasses the 5-minute throttle and saves right away.
+    history.record(percent: 0.69, state: .charging, watts: 48.0, at: t0.addingTimeInterval(90))
+    history.flushForTesting()
+    #expect(try file.load().count == 3)
+    #expect(try file.load().last?.state == .charging)
+
+    // Buffered changes plus the closing sample at quit are already on disk when `finishSaving` calls `done`.
+    history.record(percent: 0.70, state: .charging, watts: 52.0, at: t0.addingTimeInterval(150))
+    nowBox.withLock { $0 = t0.addingTimeInterval(210) }
+    var finished = false
+    let waited = history.finishSaving { finished = true }
+    if waited { try await awaitCondition { finished } }
+    let onDisk = try file.load()
+    #expect(onDisk.count == 5)
+    #expect(onDisk.last?.timestamp == t0.addingTimeInterval(210).timeIntervalSince1970)
+    #expect(onDisk.last?.percent == 0.70 && onDisk.last?.state == .charging)
+}
+
+@Test @MainActor func batteryDetailsFormattingPlottedSamplesAndRateColumnVisibility() {
+    #expect(BatteryDetails.displaySignedWatts(58.4) == "+58.4 W")
+    #expect(BatteryDetails.displaySignedWatts(-12.8) == "−12.8 W")
+    #expect(BatteryDetails.displaySignedWatts(-0.02) == "0.0 W")
+    #expect(BatteryDetails.formatDuration(38) == "38m")
+    #expect(BatteryDetails.formatDuration(120) == "2h")
+    #expect(BatteryDetails.formatDuration(260) == "4h 20m")
+
+    // Extended `Now` point uses live `currentWatts`, not the older sample's watts.
+    let now: TimeInterval = 1_792_662_060
+    let older = BatterySample(timestamp: now - 180, percent: 0.64, state: .charging, watts: 58.4)
+    let extended = BatteryDetails.plottedSamples(from: [older], now: now, currentPercent: 0.64,
+                                                 currentKind: .charging, currentWatts: 20.0)
+    #expect(extended.count == 2 && extended[1].timestamp == now && extended[1].watts == 20.0)
+    let withheldNow = BatteryDetails.plottedSamples(from: [older], now: now, currentPercent: 0.64,
+                                                    currentKind: .charging, currentWatts: nil)
+    #expect(withheldNow.count == 2 && withheldNow[1].watts == nil)
+    let single = BatteryDetails.plottedSamples(from: [], now: now, currentPercent: 0.80,
+                                               currentKind: .battery, currentWatts: -12.0)
+    #expect(single.count == 1 && single[0].watts == -12.0)
+
+    // Adapter rating stays visible while stale watts are withheld on AC, whereas battery hides an orphan "Discharge".
+    let appearance = WidgetAppearance(WidgetStyle(), defaults: WidgetStyle())
+    func details(fields: [String: String], values: [String: Double]) -> BatteryDetails {
+        BatteryDetails(fields: fields,
+                       context: BlockContext(values: values, open: { _ in }, runAction: { _, _ in }),
+                       appearance: appearance)
+    }
+
+    let acWithheld = details(fields: ["state": "charging", "present": "true", "percent": "64"],
+                             values: ["percent": 0.64, "adapterWatts": 96])
+    #expect(acWithheld.showsRateColumn && acWithheld.rateSubtitle == "96 W adapter")
+
+    let batteryWithheld = details(fields: ["state": "battery", "present": "true", "percent": "64"],
+                                  values: ["percent": 0.64])
+    #expect(!batteryWithheld.showsRateColumn && batteryWithheld.rateSubtitle == nil)
+
+    let batteryLive = details(fields: ["state": "battery", "present": "true", "percent": "64"],
+                              values: ["percent": 0.64, "batteryWatts": -12.8])
+    #expect(batteryLive.showsRateColumn && batteryLive.rateSubtitle == "Discharge")
+}
+
+private final class DetailedBatteryFakeMonitor: ChangeMonitor, @unchecked Sendable {
+    var readsOffMainActor: Bool { true }
+    private let lock = OSAllocatedUnfairLock(initialState: (detailed: false, starts: 0, reads: 0, watts: -10.0, percent: 0.80,
+                                                            changed: nil as (@Sendable () -> Void)?))
+
+    var starts: Int { lock.withLock { $0.starts } }
+    var reads: Int { lock.withLock { $0.reads } }
+
+    func setDetailedReads(_ needed: Bool) -> Bool {
+        lock.withLock { state in
+            defer { state.detailed = needed }
+            return needed && !state.detailed
+        }
+    }
+
+    func read() throws -> ScriptOutput {
+        lock.withLock { state in
+            state.reads += 1
+            var output = ScriptOutput(text: "\(Int((state.percent * 100).rounded()))%", value: state.percent,
+                                      fields: ["percent": "\(Int((state.percent * 100).rounded()))", "state": "battery", "present": "true",
+                                               "batteryWatts": PowerMonitor.formatSignedWatts(state.watts)],
+                                      values: ["percent": state.percent, "batteryWatts": state.watts])
+            if state.detailed {
+                output.lists = ["history": [["time": "1792662060", "percent": "80", "state": "battery"]]]
+            }
+            return output
+        }
+    }
+
+    func start(changed: @escaping @Sendable () -> Void) throws {
+        lock.withLock { state in
+            state.starts += 1
+            state.changed = changed
+        }
+    }
+
+    func stop() {
+        lock.withLock { $0.changed = nil }
+    }
+
+    func emit(percent: Double, watts: Double) {
+        let changed = lock.withLock { state -> (@Sendable () -> Void)? in
+            state.percent = percent
+            state.watts = watts
+            return state.changed
+        }
+        changed?()
+    }
+}
+
+@Test @MainActor func pushSourceSetDetailedReadsRefreshesInPlaceAndNativePushSamplesDistinctValuesOnly() async throws {
+    let monitor = DetailedBatteryFakeMonitor()
+    let registry = DataSourceRegistry(types: [
+        DataSourceType(name: "battery", isNative: true, symbol: "battery.100percent", settings: [], continuous: true) { _, _ in
+            PushSource(monitor: monitor)
+        }
+    ])
+    let provider = try ConfigurationValue.object(["type": .string("battery")]).decoded(ProviderConfiguration.self)
+    let script = ScriptWidget()
+    defer { script.stop() }
+    script.setDetailedReads(false)
+    script.start(provider: provider, registry: registry)
+
+    try await awaitCondition { script.output.fields?["batteryWatts"] == "-10.0 W" }
+    #expect(script.output.lists?["history"] == nil)
+    #expect(script.samples == [0.80])
+    #expect(monitor.starts == 1)
+
+    // Watt fluctuations at the same charge % update fields without flooding `samples`.
+    monitor.emit(percent: 0.80, watts: -14.2)
+    try await awaitCondition { script.output.fields?["batteryWatts"] == "-14.2 W" }
+    #expect(script.samples == [0.80])
+
+    // Changing charge % appends a graph sample as usual.
+    monitor.emit(percent: 0.79, watts: -14.2)
+    try await awaitCondition { script.samples == [0.80, 0.79] }
+
+    // Opening details refreshes in place without restarting the monitor, and repeated `true` calls don't re-read.
+    let readsBefore = monitor.reads
+    script.setDetailedReads(true)
+    try await awaitCondition { script.output.lists?["history"]?.count == 1 }
+    #expect(monitor.starts == 1)
+    let readsAfterOpen = monitor.reads
+    #expect(readsAfterOpen == readsBefore + 1)
+    script.setDetailedReads(true)
+    #expect(monitor.reads == readsAfterOpen)
 }

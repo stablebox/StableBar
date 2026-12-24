@@ -1049,3 +1049,48 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
         return list.contentView.bounds.origin.y != top
     }
 }
+
+@Test @MainActor func batteryBarWidgetStaysQuietWhenOnlyWattsAndHistoryChange() async throws {
+    let json = #"""
+    {"providers":{"battery":{"type":"battery"}},
+     "widgets":[{"id":"battery","type":"battery","position":"right","details":true}]}
+    """#
+    let config = try JSONDecoder().decode(Configuration.self, from: Data(json.utf8))
+    let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    store.configuration = config
+    let script = ScriptWidget()
+    store.widgetScripts.scripts = ["battery": script]
+    store.barPresentation.preparePresentations()
+    defer { store.stop() }
+
+    try script.accept(ScriptOutput(
+        text: "64%", icon: "battery.100percent.bolt", tooltip: "64%, charging, full in 0:38", value: 0.64,
+        fields: ["percent": "64", "state": "charging", "present": "true", "health": "normal", "timeRemaining": "38",
+                 "batteryWatts": "+58.4 W", "powerIn": "76.2 W", "adapterWatts": "96 W", "systemWatts": "17.8 W"],
+        lists: ["history": [["time": "1792661000", "percent": "62", "state": "charging", "watts": "54.0"]]],
+        values: ["percent": 0.64, "batteryWatts": 58.4, "powerIn": 76.2, "adapterWatts": 96, "systemWatts": 17.8]
+    ))
+
+    let widget = try #require(config.widgets.first)
+    let tile = WidgetView(widget: widget, defaults: config.defaults, popupDefaults: config.popupDefaults, store: store,
+                          monitor: 1, defaultAnimation: WidgetAnimation(), defaultTransition: .numeric)
+    let blocks = WidgetBlocks(widget: widget, store: store, style: LayoutStyle(inherited: config.defaults, states: StyleStates(), tracksHover: false),
+                              runAction: { _, _ in })
+
+    try await confirmation("Battery bar tile and default glyph stay quiet on live watts and history churn", expectedCount: 0) { invalidated in
+        withObservationTracking {
+            _ = tile.body
+            _ = blocks.body
+        } onChange: { invalidated() }
+        try script.accept(ScriptOutput(
+            text: "64%", icon: "battery.100percent.bolt", tooltip: "64%, charging, full in 0:38", value: 0.64,
+            fields: ["percent": "64", "state": "charging", "present": "true", "health": "normal", "timeRemaining": "38",
+                     "batteryWatts": "+52.1 W", "powerIn": "71.0 W", "adapterWatts": "96 W", "systemWatts": "18.9 W"],
+            lists: ["history": [
+                ["time": "1792661000", "percent": "62", "state": "charging", "watts": "54.0"],
+                ["time": "1792662060", "percent": "64", "state": "charging", "watts": "52.1"],
+            ]],
+            values: ["percent": 0.64, "batteryWatts": 52.1, "powerIn": 71.0, "adapterWatts": 96, "systemWatts": 18.9]
+        ))
+    }
+}
