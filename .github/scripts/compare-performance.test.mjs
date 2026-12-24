@@ -83,6 +83,10 @@ test("the exit status says no worse, worse or not measured", () => {
   const broken = status(app(folder, "broken", {}, "quiet-updates.json: no provider"));
   assert.equal(broken.status, 2);
   assert.match(broken.stderr, /no provider/);
+  mkdirSync(join(folder, "empty"));
+  const empty = spawnSync(process.execPath, [script, base, base, join(folder, "empty")], { encoding: "utf8" });
+  assert.equal(empty.status, 2);
+  assert.match(empty.stderr, /no workloads/);
   const json = JSON.parse(execFileSync(process.execPath, [script, base, base, workloads, "--json"], { encoding: "utf8" }));
   assert.equal(json.verdict, "same");
 });

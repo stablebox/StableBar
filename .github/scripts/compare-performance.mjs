@@ -124,6 +124,7 @@ async function measureBoth(apps, workloads) {
 async function main([base, head, folder, ...options]) {
   const workloads = readdirSync(folder).filter((file) => file.endsWith(".json")).sort()
     .map((file) => ({ name: basename(file, ".json"), file: resolve(folder, file) }));
+  if (!workloads.length) throw new Error(`${folder} has no workloads.`);
   const apps = [base, head];
   const reports = await measureBoth(apps, workloads);
   if (reports.some((app) => Object.values(app).flat().some((report) => report.work.instructions === 0))) {

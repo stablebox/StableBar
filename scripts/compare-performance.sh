@@ -35,6 +35,7 @@ if git diff --quiet "$base" -- $inputs && [[ -z "$(git ls-files --others --exclu
 fi
 git grep -q -e '"--measure"' "$base" -- Sources/StableBar/App/LaunchCommand.swift ||
     fail "${base:0:8} is from before StableBar could measure itself."
+(( $+commands[node] )) || fail "it needs Node.js."
 
 cache=~/Library/Caches/org.stablebar.compare-performance
 work=$(mktemp -d) && mkdir -p "$cache/apps" || fail "can't write to $cache."
@@ -78,7 +79,8 @@ for name in head base; do
     wait $pid && continue
     # The compiler's errors, or the end of the log when it stopped for another reason.
     log=$(sed $'s/\e\\[[0-9;]*m//g' "$work/$name.log")
-    errors=$(grep -E '^[^ ]+:[0-9]+:[0-9]+: error:' <<< "$log" | sort -u | head -20) || errors=$(tail -20 <<< "$log")
+    errors=$(grep -E '^[^ ]+:[0-9]+:[0-9]+: error:' <<< "$log" | sort -u | head -20)
+    [[ -n $errors ]] || errors=$(tail -20 <<< "$log")
     print -u2 -r -- "$errors"
     [[ $name == head ]] && fail "this checkout doesn't build." || fail "${base:0:8} doesn't build."
 done

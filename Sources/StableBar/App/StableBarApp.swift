@@ -115,6 +115,8 @@ struct StableBarApp {
             case let .measure(url):
                 NSApplication.shared.setActivationPolicy(.accessory)
                 OffscreenSnapshot.showScrollBars()
+                // A workload costs the same whatever the Mac's own setting.
+                SpringClock.shared.reduceMotion = false
                 Task {
                     do {
                         let report = try await WorkloadRunner.run(Workload.read(url), at: url)

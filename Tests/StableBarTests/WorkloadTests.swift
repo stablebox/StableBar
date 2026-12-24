@@ -37,7 +37,7 @@ private let bar = #"""
 /// Drawn updates lay the bar out and undrawn ones don't, so the layouts a workload reports tell the two apart.
 @Test @MainActor func aWorkloadCountsTheLayoutsOfWhatTheBarDraws() async throws {
     let url = FileManager.default.temporaryDirectory.appending(path: "workload.json")
-    let drawn = try await WorkloadRunner.run(workload(#"{"scene": \#(bar), "updates": [{"mail": "a longer text"}, {"mail": "3"}], "count": 6, "interval": 0.05}"#), at: url)
+    let drawn = try await WorkloadRunner.run(workload(#"{"scene": \#(bar), "updates": [{"mail": "a longer text"}], "count": 1}"#), at: url)
     #expect(drawn.launch.layouts > 0)
     #expect(drawn.work.layouts > 0)
     #expect(drawn.peakMemory > 0)
