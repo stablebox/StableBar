@@ -403,7 +403,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.onConfigurationChange = { [weak self] in
             guard let self else { return }
             updatePanels()
-            systemContext?.watch(store.profiles.filter(\.enabled))
+            systemContext?.watch(store.configurationStore.enabledProfiles)
             AudioMixer.shared.configure(store.configuration?.audio ?? AudioConfiguration())
             FeedbackToast.shared.store = store
             DockedApps.shared.store = store
@@ -501,7 +501,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             systemContext = SystemContext(sharesReads: true) { [store] in store.configurationStore.refreshContext() }
             systemContext!.start()
-            systemContext!.watch(store.profiles.filter(\.enabled))
+            systemContext!.watch(store.configurationStore.enabledProfiles)
             if let kind = applicationMoveResume.pendingKind {
                 switch kind {
                 case .setup: openSetup(reopened: false)

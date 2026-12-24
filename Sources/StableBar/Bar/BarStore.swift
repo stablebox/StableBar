@@ -141,13 +141,13 @@ final class BarStore: NSObject {
     /// Shows `next`. With `profilesChange`, the active profiles changed with the situation, such as the
     /// app in front, so widgets join and leave the bar with their transitions.
     func display(_ next: Configuration, loader: ConfigurationLoader, profilesChange: Bool = false) {
-        let profilesChanged = profiles != loader.profiles
+        let profilesChanged = configurationStore.enabledProfilesChanged() || profiles != loader.profiles
         adopt(loader)
         if effectiveDocument == loader.document, screenDocuments == loader.screenDocuments, configuration?.providers == next.providers {
             origins = loader.origins
             activeProfiles = loader.activeProfiles
             configurationError = nil
-            // A profile that doesn't change the bar can still need the Wi-Fi network, camera or microphone watched.
+            // A profile that doesn't change the bar can still need the Wi-Fi network, camera, microphone or time watched.
             if profilesChanged { onConfigurationChange?() }
             return
         }

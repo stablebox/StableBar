@@ -58,6 +58,7 @@ struct ConfigurationContext: Sendable, Equatable {
     var app = ""
     /// The ID of the theme the bar is drawn with, set by the loader once it has settled the theme.
     var theme = "built-in"
+    var clock = DayClock()
     /// The profiles Autopilot's running reflexes use, which apply even when turned off or their conditions don't match.
     var autopilotProfiles: [String] = []
 }
@@ -100,11 +101,12 @@ struct ProfileConditions: Codable, Equatable, Sendable {
     /// Several apps, any of which in front matches. Settings writes `app` for one app, which older releases read.
     var apps: [String]?
     var theme: String?
+    var time: TimeCondition?
     /// A condition from a newer release, which this one can't check, so the profile never matches on its own.
     var unknownCondition = false
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case appearance, onBattery, displayCount, externalDisplay, display, wifi, camera, microphone, app, apps, theme
+        case appearance, onBattery, displayCount, externalDisplay, display, wifi, camera, microphone, app, apps, theme, time
     }
 
     init() {}
@@ -123,6 +125,7 @@ struct ProfileConditions: Codable, Equatable, Sendable {
         app = try values.decodeIfPresent(String.self, forKey: .app)
         apps = try values.decodeIfPresent([String].self, forKey: .apps)
         theme = try values.decodeIfPresent(String.self, forKey: .theme)
+        time = try values.decodeIfPresent(TimeCondition.self, forKey: .time)
     }
 
     /// `app` and `apps` as one list. Setting it writes `app` for one app and `apps` for several.
@@ -154,6 +157,7 @@ struct ProfileConditions: Codable, Equatable, Sendable {
             (.apps, apps == nil || appInFront),
             // Classic is Built-in's files, so profiles that included files keep on `built-in` still apply to it.
             (.theme, theme == nil || theme == context.theme || theme == "built-in" && context.theme == "classic"),
+            (.time, time.map { $0.contains(context.clock) } ?? true),
         ]
         return met.filter { !$0.1 }.map(\.0)
     }

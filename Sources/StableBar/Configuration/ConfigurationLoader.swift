@@ -598,18 +598,23 @@ struct ConfigurationLoader: Sendable {
         return "This configuration was written for StableBar \(newerVersion), so \(appVersion) skips \(listed). Update StableBar to use them."
     }
 
-    /// Whether `old` and `new` can match different profiles, the shared bar's or a screen's own. The app in front and
-    /// the connected screens tell them apart only when an enabled profile names an app or a screen that one has and the
-    /// other hasn't, and a pinned profile matches whatever is in front; any other change can.
+    /// The profiles that are turned on, the shared bar's and each screen's own.
+    var enabledProfiles: [ConfigurationProfile] { (profiles + screenProfiles.flatMap(\.profiles)).filter(\.enabled) }
+
+    /// Whether `old` and `new` can match different profiles, the shared bar's or a screen's own. The app in front, the
+    /// connected screens and the time tell them apart only when an enabled profile names an app or a screen that one has
+    /// and the other hasn't, or a time that includes only one of them, and a pinned profile matches whatever is in front;
+    /// any other change can.
     func profilesMayChange(from old: ConfigurationContext, to new: ConfigurationContext) -> Bool {
         var alike = new
-        (alike.app, alike.displays) = (old.app, old.displays)
+        (alike.app, alike.displays, alike.clock) = (old.app, old.displays, old.clock)
         guard alike == old else { return true }
         return ([(pinnedProfile, profiles)] + screenProfiles).contains { pinned, profiles in
             pinned == nil && profiles.contains { profile in
                 guard profile.enabled, let when = profile.when else { return false }
                 return when.appList.map { $0.contains(old.app) != $0.contains(new.app) } == true
                     || when.display.map { old.displays.contains($0) != new.displays.contains($0) } == true
+                    || when.time.map { $0.contains(old.clock) != $0.contains(new.clock) } == true
             }
         }
     }

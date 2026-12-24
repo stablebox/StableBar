@@ -96,9 +96,20 @@ final class ConfigurationStore {
         }
     }
 
+    /// The enabled profiles of the bar as it's shown, a theme's on trial included.
+    var enabledProfiles: [ConfigurationProfile] { configurationLoader.enabledProfiles + (triedTheme?.loader.enabledProfiles ?? []) }
+    @ObservationIgnored private var reportedProfiles: [ConfigurationProfile] = []
+
+    /// Whether `enabledProfiles` changed since the last time this was asked.
+    func enabledProfilesChanged() -> Bool {
+        let enabled = enabledProfiles
+        defer { reportedProfiles = enabled }
+        return enabled != reportedProfiles
+    }
+
     func refreshContext(_ next: ConfigurationContext? = nil) {
         guard let store else { return }
-        var next = next ?? SystemContext.current(checking: store.profiles.filter(\.enabled))
+        var next = next ?? SystemContext.current(checking: enabledProfiles)
         next.autopilotProfiles = Autopilot.shared.profiles
         // A theme on trial brings profiles of its own.
         let reload = configurationLoader.profilesMayChange(from: context, to: next)
