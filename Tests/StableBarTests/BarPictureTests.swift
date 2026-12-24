@@ -189,6 +189,48 @@ private let theme = #"{"id":"lake","name":"Lake","version":"1.0.0","kind":"theme
         #expect(try loader.load(root).bar.picture == first)
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 60)], ofItemAtPath: image.path)
         #expect(try loader.load(root).bar.picture != first)
+
+        // The file a link leads to is the one that changes.
+        try FileManager.default.createSymbolicLink(atPath: directory.appending(path: "link.png").path, withDestinationPath: "left.png")
+        try write(#"{"bar":{"picture":{"left":"link.png"}}}"#, to: root)
+        let linked = try loader.load(root).bar.picture
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 120)], ofItemAtPath: image.path)
+        #expect(try loader.load(root).bar.picture != linked)
+    }
+
+    @Test func aFileThatIsNotAnImageIsAnError() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let root = directory.appending(path: "config.json")
+        try write("<svg/>", to: directory.appending(path: "lake.svg"))
+        try write("Lake", to: directory.appending(path: "lake.txt"))
+        try FileManager.default.createDirectory(at: directory.appending(path: "lake.png"), withIntermediateDirectories: true)
+        for name in ["lake.svg", "lake.txt", "lake.png"] {
+            try write(#"{"bar":{"picture":{"left":"\#(name)"}}}"#, to: root)
+            var loader = ConfigurationLoader()
+            let error = #expect(throws: (any Error).self, "\(name)") { try loader.load(root) }
+            #expect(error.map(errorMessage)?.contains("isn't an image") == true, "\(name)")
+        }
+    }
+
+    @Test func aPropertyOfANewerReleaseIsNotAPath() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try writeImage(width: 4, height: 4, to: directory.appending(path: "left.png"))
+        let root = directory.appending(path: "config.json")
+        for fit in ["cover", "@token.fit"] {
+            try write(#"""
+                {"$schema":"https://raw.githubusercontent.com/Seb-GRAF/StableBar/v0.10.0/stablebar.schema.json",
+                 "tokens":{"fit":"cover"},"bar":{"picture":{"left":"left.png","fit":"\#(fit)"}}}
+                """#, to: root)
+            var loader = ConfigurationLoader()
+            loader.appVersion = "0.9.0"
+            #expect(try loader.load(root).bar.picture?.left == directory.standardizedFileURL.appending(path: "left.png").path)
+            #expect(loader.skippedProperties == ["bar.picture.fit"])
+            loader.appVersion = "0.10.0"
+            let error = #expect(throws: (any Error).self, "\(fit)") { try loader.load(root) }
+            #expect(error.map(errorMessage) == "bar.picture.fit: Unknown property.")
+        }
     }
 
     @Test @MainActor func aReloadShowsAChangedFileAndLeavesTheRestAlone() throws {

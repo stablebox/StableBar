@@ -60,7 +60,7 @@ struct BarPictureImages: Sendable {
     var right: CGImage?
     var bank: CGImage?
 
-    /// Reads the files in `folders`, or anywhere without any. A file that isn't an image leaves its part out.
+    /// Reads the files in `folders`, or anywhere without any. One that can't be decoded leaves its part out.
     init(reading picture: BarPicture, in folders: [URL]?) {
         self.picture = picture
         self.folders = folders

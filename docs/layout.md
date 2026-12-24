@@ -27,11 +27,11 @@ Use these selectors in [`bar.revealOnHover`](getting-started.md#auto-hide-stable
 }
 ```
 
-- `left` ends at the notch and `right` starts after it. On a screen without a notch, they meet around the widgets in the middle, or in the middle of the bar when there are none. Make them as wide as half of your widest screen: past an image's end, the bar's background shows.
-- `middle` repeats between the two, under the notch or behind the widgets in the middle.
+- `left` ends at the notch and `right` starts after it, or at the widgets beside the notch. On a screen without a notch, they meet around the widgets in the middle, or in the middle of the bar when there are none. Make them as wide as half of your widest screen: past an image's end, the bar's background shows.
+- `middle` repeats between the two, under the notch and the widgets beside it, or behind the widgets in the middle.
 - `bank` ends the picture beside the left widgets, and mirrored beside the right ones, which then sit on the bar's plain background. Without it, the picture runs behind them.
 
-Leave out the parts you don't need. An image at least as tall as the bar shrinks to its height. A shorter one is pixel art: it grows by a whole number, with sharp pixels, and stands on the bar's lower edge, so a 20-pixel image fills a 40-point bar exactly. Paths are relative to the file that names them, and can't come from a token or a setting. A picture that changes, as when a [profile](configuration.md#theme-tokens-and-automatic-profiles) starts to match, fades into the new one. Settings doesn't edit it.
+Leave out the parts you don't need. Each is an image such as a PNG, JPEG or HEIC, not an SVG. One at least as tall as the bar shrinks to its height. A shorter one is pixel art: it grows by a whole number, with sharp pixels, and stands on the bar's lower edge, so a 20-pixel image fills a 40-point bar exactly. Paths are relative to the file that names them, and can't come from a token or a setting. A picture that changes, as when a [profile](configuration.md#theme-tokens-and-automatic-profiles) starts to match, fades into the new one. Settings doesn't edit it.
 
 ## Screen setups
 

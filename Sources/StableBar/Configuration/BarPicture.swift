@@ -1,4 +1,6 @@
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 /// A picture behind the bar's widgets, as the paths of its image files. Its halves meet around the notch, around the
 /// widgets in the middle of a bar without one, or else in the middle of the bar.
@@ -29,7 +31,8 @@ struct BarPicture: Decodable, Hashable, Sendable {
         right = try values.decodeIfPresent(String.self, forKey: .right)
         bank = try values.decodeIfPresent(String.self, forKey: .bank)
         changed = [left, middle, right, bank].map { path in
-            path.flatMap { try? FileManager.default.attributesOfItem(atPath: $0)[.modificationDate] as? Date }
+            // A link has a date of its own, which stays when the file it leads to changes.
+            path.flatMap { try? FileManager.default.attributesOfItem(atPath: ($0 as NSString).resolvingSymlinksInPath)[.modificationDate] as? Date }
         }
     }
 }
@@ -39,15 +42,17 @@ extension Configuration {
     var pictures: [BarPicture?] { ScreenKind.allCases.map { bar(on: $0).picture } }
 }
 
-/// `document` with `change` applied to each path in its `bar.picture`, its screens' and its profiles'.
+/// `document` with `change` applied to each path in its `bar.picture`, its screens' and its profiles'. Properties this
+/// release doesn't know stay as they are, for the decoder to refuse or to skip.
 func mappingPicturePaths(in document: [String: ConfigurationValue],
                          _ change: (String) throws -> String) rethrows -> [String: ConfigurationValue] {
     var document = document
-    if case var .object(bar)? = document["bar"], case let .object(picture)? = bar["picture"] {
-        bar["picture"] = .object(try picture.mapValues { value in
-            guard case let .string(path) = value else { return value }
-            return .string(try change(path))
-        })
+    if case var .object(bar)? = document["bar"], case var .object(picture)? = bar["picture"] {
+        for part in BarPicture.CodingKeys.allCases {
+            guard case let .string(path)? = picture[part.rawValue] else { continue }
+            picture[part.rawValue] = .string(try change(path))
+        }
+        bar["picture"] = .object(picture)
         document["bar"] = .object(bar)
     }
     if case let .object(screens)? = document["screens"] {
@@ -71,12 +76,15 @@ private let pictureReference = CommandFailure(message: "Write the paths of image
 /// Checks that `document`, which is `written` with its tokens filled in, draws the picture that was written. A path from
 /// a token has lost the file it's relative to, and could take a package out of its folder.
 func validatePicture(in document: [String: ConfigurationValue], written: [String: ConfigurationValue]) throws {
-    func picture(_ document: [String: ConfigurationValue]) -> ConfigurationValue {
-        guard case let .object(bar)? = document["bar"] else { return .null }
-        return bar["picture"] ?? .null
+    func paths(in document: [String: ConfigurationValue]) -> [String: ConfigurationValue] {
+        guard case let .object(bar)? = document["bar"], case let .object(picture)? = bar["picture"] else { return [:] }
+        return picture.filter { BarPicture.CodingKeys(rawValue: $0.key) != nil }
     }
-    guard [.null, picture(written)].contains(picture(document)) else { throw pictureReference }
+    guard paths(in: document) == paths(in: written) else { throw pictureReference }
 }
+
+/// The types of image macOS can decode, which leave out SVG.
+private let imageTypes = Set(CGImageSourceCopyTypeIdentifiers() as? [String] ?? [])
 
 /// `document`, read from `file`, with its picture paths absolute. They are relative to `file`, as includes are, and a
 /// package's stay inside `package`.
@@ -88,6 +96,11 @@ func resolvingPicturePaths(in document: [String: ConfigurationValue], of file: U
         if let package { try validatePackagePath(url, inside: package) }
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw package == nil ? CommandFailure(message: "bar.picture names a file that doesn't exist: \(url.path).") : WidgetPackageError.missingFile(path)
+        }
+        // Its type comes from its name, so nothing reads the file, which can still be in iCloud.
+        let type = try url.resolvingSymlinksInPath().resourceValues(forKeys: [.contentTypeKey]).contentType
+        guard let type, imageTypes.contains(type.identifier) else {
+            throw CommandFailure(message: "bar.picture names a file that isn't an image StableBar can draw: \(package == nil ? url.path : path).")
         }
         return url.path
     }
