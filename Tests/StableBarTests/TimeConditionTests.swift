@@ -106,7 +106,7 @@ import Testing
             let end = moment.addingTimeInterval(3 * 86400)
             while moment < end {
                 let next = try #require(TimeCondition.nextChange(of: [condition], after: moment, in: zone))
-                #expect(next > moment)
+                try #require(next > moment)
                 let matches = condition.contains(DayClock(at: moment, in: zone))
                 for time in stride(from: moment.addingTimeInterval(60), to: next, by: 60)
                 where condition.contains(DayClock(at: time, in: zone)) != matches {
