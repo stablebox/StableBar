@@ -114,6 +114,14 @@ struct SpringTests {
         #expect(settled == 1)
     }
 
+    @Test func aSetReduceMotionReplacesTheMacsOwn() {
+        let clock = SpringClock(manual: false)
+        for reduced in [true, false] {
+            clock.reduceMotion = reduced
+            #expect(clock.feel.reduced == reduced)
+        }
+    }
+
     @Test func aClockDrawingStillsJumpsEverySpringFadesIncluded() {
         let clock = SpringClock(manual: true)
         clock.drawsStills = true

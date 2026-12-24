@@ -209,6 +209,30 @@ These jobs run the pull request's code with a read-only token. The **Screens** w
 
 Pull requests from forks get the same comment and status: the drawing runs in the fork's pull request, and **Screens** finds the pull request by its branch and head. Two pull requests from one branch at one commit, open or closed, share CI runs the bot can't tell apart, so it compares no screens and fails the review: close the other one if it's open, then push a commit. The comparison runs in the pull request's own CI, so a pull request that changes the CI workflow or the drawing scripts decides what its comparison shows. **Screens** reads the pull request's changed files from GitHub, so screens they call for that weren't drawn fail the review, but review such a change itself before you trust its screens.
 
+## Compare performance
+
+`scripts/compare-performance.sh` says whether your branch costs more than the commit it left `main` from. It builds both, has both do the same work offscreen, and compares:
+
+```
+                            work       layouts        memory
+launch                     1.00×             4         1.00×
+changing-values            4.59×      40 → 303         1.04×   work worse, layouts worse
+popup                      1.00×            20         1.01×
+quiet-updates              1.00×             0         1.00×
+
+Worse: this branch costs more than its base in the rows marked above.
+Measured on Apple M5 Pro, macOS 27.2.1.
+```
+
+It exits with 0 when the branch is no worse, 1 when it's worse and 2 when it couldn't measure. `--json` prints the numbers for a script, and a commit as its argument replaces the base. It takes about a minute, or two the first time, when nothing is built yet. Nothing shows on screen, and your own bar and its configuration aren't touched.
+
+- **Work** is the instructions the process ran. Unlike CPU time, they hardly depend on how fast the Mac is or what else it's doing. **Layouts** counts how often the views were laid out, and **memory** is the most the process used.
+- Compare the ratios of two Macs, not their counts. A cost paid on every frame, as in the example, shows on any Mac, but its ratio is larger on a Mac that draws more frames.
+- A virtual Mac doesn't count instructions, so the comparison needs a real one and doesn't run in CI.
+- It doesn't see idle wakeups, memory that grows over hours, or animation that macOS's window server runs. The two builds are optimized file by file, so that only changed files compile again; a release optimizes the whole app at once.
+
+The work is described in [performance](performance): each file holds a [scene](#scenes) with sample data, and either `updates` for its bar, applied `count` times, `interval` seconds apart, or a popup to open `count` times. Both builds read your branch's files. When a change costs something no file there shows, extend one or add one, and list it in `WorkloadTests`. Show only apps that every Mac has, since loading an icon is part of the work.
+
 ## When CI fails
 
 - **A test that passes when it runs again.** Hundreds of tests share the main actor on a 3-core runner, so a test that bounds main-actor work with wall-clock time can run out. When up to five Swift Testing tests fail, **Test** runs them once more on their own: if they pass, the job passes with a **Flaky test** warning naming each one, and its summary lists them. Fix the wait in a pull request of its own, as [Writing tests](AGENTS.md#writing-tests) says. A test that fails again, an XCTest failure or more failures fail the job; rerun the failed jobs with `gh run rerun <run> --failed` once the whole run has finished. A failure that comes back on reruns is a real one, even when the test looks slow. Each run's `test-results` artifact lists every Swift Testing test with its time and failures, kept 30 days, so the same test failing across runs is easy to spot.

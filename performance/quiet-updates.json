@@ -1,0 +1,679 @@
+{
+  "scene": {
+    "configuration": {
+      "theme": {
+        "id": "clear"
+      },
+      "workspaceSource": "aerospace",
+      "providers": {
+        "system": {
+          "type": "system"
+        }
+      },
+      "widgets": [
+        {
+          "id": "spaces",
+          "type": "workspaces",
+          "position": "left"
+        },
+        {
+          "id": "app",
+          "type": "activeApp",
+          "position": "left"
+        },
+        {
+          "id": "mail",
+          "type": "script",
+          "command": "true",
+          "position": "left"
+        },
+        {
+          "id": "build",
+          "type": "script",
+          "command": "true",
+          "position": "left"
+        },
+        {
+          "id": "track",
+          "type": "script",
+          "command": "true",
+          "position": "center",
+          "layout": {
+            "type": "row",
+            "children": [
+              {
+                "type": "symbol",
+                "name": "music.note"
+              },
+              {
+                "type": "field",
+                "field": "track"
+              }
+            ]
+          },
+          "overlay": {
+            "type": "progress",
+            "source": "playback",
+            "height": 2
+          }
+        },
+        {
+          "id": "usage",
+          "type": "system",
+          "provider": "system",
+          "position": "right",
+          "layout": {
+            "type": "row",
+            "children": [
+              {
+                "type": "column",
+                "children": [
+                  {
+                    "type": "row",
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "CPU"
+                      },
+                      {
+                        "type": "field",
+                        "field": "cpu"
+                      },
+                      {
+                        "type": "text",
+                        "text": "%"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "graph",
+                    "source": "cpu",
+                    "height": 5
+                  }
+                ]
+              },
+              {
+                "type": "column",
+                "children": [
+                  {
+                    "type": "row",
+                    "children": [
+                      {
+                        "type": "text",
+                        "text": "MEM"
+                      },
+                      {
+                        "type": "field",
+                        "field": "memory"
+                      },
+                      {
+                        "type": "text",
+                        "text": "%"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "progress",
+                    "source": "memory",
+                    "height": 5
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "id": "load",
+          "type": "script",
+          "command": "true",
+          "position": "right",
+          "layout": {
+            "type": "ring",
+            "source": "load",
+            "lineWidth": 2,
+            "gap": 90,
+            "children": []
+          }
+        },
+        {
+          "id": "network",
+          "type": "script",
+          "command": "true",
+          "position": "right"
+        },
+        {
+          "id": "battery",
+          "type": "script",
+          "command": "true",
+          "position": "right"
+        },
+        {
+          "id": "date",
+          "type": "clock",
+          "format": "EEE d MMM",
+          "position": "right"
+        }
+      ]
+    },
+    "outputs": {
+      "system": {
+        "text": "14%",
+        "icon": "cpu",
+        "value": 0.14,
+        "fields": {
+          "cpu": "14",
+          "memory": "64",
+          "load": "1.00"
+        },
+        "values": {
+          "cpu": 0.14,
+          "memory": 0.64
+        },
+        "series": {
+          "cpu": [
+            0.24000000000000002,
+            0.31,
+            0.38,
+            0.44999999999999996,
+            0.12000000000000001,
+            0.19,
+            0.26,
+            0.33,
+            0.4,
+            0.47,
+            0.14,
+            0.21000000000000002,
+            0.28,
+            0.35,
+            0.42000000000000004,
+            0.49,
+            0.16,
+            0.23,
+            0.30000000000000004,
+            0.37,
+            0.44000000000000006,
+            0.11,
+            0.18,
+            0.25,
+            0.32,
+            0.39,
+            0.45999999999999996,
+            0.13,
+            0.2,
+            0.27
+          ]
+        },
+        "lists": {
+          "cpu": [
+            {
+              "name": "Xcode",
+              "cpu": "10"
+            }
+          ]
+        }
+      },
+      "track": {
+        "text": "Allegro",
+        "fields": {
+          "track": "Eine kleine Nachtmusik",
+          "elapsed": "1:10"
+        },
+        "values": {
+          "playback": 0.2
+        }
+      },
+      "load": {
+        "text": "30%",
+        "values": {
+          "load": 0.3
+        }
+      },
+      "mail": {
+        "text": "3",
+        "icon": "envelope"
+      },
+      "network": {
+        "text": "120 KB/s",
+        "icon": "arrow.down"
+      },
+      "build": {
+        "text": "main passed",
+        "icon": "checkmark.circle"
+      },
+      "battery": {
+        "text": "86%",
+        "icon": "battery.75percent"
+      }
+    },
+    "workspaces": [
+      {
+        "workspace": "1",
+        "workspace-is-focused": true,
+        "workspace-is-visible": true,
+        "monitor-appkit-nsscreen-screens-id": 1
+      },
+      {
+        "workspace": "2",
+        "workspace-is-focused": false,
+        "workspace-is-visible": false,
+        "monitor-appkit-nsscreen-screens-id": 1
+      },
+      {
+        "workspace": "3",
+        "workspace-is-focused": false,
+        "workspace-is-visible": false,
+        "monitor-appkit-nsscreen-screens-id": 1
+      },
+      {
+        "workspace": "4",
+        "workspace-is-focused": false,
+        "workspace-is-visible": false,
+        "monitor-appkit-nsscreen-screens-id": 1
+      }
+    ],
+    "windows": [
+      {
+        "window-id": 1,
+        "window-title": "Mail",
+        "workspace": "1",
+        "app-name": "Mail",
+        "app-bundle-id": "com.apple.mail"
+      },
+      {
+        "window-id": 2,
+        "window-title": "Safari",
+        "workspace": "1",
+        "app-name": "Safari",
+        "app-bundle-id": "com.apple.Safari"
+      },
+      {
+        "window-id": 3,
+        "window-title": "Terminal",
+        "workspace": "2",
+        "app-name": "Terminal",
+        "app-bundle-id": "com.apple.Terminal"
+      },
+      {
+        "window-id": 4,
+        "window-title": "Calendar",
+        "workspace": "2",
+        "app-name": "Calendar",
+        "app-bundle-id": "com.apple.iCal"
+      },
+      {
+        "window-id": 5,
+        "window-title": "Notes",
+        "workspace": "3",
+        "app-name": "Notes",
+        "app-bundle-id": "com.apple.Notes"
+      }
+    ],
+    "activeApp": "com.apple.Safari",
+    "draw": "bar",
+    "width": 1512
+  },
+  "updates": [
+    {
+      "system": {
+        "text": "14%",
+        "icon": "cpu",
+        "value": 0.14,
+        "fields": {
+          "cpu": "14",
+          "memory": "64",
+          "load": "1.01"
+        },
+        "values": {
+          "cpu": 0.14,
+          "memory": 0.64
+        },
+        "series": {
+          "cpu": [
+            0.24000000000000002,
+            0.31,
+            0.38,
+            0.44999999999999996,
+            0.12000000000000001,
+            0.19,
+            0.26,
+            0.33,
+            0.4,
+            0.47,
+            0.14,
+            0.21000000000000002,
+            0.28,
+            0.35,
+            0.42000000000000004,
+            0.49,
+            0.16,
+            0.23,
+            0.30000000000000004,
+            0.37,
+            0.44000000000000006,
+            0.11,
+            0.18,
+            0.25,
+            0.32,
+            0.39,
+            0.45999999999999996,
+            0.13,
+            0.2,
+            0.27
+          ]
+        },
+        "lists": {
+          "cpu": [
+            {
+              "name": "Xcode",
+              "cpu": "11"
+            }
+          ]
+        }
+      },
+      "track": {
+        "text": "Allegro",
+        "fields": {
+          "track": "Eine kleine Nachtmusik",
+          "elapsed": "1:11"
+        },
+        "values": {
+          "playback": 0.2
+        }
+      },
+      "load": {
+        "text": "30%",
+        "values": {
+          "load": 0.3
+        }
+      },
+      "mail": {
+        "text": "3",
+        "icon": "envelope"
+      },
+      "network": {
+        "text": "120 KB/s",
+        "icon": "arrow.down"
+      },
+      "build": {
+        "text": "main passed",
+        "icon": "checkmark.circle"
+      },
+      "battery": {
+        "text": "86%",
+        "icon": "battery.75percent"
+      }
+    },
+    {
+      "system": {
+        "text": "14%",
+        "icon": "cpu",
+        "value": 0.14,
+        "fields": {
+          "cpu": "14",
+          "memory": "64",
+          "load": "1.02"
+        },
+        "values": {
+          "cpu": 0.14,
+          "memory": 0.64
+        },
+        "series": {
+          "cpu": [
+            0.24000000000000002,
+            0.31,
+            0.38,
+            0.44999999999999996,
+            0.12000000000000001,
+            0.19,
+            0.26,
+            0.33,
+            0.4,
+            0.47,
+            0.14,
+            0.21000000000000002,
+            0.28,
+            0.35,
+            0.42000000000000004,
+            0.49,
+            0.16,
+            0.23,
+            0.30000000000000004,
+            0.37,
+            0.44000000000000006,
+            0.11,
+            0.18,
+            0.25,
+            0.32,
+            0.39,
+            0.45999999999999996,
+            0.13,
+            0.2,
+            0.27
+          ]
+        },
+        "lists": {
+          "cpu": [
+            {
+              "name": "Xcode",
+              "cpu": "12"
+            }
+          ]
+        }
+      },
+      "track": {
+        "text": "Allegro",
+        "fields": {
+          "track": "Eine kleine Nachtmusik",
+          "elapsed": "1:12"
+        },
+        "values": {
+          "playback": 0.2
+        }
+      },
+      "load": {
+        "text": "30%",
+        "values": {
+          "load": 0.3
+        }
+      },
+      "mail": {
+        "text": "3",
+        "icon": "envelope"
+      },
+      "network": {
+        "text": "120 KB/s",
+        "icon": "arrow.down"
+      },
+      "build": {
+        "text": "main passed",
+        "icon": "checkmark.circle"
+      },
+      "battery": {
+        "text": "86%",
+        "icon": "battery.75percent"
+      }
+    },
+    {
+      "system": {
+        "text": "14%",
+        "icon": "cpu",
+        "value": 0.14,
+        "fields": {
+          "cpu": "14",
+          "memory": "64",
+          "load": "1.03"
+        },
+        "values": {
+          "cpu": 0.14,
+          "memory": 0.64
+        },
+        "series": {
+          "cpu": [
+            0.24000000000000002,
+            0.31,
+            0.38,
+            0.44999999999999996,
+            0.12000000000000001,
+            0.19,
+            0.26,
+            0.33,
+            0.4,
+            0.47,
+            0.14,
+            0.21000000000000002,
+            0.28,
+            0.35,
+            0.42000000000000004,
+            0.49,
+            0.16,
+            0.23,
+            0.30000000000000004,
+            0.37,
+            0.44000000000000006,
+            0.11,
+            0.18,
+            0.25,
+            0.32,
+            0.39,
+            0.45999999999999996,
+            0.13,
+            0.2,
+            0.27
+          ]
+        },
+        "lists": {
+          "cpu": [
+            {
+              "name": "Xcode",
+              "cpu": "13"
+            }
+          ]
+        }
+      },
+      "track": {
+        "text": "Allegro",
+        "fields": {
+          "track": "Eine kleine Nachtmusik",
+          "elapsed": "1:13"
+        },
+        "values": {
+          "playback": 0.2
+        }
+      },
+      "load": {
+        "text": "30%",
+        "values": {
+          "load": 0.3
+        }
+      },
+      "mail": {
+        "text": "3",
+        "icon": "envelope"
+      },
+      "network": {
+        "text": "120 KB/s",
+        "icon": "arrow.down"
+      },
+      "build": {
+        "text": "main passed",
+        "icon": "checkmark.circle"
+      },
+      "battery": {
+        "text": "86%",
+        "icon": "battery.75percent"
+      }
+    },
+    {
+      "system": {
+        "text": "14%",
+        "icon": "cpu",
+        "value": 0.14,
+        "fields": {
+          "cpu": "14",
+          "memory": "64",
+          "load": "1.04"
+        },
+        "values": {
+          "cpu": 0.14,
+          "memory": 0.64
+        },
+        "series": {
+          "cpu": [
+            0.24000000000000002,
+            0.31,
+            0.38,
+            0.44999999999999996,
+            0.12000000000000001,
+            0.19,
+            0.26,
+            0.33,
+            0.4,
+            0.47,
+            0.14,
+            0.21000000000000002,
+            0.28,
+            0.35,
+            0.42000000000000004,
+            0.49,
+            0.16,
+            0.23,
+            0.30000000000000004,
+            0.37,
+            0.44000000000000006,
+            0.11,
+            0.18,
+            0.25,
+            0.32,
+            0.39,
+            0.45999999999999996,
+            0.13,
+            0.2,
+            0.27
+          ]
+        },
+        "lists": {
+          "cpu": [
+            {
+              "name": "Xcode",
+              "cpu": "14"
+            }
+          ]
+        }
+      },
+      "track": {
+        "text": "Allegro",
+        "fields": {
+          "track": "Eine kleine Nachtmusik",
+          "elapsed": "1:14"
+        },
+        "values": {
+          "playback": 0.2
+        }
+      },
+      "load": {
+        "text": "30%",
+        "values": {
+          "load": 0.3
+        }
+      },
+      "mail": {
+        "text": "3",
+        "icon": "envelope"
+      },
+      "network": {
+        "text": "120 KB/s",
+        "icon": "arrow.down"
+      },
+      "build": {
+        "text": "main passed",
+        "icon": "checkmark.circle"
+      },
+      "battery": {
+        "text": "86%",
+        "icon": "battery.75percent"
+      }
+    }
+  ],
+  "count": 600,
+  "interval": 0.003
+}

@@ -112,6 +112,22 @@ struct StableBarApp {
                     exit(report.failures > 0 ? 1 : 0)
                 }
                 NSApplication.shared.run()
+            case let .measure(url):
+                NSApplication.shared.setActivationPolicy(.accessory)
+                OffscreenSnapshot.showScrollBars()
+                // A workload costs the same whatever the Mac's own setting.
+                SpringClock.shared.reduceMotion = false
+                Task {
+                    do {
+                        let report = try await WorkloadRunner.run(Workload.read(url), at: url)
+                        print(String(decoding: try JSONEncoder().encode(report), as: UTF8.self))
+                    } catch {
+                        FileHandle.standardError.write(Data("\(url.lastPathComponent): \(errorMessage(error))\n".utf8))
+                        exit(1)
+                    }
+                    exit(0)
+                }
+                NSApplication.shared.run()
             case let .triage(url, agent, model, notes):
                 try Triage.run(configuration: url, agent: agent, model: model, notes: notes)
             case let .triageContext(url):
