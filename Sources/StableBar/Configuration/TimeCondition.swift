@@ -48,8 +48,10 @@ struct DayMoment: Equatable, Sendable {
     private let base: Base
     private let offset: Int
 
-    /// `9:00` and `09:00` are one moment, however it's written.
-    static func == (one: DayMoment, other: DayMoment) -> Bool { one.base == other.base && one.offset == other.offset }
+    /// `9:00` and `09:00` are one moment, however it's written, and so are `sunset-1:00` and `sunset+23:00`.
+    static func == (one: DayMoment, other: DayMoment) -> Bool {
+        one.base == other.base && (one.offset - other.offset).isMultiple(of: 1440)
+    }
 
     var followsSun: Bool { base != .midnight }
 

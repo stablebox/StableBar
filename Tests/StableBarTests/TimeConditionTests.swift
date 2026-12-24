@@ -48,7 +48,7 @@ import Testing
     }
 
     @Test func aRangeNeedsTwoTimesAndKeepsHowTheyAreWritten() throws {
-        for (from, to) in [("9:00", "9:00"), ("9:00", "09:00"), ("sunset", "sunset+0:00")] {
+        for (from, to) in [("9:00", "9:00"), ("9:00", "09:00"), ("sunset", "sunset+0:00"), ("sunset-1:00", "sunset+23:00"), ("sunrise+12:00", "sunrise-12:00")] {
             #expect(throws: DecodingError.self, "\(from) to \(to)") { try condition(from, to) }
         }
         #expect(throws: DecodingError.self) { try JSONDecoder().decode(TimeCondition.self, from: Data(#"{"from":"9:00"}"#.utf8)) }
