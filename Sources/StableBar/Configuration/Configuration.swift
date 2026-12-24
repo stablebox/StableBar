@@ -851,9 +851,11 @@ struct BarSettings: Decodable, Sendable {
     var flow = false
     /// Whether tooltips and popups grow out of that sheet. It hangs from the screen's top edge only.
     var flows: Bool { flow && position == .top }
+    /// A picture behind the widgets.
+    var picture: BarPicture?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case height, displayScale, position, offset, belowMenuBar, margin, marginHorizontal, marginVertical, keepWindowsClear, keepNotificationsClear, menuBarRevealDelay, hideMenuBar, hidden, showOnFullScreen, revealOnHover, hoverDelay, inset, spacing, background, motion, popupTransition, morphPopups, sounds, popupOffset, inlineHoverControls, animationDuration, notchWidth, notchSpacing, fillNotch, style, divider, appearance, followsWallpaper, textFollowsBackground, glass, flow
+        case height, displayScale, position, offset, belowMenuBar, margin, marginHorizontal, marginVertical, keepWindowsClear, keepNotificationsClear, menuBarRevealDelay, hideMenuBar, hidden, showOnFullScreen, revealOnHover, hoverDelay, inset, spacing, background, motion, popupTransition, morphPopups, sounds, popupOffset, inlineHoverControls, animationDuration, notchWidth, notchSpacing, fillNotch, style, divider, appearance, followsWallpaper, textFollowsBackground, glass, flow, picture
     }
 
     init() {}
@@ -905,6 +907,7 @@ struct BarSettings: Decodable, Sendable {
         textFollowsBackground = try values.decodeIfPresent(Bool.self, forKey: .textFollowsBackground) ?? textFollowsBackground
         glass = try values.decodeIfPresent(GlassSettings.self, forKey: .glass) ?? glass
         flow = try values.decodeIfPresent(Bool.self, forKey: .flow) ?? flow
+        picture = try values.decodeIfPresent(BarPicture.self, forKey: .picture)
     }
 
     /// `appearance`'s scheme, else with `followsWallpaper` the one macOS last gave the display's menu bar, else the system's.
@@ -975,7 +978,7 @@ struct BarSettings: Decodable, Sendable {
 
 struct ScreenConfiguration: Decodable, Sendable {
     static let barKeys: Set<String> = ["height", "position", "offset", "belowMenuBar", "showOnFullScreen", "margin", "marginHorizontal", "marginVertical", "inset", "spacing", "background", "notchWidth", "notchSpacing", "fillNotch", "style",
-                                       "divider", "glass", "flow", "appearance", "followsWallpaper", "textFollowsBackground", "motion", "popupTransition", "morphPopups", "popupOffset"]
+                                       "divider", "glass", "flow", "picture", "appearance", "followsWallpaper", "textFollowsBackground", "motion", "popupTransition", "morphPopups", "popupOffset"]
     let bar: [String: ConfigurationValue]?
     let layout: [String: [String]]?
     let hasLook: Bool

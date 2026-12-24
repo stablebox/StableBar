@@ -18,6 +18,21 @@ Use these selectors in [`bar.revealOnHover`](getting-started.md#auto-hide-stable
 "bar": { "spacing": 12, "divider": { "background": "#8080804d", "height": 14 } }
 ```
 
+`bar.picture` draws image files behind the widgets, on top of the bar's background:
+
+```json
+"bar": {
+  "height": 40,
+  "picture": { "left": "hills-left.png", "middle": "hills-middle.png", "right": "hills-right.png", "bank": "hills-bank.png" }
+}
+```
+
+- `left` ends at the notch and `right` starts after it. On a screen without a notch, they meet around the widgets in the middle, or in the middle of the bar when there are none. Make them as wide as half of your widest screen: past an image's end, the bar's background shows.
+- `middle` repeats between the two, under the notch or behind the widgets in the middle.
+- `bank` ends the picture beside the left widgets, and mirrored beside the right ones, which then sit on the bar's plain background. Without it, the picture runs behind them.
+
+Leave out the parts you don't need. An image at least as tall as the bar shrinks to its height. A shorter one is pixel art: it grows by a whole number, with sharp pixels, and stands on the bar's lower edge, so a 20-pixel image fills a 40-point bar exactly. Paths are relative to the file that names them, and can't come from a token or a setting. A picture that changes, as when a [profile](configuration.md#theme-tokens-and-automatic-profiles) starts to match, fades into the new one. Settings doesn't edit it.
+
 ## Screen setups
 
 A screen setup is a combination of connected screens: the laptop only, a monitor only, the laptop with a monitor, the laptop with a monitor and a vertical monitor, and so on. A vertical monitor is a screen taller than it is wide. Each setup can have its own bar, with its own widgets on each screen, size, theme and placement. StableBar switches bars when you connect or disconnect a screen.
