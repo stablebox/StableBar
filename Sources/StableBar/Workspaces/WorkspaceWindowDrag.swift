@@ -171,7 +171,7 @@ final class WorkspaceWindowDragSession {
 struct WorkspaceWindowDragSource<Content: View>: NSViewRepresentable {
     let store: WorkspaceStore
     let windows: [WorkspaceWindow]
-    /// Whether the cell draws the app's own icon, which a drag lifts sharp and large, rather than a text glyph.
+    /// Whether the cell draws the app's own icon, which a drag lifts sharp and large, rather than a text glyph or pixel art.
     var showsAppIcon = true
     /// A tile of a workspace's window preview, which a drag lifts whole.
     var inPreview = false

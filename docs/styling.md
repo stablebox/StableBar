@@ -10,9 +10,9 @@ Each widget can override any of these styles:
 
 `fontName` is `system` or an installed font name. `fontWeight` is `regular`, `medium`, `semibold` or `bold`. Unset, text uses the system font at 13 points, regular, like the macOS menu bar. Set `width` on frequently changing widgets to keep their footprint stable. Without a `width`, the active app widget animates to fit each app's name, and the widgets beside it slide along. The workspace highlight uses `accent` and `accentText`; its motion respects Reduce Motion. Set `bar.motion` to `none` to remove animation.
 
-Styles also accept `hoverForeground`, `height`, `paddingLeading`, `paddingTrailing`, `paddingTop`, `paddingBottom`, `offsetX`, `offsetY`, `opacity`, `shadowOffsetX`, `shadowOffsetY`, `shadowFrom` and `appIcons`. Side-specific padding overrides horizontal/vertical padding. `ultralight`, `thin` and `light` font weights are available too. Offsets move the drawing without moving its neighbours.
+Styles also accept `hoverForeground`, `height`, `paddingLeading`, `paddingTrailing`, `paddingTop`, `paddingBottom`, `offsetX`, `offsetY`, `opacity`, `shadowOffsetX`, `shadowOffsetY`, `shadowFrom`, `appIcons` and `appIconColors`. Side-specific padding overrides horizontal/vertical padding. `ultralight`, `thin` and `light` font weights are available too. Offsets move the drawing without moving its neighbours.
 
-`shadowOffsetX` and `shadowOffsetY` move the `shadowColor` shadow right and down by that many points, or left and up when negative. Unset, a shadow drops 1 point. Widgets, [groups](layout.md#adaptive-layout-and-groups), popups and tooltips draw it.
+`shadowOffsetX` and `shadowOffsetY` move the `shadowColor` shadow right and down by that many points, or left and up when negative. Unset, a shadow drops 1 point. Widgets, [groups](layout.md#adaptive-layout-and-groups), popups and tooltips draw it, and so do [workspace cells](widgets.md#workspace-appearance) with the `cells` indicator.
 
 `shadowFrom` sets what casts a widget's shadow: `content`, the default, casts it from everything the widget draws, text and symbols included, and `shape` from its background alone, as groups, popups and tooltips do; a widget without a background then casts none. Use `shape` for a hard shadow, one with a `shadowRadius` of 0, which would otherwise double the widget's text:
 
@@ -29,7 +29,7 @@ Styles also accept `hoverForeground`, `height`, `paddingLeading`, `paddingTraili
 }
 ```
 
-`appIcons` sets how app icons draw: `color`, the default, keeps their own colors, and `tinted` draws them in the text color, keeping enough of their light and dark parts to recognize them on a light or a dark background. It covers the app icons of the workspaces, active app, App menus and Menu bar items widgets and the apps in the System and Sound popups. Like `iconSize`, it reaches a layout's blocks and the widget's popup. A theme sets it in `defaults`; a widget's `style` brings back the colors on that widget, and the workspace `appStyle`, with its states, sets it for workspace icons alone:
+`appIcons` sets how app icons draw: `color`, the default, keeps their own colors, `tinted` draws them in the text color, keeping enough of their light and dark parts to recognize them on a light or a dark background, and `pixel` redraws them as [pixel art](#pixel-app-icons). It covers the app icons of the workspaces, active app, App menus and Menu bar items widgets and the apps in the System and Sound popups. Like `iconSize`, it reaches a layout's blocks and the widget's popup. A theme sets it in `defaults`; a widget's `style` brings back the colors on that widget, and the workspace `appStyle`, with its states, sets it for workspace icons alone:
 
 ```json
 {
@@ -39,6 +39,18 @@ Styles also accept `hoverForeground`, `height`, `paddingLeading`, `paddingTraili
   ]
 }
 ```
+
+### Pixel app icons
+
+With `"appIcons": "pixel"`, StableBar redraws each app's icon as pixel art, in square pixels of 2 points and a few flat colors. `appIconColors` lists 2 to 8 colors to draw them in, from the darkest to the lightest; without it, the icons keep their own. With three colors or more, the rim of an icon never takes the first or the last, so the icon stands out from a dark bar and from a light focused workspace:
+
+```json
+"workspaceDefaults": {
+  "appStyle": { "width": 24, "height": 24, "appIcons": "pixel", "appIconColors": ["#2b1b23", "#ad342b", "#f4943c", "#fde495"] }
+}
+```
+
+An icon needs about 24 points, or 12 pixels, to be recognizable, and simple icons read best. Use an even size, so the pixels fill it. **App icons** in Settings offers **Pixel**; the colors are set in the file.
 
 ## States
 
@@ -133,7 +145,7 @@ Layers apply from lowest to highest:
 
 Active states apply after the base layers in the order documented above. An explicit widget font beats its role's base font; an active state still beats base values. Role box properties (background, border, padding, dimensions and offsets) apply only to that block. Only the role’s typography, foreground, accent and spacing pass to its children, including their nested states; other inheritance is unchanged. Popups keep ignoring widget data states; they can use mode states in their own base layers and annotated blocks. Put bar-only mode styling in a role or `bar.style` rather than `defaults`.
 
-`workspaceDefaults` permits only `indicator`, `indicatorStyle`, cell `style`, `appStyle` and `focusedWindowStyle`. Widget-level values merge over them, including legacy `focusedStyle`/`visibleStyle`/`focusedAppStyle` aliases; explicit `states` in the same widget still beat its shorthand. Local app-glyph mappings and workspace visibility choices remain widget-owned. Existing include/template/profile/package merge rules apply. Null clears a property within a composed map; a missing/cleared role style falls back to the inherited style. Widget styles retain their existing inheritance semantics.
+`workspaceDefaults` permits only `indicator`, `corners`, `indicatorStyle`, cell `style`, `appStyle` and `focusedWindowStyle`. Widget-level values merge over them, including legacy `focusedStyle`/`visibleStyle`/`focusedAppStyle` aliases; explicit `states` in the same widget still beat its shorthand. Local app-glyph mappings and workspace visibility choices remain widget-owned. Existing include/template/profile/package merge rules apply. Null clears a property within a composed map; a missing/cleared role style falls back to the inherited style. Widget styles retain their existing inheritance semantics.
 
 **Migration:** opt in by adding roles to the time clock, a separate date clock, and popup blocks you want themed. Remove explicit fonts/colors when you want the role to control them. An explicit widget font still reaches its popup; a `time` role font does not. Keep music-popup rows/columns in the widget definition so every theme can style that same structure. Existing `widgetStyles` overrides, including a legacy self-targeted override, remain supported below the widget's own output style.
 

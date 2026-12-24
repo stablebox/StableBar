@@ -1,0 +1,35 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "workspaceSource": "aerospace",
+    "widgets": [
+      {
+        "id": "workspaces",
+        "type": "workspaces",
+        "position": "left",
+        "workspace": {
+          "indicator": "cells",
+          "corners": "stepped",
+          "style": { "cornerRadius": 8, "height": 28 },
+          "appStyle": { "width": 24, "height": 24 }
+        },
+        "style": { "appIcons": "pixel", "appIconColors": ["#432137", "#ad342b", "#f4943c", "#fde495"] }
+      },
+      { "id": "clock", "type": "clock", "position": "right" }
+    ]
+  },
+  "workspaces": [
+    { "workspace": "1", "workspace-is-focused": true, "workspace-is-visible": true, "monitor-appkit-nsscreen-screens-id": 1 },
+    { "workspace": "2", "workspace-is-focused": false, "workspace-is-visible": false, "monitor-appkit-nsscreen-screens-id": 1 }
+  ],
+  "windows": [
+    { "window-id": 1, "window-title": "Safari", "workspace": "1", "app-name": "Safari", "app-bundle-id": "com.apple.Safari" },
+    { "window-id": 2, "window-title": "Inbox", "workspace": "2", "app-name": "Mail", "app-bundle-id": "com.apple.mail" }
+  ],
+  "appearances": ["dark"],
+  "draw": "settings",
+  "widget": "workspaces",
+  "tab": "style",
+  "width": 1200,
+  "height": 1500
+}

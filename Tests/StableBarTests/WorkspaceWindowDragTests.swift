@@ -235,6 +235,18 @@ func workspaceWindowDragDisablesWhenTheManagerBecomesUnsupported(source: Workspa
     #expect(!fixture.panel.isVisible)
 }
 
+@Test @MainActor func workspaceDragLiftsAPixelIconAsItsDrawn() async throws {
+    let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
+    {"bar":{"height":40},"widgets":[{"id":"spaces","type":"workspaces","position":"left",
+      "workspace":{"appStyle":{"width":24,"height":24,"appIcons":"pixel"}}}]}
+    """#.utf8))
+    let fixture = OffscreenBar(configuration: configuration,
+        display: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil), width: 600, workspaces: dragWorkspaces())
+    defer { fixture.close() }
+    await fixture.settle()
+    #expect(workspaceDragSources(fixture.host).map(\.showsAppIcon) == [false, false])
+}
+
 @MainActor private func workspaceDragSources(_ view: NSView) -> [WorkspaceWindowDragSourceView] {
     (view as? WorkspaceWindowDragSourceView).map { [$0] } ?? view.subviews.flatMap(workspaceDragSources)
 }

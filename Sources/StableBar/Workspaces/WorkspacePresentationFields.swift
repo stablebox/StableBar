@@ -18,6 +18,7 @@ struct WorkspacePresentationFields: View {
         let app = fields("appStyle")
         LightDarkHeader()
         root.choice("Indicator", "indicator", choices: ["background", "underline", "cells", "none"], default: "background")
+        root.choice("Cell corners", "corners", choices: WorkspaceCorners.allCases.map(\.rawValue), default: WorkspaceCorners.round.rawValue)
         indicator.choice("Underline placement", "placement", choices: IndicatorPlacement.allCases.map(\.rawValue), default: "cell")
         indicator.color("Underline", "background")
         indicator.number("Underline thickness", "height", default: 2)

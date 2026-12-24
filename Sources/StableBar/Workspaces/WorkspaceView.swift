@@ -50,7 +50,7 @@ struct WorkspaceView: View {
                 let highlight = configuration?.focusedWindowStyle
                     .map { $0.resolved(for: StyleStates(workspace: WorkspaceState(workspace), mode: mode, hover: hovered)) }
                     .map { FocusedWindowHighlight(style: $0, color: textColor, magnifying: magnifying,
-                                                  cornerRadius: $0.cornerRadius ?? styles.resting.cornerRadius ?? max(appearance.cornerRadius - 4, 0)) }
+                                                  shape: cellShape($0, over: styles.resting)) }
                 HStack(spacing: style.spacing ?? 4) {
                     if show == .both || show == .label {
                         Button { workspaceStore.select(workspace) } label: {
@@ -70,7 +70,7 @@ struct WorkspaceView: View {
                     if showsApps {
                         if configuration?.windows == true {
                             ForEach(workspace.windows) { window in
-                                windowButton(windows: [window], in: workspace, below: zoomedBelow, action: { workspaceStore.focus(window) }) {
+                                windowButton(windows: [window], in: workspace, drawing: drawing(glyph, window.isFocused ? highlight : nil), below: zoomedBelow, action: { workspaceStore.focus(window) }) {
                                     HStack(spacing: style.spacing ?? 4) {
                                         appIcon(window.app, named: window.title.isEmpty ? window.app.name : window.title, style: glyph,
                                                 color: textColor, spacing: style.spacing ?? 4, highlight: window.isFocused ? highlight : nil)
@@ -91,7 +91,7 @@ struct WorkspaceView: View {
                             ForEach(workspace.apps) { app in
                                 let windows = workspace.windows.filter { $0.app.bundleID == app.bundleID }
                                 let focused = windows.contains(where: \.isFocused)
-                                windowButton(windows: windows, in: workspace, below: zoomedBelow, action: { workspaceStore.select(workspace) }) {
+                                windowButton(windows: windows, in: workspace, drawing: drawing(glyph, focused ? highlight : nil), below: zoomedBelow, action: { workspaceStore.select(workspace) }) {
                                     appIcon(app, named: app.name, style: glyph, color: textColor, spacing: style.spacing ?? 4, highlight: focused ? highlight : nil)
                                 }
                                 .padding(.leading, room?.place == .before(bundleID: app.bundleID) ? room?.width ?? 0 : 0)
@@ -133,11 +133,12 @@ struct WorkspaceView: View {
                 }
                 .background {
                     if indicator == .cells {
-                        let shape = RoundedRectangle(cornerRadius: styles.resting.cornerRadius ?? max(appearance.cornerRadius - 4, 0))
+                        let shape = cellShape(styles.resting)
                         shape.fill(styles.resting.background?.shapeStyle ?? AnyShapeStyle(Color.clear))
                             .overlay {
                                 if let border = styles.resting.borderColor { shape.pixelBorder(border.color, width: styles.resting.borderWidth ?? 1) }
                             }
+                            .styledShadow(WidgetAppearance(styles.resting, defaults: WidgetStyle()))
                             .magnified(.background, by: magnifier, upTo: magnification)
                             .allowsHitTesting(false)
                     }
@@ -164,12 +165,12 @@ struct WorkspaceView: View {
                 }
                 .background {
                     if indicator == .background && workspace.isFocused {
-                        RoundedRectangle(cornerRadius: styles.resting.cornerRadius ?? max(appearance.cornerRadius - 4, 0))
+                        cellShape(styles.resting)
                             .fill(styles.resting.background?.shapeStyle ?? AnyShapeStyle(appearance.accent))
                             .magnified(.background, by: magnifier, upTo: magnification)
                             .matchedGeometryEffect(id: "focused-workspace", in: selection)
                     } else if indicator == .background && workspace.isVisible {
-                        RoundedRectangle(cornerRadius: styles.resting.cornerRadius ?? max(appearance.cornerRadius - 4, 0))
+                        cellShape(styles.resting)
                             .pixelBorder(styles.resting.borderColor?.color ?? appearance.accent, width: styles.resting.borderWidth ?? 1)
                             .magnified(.background, by: magnifier, upTo: magnification)
                     }
@@ -178,7 +179,7 @@ struct WorkspaceView: View {
                     if canDragWindows {
                         let nearness = workspaceStore.windowDrag.nearness[workspace.name] ?? 0
                         let targeted = workspaceStore.windowDrag.target == workspace.name
-                        let shape = RoundedRectangle(cornerRadius: styles.resting.cornerRadius ?? max(appearance.cornerRadius - 4, 0))
+                        let shape = cellShape(styles.resting)
                         // Cells light up as the dragged icon nears them, before the pointer is on one.
                         ZStack {
                             shape.fill(appearance.accent.opacity(0.25 * nearness))
@@ -260,7 +261,7 @@ struct WorkspaceView: View {
         return lifted.width + spacing
     }
 
-    @ViewBuilder private func windowButton(windows: [WorkspaceWindow], in workspace: Workspace, below: CGFloat,
+    @ViewBuilder private func windowButton(windows: [WorkspaceWindow], in workspace: Workspace, drawing: AppIcons, below: CGFloat,
                                            action: @escaping () -> Void,
                                            @ViewBuilder label: @escaping () -> some View) -> some View {
         if canDragWindows && !windows.isEmpty {
@@ -269,7 +270,7 @@ struct WorkspaceView: View {
             // icon of windows already moved shows only once the carried one has settled over it.
             let away = lifted?.fromPreview == false && windows.contains { lifted?.windows.contains($0.id) == true }
             let glyph = configuration?.appGlyphs.flatMap { glyphs in windows.first.flatMap { appGlyph(for: $0.app, in: glyphs) } }
-            WorkspaceWindowDragSource(store: workspaceStore, windows: windows, showsAppIcon: glyph == nil, action: action) {
+            WorkspaceWindowDragSource(store: workspaceStore, windows: windows, showsAppIcon: glyph == nil && drawing != .pixel, action: action) {
                 Button(action: action) { label().padding(.bottom, below).contentShape(Rectangle()) }.buttonStyle(.plain)
             }
             .opacity(away ? 0 : 1)
@@ -285,25 +286,36 @@ struct WorkspaceView: View {
         return "\(layout) layout"
     }
 
+    /// The outline of a cell in `style`, whose corners come from `base` when it sets none.
+    private func cellShape(_ style: WidgetStyle, over base: WidgetStyle = WidgetStyle()) -> WorkspaceCellShape {
+        WorkspaceCellShape(cornerRadius: style.cornerRadius ?? base.cornerRadius ?? max(appearance.cornerRadius - 4, 0), corners: configuration?.corners)
+    }
+
+    private func drawing(_ style: WidgetStyle, _ highlight: FocusedWindowHighlight?) -> AppIcons {
+        highlight?.style.appIcons ?? style.appIcons ?? appearance.appIcons
+    }
+
     /// An app's icon, named `name` in its tooltip: the app's name, or a window's title.
     @ViewBuilder private func appIcon(_ app: WorkspaceApp, named name: String, style: WidgetStyle, color: Color, spacing: CGFloat,
                                       highlight: FocusedWindowHighlight? = nil) -> some View {
         let zoom = magnification ?? 1
+        let drawing = drawing(style, highlight)
         let style = highlight.map { $0.style.inheriting(style) } ?? style
+        let size = NSSize(width: style.width ?? 14, height: style.height ?? 14)
         let icon = Group {
             if let glyphs = configuration?.appGlyphs, let text = appGlyph(for: app, in: glyphs) {
                 Text(text)
                     .font(WidgetAppearance(style, defaults: WidgetStyle()).font)
                     .foregroundStyle(style.foreground?.color ?? appearance.foreground)
-            } else if let image = appIcons.image(for: app.bundleID,
-                                                 size: NSSize(width: (style.width ?? 14) * zoom, height: (style.height ?? 14) * zoom),
-                                                 scale: displayScale) {
+            } else if let image = drawing == .pixel
+                        ? PixelIcons.source(for: app.bundleID)
+                        : appIcons.image(for: app.bundleID, size: NSSize(width: size.width * zoom, height: size.height * zoom), scale: displayScale) {
                 Image(nsImage: image)
                     .renderingMode(.original)
                     .resizable()
                     .interpolation(.high)
-                    .frame(width: style.width ?? 14, height: style.height ?? 14)
-                    .styledAppIcon(style.appIcons ?? appearance.appIcons, color: style.foreground?.color ?? color)
+                    .frame(width: size.width, height: size.height)
+                    .styledAppIcon(drawing, image: image, palette: style.appIconColors ?? appearance.appIconColors, color: style.foreground?.color ?? color)
             }
         }
         // Inside the icon, so magnification zooms and slides the highlight with it.
@@ -333,10 +345,9 @@ private struct FocusedWindowHighlight: View {
     let color: Color
     /// Scaled with a magnified icon, so it hugs the icon then to stay small and below the bar's top edge.
     let magnifying: Bool
-    let cornerRadius: Double
+    let shape: WorkspaceCellShape
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius)
         let horizontal = style.paddingHorizontal ?? 3
         shape.fill(style.background?.shapeStyle ?? AnyShapeStyle(color.opacity(0.22)))
             .overlay {

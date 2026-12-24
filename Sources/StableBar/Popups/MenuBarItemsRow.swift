@@ -74,7 +74,8 @@ private struct MenuBarItemButton: View {
                     Image(nsImage: live.image).foregroundStyle(appearance.foreground)
                 } else {
                     Image(nsImage: entry.icon!).resizable().scaledToFit().frame(width: 18, height: 18)
-                        .styledAppIcon(entry.icon!.isTemplate ? .color : appearance.appIcons, color: appearance.foreground)
+                        .styledAppIcon(entry.icon!.isTemplate ? .color : appearance.appIcons, image: entry.icon!, palette: appearance.appIconColors,
+                                   color: appearance.foreground)
                 }
             }
             .frame(width: width, height: MenuBarItemsRow.itemSize)

@@ -8,13 +8,13 @@ let widgetLookKeys: Set<String> = ["style", "background", "popupBackground", "to
 /// How a widget takes part in the theme's groups, which Settings saves as an edit of the selected theme too.
 let widgetGroupingKeys: Set<String> = ["group", "autoGroup"]
 /// The style properties a widget's Style tab shows.
-let widgetStyleKeys = ["foreground", "background", "accent", "accentText", "shadowColor", "appIcons", "fontName", "fontWeight", "fontSize",
+let widgetStyleKeys = ["foreground", "background", "accent", "accentText", "shadowColor", "appIcons", "appIconColors", "fontName", "fontWeight", "fontSize",
                        "paddingHorizontal", "paddingVertical", "paddingLeading", "paddingTrailing", "paddingTop", "paddingBottom",
                        "cornerRadius", "borderWidth", "borderColor", "spacing"]
 /// The colors of a style. In a widget's own layout they replace the theme's under every theme, unlike its sizes and fonts,
 /// which are part of how the layout is built.
 let styleColorKeys: Set<String> = ["foreground", "background", "hoverForeground", "hoverBackground", "accent", "accentText",
-                                   "borderColor", "shadowColor"]
+                                   "borderColor", "shadowColor", "appIconColors"]
 
 /// `layout` without the colors its blocks' styles and their states set, and how many it had. A layout Settings offers
 /// by name keeps its colors, which are part of that choice.

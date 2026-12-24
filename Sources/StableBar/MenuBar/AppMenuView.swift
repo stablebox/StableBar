@@ -222,7 +222,7 @@ private struct AppMenuTitle: View {
                     Image(systemName: appleLogo)
                 } else if let appIcon {
                     Image(nsImage: appIcon).resizable().scaledToFit().frame(width: appearance.iconSize, height: appearance.iconSize)
-                        .styledAppIcon(appearance.appIcons, color: foreground)
+                        .styledAppIcon(appearance.appIcons, image: appIcon, palette: appearance.appIconColors, color: foreground)
                 } else {
                     Text(item.title).fontWeight(index == 0 ? .bold : nil)
                 }

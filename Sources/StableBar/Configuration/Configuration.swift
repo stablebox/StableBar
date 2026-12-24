@@ -160,7 +160,7 @@ enum IndicatorPlacement: String, Decodable, CaseIterable, Sendable {
 }
 
 enum AppIcons: String, Decodable, CaseIterable, Sendable {
-    case color, tinted
+    case color, tinted, pixel
 }
 
 enum ShadowSource: String, Decodable, CaseIterable, Sendable {
@@ -214,6 +214,8 @@ struct WidgetStyle: Decodable, Equatable, Sendable {
     var iconSize: Double?
     var symbolVariant: SymbolVariant?
     var appIcons: AppIcons?
+    /// The colors of `pixel` app icons, darkest first. Without them, the icons keep their own.
+    var appIconColors: [HexColor]?
     var paddingHorizontal: Double?
     var paddingVertical: Double?
     var spacing: Double?
@@ -242,7 +244,7 @@ struct WidgetStyle: Decodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case foreground, background, hoverBackground, borderColor, accent, accentText, borderWidth, borderEdges, cornerRadius, flare
-        case fontName, fontSize, fontWeight, iconSize, symbolVariant, appIcons, paddingHorizontal, paddingVertical, spacing, width
+        case fontName, fontSize, fontWeight, iconSize, symbolVariant, appIcons, appIconColors, paddingHorizontal, paddingVertical, spacing, width
         case minWidth, maxWidth, shadowRadius, shadowColor, shadowOffsetX, shadowOffsetY, shadowFrom, height, paddingLeading, paddingTrailing, paddingTop
         case paddingBottom, offsetX, offsetY, opacity, placement, show, hoverForeground, states
     }
@@ -267,6 +269,7 @@ struct WidgetStyle: Decodable, Equatable, Sendable {
             iconSize: iconSize ?? defaults.iconSize,
             symbolVariant: symbolVariant ?? defaults.symbolVariant,
             appIcons: appIcons ?? defaults.appIcons,
+            appIconColors: appIconColors ?? defaults.appIconColors,
             paddingHorizontal: paddingHorizontal ?? defaults.paddingHorizontal,
             paddingVertical: paddingVertical ?? defaults.paddingVertical,
             spacing: spacing ?? defaults.spacing,
@@ -324,6 +327,10 @@ extension WidgetStyle {
         iconSize = try values.decodeIfPresent(Double.self, forKey: .iconSize)
         symbolVariant = try values.decodeIfPresent(SymbolVariant.self, forKey: .symbolVariant)
         appIcons = try values.decodeIfPresent(AppIcons.self, forKey: .appIcons)
+        appIconColors = try values.decodeIfPresent([HexColor].self, forKey: .appIconColors)
+        if let appIconColors, !(2...8).contains(appIconColors.count) {
+            throw DecodingError.dataCorruptedError(forKey: .appIconColors, in: values, debugDescription: "Use 2 to 8 colors, from the darkest to the lightest.")
+        }
         paddingHorizontal = try values.decodeIfPresent(Double.self, forKey: .paddingHorizontal)
         paddingVertical = try values.decodeIfPresent(Double.self, forKey: .paddingVertical)
         spacing = try values.decodeIfPresent(Double.self, forKey: .spacing)
@@ -442,6 +449,7 @@ struct WidgetAppearance {
     let fontSize: Double
     let iconSize: Double
     let appIcons: AppIcons
+    let appIconColors: [HexColor]
     let paddingHorizontal: Double
     let paddingVertical: Double
     let spacing: Double
@@ -466,6 +474,7 @@ struct WidgetAppearance {
         cornerRadius = style.cornerRadius ?? defaults.cornerRadius ?? 14
         iconSize = style.iconSize ?? defaults.iconSize ?? 13
         appIcons = style.appIcons ?? defaults.appIcons ?? .color
+        appIconColors = style.appIconColors ?? defaults.appIconColors ?? []
         paddingHorizontal = style.paddingHorizontal ?? defaults.paddingHorizontal ?? 10
         paddingVertical = style.paddingVertical ?? defaults.paddingVertical ?? 6
         spacing = style.spacing ?? defaults.spacing ?? 6

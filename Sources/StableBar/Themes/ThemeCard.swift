@@ -193,11 +193,12 @@ struct ThemeSampleBar: View {
             .frame(width: style.width.map { CGFloat($0) }, height: style.height.map { CGFloat($0) })
             .background {
                 if workspace?.indicator == .cells {
-                    let shape = RoundedRectangle(cornerRadius: style.cornerRadius ?? max(appearance.cornerRadius - 4, 0))
+                    let shape = WorkspaceCellShape(cornerRadius: style.cornerRadius ?? max(appearance.cornerRadius - 4, 0), corners: workspace?.corners)
                     shape.fill(style.background?.shapeStyle ?? AnyShapeStyle(Color.clear))
                         .overlay {
                             if let border = style.borderColor { shape.pixelBorder(border.color, width: style.borderWidth ?? 1) }
                         }
+                        .styledShadow(WidgetAppearance(style, defaults: WidgetStyle()))
                 }
             }
             .overlay(alignment: .bottom) {
@@ -214,7 +215,7 @@ struct ThemeSampleBar: View {
             .background {
                 // As on the bar: no indicator means the background one, and `none` leaves the focused label alone.
                 if focused && (workspace?.indicator ?? .background) == .background {
-                    RoundedRectangle(cornerRadius: style.cornerRadius ?? max(appearance.cornerRadius - 4, 0))
+                    WorkspaceCellShape(cornerRadius: style.cornerRadius ?? max(appearance.cornerRadius - 4, 0), corners: workspace?.corners)
                         .fill(style.background?.shapeStyle ?? AnyShapeStyle(appearance.accent))
                 }
             }
