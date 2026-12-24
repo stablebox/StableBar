@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.0](https://github.com/stablebox/StableBar/compare/v0.24.0...v0.25.0) (2026-12-24)
+
+### Features
+
+* connect AI assistants in one place and find every tool as the terminal does ([#1217](https://github.com/stablebox/StableBar/issues/1217)) by @Seb-GRAF ([84672d4](https://github.com/stablebox/StableBar/commit/84672d4b52d7c0a761fadcbcab7d5247337120c1))
+* keep timers, reminders and ideas for later from one sentence ([#1211](https://github.com/stablebox/StableBar/issues/1211)) by @Seb-GRAF ([533a3e4](https://github.com/stablebox/StableBar/commit/533a3e4347fe20c243905e6dd864c1d1e02250ec))
+
 ## [0.24.0](https://github.com/stablebox/StableBar/compare/v0.23.0...v0.24.0) (2026-12-24)
 
 ### Features

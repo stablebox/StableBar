@@ -13,6 +13,8 @@ enum LaunchCommand {
     case buildSource(packages: URL, output: URL, previous: URL?, url: URL?, name: String?)
     case renderDocsImages(URL)
     case renderScenes(output: URL, scenes: [URL])
+    /// Run by scripts/compare-performance.sh, not by hand: see `Workload`.
+    case measure(URL)
     case triage(URL, agent: TriageAgent?, model: String?, notes: URL?)
     case triageContext(URL)
     /// Run by a coding agent's hooks, not by hand: see `AgentHook`.
@@ -211,6 +213,8 @@ enum LaunchCommand {
         case "--render-scenes" where arguments.count >= 3:
             let paths = arguments.dropFirst().map { URL(filePath: ($0 as NSString).expandingTildeInPath) }
             self = .renderScenes(output: paths[0], scenes: Array(paths.dropFirst()))
+        case "--measure" where arguments.count == 2:
+            self = .measure(URL(filePath: (arguments[1] as NSString).expandingTildeInPath))
         case "triage":
             self = try Self.triage(url, Array(arguments.dropFirst()))
         case "hook" where arguments.count == 2:
