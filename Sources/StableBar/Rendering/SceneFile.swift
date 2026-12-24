@@ -15,7 +15,7 @@ struct SceneFile: Decodable {
     }
     enum Appearance: String, Decodable, CaseIterable { case dark, light }
     enum Section: String, Decodable, CaseIterable {
-        case general, bar, theme, screens, motion, profiles, packages, labs, autopilot, commandPalette
+        case general, bar, theme, screens, motion, profiles, packages, labs, autopilot, commandPalette, describeWidget
         case workspaces, permissions, configuration, help, feedback, crashes, quits, support
     }
     enum Tab: String, Decodable, CaseIterable {
@@ -25,6 +25,42 @@ struct SceneFile: Decodable {
     }
     /// The Uninstall sheet's confirmation, or the steps that failed before StableBar quits.
     enum Uninstall: String, Decodable, CaseIterable { case confirm, failed }
+    /// A widget that's being written: `package`, with `notes` on it, up to the middle of `writing`.
+    struct Describing: Decodable {
+        /// The package it becomes, once some of it is written.
+        struct Answer: Decodable {
+            let package: String
+            let notes: [String: String]
+            let writing: DescribedWidgetFiles.Field
+
+            enum CodingKeys: String, CodingKey, CaseIterable { case package, notes, writing }
+
+            init(from decoder: Decoder) throws {
+                try decoder.rejectUnknownKeys(CodingKeys.self)
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                package = try values.decode(String.self, forKey: .package)
+                notes = try values.decode([String: String].self, forKey: .notes)
+                writing = try values.decode(DescribedWidgetFiles.Field.self, forKey: .writing)
+            }
+        }
+        let text: String
+        let idea: String?
+        let thoughts: Int?
+        let answer: Answer?
+        let reply: String?
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case text, idea, thoughts, answer, reply }
+
+        init(from decoder: Decoder) throws {
+            try decoder.rejectUnknownKeys(CodingKeys.self)
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            text = try values.decode(String.self, forKey: .text)
+            idea = try values.decodeIfPresent(String.self, forKey: .idea)
+            thoughts = try values.decodeIfPresent(Int.self, forKey: .thoughts)
+            answer = try values.decodeIfPresent(Answer.self, forKey: .answer)
+            reply = try values.decodeIfPresent(String.self, forKey: .reply)
+        }
+    }
     enum StarRequestLine: String, Decodable, CaseIterable {
         case repository, gitHubCLI, thanked
 
@@ -53,6 +89,8 @@ struct SceneFile: Decodable {
     var storeIndex: [ConfigurationValue] = []
     /// Script outputs keyed by widget id or provider name: an object as a script prints it, or plain text.
     var outputs: [String: ConfigurationValue] = [:]
+    /// What each script widget, by id, has failed with since it printed its output 14 minutes ago.
+    var errors: [String: String] = [:]
     /// Graph samples keyed by widget id or provider name.
     var history: [String: [Double]] = [:]
     /// AeroSpace's `list-workspaces --json` objects.
@@ -113,6 +151,10 @@ struct SceneFile: Decodable {
     var package: String?
     /// The state of the package's sample a storeStage scene draws, by name, in place of its first.
     var sampleState: String?
+    /// The widget being written.
+    var describing: Describing?
+    /// The part of a described widget's preview the pointer is on, by its name.
+    var pointedPart: String?
     /// What the Store's wall shows, in place of every widget.
     var store: Store?
     /// A linked theme's folder, relative to the scene file, shown above the Theme gallery.
@@ -158,7 +200,7 @@ struct SceneFile: Decodable {
     var height: Double?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case configuration, packages, packageOrigins, storeIndex, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, appMenus, menu, menuBarItems, mixer, dock, quickToggles, agents, later, palette, notes, dropZone, draw, widget, group, view, section, tab, package, sampleState, store, uninstall,
+        case configuration, packages, packageOrigins, storeIndex, outputs, errors, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, appMenus, menu, menuBarItems, mixer, dock, quickToggles, agents, later, palette, notes, dropZone, draw, widget, group, view, section, tab, package, sampleState, describing, pointedPart, store, uninstall,
              themeLink, barLink, untickedWidgets, xray, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, iCloudFiles, shareScreen, sharePreset, macOSMajorVersion, macOSMinorVersion, guideStep, appearances,
              accessibilityDisplay, wallpaper, width, height
     }
@@ -481,8 +523,8 @@ struct SceneFile: Decodable {
     struct DropZone: Equatable {
         enum Payload: String, Decodable, CaseIterable { case files, image, text, link }
         enum Item: Equatable {
-            /// A file's name; nothing reads it.
-            case file(String)
+            /// A file's name, which nothing reads, and what an action wrote beside it.
+            case file(String, badge: String? = nil, detail: String? = nil)
             case link(URL)
             case text(String)
         }
@@ -540,6 +582,7 @@ struct SceneFile: Decodable {
         packageOrigins = try values.decodeIfPresent([String: PackageInstallRecord.Origin].self, forKey: .packageOrigins) ?? [:]
         storeIndex = try values.decodeIfPresent([ConfigurationValue].self, forKey: .storeIndex) ?? []
         outputs = try values.decodeIfPresent([String: ConfigurationValue].self, forKey: .outputs) ?? [:]
+        errors = try values.decodeIfPresent([String: String].self, forKey: .errors) ?? [:]
         history = try values.decodeIfPresent([String: [Double]].self, forKey: .history) ?? [:]
         workspaces = try values.decodeIfPresent([ConfigurationValue].self, forKey: .workspaces)
         windows = try values.decodeIfPresent([ConfigurationValue].self, forKey: .windows)
@@ -588,6 +631,8 @@ struct SceneFile: Decodable {
         tab = try values.decodeIfPresent(Tab.self, forKey: .tab)
         package = try values.decodeIfPresent(String.self, forKey: .package)
         sampleState = try values.decodeIfPresent(String.self, forKey: .sampleState)
+        describing = try values.decodeIfPresent(Describing.self, forKey: .describing)
+        pointedPart = try values.decodeIfPresent(String.self, forKey: .pointedPart)
         store = try values.decodeIfPresent(Store.self, forKey: .store)
         themeLink = try values.decodeIfPresent(String.self, forKey: .themeLink)
         barLink = try values.decodeIfPresent(String.self, forKey: .barLink)
@@ -678,15 +723,19 @@ struct SceneFile: Decodable {
             throw DecodingError.dataCorruptedError(forKey: .group, in: values,
                                                    debugDescription: "group belongs to a settings scene without a widget or a section, on its members, style or behavior tab.")
         }
-        if package != nil, draw == .storeStage ? widget != nil : draw != .settings || widget != nil || section != .packages {
+        if package != nil, draw == .storeStage ? widget != nil : draw != .settings || widget != nil || ![.packages, .describeWidget].contains(section) {
             throw DecodingError.dataCorruptedError(forKey: .package, in: values,
-                                                   debugDescription: "package belongs to the packages section of Settings or to a storeStage scene without a widget.")
+                                                   debugDescription: "package belongs to the packages or describeWidget section of Settings or to a storeStage scene without a widget.")
         }
         if draw == .storeStage, widget == nil, package == nil {
             throw DecodingError.dataCorruptedError(forKey: .draw, in: values, debugDescription: "A storeStage scene names a widget or a package.")
         }
         if sampleState != nil, draw != .storeStage || package == nil {
             throw DecodingError.dataCorruptedError(forKey: .sampleState, in: values, debugDescription: "sampleState belongs to a storeStage scene with a package.")
+        }
+        if describing != nil || pointedPart != nil, section != .describeWidget {
+            throw DecodingError.dataCorruptedError(forKey: .section, in: values,
+                                                   debugDescription: "describing and pointedPart belong to the describeWidget section of Settings.")
         }
         if store != nil, draw != .settings || widget != nil || section != .packages || package != nil {
             throw DecodingError.dataCorruptedError(forKey: .store, in: values,
@@ -861,18 +910,21 @@ extension SceneFile.DropZone: Decodable {
 }
 
 extension SceneFile.DropZone.Item: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case file, link, text }
+    enum CodingKeys: String, CodingKey, CaseIterable { case file, link, text, badge, detail }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        guard values.allKeys.count == 1, let key = values.allKeys.first else {
-            throw DecodingError.dataCorruptedError(forKey: .file, in: values, debugDescription: "A shelf item is one file, link or text.")
-        }
-        switch key {
-        case .file: self = .file(try values.decode(String.self, forKey: .file))
-        case .link: self = .link(try values.decode(URL.self, forKey: .link))
-        case .text: self = .text(try values.decode(String.self, forKey: .text))
+        if values.contains(.file), !values.contains(.link), !values.contains(.text) {
+            self = .file(try values.decode(String.self, forKey: .file), badge: try values.decodeIfPresent(String.self, forKey: .badge),
+                         detail: try values.decodeIfPresent(String.self, forKey: .detail))
+        } else if values.allKeys == [.link] {
+            self = .link(try values.decode(URL.self, forKey: .link))
+        } else if values.allKeys == [.text] {
+            self = .text(try values.decode(String.self, forKey: .text))
+        } else {
+            throw DecodingError.dataCorruptedError(forKey: .file, in: values, debugDescription:
+                "A shelf item is one file, link or text, and only a file has a badge or detail.")
         }
     }
 }

@@ -9,6 +9,8 @@ let barVariables = ["NAME", "CONFIG_DIR", "STABLEBAR", "STABLEBAR_CONFIG", "STAB
 struct ScriptEvent: Sendable {
     var sender: String
     var environment: [String: String] = [:]
+    /// Whether nobody waits for what it changes, as someone does after a click, so a limited script rests first.
+    var canWait = false
 
     /// The variables for one run of a command, whose state folder it creates: a script that keeps running gets it back
     /// after it was deleted or couldn't be created, and a bar that runs no command makes none.
@@ -30,10 +32,14 @@ struct ScriptEvent: Sendable {
 
 /// `value`, or the saved token that a `@secret.` reference such as `@secret.github/token` names.
 func secretValue(_ value: String, secret: (String) -> String = packageSecret) -> String {
-    guard value.hasPrefix("@secret.") else { return value }
-    let account = String(value.dropFirst("@secret.".count))
+    guard let account = secretAccount(value) else { return value }
     // A source's token belongs to its requests only; configuration can't read it.
     return account.hasPrefix("source:") ? "" : secret(account)
+}
+
+/// The account in the Keychain that `value` names, when it's a `@secret.` reference.
+func secretAccount(_ value: String) -> String? {
+    value.hasPrefix("@secret.") ? String(value.dropFirst("@secret.".count)) : nil
 }
 
 struct WidgetMenuItem: Decodable, Equatable, Sendable {
@@ -233,6 +239,8 @@ final class ScriptWidget {
         didSet { slices.update(output) }
     }
     var error: String?
+    /// What the last run printed, when that's what couldn't be read.
+    private(set) var unreadOutput: String?
     var samples: [Double] = []
     var diagnostics = ScriptDiagnostics()
     @ObservationIgnored private let slices = ScriptOutputSlices(ScriptOutput(text: "…"))
@@ -271,6 +279,8 @@ final class ScriptWidget {
     private static var acceptedOutputs = 0
     private var task: Task<Void, Never>?
     private var timer: Task<Void, Never>?
+    /// Ends when a limited script may run again for an event that can wait.
+    private var rest: Task<Void, Never>?
     private var events: AsyncStream<ScriptEvent>.Continuation?
     private var makeSource: (@MainActor () -> any DataSource)?
     private var source: (any DataSource)?
@@ -281,6 +291,9 @@ final class ScriptWidget {
     /// A continuous run open this long is steady: an update it sends, or the failure that ends it,
     /// starts a new failure streak. Tests shorten it.
     @ObservationIgnored var steadyRun: Duration = .seconds(10)
+    /// For described widgets, whose code nobody may have read: the least number of seconds from one run to the next, unless
+    /// someone waits for it. Runs are also far enough apart to use at most 5% of one processor core on average.
+    @ObservationIgnored var leastInterval: Double?
     /// What runs are timed with and the next run waits on; tests set a clock they advance themselves.
     @ObservationIgnored var clock: any Clock<Duration> = ContinuousClock()
 
@@ -296,6 +309,12 @@ final class ScriptWidget {
         guard let type = registry[provider.type] else {
             stop()
             error = "Unknown data source type: \(provider.type)."
+            return
+        }
+        // The checks of a described package can't see a type that a setting or a profile chooses later.
+        if leastInterval != nil, type.name == DataSourceType.stream.name {
+            stop()
+            error = "A described widget can’t use a stream provider."
             return
         }
         let change = type.changeNotifications.isEmpty ? nil
@@ -332,7 +351,7 @@ final class ScriptWidget {
         if let change = schedule.change, changeObservers.isEmpty {
             changeObservers = change.notifications.map { name in
                 change.center.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.refresh(ScriptEvent(sender: change.event)) }
+                    MainActor.assumeIsolated { self?.refresh(ScriptEvent(sender: change.event, canWait: true)) }
                 }
             }
         }
@@ -343,17 +362,22 @@ final class ScriptWidget {
             for await event in stream {
                 if Task.isCancelled { return }
                 timer?.cancel()
+                if event.canWait, let rest {
+                    await rest.value
+                    if Task.isCancelled { return }
+                }
                 diagnostics.running = true
                 diagnostics.nextDelay = nil
                 diagnostics.lastEvent = event.sender
                 diagnostics.lastStarted = Date()
                 diagnostics.executionCount += 1
-                let elapsed = clock.stopwatch()
+                let elapsed = clock.stopwatch(), cpuTime = diagnostics.cpuTime
                 var delay = schedule.interval
                 // The single-slot queue: while an update is being applied, only the newest waits. A
                 // failure ends the run, so it waits outside the slot until the output sent before it is applied.
                 let (updates, queue) = AsyncStream<SourceUpdate>.makeStream(bufferingPolicy: .bufferingNewest(1))
                 let failure = OSAllocatedUnfairLock<(any Error, CommandResult?)?>(initialState: nil)
+                var unread: String?
                 source.start { update in
                     if case let .output(.failure(error), process) = update {
                         failure.withLock { $0 = $0 ?? (error, process) }
@@ -371,13 +395,17 @@ final class ScriptWidget {
                     }
                     try Task.checkCancellation()
                     if case let (error, process)? = failure.withLock({ $0 }) {
-                        if let process { record(process) }
+                        if let process {
+                            record(process)
+                            unread = diagnostics.lastStdout
+                        }
                         throw error
                     }
                     diagnostics.consecutiveFailures = 0
                     if delay != nil { delay = output.interval ?? delay }
                 } catch {
                     if Task.isCancelled { return }
+                    if unreadOutput != unread { unreadOutput = unread }
                     let message = error.localizedDescription
                     if self.error != message {
                         self.error = message
@@ -387,6 +415,7 @@ final class ScriptWidget {
                     if schedule.continuous, elapsed() >= steadyRun { diagnostics.consecutiveFailures = 0 }
                     diagnostics.consecutiveFailures += 1
                     if let failure = error as? CommandFailure {
+                        diagnostics.cpuTime += failure.cpuTime
                         if !failure.stdout.isEmpty { diagnostics.lastStdout = String(decoding: failure.stdout.suffix(16_384), as: UTF8.self) }
                         if !failure.stderr.isEmpty { diagnostics.lastStderr = String(decoding: failure.stderr.suffix(16_384), as: UTF8.self) }
                     }
@@ -398,6 +427,15 @@ final class ScriptWidget {
                 let duration = elapsed().components
                 diagnostics.lastDuration = Double(duration.seconds) + Double(duration.attoseconds) / 1e18
                 diagnostics.running = false
+                if let leastInterval {
+                    let busy = (diagnostics.cpuTime - cpuTime) * 20, pause = max(leastInterval, busy)
+                    rest?.cancel()
+                    rest = Task { try? await clock.sleep(for: .seconds(pause)) }
+                    if let interval = delay {
+                        delay = max(interval, pause)
+                        diagnostics.slowedDown = busy > max(interval, leastInterval)
+                    }
+                }
                 diagnostics.nextDelay = delay
                 if let delay {
                     timer = Task {
@@ -452,6 +490,7 @@ final class ScriptWidget {
             diagnostics.restartCount += 1
             begin(event)
         } else {
+            if !event.canWait { rest?.cancel() }
             timer?.cancel()
             events?.yield(event)
         }
@@ -471,6 +510,7 @@ final class ScriptWidget {
     private func cancel() {
         task?.cancel()
         timer?.cancel()
+        rest?.cancel()
         events?.finish()
         source?.stop()
         if let center = schedule.change?.center.notificationCenter {
@@ -478,6 +518,7 @@ final class ScriptWidget {
         }
         task = nil
         timer = nil
+        rest = nil
         events = nil
         source = nil
         changeObservers = []

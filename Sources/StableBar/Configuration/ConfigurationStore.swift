@@ -444,12 +444,15 @@ final class ConfigurationStore {
         }
     }
 
-    private func removingPackage(_ manifest: WidgetPackageManifest, from document: [String: ConfigurationValue], of url: URL) throws -> [ConfigurationEdit] {
+    private func removingPackage(_ manifest: WidgetPackageManifest, from document: [String: ConfigurationValue], of url: URL,
+                                 keepingSettings: Bool) throws -> [ConfigurationEdit] {
         let key = "\(manifest.id)/\(manifest.version)"
         var selections = try document["packages"]?.decoded([WidgetPackageSelection].self) ?? []
         if let theme = document["theme"] { selections.append(try theme.decoded(WidgetPackageSelection.self)) }
         var edits: [ConfigurationEdit] = []
-        if let selection = selections.first(where: { $0.key == key }) {
+        if !keepingSettings, selections.contains(where: { $0.id == manifest.id && ($0.key == key || !$0.enabled) }) {
+            edits.append(ConfigurationEdit(action: .package, id: manifest.id))
+        } else if let selection = selections.first(where: { $0.key == key }) {
             if manifest.kind == .theme {
                 var edit = try firstIncludedThemeEdit(of: url)
                 // A theme turned off leaves the bar unthemed, and so does the first included theme in its place.
@@ -471,7 +474,28 @@ final class ConfigurationStore {
         return edits
     }
 
-    func uninstallPackage(id: String, version: String, fromCustomization: Bool = false) throws {
+    private func savedDocument(replaying edits: [ConfigurationEdit]) throws -> [String: ConfigurationValue] {
+        var loader = ConfigurationLoader()
+        loader.appVersion = release
+        return try loader.compose(configurationURL, data: configurationData(editedDocument([], replaying: edits)), context: context)
+    }
+
+    /// What uninstalling `manifest` in Settings changes, refused while something Settings doesn't write still uses it.
+    func editsUninstalling(_ manifest: WidgetPackageManifest, keepingSettings: Bool) throws -> [ConfigurationEdit] {
+        flushCustomization()
+        let edits = try removingPackage(manifest, from: savedDocument(replaying: []), of: configurationURL, keepingSettings: keepingSettings)
+        let (_, preview) = try configurationReplayingSession(over: customizationData(edits, editing: Data(contentsOf: configurationURL)))
+        var active = try preview.document["packages"]?.decoded([WidgetPackageSelection].self) ?? []
+        if let theme = preview.document["theme"] { active.append(try theme.decoded(WidgetPackageSelection.self)) }
+        guard !active.contains(where: { $0.id == manifest.id && $0.version == manifest.version && $0.enabled }) else {
+            throw CommandFailure(message: sessionEdits.isEmpty
+                ? "A file that your configuration includes also adds “\(manifest.name)”. Take it out of that file first."
+                : "Save or discard command-line changes before uninstalling this version.")
+        }
+        return edits
+    }
+
+    func uninstallPackage(id: String, version: String, fromCustomization: Bool = false, keepingSettings: Bool = true) throws {
         guard let store else { return }
         let packages = WidgetPackageStore(directory: configurationURL.deletingLastPathComponent().appending(path: "packages"))
         let directory = try packages.directory(id: id, version: version)
@@ -480,7 +504,7 @@ final class ConfigurationStore {
         let urls = [sharedConfigurationURL] + screenSetupsWithOwnBars.map(ownBarURL(for:))
         for url in urls where url != configurationURL {
             var other = newLoader()
-            let edits = try removingPackage(manifest, from: other.compose(url, context: context), of: url)
+            let edits = try removingPackage(manifest, from: other.compose(url, context: context), of: url, keepingSettings: keepingSettings)
             if edits.isEmpty { continue }
             let original = try Data(contentsOf: url)
             var root = try JSONDecoder().decode([String: ConfigurationValue].self, from: original)
@@ -489,23 +513,12 @@ final class ConfigurationStore {
             _ = try other.load(url, data: configurationData(root), context: context)
             otherBars.append((url, try configurationData(root, editing: original, savedBy: release)))
         }
-        var loader = ConfigurationLoader()
-        loader.appVersion = release
-        flushCustomization()
-        let document = try loader.compose(configurationURL, data: configurationData(
-            editedDocument([], replaying: fromCustomization ? [] : sessionEdits)), context: context)
-        let edits = try removingPackage(manifest, from: document, of: configurationURL)
         if fromCustomization {
-            let data = try customizationData(edits, editing: Data(contentsOf: configurationURL))
-            let (_, preview) = try configurationReplayingSession(over: data)
-            var active = try preview.document["packages"]?.decoded([WidgetPackageSelection].self) ?? []
-            if let theme = preview.document["theme"] { active.append(try theme.decoded(WidgetPackageSelection.self)) }
-            guard !active.contains(where: { $0.id == id && $0.version == version && $0.enabled }) else {
-                throw CommandFailure(message: "Save or discard command-line changes before uninstalling this version.")
-            }
-            for edit in edits { try store.customizationHistory.change(edit) }
+            for edit in try editsUninstalling(manifest, keepingSettings: keepingSettings) { try store.customizationHistory.change(edit) }
         } else {
-            try applyEdits(edits, persist: true)
+            flushCustomization()
+            try applyEdits(removingPackage(manifest, from: savedDocument(replaying: sessionEdits), of: configurationURL,
+                                           keepingSettings: keepingSettings), persist: true)
         }
         for (url, data) in otherBars { try writeConfiguration(data, to: url) }
         try FileManager.default.removeItem(at: directory)

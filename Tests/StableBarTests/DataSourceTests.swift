@@ -528,6 +528,82 @@ private extension DataSourceRegistry {
     #expect(made.withLock { $0 } == 1)
 }
 
+@Test(arguments: [(0.001, 1.0, false), (2, 40, true), (0.05, 5, false)], [false, true])
+@MainActor func aLimitedScriptWaitsLongerTheHarderItWorks(_ run: (cpuTime: Double, delay: Double, isSlowedDown: Bool), fails: Bool) async throws {
+    let (cpuTime, delay, isSlowedDown) = run
+    let sources = FakeSources()
+    let script = ScriptWidget()
+    defer { script.stop() }
+    script.leastInterval = 1
+    script.clock = TestClock()
+    script.start(schedule: SourceSchedule(interval: delay == 5 ? 5 : 0.001)) { sources.make() }
+    try await awaitCondition { sources.made.first?.emit != nil }
+    // An output's own interval is limited as well.
+    let output = ScriptOutput(text: "1", interval: delay == 5 ? nil : 0.001)
+    sources.made[0].emit?(fails ? .output(.failure(CommandFailure(message: "No trains.", cpuTime: cpuTime)))
+        : .output(.success(output), process: CommandResult(stdout: Data(), stderr: Data(), cpuTime: cpuTime)))
+    sources.made[0].emit?(.finished)
+    try await awaitCondition { script.diagnostics.nextDelay != nil }
+    #expect(script.diagnostics.nextDelay == delay)
+    #expect(script.diagnostics.slowedDown == isSlowedDown)
+}
+
+@Test @MainActor func aFixGetsOnlyWhatTheFailedRunPrinted() async throws {
+    let flag = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: flag) }
+    let script = ScriptWidget()
+    defer { script.stop() }
+    script.clock = TestClock()
+    let command = "if [ -e '\(flag.path)' ]; then echo 'No trains.' >&2; exit 1; fi; touch '\(flag.path)'; echo '{\"text\": s3cret'"
+    script.start(schedule: SourceSchedule(interval: 0.01)) { PollingSource.command(command, timeout: 60, environment: [:]) }
+    try await awaitCondition { script.error != nil }
+    #expect(script.report.contains("It printed:\n{\"text\": s3cret"))
+    script.refresh(ScriptEvent(sender: "routine"))
+    try await awaitCondition { script.error == "No trains." }
+    #expect(script.diagnostics.lastStdout.contains("s3cret"))
+    #expect(script.report == "No trains.")
+}
+
+@Test @MainActor func aLimitedScriptRestsBeforeAnEventButNotBeforeAClick() async throws {
+    let sources = FakeSources(), clock = TestClock()
+    let script = ScriptWidget()
+    defer { script.stop() }
+    script.leastInterval = 10
+    script.clock = clock
+    script.start(schedule: SourceSchedule(interval: 60)) { sources.make() }
+    func finishRun(_ number: Int, for event: String) async throws {
+        try await awaitCondition { script.diagnostics.running && script.diagnostics.executionCount == number && sources.made[0].emit != nil }
+        #expect(script.diagnostics.lastEvent == event)
+        sources.made[0].emit?(.finished)
+        try await awaitCondition { script.diagnostics.executionCount > number || !script.diagnostics.running }
+    }
+    try await finishRun(1, for: "startup")
+    script.refresh(ScriptEvent(sender: "volumeChange", canWait: true))
+    await TestClock.settle()
+    #expect(script.diagnostics.executionCount == 1)
+    // The click ends the rest for both.
+    script.refresh(ScriptEvent(sender: "mouse.clicked"))
+    try await finishRun(2, for: "volumeChange")
+    try await finishRun(3, for: "mouse.clicked")
+
+    script.refresh(ScriptEvent(sender: "volumeChange", canWait: true))
+    await TestClock.settle()
+    #expect(script.diagnostics.executionCount == 3)
+    try await clock.waitForSleepers()
+    clock.advance(by: .seconds(10))
+    try await finishRun(4, for: "volumeChange")
+}
+
+@Test @MainActor func aDescribedWidgetGetsNoStream() throws {
+    let provider = try JSONDecoder().decode(ProviderConfiguration.self, from: Data(#"{"type":"stream","command":"log stream"}"#.utf8))
+    let script = ScriptWidget()
+    defer { script.stop() }
+    script.leastInterval = 1
+    script.start(provider: provider)
+    #expect(script.error == "A described widget can’t use a stream provider.")
+    #expect(!script.diagnostics.running)
+}
+
 @Test @MainActor func aContinuousRunThatStayedOpenStartsANewFailureStreakWhenItFails() async throws {
     let sources = FakeSources()
     let script = ScriptWidget()

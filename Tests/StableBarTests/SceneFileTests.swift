@@ -315,6 +315,11 @@ func sceneRejectsASetupItCannotDraw(json: String) {
     }
     #expect(Set(dropZoneProperties.keys) == Set(SceneFile.DropZone.CodingKeys.allCases.map(\.stringValue)))
     #expect(choices(dropZoneProperties["payload"]) == Set(SceneFile.DropZone.Payload.allCases.map(\.rawValue)))
+    guard case let .object(shelfItems)? = dropZoneProperties["items"], case let .object(shelfItem)? = shelfItems["items"],
+          case let .object(shelfItemProperties)? = shelfItem["properties"] else {
+        Issue.record("scene.schema.json describes no shelf item properties"); return
+    }
+    #expect(Set(shelfItemProperties.keys) == Set(SceneFile.DropZone.Item.CodingKeys.allCases.map(\.stringValue)))
     guard case let .object(agents)? = properties["agents"], case let .object(agent)? = agents["items"],
           case let .object(agentProperties)? = agent["properties"] else {
         Issue.record("scene.schema.json describes no agents properties"); return
@@ -413,7 +418,11 @@ func sceneRejectsEmptyOrRepeatedAppearances(appearances: String) throws {
     #expect(try scene(#"{"configuration": {}, "draw": "shelf"}"#).dropZone == nil)
     #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "bar", "dropZone": {}}"#) }
     #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "dropZone", "dropZone": {"hover": "shelf", "processing": "copy"}}"#) }
-    #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "shelf", "dropZone": {"items": [{"file": "a", "text": "b"}]}}"#) }
+    let made = try scene(#"{"configuration": {}, "draw": "shelf", "dropZone": {"items": [{"file": "a", "badge": "-44%", "detail": "b"}, {"file": "c"}]}}"#)
+    #expect(made.dropZone?.items == [.file("a", badge: "-44%", detail: "b"), .file("c")])
+    for item in [#""file": "a", "text": "b""#, #""link": "https://example.com/a", "badge": "b""#, #""text": "a", "detail": "b""#, #""badge": "b""#] {
+        #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "shelf", "dropZone": {"items": [{"# + item + "}]}}") }
+    }
     #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "shelf", "dropZone": {"payload": "video"}}"#) }
 }
 

@@ -11,6 +11,7 @@ struct PopupView: View {
     @Environment(\.screenKind) private var screenKind
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.barPreview) private var preview
+    @Environment(\.pointedWidget) private var pointedWidget
 
     private var mode: ModePresentation {
         let roles = store.configuration?.look(on: screenKind).roles ?? [:]
@@ -99,7 +100,8 @@ struct PopupView: View {
                         }, menuBarItemAnchor: store.barPresentation.presentations[widget.id]?.innerPopupAnchor, placeMenuBarItem: { item, placement in
                             store.popup.close()
                             store.widgetScripts.move(.item(item), to: placement, before: nil, in: widget)
-                        }, states: states, update: store.update) { action, environment in
+                        }, states: states, update: store.update,
+                           path: pointedWidget == widget.id && view == nil ? BlockPath(root: .popup) : nil) { action, environment in
                             if environment.isEmpty ? popup.dismissOnAction : popup.dismissOnControl { store.popup.close() }
                             store.widgetScripts.runAction(action, widget: widget,
                                                           event: ScriptEvent(sender: environment.isEmpty ? "mouse.clicked" : "control.changed", environment: environment))
@@ -110,9 +112,16 @@ struct PopupView: View {
                 }
                 // Focus rings reach a few points past the controls.
                 .clipShape(Rectangle().inset(by: -8))
-                if let error {
+                if let script, script.error != nil, let versions = store.packageLibrary.described.widgets[widget.id] {
+                    if !popup.layout.isBlank(fields: fields, values: script.output.values ?? [:]) { Divider() }
+                    DescribedWidgetErrorCard(name: (store.packageLibrary.described.onBar(widget.id) ?? versions.last!).manifest.name, script: script, widget: widget, appearance: appearance, store: store)
+                } else if let error {
                     Text(error).foregroundStyle(.red).textSelection(.enabled)
                 }
+            }
+            .onChange(of: error == nil) { _, works in
+                guard works, navigation.view == nil, popup.layout.isBlank(fields: fields, values: script?.output.values ?? [:]) else { return }
+                if store.popup.pins.ids.contains(widget.id) { store.popup.closePinned(widget.id) } else { store.popup.close() }
             }
             .padding(.horizontal, appearance.paddingHorizontal)
             .padding(.vertical, appearance.paddingVertical)

@@ -1,0 +1,17 @@
+{
+  "$schema": "../scene.schema.json",
+  "appearances": ["dark"],
+  "draw": "shelf",
+  "configuration": {
+    "dropZone": { "enabled": true },
+    "widgets": [{ "id": "clock", "type": "clock", "position": "right" }]
+  },
+  "dropZone": {
+    "items": [
+      { "file": "Launch film hd1080.mp4", "badge": "-44%", "detail": "34.5 MB → 19.3 MB" },
+      { "file": "Waves.mp4", "detail": "1.9 MB · already compact" },
+      { "file": "Pitch deck compressed.pdf", "badge": "-71%", "detail": "12.4 MB → 3.6 MB · rasterized" },
+      { "file": "Letter.pdf", "detail": "7 KB · already compact" }
+    ]
+  }
+}

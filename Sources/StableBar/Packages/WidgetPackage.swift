@@ -99,6 +99,11 @@ struct WidgetPackageManifest: Codable, Sendable {
             !path.split(separator: ":").contains { FileManager.default.isExecutableFile(atPath: "\($0)/\(tool)") }
         }
     }
+
+    /// The titles of its tokens that aren't among the `saved` ones.
+    func emptySecrets(saved: Set<String>) -> [String] {
+        settings.filter { $0.value.type == "secret" && !saved.contains($0.key) }.map { $0.value.title ?? $0.key }.sorted()
+    }
 }
 
 struct WidgetPackageSelection: Decodable {

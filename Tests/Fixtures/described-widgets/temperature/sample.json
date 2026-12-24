@@ -1,0 +1,21 @@
+{
+  "states": [
+    {
+      "outputs": {
+        "my-lausanne-temperature": {
+          "text": "3.4",
+          "fields": {
+            "temperature": "3.4",
+            "unit": "°C",
+            "feels": "0.8",
+            "feelsUnit": "°C",
+            "humidity": "82",
+            "humidityUnit": "%",
+            "wind": "7.6",
+            "windUnit": "km/h"
+          }
+        }
+      }
+    }
+  ]
+}

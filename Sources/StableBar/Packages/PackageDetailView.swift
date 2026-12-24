@@ -247,6 +247,10 @@ struct PackageDetailView: View {
                 row("archivebox", "A theme StableBar no longer includes", hint: path) {
                     PackageOriginBadge(source: .retired)
                 }
+            case .described?:
+                row("text.bubble", "Built from your description in Labs", hint: path) {
+                    PackageOriginBadge(source: .described)
+                }
             case let .privateSource(name)?:
                 row("lock", "From \(name)", hint: [library.sourceHost(of: draft), library.privateSourceHint(draft)]
                     .compactMap { $0 }.joined(separator: ". ")) {

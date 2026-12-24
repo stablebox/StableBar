@@ -114,14 +114,17 @@ struct ConfigurationEdit: Codable, Equatable, Sendable {
             root["profiles"] = .array(try mergeProfiles(root["profiles"], with: .array(profiles.map(ConfigurationValue.object)))
                 .map(ConfigurationValue.object))
         case .package:
-            let package = try requiredProperties()
-            guard let id = try package["id"]?.decoded(String.self) else {
-                throw CommandFailure(message: "A package id is required.")
-            }
+            // A whole selection replaces the one with its id, or is appended; an id alone removes it with its settings.
             var packages = try root["packages"]?.decoded([[String: ConfigurationValue]].self) ?? []
-            if let index = packages.firstIndex(where: { $0["id"] == .string(id) }) { packages[index] = package }
-            else { packages.append(package) }
-            root["packages"] = .array(packages.map(ConfigurationValue.object))
+            if let package = properties {
+                guard let id = try package["id"]?.decoded(String.self) else { throw CommandFailure(message: "A package id is required.") }
+                if let index = packages.firstIndex(where: { $0["id"] == .string(id) }) { packages[index] = package }
+                else { packages.append(package) }
+            } else {
+                guard let id else { throw CommandFailure(message: "A package id is required.") }
+                packages.removeAll { $0["id"] == .string(id) }
+            }
+            root["packages"] = packages.isEmpty ? nil : .array(packages.map(ConfigurationValue.object))
         case .packageSource:
             // A whole source replaces the one with its id, or is appended; an id alone removes that source.
             var sources = try root["packageSources"]?.decoded([[String: ConfigurationValue]].self) ?? []

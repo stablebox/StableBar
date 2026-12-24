@@ -1,0 +1,81 @@
+{
+  "widgets": [
+    {
+      "id": "my-zurich-bern-train",
+      "type": "script",
+      "position": "right",
+      "command": "\"$PACKAGE_DIR/widget.sh\"",
+      "environment": {
+        "FROM": "@setting.from",
+        "TO": "@setting.to"
+      },
+      "interval": 15,
+      "timeout": 15,
+      "icon": "tram.fill",
+      "popup": {
+        "style": {
+          "width": 320
+        },
+        "layout": {
+          "type": "column",
+          "children": [
+            {
+              "type": "field",
+              "field": "route",
+              "style": {
+                "fontWeight": "bold"
+              }
+            },
+            {
+              "type": "list",
+              "source": "trains",
+              "row": {
+                "type": "row",
+                "style": {
+                  "spacing": 8
+                },
+                "children": [
+                  {
+                    "type": "field",
+                    "field": "time",
+                    "style": {
+                      "width": 44,
+                      "fontWeight": "semibold"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "field": "delay",
+                    "style": {
+                      "width": 28,
+                      "foreground": "#e5533d"
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "field": "line",
+                    "style": {
+                      "width": 44
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "field": "platform",
+                    "style": {
+                      "width": 56
+                    }
+                  },
+                  {
+                    "type": "field",
+                    "field": "wait",
+                    "alignment": "trailing"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

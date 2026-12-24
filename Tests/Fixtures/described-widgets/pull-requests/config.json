@@ -1,0 +1,15 @@
+{
+  "widgets": [
+    {
+      "id": "my-pull-requests",
+      "type": "script",
+      "position": "right",
+      "icon": "checkmark.circle",
+      "command": "\"$PACKAGE_DIR/widget.sh\"",
+      "interval": 300,
+      "environment": {
+        "GITHUB_TOKEN": "@setting.token"
+      }
+    }
+  ]
+}

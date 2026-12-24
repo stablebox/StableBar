@@ -71,6 +71,12 @@ final class CustomizationWindow: NSObject, NSWindowDelegate {
         editor?.showFeedback()
     }
 
+    func showDescribed(_ id: String, store: BarStore) {
+        show(store: store, section: .labs)
+        editor?.labsFeature = .describeWidget
+        editor?.describedPage = .widget(id)
+    }
+
     func showStatus(store: BarStore) {
         show(store: store)
         editor?.showStatus()
@@ -262,7 +268,7 @@ struct SettingsView: View {
     private var showsValueSources: Bool {
         switch editor.section {
         case .widgets, .appearance, .position, .motion: true
-        case .labs: editor.labsFeature != nil
+        case .labs: editor.labsFeature != nil && editor.labsFeature != .describeWidget
         default: false
         }
     }

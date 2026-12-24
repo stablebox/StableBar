@@ -525,6 +525,30 @@ private let clip = URL(filePath: "/tmp/clip.mp4")
     #expect(store.items.isEmpty)
 }
 
+@MainActor @Test func anItemAlreadyOnTheShelfTakesTheDetailOfOneAddedAgain() throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let video = folder.appending(path: "video hd1080.mp4"), original = folder.appending(path: "video.mp4")
+    try Data("video".utf8).write(to: video)
+    func makeStore() -> DropShelfStore {
+        DropShelfStore(folder: folder.appending(path: "shelf"), persistenceFolder: folder.appending(path: "saved"))
+    }
+    let store = makeStore()
+    store.add([ShelfItem(.text("note")), ShelfItem(.file(video), isPinned: true, badge: "-44%", detail: "2 MB → 1 MB", sourceURL: original)])
+    var expected = store.items
+
+    store.add([ShelfItem(.file(video), detail: "1 MB · already compact")])
+
+    expected[0].detail = "1 MB · already compact"
+    #expect(store.items == expected, "Everything else about it stays")
+    store.add([ShelfItem(.file(video))])
+    #expect(store.items == expected, "Dropping it again says nothing new about it")
+    let relaunched = makeStore()
+    relaunched.loadPersistedPinnedIfNeeded()
+    #expect(relaunched.items.map(\.detail) == ["1 MB · already compact"])
+}
+
 @MainActor @Test func theShelfStoreReportsWhenItsEmptinessChanges() {
     let store = DropShelfStore(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     var updates: [Bool] = []

@@ -35,7 +35,9 @@ final class ConfigurationEditor {
     /// The kind of screen whose own look Appearance opens on, as Open in Appearance asks; Appearance clears it.
     var appearanceScreen: ScreenKind?
     /// The feature Labs shows, or nil for the list of them.
-    var labsFeature: LabsFeature?
+    var labsFeature: LabsFeature? { didSet { describedPage = nil } }
+    /// What Describe a widget shows, or nil for the list of widgets.
+    var describedPage: DescribedPage?
     var widgetTab = WidgetTab.content
     var groupTab = GroupTab.members
     /// Whether the bar stage shows X-Ray: whose each pill is and why each widget is in it.

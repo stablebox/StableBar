@@ -5,6 +5,18 @@ struct LabsSettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if editor.labsFeature == .describeWidget { DescribeWidgetView(editor: editor) } else { settings }
+        }
+        .animation(.easeOut(duration: 0.12), value: editor.labsFeature)
+        .task(id: editor.searchTarget) {
+            guard let target = LabsFeature.allCases.first(where: { $0.searchResult.id == editor.searchTarget }) else { return }
+            editor.labsFeature = target
+            editor.searchTarget = nil
+        }
+    }
+
+    private var settings: some View {
+        VStack(spacing: 0) {
             SettingsPageHeader(editor.labsFeature?.title ?? CustomizationSection.labs.rawValue,
                                parent: editor.labsFeature == nil ? nil : (CustomizationSection.labs.rawValue, { editor.labsFeature = nil }))
             Divider()
@@ -17,6 +29,7 @@ struct LabsSettingsView: View {
                             case .agents: AgentsSettings(editor: editor)
                             case .commandPalette: CommandPaletteSettings(editor: editor)
                             case .contextualHUD: ContextualHUDSettings(editor: editor)
+                            case .describeWidget: EmptyView()
                             case .dropZone: DropZoneSettings(editor: editor)
                             case .sound: SoundSettings(editor: editor)
                             }
@@ -60,17 +73,11 @@ struct LabsSettingsView: View {
             }
             .id(editor.labsFeature)
         }
-        .animation(.easeOut(duration: 0.12), value: editor.labsFeature)
-        .task(id: editor.searchTarget) {
-            guard let target = LabsFeature.allCases.first(where: { $0.searchResult.id == editor.searchTarget }) else { return }
-            editor.labsFeature = target
-            editor.searchTarget = nil
-        }
     }
 }
 
 enum LabsFeature: CaseIterable {
-    case autopilot, agents, commandPalette, contextualHUD, dropZone, sound
+    case autopilot, agents, commandPalette, contextualHUD, describeWidget, dropZone, sound
 
     var title: String { details.0 }
     var symbol: String { details.1 }
@@ -83,13 +90,14 @@ enum LabsFeature: CaseIterable {
         case .agents: ("Coding agents", "sparkles", "Connects the coding agents on this Mac to the Agents widget.", .agents)
         case .commandPalette: ("Command palette", "command", "Searches menus, windows, apps, files and commands from the keyboard.", .commandPalette)
         case .contextualHUD: ("Contextual HUD", "rectangle.split.3x1", "Buttons for the app in front, in calls, browsers and editors.", .contextualHUD)
+        case .describeWidget: ("Describe a widget", "text.bubble", "Say what it should show, and Claude Code, Codex or another assistant builds it.", .describeWidget)
         case .dropZone: ("Drop zone", "tray.and.arrow.down", "Drag files, links or text to the bar to share, convert or keep them.", .dropZone)
         case .sound: ("Sound", "waveform.badge.minus", "Lowers music during calls and while an app uses the microphone.", .sound)
         }
     }
 
     /// Whether the feature is on in `configuration`. Coding agents and the Contextual HUD show only through their widget,
-    /// so they count as on while that widget is turned on.
+    /// so they count as on while that widget is turned on. Describe a widget has nothing to turn on.
     func isOn(in configuration: Configuration) -> Bool {
         let autopilot = configuration.autopilot
         return switch self {
@@ -97,6 +105,7 @@ enum LabsFeature: CaseIterable {
         case .agents: configuration.widgets.contains { $0.enabled && $0.content == .agents }
         case .commandPalette: configuration.commandPalette.enabled
         case .contextualHUD: configuration.widgets.contains { $0.enabled && $0.content == .contextualHUD }
+        case .describeWidget: false
         case .dropZone: configuration.dropZone.enabled
         case .sound: configuration.audio.ducking.enabled
         }

@@ -1,7 +1,7 @@
 import Foundation
 
 enum SettingsSearchResult: String, CaseIterable, Identifiable {
-    case login, barVisibility, menuBar, windows, hover, commandPalette, contextualHUD, dropZone, autopilot, agents, sound, workspaces, access, configuration, commandLine, updates, help, feedback, support, uninstall
+    case login, barVisibility, menuBar, windows, hover, commandPalette, contextualHUD, describeWidget, dropZone, autopilot, agents, sound, workspaces, access, configuration, commandLine, updates, help, feedback, support, uninstall
     case barSize, barLook, barPlacement, screenSetups, everyWidget, everyGroup, clockFormat, later, widgetContent, widgetStyle, widgetBehavior, addWidget
     case theme, colors, glass, popups, animation, roles, workspaceStyle, modeAliases
     case profiles, library, store, packageUpdates, packageSources, status
@@ -23,6 +23,8 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
                                "labs experimental fuzzy search menus commands shortcut hotkey double press keyboard launcher turn on off sources files suggestions favorites last search web google")
         case .contextualHUD: ("Contextual HUD strips", .labs, "Contextual HUD",
                               "labs experimental hud widget strip buttons call browser editor app in front settle delay")
+        case .describeWidget: ("Describe a widget", .labs, "Describe a widget",
+                               "labs experimental ai claude code codex chatgpt antigravity gemini model build create make write own custom widget words script generate your widgets")
         case .dropZone: ("Drop zone and shelf", .labs, "Drop zone",
                          "labs experimental drag drop files images shelf airdrop share convert jpeg png webp heic exif metadata pdf video compress zip ocr screenshot pinned")
         case .autopilot: ("Autopilot reflexes", .labs, "Autopilot",

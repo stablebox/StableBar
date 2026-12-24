@@ -6,6 +6,8 @@ enum WindowRequest {
     case showCrashes
     case customizePackages
     case customizeItem(CustomizationTarget)
+    /// Opens the page of a described widget.
+    case customizeDescribed(String)
     case tryThemes(Int)
     case endThemeTrial
     /// Hides the bar on every screen, or shows it again.
@@ -102,6 +104,8 @@ final class BarStore: NSObject {
         }
         configurationStore.reloadConfiguration()
         packageLibrary.startUpdateChecks()
+        // Popups offer a fix when a described widget stops working.
+        Task { await packageLibrary.described.load() }
         appWatcher.start()
     }
 
@@ -253,6 +257,7 @@ final class BarStore: NSObject {
 
     func stop() {
         packageLibrary.stopUpdateChecks()
+        packageLibrary.described.send(.cancel)
         barEditing.end()
         configurationStore.endThemeTrial()
         pendingLinks.theme?.discard()

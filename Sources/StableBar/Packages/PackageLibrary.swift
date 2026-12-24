@@ -11,6 +11,13 @@ struct PackagePreviewData: Sendable {
     var directory: URL?
 }
 
+extension PackagePreviewData {
+    init(_ inspection: WidgetPackageInspection, theme: ThemePreview? = nil) {
+        self.init(theme: theme, widgets: inspection.widgets, popups: inspection.popups, providers: inspection.providers,
+                  sample: inspection.sample, directory: inspection.directory)
+    }
+}
+
 @MainActor @Observable
 final class PackageDraft {
     var inspection: WidgetPackageInspection
@@ -79,6 +86,7 @@ final class PackageLibrary {
     private(set) var loadingStore = false
     private(set) var updating: Set<String> = []
     var pendingUpdate: PackageDraft?
+    @ObservationIgnored private(set) lazy var described = DescribedWidgets(library: self, client: client, packages: packages)
     private(set) var updateAdditions: [String] = []
     var storeError: String? { sourceErrors[PackageSource.storeID] }
     var error: String?
@@ -326,6 +334,7 @@ final class PackageLibrary {
 
     func origin(of manifest: WidgetPackageManifest) -> PackageOrigin? {
         if WidgetAddCatalog.includes(manifest, record: records[manifest.id]) { return .builtIn }
+        if described.widgets[manifest.id] != nil { return .described }
         return .installed(record: records[manifest.id], version: manifest.version,
                    listedInStore: entries.contains { $0.sourceID == PackageSource.storeID && $0.id == manifest.id }, sources: sources)
     }
@@ -460,9 +469,7 @@ final class PackageLibrary {
 
     /// What the Store's stage draws for `draft`.
     func preview(_ draft: PackageDraft) -> PackagePreviewData {
-        let inspection = draft.inspection
-        return PackagePreviewData(theme: draft.themePreview, widgets: inspection.widgets, popups: inspection.popups, providers: inspection.providers,
-                                  sample: inspection.sample, directory: inspection.directory)
+        PackagePreviewData(draft.inspection, theme: draft.themePreview)
     }
 
     /// A preview that failed loads again only once Reload Store clears its failure. One that was cancelled, as when the tab
@@ -496,8 +503,7 @@ final class PackageLibrary {
             }
             return nil
         }
-        return PackagePreviewData(theme: theme, widgets: inspection.widgets, popups: inspection.popups, providers: inspection.providers,
-                                  sample: inspection.sample, directory: inspection.directory)
+        return PackagePreviewData(inspection, theme: theme)
     }
 
     func selectPackage(_ id: String) async {
@@ -737,8 +743,16 @@ final class PackageLibrary {
         do {
             try await client.saveSecrets(draft.secrets, for: draft.inspection.manifest)
             draft.savedSecrets = try await client.savedSecrets(for: draft.inspection.manifest)
+            let isChanged = !draft.secrets.isEmpty
             draft.secrets = [:]
             draft.credentialsError = nil
+            if isChanged, let store {
+                // A script that failed without its token can wait minutes before it tries again.
+                let ids = Set(draft.inspection.widgets.map(\.id))
+                for widget in store.configuration?.widgets ?? [] where ids.contains(widget.id) {
+                    store.widgetScripts.refresh(widget, event: ScriptEvent(sender: "manual"))
+                }
+            }
         } catch {
             draft.credentialsError = errorMessage(error)
         }
@@ -778,15 +792,52 @@ final class PackageLibrary {
     /// Uninstalls every version of theme `id`, as a gallery card stands for the whole theme. Reads the versions from
     /// disk, since the Store may not have loaded them.
     func uninstallTheme(id: String) async throws {
+        try await uninstallEveryVersion(of: id, keepingSettings: true)
+    }
+
+    /// Takes a described widget off the bar and keeps it, with the version and settings it had there.
+    func removeDescribed(_ manifest: WidgetPackageManifest) {
+        guard let store, let selection = selections.first(where: { $0.id == manifest.id }) else { return }
+        do {
+            try store.customizationHistory.change(ConfigurationEdit(action: .package, properties: [
+                "id": .string(manifest.id), "version": .string(manifest.version), "enabled": .bool(false), "settings": .object(selection.settings)
+            ]))
+            configurationChanged()
+        } catch {
+            self.error = errorMessage(error)
+        }
+    }
+
+    /// Deletes a described widget for good: every version, its settings, its saved credentials and the files its script saved.
+    func deleteDescribed(id: String) async throws {
         guard let store else { return }
         for manifest in try await client.installed() where manifest.id == id {
-            try store.configurationStore.uninstallPackage(id: id, version: manifest.version, fromCustomization: true)
+            _ = try store.configurationStore.editsUninstalling(manifest, keepingSettings: false)
+        }
+        // Before the widget, so it's still there to delete again when the Keychain refuses.
+        try await BlockingWork.run { try deletePackageSecrets(of: id) }
+        try await uninstallEveryVersion(of: id, keepingSettings: false)
+        if let folder = store.widgetScripts.stateFolder?.folder(ofDescribed: id) { try await BlockingWork.run { try folder.remove() } }
+    }
+
+    private func uninstallEveryVersion(of id: String, keepingSettings: Bool) async throws {
+        guard let store else { return }
+        for manifest in try await client.installed() where manifest.id == id {
+            try store.configurationStore.uninstallPackage(id: id, version: manifest.version, fromCustomization: true, keepingSettings: keepingSettings)
             drafts[manifest.versionKey] = nil
             previews[manifest.versionKey] = nil
             failedPreviews.remove(manifest.versionKey)
         }
         if draft?.inspection.manifest.id == id { draft = nil }
         await loadInstalled()
+    }
+
+    /// The Keychain accounts of the tokens that the widget `id` gets on the bar.
+    func secretAccounts(ofWidget id: String) -> Set<String> {
+        guard let configuration = store?.configuration, let widget = configuration.widgets.first(where: { $0.id == id }) else { return [] }
+        let providers = configuration.providerNames(readBy: widget).map { configuration.providers[$0]! }
+        let environments = [configuration.environment, widget.environment] + providers.map(\.environment)
+        return Set((environments.flatMap(\.values) + providers.compactMap(\.token)).compactMap(secretAccount))
     }
 
     private func edit(_ draft: PackageDraft, enabled: Bool) -> ConfigurationEdit {
