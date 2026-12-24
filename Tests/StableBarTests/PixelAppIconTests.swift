@@ -24,6 +24,17 @@ private func fill(_ gray: CGFloat, _ rect: CGRect) {
     rect.fill()
 }
 
+/// Counts how often its pixels are read.
+private final class CountedImage: NSImage {
+    nonisolated(unsafe) var reads = 0
+
+    override func cgImage(forProposedRect rect: UnsafeMutablePointer<NSRect>?, context: NSGraphicsContext?,
+                          hints: [NSImageRep.HintKey: Any]?) -> CGImage? {
+        reads += 1
+        return super.cgImage(forProposedRect: rect, context: context, hints: hints)
+    }
+}
+
 @Suite struct PixelAppIconTests {
     @Test func anIconFillsTheGridFromTheTopLeft() throws {
         // A clear margin of 20 points around a square: black above, white below, with a white corner at the top left.
@@ -90,13 +101,26 @@ private func fill(_ gray: CGFloat, _ rect: CGRect) {
     }
 
     @Test @MainActor func anIconIsReadOncePerSizeAndNumberOfTones() {
-        var reads = 0
-        let image = icon { rect in reads += 1; fill(0.5, rect) }
-        #expect(reads == 1)
-        let first = PixelIcons.icon(for: image, side: 12, tones: 4)
-        #expect(first != nil && PixelIcons.icon(for: image, side: 12, tones: 4) == first)
+        let image = CountedImage(size: NSSize(width: 100, height: 100))
+        image.addRepresentation(icon { rect in
+            fill(0, rect)
+            fill(1, CGRect(x: 0, y: 50, width: 100, height: 50))
+        }.representations[0])
+        func tones(_ side: Int, _ count: Int) -> Set<Int?>? { PixelIcons.icon(for: image, side: side, tones: count).map { Set($0.tones) } }
+        for _ in 1...3 { #expect(tones(12, 4) == [0, 3]) }
+        #expect(image.reads == 1)
+        for _ in 1...3 { #expect(tones(12, 2) == [0, 1]) }
+        #expect(image.reads == 2)
         #expect(PixelIcons.icon(for: image, side: 8, tones: 4)?.side == 8)
+        #expect(image.reads == 3)
+        #expect(tones(12, 4) == [0, 3])
+        #expect(image.reads == 3, "the first one is still kept")
         for side in 1...20 { #expect(PixelIcons.icon(for: image, side: side, tones: 4)?.side == side) }
+
+        let clear = CountedImage(size: NSSize(width: 100, height: 100))
+        clear.addRepresentation(icon { _ in }.representations[0])
+        for _ in 1...3 { #expect(PixelIcons.icon(for: clear, side: 12, tones: 4) == nil) }
+        #expect(clear.reads == 1, "one without pixel art is tried only once")
     }
 
     @Test @MainActor func aHugeOrFaintIconStillDraws() throws {
