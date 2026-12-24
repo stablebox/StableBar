@@ -69,7 +69,7 @@ extension DescribedWidgets {
         case .think where draft.thoughts > 0:
             // A word is about four thirds of a token.
             "About \((draft.thoughts * 3 / 4).formatted()) words of thought so far"
-        case .think where request.writer == .antigravity && request.effort != .low && draft == DescribedWidgetDraft():
+        case .think where request.writer == .antigravity && ![nil, .low].contains(request.effort) && draft == DescribedWidgetDraft():
             "It doesn’t show its thoughts, and can take minutes. With Thinking on Low, it starts sooner."
         case .layout: draft.text(.layoutNote)
         case .script: draft.finished[.script] == "" ? "It needs none." : draft.text(.scriptNote)

@@ -400,9 +400,9 @@ final class SetupSession {
         }
     }
 
-    /// Asks the Store once which widgets presets can add here. The chosen preset then keeps only those.
+    /// Asks the Store which widgets presets can add here, unless it couldn't be reached. The chosen preset then keeps only those.
     func loadStoreWidgets() async {
-        guard storeEntries == nil, !storeUnreachable else { return }
+        guard !storeUnreachable else { return }
         if let entries = await system.storePackages(store.packageStoreClient) { storeEntries = entries } else { storeUnreachable = true }
         guard !finished, let preset else { return }
         let sets = choices(for: preset, placement: preferences.placement).widgetSets

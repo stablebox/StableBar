@@ -5,8 +5,10 @@ import os
 /// What every script and tool runs with: the login shell's environment, or the app's own until that's been read. Its `PATH`
 /// ends with the folders of `withToolFolders` and those only the user's terminal has, so what works there is found here.
 let shellEnvironment = OSAllocatedUnfairLock(initialState: withToolFolders(ProcessInfo.processInfo.environment))
-/// Posted once `shellEnvironment` holds the login shell's environment instead of the app's own, and when its `PATH` grows.
+/// Posted once `shellEnvironment` holds the login shell's environment instead of the app's own.
 let loginShellEnvironmentLoaded = Notification.Name("StableBarLoginShellEnvironmentLoaded")
+/// Posted once `terminalEnvironment` holds the terminal's, and `shellEnvironment` its folders.
+let terminalEnvironmentLoaded = Notification.Name("StableBarTerminalEnvironmentLoaded")
 
 /// A shell starts with the app's own, as it does in a terminal: many profiles put a folder first only when the `PATH` they get
 /// doesn't have it.
@@ -52,15 +54,16 @@ private let readTerminal = OSAllocatedUnfairLock<[String: String]?>(initialState
 /// else `.zshrc` sets, such as a token, is meant for the terminal.
 var terminalEnvironment: [String: String] { readTerminal.withLock { $0 } ?? shellEnvironment.withLock { $0 } }
 
-/// Reads `terminalEnvironment` anew. Returns whether that added a folder to the `PATH` of `shellEnvironment`.
-@discardableResult func loadTerminalEnvironment() async -> Bool {
-    guard let variables = await readTerminalEnvironment(), !Task.isCancelled else { return false }
-    readTerminal.withLock { $0 = withToolFolders(variables) }
-    return shellEnvironment.withLock { shell in
-        let path = shell["PATH"]
-        shell = adding(variables["PATH", default: ""].split(separator: ":").map(String.init), toPathOf: shell)
-        return shell["PATH"] != path
+/// Reads `terminalEnvironment` anew, and adds its folders to the `PATH` of `shellEnvironment`.
+@MainActor func loadTerminalEnvironment() async {
+    guard let variables = await readTerminalEnvironment(), !Task.isCancelled else { return }
+    let isFirst = readTerminal.withLock { terminal in
+        defer { terminal = withToolFolders(variables) }
+        return terminal == nil
     }
+    shellEnvironment.withLock { $0 = adding(variables["PATH", default: ""].split(separator: ":").map(String.init), toPathOf: $0) }
+    // Not each time the `PATH` grows: a version manager such as fnm gives every shell a folder of its own.
+    if isFirst { NotificationCenter.default.post(name: terminalEnvironmentLoaded, object: nil) }
 }
 
 /// What `env -0` printed.
@@ -79,7 +82,8 @@ func withToolFolders(_ variables: [String: String]) -> [String: String] {
 
 /// `variables` with those of `folders` its `PATH` doesn't have at the end of it, so nothing found before changes.
 func adding(_ folders: [String], toPathOf variables: [String: String]) -> [String: String] {
-    let path = variables["PATH", default: ""].split(separator: ":").map(String.init)
+    // An empty folder stands for the one a command runs in.
+    let path = variables["PATH"].map { $0.split(separator: ":", omittingEmptySubsequences: false).map(String.init) } ?? []
     return variables.merging(["PATH": (path + folders.filter { !path.contains($0) }).joined(separator: ":")]) { $1 }
 }
 

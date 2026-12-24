@@ -312,6 +312,12 @@ struct SetupTourView: View {
             await session.loadStoreWidgets()
             await session.loadSuggestions()
         }
+        .onReceive(NotificationCenter.default.publisher(for: terminalEnvironmentLoaded)) { _ in
+            Task {
+                await session.loadStoreWidgets()
+                await session.loadSuggestions()
+            }
+        }
         .task { await session.loadThemePreviews() }
     }
 

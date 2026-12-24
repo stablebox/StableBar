@@ -22,6 +22,7 @@ struct CommandLineToolSettings: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             status = Self.currentStatus()
         }
+        .onReceive(NotificationCenter.default.publisher(for: terminalEnvironmentLoaded)) { _ in status = Self.currentStatus() }
         if let error {
             Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled)
         }

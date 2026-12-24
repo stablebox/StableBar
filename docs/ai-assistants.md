@@ -12,7 +12,7 @@ StableBar uses the assistants you already have: your own Claude Code, Codex and 
 
 Each one says what it needs:
 
-- **Ready** shows the account it's signed in to. **Disconnect** stops StableBar from using it.
+- **Ready** shows the account it's signed in to, when the tool says which. **Disconnect** stops StableBar from using it.
 - **Install…** opens your terminal with its maker's own installer, then its sign-in.
 - **Sign in…** opens your terminal with its own sign-in.
 - **Check again** appears with the error of a tool that's on your Mac but doesn't run.
@@ -29,8 +29,8 @@ StableBar looks again each time you come back to it. It finds these tools the wa
 
 **Default** sets the assistant, and optionally its model and how much it thinks. More **Thinking** takes longer and uses more of your plan. **Automatic**, which StableBar starts with, uses the first one that's ready and leaves the model to the feature.
 
-- [**Describe a widget**](describe-a-widget.md#who-writes-it) uses the default until you choose an assistant there. **Use the default from AI assistants** in its panel goes back to it.
-- The [command palette](command-palette.md) can ask Claude Code and Codex, but not Antigravity. If one of the two is the default, it's listed first and uses the model and thinking you chose.
+- [**Describe a widget**](describe-a-widget.md#who-writes-it) uses the default until you choose an assistant there. If you choose the same one as the default, it keeps the default's model and thinking until you change those there too. **Use the default from AI assistants** in its panel goes back to it.
+- The [command palette](command-palette.md) can ask Claude Code and Codex, but not Antigravity. If one of the two is the default, it comes first under **Use “…” with** and uses the model and thinking you chose.
 
 [**Coding agents**](agents.md) and **Investigate** in [Send feedback](settings.md) work with each agent you have, so the default doesn't change them.
 

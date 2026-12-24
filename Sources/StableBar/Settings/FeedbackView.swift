@@ -179,12 +179,17 @@ struct FeedbackView: View {
                 agents = sample.agents
                 return
             }
-            agents = TriageAgent.installed().map(\.agent).filter { Assistants.shared.statuses[AgentTool(rawValue: $0.rawValue)!] != .disconnected }
+            agents = Self.connectedAgents
             async let signedIn = Feedback.gitHubAccount()
             await store.crashReports.refresh()
             editor.feedback.report = await store.bugReport()
             account = await signedIn
         }
+        .onReceive(NotificationCenter.default.publisher(for: terminalEnvironmentLoaded)) { _ in agents = Self.connectedAgents }
+    }
+
+    private static var connectedAgents: [TriageAgent] {
+        TriageAgent.installed().map(\.agent).filter { Assistants.shared.statuses[AgentTool(rawValue: $0.rawValue)!] != .disconnected }
     }
 
     /// A field the issue form requires, with its label and description above it.

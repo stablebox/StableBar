@@ -41,6 +41,7 @@ import Testing
     let shell = ["PATH": "/usr/bin:/bin", "TOKEN": "x"]
     #expect(adding(["/home/.nvm/bin", "/usr/bin"], toPathOf: shell) == ["PATH": "/usr/bin:/bin:/home/.nvm/bin", "TOKEN": "x"])
     #expect(adding(["/usr/bin"], toPathOf: [:]) == ["PATH": "/usr/bin"])
+    #expect(adding(["/tools"], toPathOf: ["PATH": ":/usr/bin"]) == ["PATH": ":/usr/bin:/tools"])
 }
 
 @Test func waitingForATaskLeavesItRunningPastTheLimit() async throws {

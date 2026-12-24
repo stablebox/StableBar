@@ -94,6 +94,7 @@ private struct AssistantRow: View {
             case .missing, .disconnected, .signedOut, .broken: AssistantFixButton(tool: tool, assistants: assistants, error: $error)
             }
         }
+        .onChange(of: assistants.statuses[tool]) { error = nil }
     }
 
     private var hint: String {
@@ -124,7 +125,7 @@ struct AssistantFixButton: View {
         switch assistants.statuses[tool] {
         case .missing: Button("Install…") { runInTerminal(tool.installCommand) }.help("Opens your terminal with \(tool.maker)’s installer, then its sign-in")
         case .signedOut: Button("Sign in…") { runInTerminal(tool.signInCommand) }.help("Opens your terminal with \(tool.name)’s own sign-in")
-        case .disconnected: 
+        case .disconnected:
             Button("Connect") {
                 assistants.connect(tool)
                 assistants.check()
@@ -137,6 +138,7 @@ struct AssistantFixButton: View {
     private func runInTerminal(_ command: String) {
         do {
             try openInTerminal(command, script: FileManager.default.temporaryDirectory.appending(path: "StableBar-\(tool.rawValue)"))
+            error = nil
         } catch {
             self.error = errorMessage(error)
         }
