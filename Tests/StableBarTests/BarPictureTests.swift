@@ -141,6 +141,41 @@ private let theme = #"{"id":"lake","name":"Lake","version":"1.0.0","kind":"theme
         #expect(try loader.load(root).bar.picture?.left == installed.directory.standardizedFileURL.appending(path: "pictures/left.png").path)
     }
 
+    @Test func aThemeCannotTakeAPathTheMainFileNames() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try writeImage(width: 4, height: 4, to: directory.appending(path: "own.png"))
+        let own = directory.standardizedFileURL.appending(path: "own.png").path
+        let installed = directory.appending(path: "packages/lake/1.0.0")
+        let root = directory.appending(path: "config.json")
+        try write(#"{"theme":{"id":"lake","version":"1.0.0"},"bar":{"picture":{"right":"own.png"}}}"#, to: root)
+        for setting in ["", #","settings":{"p":{"type":"string","default":"\#(own)"}}"#] {
+            try write(#"{"id":"lake","name":"Lake","version":"1.0.0","kind":"theme","entry":"config.json"\#(setting)}"#,
+                      to: installed.appending(path: "package.json"))
+            let reference = setting.isEmpty ? "@token.p" : "@setting.p"
+            try write(#"{"tokens":{"p":"\#(own)"},"bar":{"picture":{"left":"\#(reference)"}}}"#, to: installed.appending(path: "config.json"))
+            var loader = ConfigurationLoader()
+            #expect(throws: (any Error).self, "\(reference)") { try loader.load(root) }
+        }
+    }
+
+    @Test @MainActor func aTriedThemeShowsItsPicture() throws {
+        let fixture = try ThemeGalleryFixture(#"{"screens":{"laptop":{"bar":{"height":50}}},"widgets":[]}"#)
+        defer { fixture.close() }
+        try writeImage(width: 4, height: 4, to: fixture.directory.appending(path: "sources/test-theme/day.png"))
+        let choice = try fixture.theme(#"{"bar":{"picture":{"left":"day.png"}}}"#)
+        let store = BarStore(configurationURL: fixture.url, themesDirectory: fixture.themes)
+        defer { store.stop() }
+        store.configurationStore.reloadConfiguration()
+        #expect(store.configuration?.bar.picture == nil)
+        try store.configurationStore.tryTheme(choice)
+        let day = choice.directory.standardizedFileURL.appending(path: "day.png").path
+        #expect(store.configuration?.bar.picture?.left == day)
+        #expect(store.configuration?.bar(on: .laptop).picture?.left == day)
+        store.configurationStore.endThemeTrial()
+        #expect(store.configuration?.bar.picture == nil)
+    }
+
     @Test func aChangedFileIsAnotherPicture() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -238,6 +273,9 @@ private let theme = #"{"id":"lake","name":"Lake","version":"1.0.0","kind":"theme
         #expect(store.configuration?.bar.picture != nil)
         let shared = try BarLink.sharing(store, on: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil))
         #expect(shared.look == "Test theme (shared)")
+        let query = try #require(shared.link.fragment(percentEncoded: true))
+        let carried = try #require(try BarLink(url: URL(string: "stablebar://bar?\(query)")!))
+        #expect(!String(decoding: carried.theme.configuration, as: UTF8.self).contains("picture"))
 
         let gallery = ThemeGallery(store: store)
         await gallery.refresh()

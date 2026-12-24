@@ -40,7 +40,7 @@ func mappingPicturePaths(in document: [String: ConfigurationValue],
     var document = document
     if case var .object(bar)? = document["bar"], case let .object(picture)? = bar["picture"] {
         bar["picture"] = .object(try picture.mapValues { value in
-            guard case let .string(path) = value, !path.hasPrefix("@") else { return value }
+            guard case let .string(path) = value else { return value }
             return .string(try change(path))
         })
         document["bar"] = .object(bar)
@@ -61,26 +61,23 @@ func mappingPicturePaths(in document: [String: ConfigurationValue],
     return document
 }
 
-/// Checks that `document`, with its tokens and settings filled in, draws only pictures from `paths`, which files wrote
-/// out. A path from a token or a setting has lost the file it's relative to, and could take a package out of its folder.
-func validatePicturePaths(in document: [String: ConfigurationValue], from paths: Set<String>) throws {
-    guard case let .object(bar)? = document["bar"], let picture = bar["picture"], picture != .null else { return }
-    let written = if case let .object(parts) = picture {
-        parts.values.allSatisfy { value in
-            if case let .string(path) = value { paths.contains(path) } else { true }
-        }
-    } else {
-        false
+private let pictureReference = CommandFailure(message: "Write the paths of image files out in bar.picture. They can't come from a token or a setting.")
+
+/// Checks that `document`, which is `written` with its tokens filled in, draws the picture that was written. A path from
+/// a token has lost the file it's relative to, and could take a package out of its folder.
+func validatePicture(in document: [String: ConfigurationValue], written: [String: ConfigurationValue]) throws {
+    func picture(_ document: [String: ConfigurationValue]) -> ConfigurationValue {
+        guard case let .object(bar)? = document["bar"] else { return .null }
+        return bar["picture"] ?? .null
     }
-    guard written else {
-        throw CommandFailure(message: "Write the paths of image files out in bar.picture. They can't come from a token or a setting.")
-    }
+    guard [.null, picture(written)].contains(picture(document)) else { throw pictureReference }
 }
 
 /// `document`, read from `file`, with its picture paths absolute. They are relative to `file`, as includes are, and a
 /// package's stay inside `package`.
 func resolvingPicturePaths(in document: [String: ConfigurationValue], of file: URL, package: URL?) throws -> [String: ConfigurationValue] {
     try mappingPicturePaths(in: document) { path in
+        guard !path.hasPrefix("@") else { throw pictureReference }
         if package != nil, path.hasPrefix("/") || path.hasPrefix("~") { throw WidgetPackageError.outsidePackage(path) }
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, relativeTo: file.deletingLastPathComponent()).standardizedFileURL
         if let package { try validatePackagePath(url, inside: package) }

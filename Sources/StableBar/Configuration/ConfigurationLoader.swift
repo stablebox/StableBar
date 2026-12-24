@@ -581,8 +581,6 @@ struct ConfigurationLoader: Sendable {
     /// The profiles of each screen with its own look, whose theme can bring profiles of its own.
     private var screenProfiles: [(pinned: String?, profiles: [ConfigurationProfile])] = []
     private var packageBoundaries: [String: URL] = [:]
-    /// The images of `bar.picture` that the files read so far name.
-    private var picturePaths: Set<String> = []
     private(set) var packageNames: [String: String] = [:]
     private(set) var packageIDs: [String: String] = [:]
     /// The packages read so far, in load order.
@@ -677,7 +675,6 @@ struct ConfigurationLoader: Sendable {
         dependencies = []
         activeProfiles = []
         packageBoundaries = [:]
-        picturePaths = []
         packageNames = [:]
         packageIDs = [:]
         packageOrder = []
@@ -819,7 +816,7 @@ struct ConfigurationLoader: Sendable {
         layer.values = try substituteConfigurationReferences(.object(layer.values), prefix: "@token.", values: tokens,
                                                             budget: referenceExpansionBudget)
             .decoded([String: ConfigurationValue].self)
-        try validatePicturePaths(in: layer.values, from: picturePaths)
+        try validatePicture(in: layer.values, written: beforeTokens)
         var originBudget = ConfigurationOriginPathBudget(shared: referenceExpansionBudget)
         let tokenSources = layer.origins
         try tokenOrigins(.object(beforeTokens), origins: tokenSources, tokens: tokens, into: &layer.origins, budget: &originBudget)
@@ -1091,7 +1088,6 @@ struct ConfigurationLoader: Sendable {
         catch { throw CommandFailure(message: "\(url.lastPathComponent): \(errorMessage(error))") }
         if let release = ConfigurationSchema.release(values["$schema"]) { NewerConfiguration.current?.written(for: release) }
         values = try resolvingPicturePaths(in: values, of: url, package: boundary)
-        _ = mappingPicturePaths(in: values) { picturePaths.insert($0).memberAfterInsert }
         let includes = try values.removeValue(forKey: "includes")?.decoded([String].self) ?? []
         var merged = ConfigurationLayer(values: ["widgets": .array([])], origins: [:])
         if boundary != nil, values["packages"] != nil { throw WidgetPackageError.nestedPackages }
