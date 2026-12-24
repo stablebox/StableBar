@@ -100,7 +100,7 @@ struct WidgetWriterPanel: View {
 
     private func show(_ writer: WidgetWriter) {
         shown = writer
-        if choice.status(of: writer) != .missing { choice.choose(writer, model: nil) }
+        if ![.missing, .disconnected].contains(choice.status(of: writer)) { choice.choose(writer, model: nil) }
     }
 
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
@@ -168,6 +168,7 @@ extension WidgetWriter {
             case .antigravity: "StableBar can’t find agy, Antigravity’s command-line tool. The Antigravity app doesn’t bring it."
             case .chat: nil
             }
+        case .disconnected: "You disconnected \(name) from StableBar."
         case .signedOut: "\(name) isn’t signed in."
         case let .broken(error): "\(name) is on this Mac, but doesn’t run:\n\(error)"
         case .found, .ready, nil: nil

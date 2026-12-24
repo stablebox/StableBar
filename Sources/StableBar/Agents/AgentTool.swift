@@ -22,6 +22,8 @@ enum AgentTool: String, CaseIterable, Sendable {
     /// What StableBar knows of one on this Mac.
     enum Status: Equatable, Sendable {
         case missing
+        /// The person doesn't want StableBar to use it. It stays signed in for everything else.
+        case disconnected
         /// It's there, and hasn't said yet whether it can answer.
         case found
         case signedOut

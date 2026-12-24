@@ -19,6 +19,22 @@ final class Assistants {
         preferred = defaults.string(forKey: "assistant").flatMap(AgentTool.init)
         model = defaults.string(forKey: "assistantModel")
         effort = defaults.string(forKey: "assistantEffort").flatMap(AgentTool.Effort.init)
+        for tool in (defaults.stringArray(forKey: "disconnectedAssistants") ?? []).compactMap(AgentTool.init) { statuses[tool] = .disconnected }
+    }
+
+    func disconnect(_ tool: AgentTool) {
+        statuses[tool] = .disconnected
+        if preferred == tool { prefer(nil) }
+        saveDisconnected()
+    }
+
+    func connect(_ tool: AgentTool) {
+        statuses[tool] = .found
+        saveDisconnected()
+    }
+
+    private func saveDisconnected() {
+        defaults.set(AgentTool.allCases.filter { statuses[$0] == .disconnected }.map(\.rawValue), forKey: "disconnectedAssistants")
     }
 
     func prefer(_ tool: AgentTool?, model: String? = nil, effort: AgentTool.Effort? = nil) {
@@ -35,7 +51,7 @@ final class Assistants {
         for tool in AgentTool.allCases where tool.executable != nil && (statuses[tool] ?? .missing) == .missing { statuses[tool] = .found }
         await loadTerminalEnvironment()
         guard !Task.isCancelled else { return }
-        for tool in AgentTool.allCases {
+        for tool in AgentTool.allCases where statuses[tool] != .disconnected {
             if tool.executable == nil { statuses[tool] = .missing } else if (statuses[tool] ?? .missing) == .missing { statuses[tool] = .found }
         }
     }
@@ -45,9 +61,12 @@ final class Assistants {
         checking?.cancel()
         checking = Task { [weak self] in
             await self?.find()
+            let connected = AgentTool.allCases.filter { self?.statuses[$0] != .disconnected }
             await withTaskGroup(of: (AgentTool, AgentTool.Status).self) { group in
-                for tool in AgentTool.allCases { group.addTask { (tool, await tool.status()) } }
-                for await (tool, status) in group where !Task.isCancelled && self?.statuses[tool] != status { self?.statuses[tool] = status }
+                for tool in connected { group.addTask { (tool, await tool.status()) } }
+                for await (tool, status) in group where !Task.isCancelled && ![status, .disconnected].contains(self?.statuses[tool]) {
+                    self?.statuses[tool] = status
+                }
             }
         }
     }

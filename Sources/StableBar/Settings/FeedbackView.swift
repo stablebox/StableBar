@@ -179,7 +179,7 @@ struct FeedbackView: View {
                 agents = sample.agents
                 return
             }
-            agents = TriageAgent.installed().map(\.agent)
+            agents = TriageAgent.installed().map(\.agent).filter { Assistants.shared.statuses[AgentTool(rawValue: $0.rawValue)!] != .disconnected }
             async let signedIn = Feedback.gitHubAccount()
             await store.crashReports.refresh()
             editor.feedback.report = await store.bugReport()

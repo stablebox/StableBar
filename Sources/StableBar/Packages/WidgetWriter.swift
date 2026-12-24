@@ -54,15 +54,15 @@ final class WidgetWriterChoice {
         writer.tool.map { assistants.statuses[$0] } ?? .ready([])
     }
 
-    /// The chosen one while it's on this Mac, or the first that can write.
+    /// The chosen one while it's there to use, or the first that can write.
     var writer: WidgetWriter {
         for writer in [chosen, assistants.preferred.flatMap { WidgetWriter(rawValue: $0.rawValue) }] {
-            if let writer, let status = status(of: writer), status != .missing { return writer }
+            if let writer, let status = status(of: writer), ![.missing, .disconnected].contains(status) { return writer }
         }
         return WidgetWriter.allCases.first { writer in
             switch status(of: writer) {
             case .found, .ready: true
-            case .missing, .signedOut, .broken, nil: false
+            case .missing, .disconnected, .signedOut, .broken, nil: false
             }
         }!
     }

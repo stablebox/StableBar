@@ -13,7 +13,7 @@ The button under the field says who writes your widgets. Its panel stays open wh
 | **Antigravity** | [`agy`](https://antigravity.google), signed in | Google |
 | **Chat app** | Any app or website you can chat with, such as the Claude app | Wherever you paste them |
 
-An assistant that can't write shows a warning sign, and choosing it says why and offers **Install…**, **Sign in…** or **Check again**, as [AI assistants](ai-assistants.md#connect-an-assistant) does.
+An assistant that can't write shows a warning sign, and choosing it says why and offers **Install…**, **Sign in…** or **Check again**, as the [AI assistants](ai-assistants.md#connect-an-assistant) page does.
 
 With only the ChatGPT app, choose **Codex**: the app brings its own copy. The Claude app and the Antigravity app don't bring a tool that StableBar can use, so install Claude Code or `agy` from the panel and sign in with the same account. Claude Code needs a paid Claude plan; without one, choose **Chat app**.
 

@@ -380,6 +380,21 @@ private actor Writer {
     #expect(choice.writer == .claude && choice.model?.id == "sonnet" && choice.effort == .medium)
 }
 
+@Test @MainActor func aDisconnectedAssistantIsLeftOutUntilItIsConnectedAgain() {
+    let defaults = UserDefaults(suiteName: UUID().uuidString)!
+    defaults.set("claude", forKey: "widgetWriter")
+    let assistants = Assistants(defaults: defaults), choice = WidgetWriterChoice(assistants: assistants, defaults: defaults)
+    assistants.showSample()
+    assistants.prefer(.claude, model: "opus")
+    assistants.disconnect(.claude)
+    #expect(assistants.preferred == nil && assistants.model == nil)
+    #expect(choice.writer == .chat)
+    #expect(Assistants(defaults: defaults).statuses == [.claude: .disconnected])
+    assistants.connect(.claude)
+    #expect(choice.writer == .claude)
+    #expect(Assistants(defaults: defaults).statuses.isEmpty)
+}
+
 @Test @MainActor func paletteQuestionsUseTheModelOfTheDefaultAssistant() {
     let assistants = scratchChoice().assistants
     let claude = ["-p", "--permission-mode", "plan", "--no-session-persistence"]

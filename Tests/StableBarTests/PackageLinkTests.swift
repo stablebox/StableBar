@@ -40,5 +40,6 @@ struct PackageLinkTests {
         #expect(store.receive([join.link]) == .packages)
         #expect(store.pendingLinks.source == join)
         #expect(store.receive([URL(string: "stablebar://assistants")!]) == .assistants)
+        #expect(store.receive([URL(string: "https://assistants")!]) == nil)
     }
 }

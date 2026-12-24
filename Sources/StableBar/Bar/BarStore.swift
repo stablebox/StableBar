@@ -231,7 +231,7 @@ final class BarStore: NSObject {
     func receive(_ urls: [URL]) -> CustomizationSection? {
         for url in urls.reversed() {
             // `stablebar://assistants`, for a widget whose assistant isn't signed in.
-            if url.host() == "assistants" { return .assistants }
+            if url.scheme?.lowercased() == "stablebar", url.host()?.lowercased() == "assistants" { return .assistants }
             do {
                 if let link = try ThemeLink(url: url) {
                     pendingLinks.theme?.discard()

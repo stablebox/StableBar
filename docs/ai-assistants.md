@@ -12,24 +12,30 @@ StableBar uses the assistants you already have: your own Claude Code, Codex and 
 
 Each one says what it needs:
 
-- **Ready** shows the account it's signed in to.
+- **Ready** shows the account it's signed in to. **Disconnect** stops StableBar from using it.
 - **Install…** opens your terminal with its maker's own installer, then its sign-in.
 - **Sign in…** opens your terminal with its own sign-in.
 - **Check again** appears with the error of a tool that's on your Mac but doesn't run.
 
 StableBar looks again each time you come back to it. It finds these tools the way your terminal does, including what you set in `.zshrc`, and in the folders their installers use. It asks each tool whether it's signed in and as whom; it never sees your password, and has no account or API key of its own.
 
+## Disconnect an assistant
+
+**Disconnect** takes an assistant out of Describe a widget, the command palette and **Send feedback**, and StableBar no longer runs it for them or checks it. If it was the default, the default goes back to **Automatic**. The assistant stays signed in, so your terminal and other apps keep working, and **Connect** brings it back with what you had chosen in Describe a widget.
+
+[Coding agents](agents.md) has its own **Disconnect** for each agent, and a [Store widget](#widgets-from-the-store) keeps using an assistant until you turn it off in that widget or remove the widget. To sign out completely, use the assistant itself, such as `claude auth logout`.
+
 ## Choose a default
 
 **Default** sets the assistant, and optionally its model and how much it thinks. More **Thinking** takes longer and uses more of your plan. **Automatic**, which StableBar starts with, uses the first one that's ready and leaves the model to the feature.
 
 - [**Describe a widget**](describe-a-widget.md#who-writes-it) uses the default until you choose an assistant there. **Use the default from AI assistants** in its panel goes back to it.
-- The [command palette](command-palette.md) lists **Ask Claude Code** and **Ask Codex**, the default first, and asks the default with its model and thinking.
+- The [command palette](command-palette.md) can ask Claude Code and Codex, but not Antigravity. If one of the two is the default, it's listed first and uses the model and thinking you chose.
 
 [**Coding agents**](agents.md) and **Investigate** in [Send feedback](settings.md) work with each agent you have, so the default doesn't change them.
 
 ## Widgets from the Store
 
-Widgets such as **AI usage** and **Quick ask** use the same sign-ins, so an assistant that's ready here is ready for them too. They keep their own settings, such as Quick ask's model.
+Widgets such as **AI usage** and **Quick ask** use the same sign-ins, for the assistants they support: AI usage shows all three, and Quick ask asks Claude Code or Codex. They keep their own settings, such as Quick ask's model.
 
 A widget can open this page with the link `stablebar://assistants`, such as from a **Sign in** button in its popup. The link only opens the page.

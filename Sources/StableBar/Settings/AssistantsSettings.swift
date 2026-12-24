@@ -15,14 +15,14 @@ struct AssistantsSettings: View {
             SettingRow(title: "Assistant", hint: "Automatic uses the first one that’s ready.") {
                 SettingsMenu(title: "Assistant", selectedTitle: assistants.preferred?.name ?? "Automatic") {
                     choices("Assistant", selection: Binding(get: { assistants.preferred }, set: { assistants.prefer($0) }),
-                            AgentTool.allCases.map { ($0, $0.name) })
+                            AgentTool.allCases.filter { assistants.statuses[$0] != .disconnected }.map { ($0, $0.name) })
                 }
             }
             if let tool = assistants.preferred, case let .ready(models, _) = assistants.statuses[tool] {
                 let model = models.first { $0.id == assistants.model }
                 SettingRow(title: "Model") {
-                    SettingsMenu(title: "Model", selectedTitle: model?.name ?? "Automatic") {
-                        choices("Model", selection: Binding(get: { model?.id }, set: { assistants.prefer(tool, model: $0) }),
+                    SettingsMenu(title: "Model", selectedTitle: model?.name ?? assistants.model ?? "Automatic") {
+                        choices("Model", selection: Binding(get: { assistants.model }, set: { assistants.prefer(tool, model: $0) }),
                                 models.map { ($0.id, $0.name) })
                     }
                 }
@@ -88,8 +88,10 @@ private struct AssistantRow: View {
         SettingRow(title: tool.name, hint: error ?? hint) {
             switch assistants.statuses[tool] {
             case nil, .found: ProgressView().controlSize(.small)
-            case .ready: SettingsCheck("Ready")
-            case .missing, .signedOut, .broken: AssistantFixButton(tool: tool, assistants: assistants, error: $error)
+            case .ready:
+                SettingsCheck("Ready")
+                Button("Disconnect") { assistants.disconnect(tool) }
+            case .missing, .disconnected, .signedOut, .broken: AssistantFixButton(tool: tool, assistants: assistants, error: $error)
             }
         }
     }
@@ -98,6 +100,7 @@ private struct AssistantRow: View {
         switch assistants.statuses[tool] {
         case nil, .found: "Checking…"
         case let .ready(_, account): account.map { "Signed in as \($0)." } ?? "Signed in."
+        case .disconnected: "Disconnected. StableBar doesn’t use it, and it stays signed in everywhere else."
         case .signedOut: "On this Mac, but not signed in."
         case let .broken(error): "On this Mac, but doesn’t run: \(error)"
         case .missing:
@@ -110,7 +113,8 @@ private struct AssistantRow: View {
     }
 }
 
-/// Gets an assistant to answer: its maker's installer or its own sign-in in the terminal, or another check after an error.
+/// Gets an assistant to answer: its maker's installer or its own sign-in in the terminal, connecting it again, or another check
+/// after an error.
 struct AssistantFixButton: View {
     let tool: AgentTool
     let assistants: Assistants
@@ -120,6 +124,11 @@ struct AssistantFixButton: View {
         switch assistants.statuses[tool] {
         case .missing: Button("Install…") { runInTerminal(tool.installCommand) }.help("Opens your terminal with \(tool.maker)’s installer, then its sign-in")
         case .signedOut: Button("Sign in…") { runInTerminal(tool.signInCommand) }.help("Opens your terminal with \(tool.name)’s own sign-in")
+        case .disconnected: 
+            Button("Connect") {
+                assistants.connect(tool)
+                assistants.check()
+            }
         case .broken: Button("Check again") { assistants.retry(tool) }
         case .found, .ready, nil: EmptyView()
         }

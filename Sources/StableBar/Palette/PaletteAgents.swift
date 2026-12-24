@@ -15,7 +15,8 @@ enum PaletteAgents {
 
     static func entries(_ sessions: AgentSessions = .shared) -> [PaletteEntry] {
         // The default assistant first.
-        let tools = AgentTool.allCases.filter { askers[$0] != nil }, preferred = Assistants.shared.preferred
+        let assistants = Assistants.shared, preferred = assistants.preferred
+        let tools = AgentTool.allCases.filter { askers[$0] != nil && assistants.statuses[$0] != .disconnected }
         let asks = (tools.filter { $0 == preferred } + tools.filter { $0 != preferred }).compactMap { tool -> PaletteEntry? in
             guard tool.executable != nil else { return nil }
             var command = PaletteCommand(id: askPrefix + tool.rawValue, title: "Ask \(tool.name)", kind: .agent, keywords: ["ai", "question"])
