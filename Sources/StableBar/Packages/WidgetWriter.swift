@@ -53,24 +53,19 @@ enum WidgetWriter: String, CaseIterable, Decodable, Sendable {
         }
     }
 
-    /// The command to sign in with, in Terminal.
-    var signIn: String {
+    /// Its maker's own installer, which puts it in `~/.local/bin`, then its sign-in.
+    var installCommand: String {
         switch self {
-        case .claude: "claude auth login"
-        // The ChatGPT app's copy isn't on the terminal's `PATH`.
-        case .codex: tool.map { $0.path.contains(".app/") ? "'\($0.path)' login" : "codex login" } ?? ""
-        case .antigravity: "agy login"
+        case .claude: "curl -fsSL https://claude.ai/install.sh | bash && ~/.local/bin/claude auth login"
+        case .codex: "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh && ~/.local/bin/codex login"
+        case .antigravity: "curl -fsSL https://antigravity.google/cli/install.sh | bash && ~/.local/bin/agy login"
         case .chat: ""
         }
     }
 
-    var website: URL {
-        switch self {
-        case .claude: URL(string: "https://claude.com/claude-code")!
-        case .codex: URL(string: "https://developers.openai.com/codex/cli")!
-        case .antigravity: URL(string: "https://antigravity.google")!
-        case .chat: URL(string: "https://claude.ai")!
-        }
+    /// Its own sign-in.
+    var signInCommand: String {
+        CommandLineTool.quoted(tool?.path ?? "") + (self == .claude ? " auth login" : " login")
     }
 
     /// What the tools are found and run with, as in the user's terminal: one installed with npm needs the `node` on its `PATH`,

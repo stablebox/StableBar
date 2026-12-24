@@ -13,9 +13,9 @@ The button under the field says who writes your widgets. Its panel stays open wh
 | **Antigravity** | [`agy`](https://antigravity.google), signed in | Google |
 | **Chat app** | Any app or website you can chat with, such as the Claude app | Wherever you paste them |
 
-StableBar finds these tools the way your terminal does, including what you set in `.zshrc`, and in the folders their installers use. An assistant that can't write shows a warning sign, and choosing it says why: StableBar can't find it, it isn't signed in, or it stops with an error. StableBar looks again each time you come back to it.
+StableBar finds these tools the way your terminal does, including what you set in `.zshrc`, and in the folders their installers use. An assistant that can't write shows a warning sign, and choosing it says why: StableBar can't find it, it isn't signed in, or it stops with an error. **Install** opens your terminal with its maker's own installer and then its sign-in, and **Sign in** opens only the sign-in. StableBar never sees your password, and looks again each time you come back to it.
 
-With only the ChatGPT app, choose **Codex**: the app brings its own copy. The Claude app and the Antigravity app don't bring a tool that StableBar can use, so install Claude Code or `agy` too, or choose **Chat app**.
+With only the ChatGPT app, choose **Codex**: the app brings its own copy. The Claude app and the Antigravity app don't bring a tool that StableBar can use, so install Claude Code or `agy` from the panel and sign in with the same account. Claude Code needs a paid Claude plan; without one, choose **Chat app**.
 
 StableBar runs your own tool with your description and its guide to widgets, without tools, so it can't read your files or run anything. Antigravity keeps these requests in its own list, `agy conversations list`; the others save nothing. When you name an app that's on your Mac, such as a browser, StableBar adds what that app offers to AppleScript. StableBar has no API key and doesn't read your sign-in: what you ask counts toward your plan. Codex also reads your own `~/.codex/AGENTS.md`, which it doesn't let other apps turn off.
 
