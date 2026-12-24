@@ -14,7 +14,7 @@ Styles also accept `hoverForeground`, `height`, `paddingLeading`, `paddingTraili
 
 `shadowOffsetX` and `shadowOffsetY` move the `shadowColor` shadow right and down by that many points, or left and up when negative. Unset, a shadow drops 1 point. Widgets, [groups](layout.md#adaptive-layout-and-groups), popups and tooltips draw it, and so do [workspace cells](widgets.md#workspace-appearance) with the `cells` indicator.
 
-`shadowFrom` sets what casts a widget's shadow: `content`, the default, casts it from everything the widget draws, text and symbols included, and `shape` from its background alone, as groups, popups and tooltips do; a widget without a background then casts none. Use `shape` for a hard shadow, one with a `shadowRadius` of 0, which would otherwise double the widget's text:
+`shadowFrom` sets what casts a widget's shadow: `content`, the default, casts it from everything the widget draws, text and symbols included, and `shape` from its background alone, as groups, popups, tooltips and workspace cells always do; a widget without a background then casts none. Use `shape` for a hard shadow, one with a `shadowRadius` of 0, which would otherwise double the widget's text:
 
 ```json
 "defaults": { "background": "#ffffff", "shadowColor": "#000000", "shadowRadius": 0, "shadowOffsetX": 2, "shadowOffsetY": 2, "shadowFrom": "shape" }
