@@ -21,6 +21,8 @@ private func writeImage(width: Int, height: Int, to url: URL) throws {
     try bitmap.representation(using: .png, properties: [:])!.write(to: url)
 }
 
+private final class Published: @unchecked Sendable { var value = false }
+
 private let theme = #"{"id":"lake","name":"Lake","version":"1.0.0","kind":"theme","entry":"config.json"}"#
 
 @Suite struct BarPictureTests {
@@ -187,6 +189,41 @@ private let theme = #"{"id":"lake","name":"Lake","version":"1.0.0","kind":"theme
         #expect(try loader.load(root).bar.picture == first)
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 60)], ofItemAtPath: image.path)
         #expect(try loader.load(root).bar.picture != first)
+    }
+
+    @Test @MainActor func aReloadShowsAChangedFileAndLeavesTheRestAlone() throws {
+        let fixture = try ThemeGalleryFixture(#"""
+            {"bar":{"picture":{"left":"day.png"}},"screens":{"laptop":{"bar":{"picture":{"left":"laptop.png"}}}},"widgets":[]}
+            """#)
+        defer { fixture.close() }
+        let day = fixture.directory.appending(path: "day.png"), laptop = fixture.directory.appending(path: "laptop.png")
+        for image in [day, laptop] { try writeImage(width: 4, height: 4, to: image) }
+        let store = BarStore(configurationURL: fixture.url, themesDirectory: fixture.themes)
+        defer { store.stop() }
+        store.configurationStore.reloadConfiguration()
+        var shown = 0
+        // Everything that starts over with a new configuration, such as scripts and popups, comes with this call.
+        store.onConfigurationChange = { shown += 1 }
+        func publishes(reloading change: () throws -> Void) rethrows -> Bool {
+            let published = Published()
+            withObservationTracking { _ = store.configuration } onChange: { published.value = true }
+            try change()
+            store.configurationStore.reloadConfiguration()
+            return published.value
+        }
+        #expect(!publishes {})
+        for (image, kind) in [(day, ScreenKind.monitor), (laptop, .laptop)] {
+            let before = try #require(store.configuration)
+            #expect(try publishes {
+                try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 60)], ofItemAtPath: image.path)
+            }, "\(kind)")
+            for other in [ScreenKind.monitor, .laptop] {
+                #expect((store.configuration?.bar(on: other).picture == before.bar(on: other).picture) == (other != kind), "\(kind), \(other)")
+            }
+        }
+        #expect(!publishes {})
+        #expect(shown == 0)
+        #expect(store.configurationError == nil)
     }
 
     @Test @MainActor func aPreviewDoesNotReuseWhatItMayNotRead() throws {

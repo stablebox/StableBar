@@ -34,6 +34,11 @@ struct BarPicture: Decodable, Hashable, Sendable {
     }
 }
 
+extension Configuration {
+    /// The picture of the bar on each kind of screen.
+    var pictures: [BarPicture?] { ScreenKind.allCases.map { bar(on: $0).picture } }
+}
+
 /// `document` with `change` applied to each path in its `bar.picture`, its screens' and its profiles'.
 func mappingPicturePaths(in document: [String: ConfigurationValue],
                          _ change: (String) throws -> String) rethrows -> [String: ConfigurationValue] {
