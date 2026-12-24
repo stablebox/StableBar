@@ -42,7 +42,7 @@ struct WidgetWriterPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SettingsSegments(selection: Binding(get: { shown }, set: show), options: WidgetWriter.allCases.map { ($0, $0.shortName) },
+            SettingsSegments(selection: Binding(get: { shown }, set: { show($0) }), options: WidgetWriter.allCases.map { ($0, $0.shortName) },
                              symbols: Dictionary(uniqueKeysWithValues: WidgetWriter.allCases.filter { $0.problem(choice.statuses[$0]) != nil }
                                  .map { ($0, "exclamationmark.triangle") }))
             Group {

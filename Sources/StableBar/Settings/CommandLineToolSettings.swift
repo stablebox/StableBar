@@ -77,7 +77,7 @@ struct CommandLineToolSettings: View {
 
     private static func currentStatus() -> CommandLineTool.Status {
         guard let executable = Bundle.main.executableURL else { return .missing }
-        return CommandLineTool.status(for: executable, path: shellEnvironment.withLock { $0["PATH"] })
+        return CommandLineTool.status(for: executable, path: terminalEnvironment["PATH"])
     }
 
     /// The app bundle around an executable in `Contents/MacOS`, or the executable itself.
