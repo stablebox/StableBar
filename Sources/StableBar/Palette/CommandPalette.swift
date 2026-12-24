@@ -488,6 +488,8 @@ final class CommandPalette {
                 ClipboardHistory.shared.put(text, pasting: pasting)
             case let .perform(command, action):
                 performers[command.id]?(action)
+            case .openAssistants:
+                store?.onWindowRequest?(.customizeAssistants)
             case let .used(id):
                 record(id)
             case let .forget(id):
@@ -536,7 +538,7 @@ final class CommandPalette {
                         self?.send(.replied(answer))
                     } catch {
                         guard !Task.isCancelled else { return }
-                        self?.send(.replyFailed(errorMessage(error)))
+                        self?.send(.replyFailed(errorMessage(error), isSignedOut: error is AssistantSignedOut))
                     }
                 }
             case .loadRates:

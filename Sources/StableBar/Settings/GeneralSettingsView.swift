@@ -28,6 +28,7 @@ struct GeneralSettingsView: View {
                     VStack(spacing: 0) {
                         switch section {
                         case .workspaces: workspaces
+                        case .assistants: AssistantsSettings(editor: editor)
                         case .permissions: access
                         case .configuration: configuration
                         case .motion: motion

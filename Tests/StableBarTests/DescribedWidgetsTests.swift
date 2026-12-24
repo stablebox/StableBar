@@ -31,7 +31,7 @@ private actor Writer {
 @Suite @MainActor struct DescribedWidgetsTests {
     private func described(_ fixture: ThemeGalleryFixture, _ store: BarStore, _ writer: Writer) -> (PackageLibrary, DescribedWidgets) {
         let client = PackageStoreClient(packages: fixture.packages, indexURL: fixture.directory.appending(path: "index.json"))
-        let library = PackageLibrary(store: store, client: client), choice = WidgetWriterChoice()
+        let library = PackageLibrary(store: store, client: client), choice = scratchChoice()
         choice.showSample()
         return (library, DescribedWidgets(library: library, client: client, packages: fixture.packages, choice: choice, ask: { request, previous, refusal, _ in
             await writer.answer(.init(request: request, previous: previous, refusal: refusal))
@@ -352,13 +352,44 @@ private actor Writer {
 }
 
 @Test @MainActor func anAntigravityModelSavedWithItsEffortIsKept() throws {
-    let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
-    defaults.set("antigravity", forKey: "widgetWriter")
-    defaults.set(["antigravity": "gemini-helium-high", "claude": "opus"], forKey: "widgetWriterModels")
-    let choice = WidgetWriterChoice(defaults: defaults)
+    let choice = scratchChoice(saved: ["widgetWriter": "antigravity", "widgetWriterModels": ["antigravity": "gemini-helium-high", "claude": "opus"]])
     #expect(choice.model(of: .antigravity)?.id == "gemini-helium")
     #expect(choice.effort(of: .antigravity, with: .init(id: "gemini-helium", name: "Gemini Helium")) == .high)
     #expect(choice.model(of: .claude)?.id == "opus")
+}
+
+@MainActor private func scratchChoice(saved: [String: Any] = [:]) -> WidgetWriterChoice {
+    let defaults = UserDefaults(suiteName: UUID().uuidString)!
+    for (key, value) in saved { defaults.set(value, forKey: key) }
+    return WidgetWriterChoice(assistants: Assistants(defaults: defaults), defaults: defaults)
+}
+
+@Test @MainActor func aSavedWriterStaysWhateverTheDefaultAssistantIs() {
+    let saved: [String: Any] = ["widgetWriter": "claude", "widgetWriterModels": ["claude": "haiku"]]
+    let choice = scratchChoice(saved: saved), assistants = choice.assistants
+    assistants.showSample()
+    #expect(choice.writer == .claude && choice.model?.id == "haiku" && choice.effort == .medium)
+    assistants.prefer(.codex)
+    #expect(choice.writer == .claude && choice.model?.id == "haiku")
+    assistants.prefer(.claude, model: "opus", effort: .high)
+    #expect(choice.model?.id == "haiku" && choice.effort == .medium)
+    choice.useDefault()
+    #expect(choice.writer == .claude && choice.model?.id == "opus" && choice.effort == .high)
+    // One that isn't on this Mac can't write.
+    assistants.prefer(.antigravity)
+    #expect(choice.writer == .claude && choice.model?.id == "sonnet" && choice.effort == .medium)
+}
+
+@Test @MainActor func paletteQuestionsUseTheModelOfTheDefaultAssistant() {
+    let assistants = scratchChoice().assistants
+    let claude = ["-p", "--permission-mode", "plan", "--no-session-persistence"]
+    let codex = ["exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "-C", NSHomeDirectory()]
+    #expect(PaletteAgents.arguments(for: .claude, "why", assistants: assistants) == claude + ["--", "why"])
+    #expect(PaletteAgents.arguments(for: .codex, "why", assistants: assistants) == codex + ["--", "why"])
+    assistants.prefer(.codex, model: "gpt-6-astra", effort: .high)
+    #expect(PaletteAgents.arguments(for: .claude, "why", assistants: assistants) == claude + ["--", "why"])
+    #expect(PaletteAgents.arguments(for: .codex, "why", assistants: assistants)
+        == codex + ["-m", "gpt-6-astra", "-c", "model_reasoning_effort=\"high\"", "--", "why"])
 }
 
 @Test func claudeCodeSaysWhyItGaveNoWidget() throws {

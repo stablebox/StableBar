@@ -16,7 +16,7 @@ struct SceneFile: Decodable {
     enum Appearance: String, Decodable, CaseIterable { case dark, light }
     enum Section: String, Decodable, CaseIterable {
         case general, bar, theme, screens, motion, profiles, packages, labs, autopilot, commandPalette, describeWidget
-        case workspaces, permissions, configuration, help, feedback, crashes, quits, support
+        case workspaces, assistants, permissions, configuration, help, feedback, crashes, quits, support
     }
     enum Tab: String, Decodable, CaseIterable {
         case content, members, style, behavior, look, placement

@@ -19,7 +19,7 @@ The sidebar groups settings by what you want to change. While **Appearance** or 
 
 - **Your bar** has **Layout & widgets**, **Appearance**, **Position & visibility**, **Screens**, **Hover & motion** and **Profiles**.
 - **Explore** contains the **Store** and **Labs**.
-- **StableBar** has **General** for startup, updates and uninstalling, **Workspace manager** for connections, **Permissions** for access and running setup again, **Configuration & sync** for the configuration file, [iCloud](configuration.md#sync-across-macs) and [command line](command-line.md#install-the-command), **Help & status** for troubleshooting, and **Support StableBar**.
+- **StableBar** has **General** for startup, updates and uninstalling, **Workspace manager** for connections, [**AI assistants**](ai-assistants.md) for connecting Claude Code, Codex and Antigravity, **Permissions** for access and running setup again, **Configuration & sync** for the configuration file, [iCloud](configuration.md#sync-across-macs) and [command line](command-line.md#install-the-command), **Help & status** for troubleshooting, and **Support StableBar**.
 
 **Position & visibility** sets the bar’s edge, **Below the menu bar** and offset across themes. It also controls [auto-hide](getting-started.md#auto-hide-stablebar), [full-screen apps](getting-started.md#full-screen-apps), the native menu bar and clearance for windows and notifications. A profile can override the edge, **Below the menu bar**, offset, auto-hide and full-screen behavior, and a screen all of these but auto-hide.
 
@@ -75,7 +75,7 @@ Opening Status does not resume a hidden provider. **Resume for testing** keeps a
 
 - **Open on GitHub…** fills in the issue form in your browser; nothing is sent until you submit it. When your answers are too long for the form's address, it turns off: post or copy them instead.
 - **Post as @account…** appears when the [GitHub CLI](https://cli.github.com) (`gh`) is installed and signed in. Once every question is answered and you confirm, it posts the issue as that account and links to it.
-- **Investigate with Claude Code…** or **Codex…** appears when StableBar finds that coding agent, as your terminal does. It opens [`StableBar triage`](command-line.md#triage) in your default terminal, which starts from what you wrote, looks into the problem on your Mac and asks before posting anything. That's the app macOS opens Unix executables with: Terminal, unless you chose another, for example with **Make iTerm2 Default Term** in iTerm2's menu.
+- **Investigate with Claude Code…** or **Codex…** appears when StableBar finds that coding agent, as your terminal does. It opens [`StableBar triage`](command-line.md#triage) in your default terminal, which starts from what you wrote, looks into the problem on your Mac and asks before posting anything. That's the app macOS opens Unix executables with: Terminal, unless you chose another, for example with **Make iTerm2 Default Term** in iTerm2's menu. With neither, **Set up an assistant to investigate…** opens [AI assistants](ai-assistants.md).
 - **Copy** copies the title and answers as Markdown.
 
 What you write stays in Send feedback until StableBar quits, and clears once it's posted with the GitHub CLI.

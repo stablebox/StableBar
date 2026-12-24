@@ -506,7 +506,7 @@
     "view": { "description": "For `popup`: the view of the widget's popup to draw in place of its layout, under its back arrow.", "type": "string" },
     "section": {
       "description": "The Settings section to draw when no widget is named. `help` opens the first answer of its Questions; `feedback` draws Send feedback in Help, with a sample bug, bug report, GitHub account and coding agent; `crashes` draws Crashes in Status, with sample crash reports of a release, of a development build and of a launch that dyld stopped, which Crashes leaves out; `quits` draws Unexpected quits in Status, with sample quits that loginwindow and `osascript` asked for.",
-      "enum": ["general", "bar", "theme", "screens", "motion", "profiles", "packages", "labs", "autopilot", "commandPalette", "describeWidget", "workspaces", "permissions", "configuration", "help", "feedback", "crashes", "quits", "support"]
+      "enum": ["general", "bar", "theme", "screens", "motion", "profiles", "packages", "labs", "autopilot", "commandPalette", "describeWidget", "workspaces", "assistants", "permissions", "configuration", "help", "feedback", "crashes", "quits", "support"]
     },
     "package": { "description": "With section packages, the installed package whose page the Store draws, on its Settings tab, or the included widget, by its ID in the widget catalog, whose page it draws. With section describeWidget, the described widget whose page to draw. With storeStage, without a widget, the installed package whose preview to draw.", "type": "string" },
     "describing": {

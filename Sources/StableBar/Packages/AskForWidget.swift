@@ -110,7 +110,7 @@ struct DescribedWidgetAnswer {
 
 // MARK: Claude Code
 
-private func askClaudeCode(_ prompt: String, tool: URL, model: String?, effort: WidgetWriter.Effort?,
+private func askClaudeCode(_ prompt: String, tool: URL, model: String?, effort: AgentTool.Effort?,
                            onDraft: @MainActor @Sendable (DescribedWidgetDraft) async -> Void) async throws -> String {
     let arguments = claudeCodeArguments(model: model ?? "sonnet") + ["--output-format", "stream-json", "--verbose", "--include-partial-messages",
                                                                      "--json-schema", DescribedWidgetFiles.schema, "--system-prompt-file", guide.path]
@@ -181,7 +181,7 @@ struct ClaudeCodeStream {
 // MARK: Codex
 
 /// Codex's app server is the only way to see its answer while it's written.
-private func askCodex(_ prompt: String, tool: URL, model: String?, effort: WidgetWriter.Effort?,
+private func askCodex(_ prompt: String, tool: URL, model: String?, effort: AgentTool.Effort?,
                       onDraft: @escaping @MainActor @Sendable (DescribedWidgetDraft) async -> Void) async throws -> String {
     let instructions = try await BlockingWork.run { [guide] in try String(contentsOf: guide, encoding: .utf8) }
     let off = ["shell_tool", "unified_exec", "apps", "plugins", "browser_use", "browser_use_external", "computer_use", "image_generation",
@@ -278,7 +278,7 @@ private func askAntigravity(_ prompt: String, tool: URL, model: String?,
 }
 
 /// Antigravity names a model with its effort.
-private func antigravityModel(_ model: String?, _ effort: WidgetWriter.Effort?) -> String? {
+private func antigravityModel(_ model: String?, _ effort: AgentTool.Effort?) -> String? {
     model.map { [$0, effort?.rawValue].compactMap { $0 }.joined(separator: "-") }
 }
 

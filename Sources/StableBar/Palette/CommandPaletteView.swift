@@ -331,6 +331,7 @@ private struct PaletteCardContent: View {
                 hasActions: !machine.actions.isEmpty,
                 isAsking: machine.asking != nil || machine.reply != nil,
                 replied: machine.reply?.text != nil,
+                offersSignIn: machine.reply?.isSignedOut == true,
                 look: look,
                 reducesMotion: reducesMotion,
                 motion: palette.motion
@@ -1184,6 +1185,7 @@ private struct PaletteFooterView: View {
     let isAsking: Bool
     /// Whether an agent's answer is there to copy and paste.
     let replied: Bool
+    let offersSignIn: Bool
     let look: PaletteLook
     let reducesMotion: Bool
     let motion: PaletteMotion
@@ -1191,7 +1193,7 @@ private struct PaletteFooterView: View {
     @State private var footerHovered = false
 
     var body: some View {
-        let actionLabel = replied ? "Copy" : selectedCommand?.action ?? (scope == .clipboard ? "Paste" : "Run")
+        let actionLabel = replied ? "Copy" : offersSignIn ? "Sign in" : selectedCommand?.action ?? (scope == .clipboard ? "Paste" : "Run")
         let showsMove = resultCount > 1 && !replied
         let tabLabel = canCycleChips ? "Format" : scope == .clipboard ? "Filter"
             : isAsking ? nil : selectedCommand?.argument

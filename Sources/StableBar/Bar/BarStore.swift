@@ -8,6 +8,8 @@ enum WindowRequest {
     case customizeItem(CustomizationTarget)
     /// Opens the page of a described widget.
     case customizeDescribed(String)
+    /// Opens Settings › AI assistants.
+    case customizeAssistants
     case tryThemes(Int)
     case endThemeTrial
     /// Hides the bar on every screen, or shows it again.
@@ -228,6 +230,8 @@ final class BarStore: NSObject {
     /// Keeps the last `stablebar://` link StableBar opens for Settings and returns its section.
     func receive(_ urls: [URL]) -> CustomizationSection? {
         for url in urls.reversed() {
+            // `stablebar://assistants`, for a widget whose assistant isn't signed in.
+            if url.host() == "assistants" { return .assistants }
             do {
                 if let link = try ThemeLink(url: url) {
                     pendingLinks.theme?.discard()

@@ -377,6 +377,22 @@ struct SettingsMenu<Content: View>: View {
     }
 }
 
+/// A green checkmark and a word, for something that needs nothing more.
+struct SettingsCheck: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "checkmark").fontWeight(.bold)
+            Text(text)
+        }
+        .font(.callout)
+        .foregroundStyle(SettingsPalette.success)
+    }
+}
+
 /// A search field with a button that clears it; Escape clears it too.
 struct SettingsSearchField: View {
     @Binding var text: String

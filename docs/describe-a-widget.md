@@ -4,7 +4,7 @@
 
 ## Who writes it
 
-The button under the field says who writes your widgets. Its panel stays open while you choose the assistant, its model and how much it thinks. More **Thinking** can give a better widget, but takes longer and uses more of your plan. Your choice also counts for changes and fixes.
+The button under the field says who writes your widgets. Its panel stays open while you choose the assistant, its model and how much it thinks. More **Thinking** can give a better widget, but takes longer and uses more of your plan. Your choice also counts for changes and fixes. Until you choose, the default from [AI assistants](ai-assistants.md) writes them.
 
 | Assistant | What it needs | Where your words go |
 |---|---|---|
@@ -13,7 +13,7 @@ The button under the field says who writes your widgets. Its panel stays open wh
 | **Antigravity** | [`agy`](https://antigravity.google), signed in | Google |
 | **Chat app** | Any app or website you can chat with, such as the Claude app | Wherever you paste them |
 
-StableBar finds these tools the way your terminal does, including what you set in `.zshrc`, and in the folders their installers use. An assistant that can't write shows a warning sign, and choosing it says why: StableBar can't find it, it isn't signed in, or it stops with an error. **Install** opens your terminal with its maker's own installer and then its sign-in, and **Sign in** opens only the sign-in. StableBar never sees your password, and looks again each time you come back to it.
+An assistant that can't write shows a warning sign, and choosing it says why and offers **Install…**, **Sign in…** or **Check again**, as [AI assistants](ai-assistants.md#connect-an-assistant) does.
 
 With only the ChatGPT app, choose **Codex**: the app brings its own copy. The Claude app and the Antigravity app don't bring a tool that StableBar can use, so install Claude Code or `agy` from the panel and sign in with the same account. Claude Code needs a paid Claude plan; without one, choose **Chat app**.
 

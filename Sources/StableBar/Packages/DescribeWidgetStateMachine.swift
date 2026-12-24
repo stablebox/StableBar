@@ -22,7 +22,7 @@ struct DescribeWidgetStateMachine: StateMachine, Equatable {
         /// The ID of the writer's model. Nil for its usual one.
         var model: String?
         /// How long that thinks. Nil for its usual time.
-        var effort: WidgetWriter.Effort?
+        var effort: AgentTool.Effort?
         /// What was said about it before, oldest first.
         var earlier: [Exchange] = []
     }

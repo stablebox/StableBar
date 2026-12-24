@@ -85,6 +85,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         let question: String
         var text: String?
         var failure: String?
+        /// It failed because the agent isn't signed in, which Return helps with.
+        var isSignedOut = false
     }
 
     /// What ⌘K offers for any command the person can keep: making it a favorite, giving it an alias or a hotkey, and
@@ -160,7 +162,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case laterContext(LaterContext, LaterContents)
         /// The agent's answer, or why it couldn't give one.
         case replied(String)
-        case replyFailed(String)
+        case replyFailed(String, isSignedOut: Bool)
         /// The panel is off the screen.
         case hidden
         case launchDelayEnded
@@ -198,6 +200,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case searchFiles(String)
         /// Asks the command's agent its input.
         case ask(PaletteCommand)
+        /// Opens Settings › AI assistants, where the person signs in.
+        case openAssistants
         /// The command with this id ran, which ranks it higher next time.
         case used(String)
         /// Forgets the runs of the command with this id, which takes it out of the suggestions.
@@ -437,7 +441,10 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
             return []
         case .submit:
             guard mode == .open else { return [] }
-            if let reply { return reply.text.map { close() + [.put($0, pasting: false)] } ?? [] }
+            if let reply {
+                if reply.isSignedOut { return close() + [.openAssistants] }
+                return reply.text.map { close() + [.put($0, pasting: false)] } ?? []
+            }
             if let asking { return submit(asking) }
             guard let selected else { return [] }
             return run(selected)
@@ -572,9 +579,10 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
             guard mode == .open, reply != nil else { return [] }
             reply?.text = text
             return []
-        case let .replyFailed(message):
+        case let .replyFailed(message, isSignedOut):
             guard mode == .open, reply != nil else { return [] }
             reply?.failure = message
+            reply?.isSignedOut = isSignedOut
             return []
         case .hidden:
             guard case let .closing(command) = mode else { return [] }

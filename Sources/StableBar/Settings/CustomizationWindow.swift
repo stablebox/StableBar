@@ -107,13 +107,13 @@ enum CustomizationSection: String, Identifiable {
     case widgets = "Layout & widgets", appearance = "Appearance", position = "Position & visibility"
     case screens = "Screens", motion = "Hover & motion", profiles = "Profiles"
     case packages = "Store", labs = "Labs"
-    case general = "General", workspaces = "Workspace manager", permissions = "Permissions"
+    case general = "General", workspaces = "Workspace manager", assistants = "AI assistants", permissions = "Permissions"
     case configuration = "Configuration & sync", help = "Help & status", support = "Support StableBar"
 
     static let groups: [(title: String, sections: [Self])] = [
         ("Your bar", [.widgets, .appearance, .position, .screens, .motion, .profiles]),
         ("Explore", [.packages, .labs]),
-        ("StableBar", [.general, .workspaces, .permissions, .configuration, .help, .support])
+        ("StableBar", [.general, .workspaces, .assistants, .permissions, .configuration, .help, .support])
     ]
 
     var id: Self { self }
@@ -138,6 +138,7 @@ enum CustomizationSection: String, Identifiable {
         case .motion: "cursorarrow.motionlines"
         case .profiles: "switch.2"
         case .workspaces: "rectangle.3.group"
+        case .assistants: "brain"
         case .permissions: "hand.raised"
         case .configuration: "folder"
         case .packages: "bag"
@@ -230,7 +231,7 @@ struct SettingsView: View {
         case .labs: LabsSettingsView(editor: editor)
         case .help: HelpView(editor: editor)
         case .support: SupportView()
-        case .general, .position, .motion, .workspaces, .permissions, .configuration:
+        case .general, .position, .motion, .workspaces, .assistants, .permissions, .configuration:
             GeneralSettingsView(editor: editor).id(editor.section)
         }
     }

@@ -442,6 +442,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case let .customizeDescribed(id):
                 guard let self else { return }
                 customization.showDescribed(id, store: store)
+            case .customizeAssistants:
+                guard let self else { return }
+                customization.show(store: store, section: .assistants)
             case let .tryThemes(displayID):
                 let screens = NSScreen.screens
                 guard screens.indices.contains(displayID - 1) else { return }

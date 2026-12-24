@@ -474,6 +474,7 @@ enum SceneRenderer {
                 case .screens: editor.section = .screens
                 case .motion: editor.section = .motion
                 case .workspaces: editor.section = .workspaces
+                case .assistants: editor.section = .assistants
                 case .permissions: editor.section = .permissions
                 case .configuration: editor.section = .configuration
                 case .autopilot:

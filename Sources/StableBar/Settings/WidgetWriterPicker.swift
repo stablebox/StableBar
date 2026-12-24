@@ -8,7 +8,7 @@ struct WidgetWriterButton: View {
     var body: some View {
         Button { isOpen = true } label: {
             HStack(spacing: 6) {
-                if let problem = choice.writer.problem(choice.statuses[choice.writer]) {
+                if let problem = choice.writer.problem(choice.status(of: choice.writer)) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(SettingsPalette.warning).help(problem)
                 }
                 Text(choice.writer.shortName)
@@ -43,12 +43,12 @@ struct WidgetWriterPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SettingsSegments(selection: Binding(get: { shown }, set: { show($0) }), options: WidgetWriter.allCases.map { ($0, $0.shortName) },
-                             symbols: Dictionary(uniqueKeysWithValues: WidgetWriter.allCases.filter { $0.problem(choice.statuses[$0]) != nil }
+                             symbols: Dictionary(uniqueKeysWithValues: WidgetWriter.allCases.filter { $0.problem(choice.status(of: $0)) != nil }
                                  .map { ($0, "exclamationmark.triangle") }))
             Group {
-                if let problem = shown.problem(choice.statuses[shown]) {
-                    WidgetWriterProblem(tool: shown.tool!, status: choice.statuses[shown]!, text: problem)
-                } else if choice.statuses[shown] == .found {
+                if let problem = shown.problem(choice.status(of: shown)) {
+                    WidgetWriterProblem(tool: shown.tool!, assistants: choice.assistants, text: problem)
+                } else if choice.status(of: shown) == .found {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
                         Text("Asking \(shown.name) for its models…").foregroundStyle(.secondary)
@@ -61,15 +61,23 @@ struct WidgetWriterPanel: View {
             }
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if choice.isOwn {
+                Button("Use the default from AI assistants") {
+                    choice.useDefault()
+                    shown = choice.writer
+                }
+                .buttonStyle(.link)
+                .font(.caption)
+            }
         }
         .font(.system(size: 13))
         .padding(14)
         // One size for all of them: the popover doesn't always follow when it changes.
-        .frame(width: 460, height: 309)
+        .frame(width: 460, height: 336)
         .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.2), value: shown)
     }
 
-    private func models(_ model: WidgetWriter.Model) -> some View {
+    private func models(_ model: AgentTool.Model) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             section("Model") {
                 ScrollViewReader { scroll in
@@ -92,7 +100,7 @@ struct WidgetWriterPanel: View {
 
     private func show(_ writer: WidgetWriter) {
         shown = writer
-        if choice.statuses[writer] != .missing { choice.choose(writer, model: nil) }
+        if choice.status(of: writer) != .missing { choice.choose(writer, model: nil) }
     }
 
     private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
@@ -102,7 +110,7 @@ struct WidgetWriterPanel: View {
         }
     }
 
-    private func row(_ model: WidgetWriter.Model, isChosen: Bool) -> some View {
+    private func row(_ model: AgentTool.Model, isChosen: Bool) -> some View {
         Button { choice.choose(shown, model: model) } label: {
             HStack(spacing: 8) {
                 Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tint).opacity(isChosen ? 1 : 0)
@@ -125,19 +133,18 @@ struct WidgetWriterPanel: View {
 /// Why an assistant can't write, and what to do about it.
 private struct WidgetWriterProblem: View {
     let tool: AgentTool
-    let status: WidgetWriter.Status
+    let assistants: Assistants
     let text: String
     @State private var error: String?
 
     var body: some View {
         VStack(spacing: 8) {
             Text(text).lineLimit(8).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-            if status == .missing {
-                Button("Install \(tool.name)…") { runInTerminal(tool.installCommand) }
-                caption("Your terminal opens with \(tool.maker)’s installer, then its sign-in. Come back here when it’s done.")
-            } else if status == .signedOut {
-                Button("Sign in…") { runInTerminal(tool.signInCommand) }
-                caption("Your terminal opens with \(tool.name)’s own sign-in. Come back here when it’s done.")
+            AssistantFixButton(tool: tool, assistants: assistants, error: $error)
+            switch assistants.statuses[tool] {
+            case .missing: caption("Your terminal opens with \(tool.maker)’s installer, then its sign-in. Come back here when it’s done.")
+            case .signedOut: caption("Your terminal opens with \(tool.name)’s own sign-in. Come back here when it’s done.")
+            default: EmptyView()
             }
             if let error { StoreErrorLabel(error) }
         }
@@ -146,21 +153,13 @@ private struct WidgetWriterProblem: View {
     private func caption(_ text: String) -> some View {
         Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
-
-    private func runInTerminal(_ command: String) {
-        do {
-            try openInTerminal(command, script: FileManager.default.temporaryDirectory.appending(path: "StableBar-\(tool.rawValue)"))
-        } catch {
-            self.error = errorMessage(error)
-        }
-    }
 }
 
 extension WidgetWriter {
     var shortName: String { self == .chat ? "Chat app" : name }
 
     /// Why it can't write, in words.
-    func problem(_ status: Status?) -> String? {
+    func problem(_ status: AgentTool.Status?) -> String? {
         switch status {
         case .missing:
             switch self {

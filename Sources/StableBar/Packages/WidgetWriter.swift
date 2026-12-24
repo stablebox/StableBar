@@ -5,31 +5,6 @@ import Foundation
 enum WidgetWriter: String, CaseIterable, Decodable, Sendable {
     case claude, codex, antigravity, chat
 
-    /// How long a model thinks before it writes.
-    enum Effort: String, CaseIterable, Encodable, Sendable {
-        case low, medium, high, xhigh, max
-
-        var name: String { self == .xhigh ? "Extra high" : rawValue.capitalized }
-    }
-
-    struct Model: Equatable, Sendable {
-        let id: String
-        let name: String
-        /// From the shortest, or none when it can't be chosen.
-        var efforts: [Effort] = []
-    }
-
-    /// What StableBar knows of one on this Mac.
-    enum Status: Equatable, Sendable {
-        case missing
-        /// It's there, and hasn't said yet whether it can write.
-        case found
-        case signedOut
-        /// It runs into this error.
-        case broken(String)
-        case ready([Model])
-    }
-
     var name: String {
         tool?.name ?? "a chat app"
     }
@@ -49,101 +24,20 @@ enum WidgetWriter: String, CaseIterable, Decodable, Sendable {
 
     /// The tool that writes, or nil for a chat app.
     var tool: AgentTool? { AgentTool(rawValue: rawValue) }
-
-    /// Whether it can write, and with which models, the usual one first.
-    func status() async -> Status {
-        guard let executable = tool?.executable else { return self == .chat ? .ready([]) : .missing }
-        do {
-            switch self {
-            case .claude:
-                struct Account: Decodable { let loggedIn: Bool }
-                do {
-                    _ = try await runCommand(executable.path, arguments: ["auth", "status"], timeout: 30, environment: terminalEnvironment)
-                } catch let failure as CommandFailure {
-                    guard let account = try? JSONDecoder().decode(Account.self, from: failure.stdout), !account.loggedIn else { throw failure }
-                    return .signedOut
-                }
-                // Claude Code lists no models, but always knows the newest of each family by these names.
-                return .ready(["Sonnet", "Opus", "Haiku", "Fable"].map { Model(id: $0.lowercased(), name: $0, efforts: Effort.allCases) })
-            case .codex:
-                return try await CodexServer.run(executable) { server in
-                    let account = try JSONDecoder().decode(CodexReply<CodexAccount>.self, from: await server.call("account/read")).result
-                    if account.account == nil, account.requiresOpenaiAuth { return .signedOut }
-                    let models = try JSONDecoder().decode(CodexReply<CodexModels>.self, from: await server.call("model/list")).result.data
-                    return .ready(models.map { model in
-                        let efforts = model.supportedReasoningEfforts.map(\.reasoningEffort)
-                        return Model(id: model.model, name: model.displayName, efforts: Effort.allCases.filter { efforts.contains($0.rawValue) })
-                    })
-                }
-            case .antigravity:
-                do {
-                    _ = try await runCommand(executable.path, arguments: ["login", "--status"], timeout: 30, environment: terminalEnvironment)
-                } catch let failure as CommandFailure where failure.exitStatus == 1 {
-                    return .signedOut
-                } catch let failure as CommandFailure where failure.exitStatus == 2 {
-                    // An older one doesn't know the question.
-                }
-                let output = try await runCommand(executable.path, arguments: ["models"], timeout: 30, environment: terminalEnvironment)
-                return .ready(antigravityModels(String(decoding: output, as: UTF8.self)))
-            case .chat: return .ready([])
-            }
-        } catch {
-            return .broken(errorMessage(error))
-        }
-    }
 }
 
-struct CodexReply<Result: Decodable>: Decodable { let result: Result }
-private struct CodexAccount: Decodable {
-    struct Account: Decodable {}
-    let account: Account?
-    let requiresOpenaiAuth: Bool
-}
-private struct CodexModels: Decodable {
-    struct Model: Decodable {
-        struct Effort: Decodable { let reasoningEffort: String }
-        let model: String
-        let displayName: String
-        let supportedReasoningEfforts: [Effort]
-    }
-    let data: [Model]
-}
-
-/// The models `agy models` lists, one for each effort, such as `gemini-4-neon-low⇥Gemini Neon (Low)`.
-func antigravityModels(_ output: String) -> [WidgetWriter.Model] {
-    var models: [WidgetWriter.Model] = []
-    for line in output.split(separator: "\n") {
-        let parts = line.split(separator: "\t")
-        // Its orchestrators only hand out work.
-        guard parts.count == 2, !parts[0].contains("orchestrator") else { continue }
-        guard let (id, effort) = antigravityEffort(String(parts[0])) else {
-            models.append(.init(id: String(parts[0]), name: String(parts[1])))
-            continue
-        }
-        if !models.contains(where: { $0.id == id }) { models.append(.init(id: id, name: String(parts[1].replacing(/\ \([^(]+\)$/, with: "")))) }
-        let index = models.firstIndex { $0.id == id }!
-        models[index].efforts = WidgetWriter.Effort.allCases.filter { $0 == effort || models[index].efforts.contains($0) }
-    }
-    return models
-}
-
-/// The model and the effort in an ID such as `gemini-4-neon-low`.
-private func antigravityEffort(_ id: String) -> (model: String, effort: WidgetWriter.Effort)? {
-    id.wholeMatch(of: /(.+)-(low|medium|high|xhigh|max)/).map { (String($0.1), WidgetWriter.Effort(rawValue: String($0.2))!) }
-}
-
-/// Which writer, model and effort the person chose, among those on this Mac.
+/// Which writer, model and effort the person chose for widgets, or the shared default while they chose none.
 @MainActor @Observable
 final class WidgetWriterChoice {
-    private(set) var statuses: [WidgetWriter: WidgetWriter.Status] = [.chat: .ready([])]
+    let assistants: Assistants
     private var chosen: WidgetWriter?
     /// Writer → the ID of its model, and how long that thinks.
     private var chosenModels: [String: String]
     private var chosenEfforts: [String: String]
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private var check: Task<Void, Never>?
 
-    init(defaults: UserDefaults = .standard) {
+    init(assistants: Assistants = .shared, defaults: UserDefaults = .standard) {
+        self.assistants = assistants
         self.defaults = defaults
         chosen = defaults.string(forKey: "widgetWriter").flatMap(WidgetWriter.init)
         chosenModels = defaults.dictionary(forKey: "widgetWriterModels") as? [String: String] ?? [:]
@@ -156,40 +50,53 @@ final class WidgetWriterChoice {
         }
     }
 
+    func status(of writer: WidgetWriter) -> AgentTool.Status? {
+        writer.tool.map { assistants.statuses[$0] } ?? .ready([])
+    }
+
     /// The chosen one while it's on this Mac, or the first that can write.
     var writer: WidgetWriter {
-        if let chosen, let status = statuses[chosen], status != .missing { return chosen }
+        for writer in [chosen, assistants.preferred.flatMap { WidgetWriter(rawValue: $0.rawValue) }] {
+            if let writer, let status = status(of: writer), status != .missing { return writer }
+        }
         return WidgetWriter.allCases.first { writer in
-            switch statuses[writer] {
+            switch status(of: writer) {
             case .found, .ready: true
             case .missing, .signedOut, .broken, nil: false
             }
         }!
     }
 
-    var model: WidgetWriter.Model? { model(of: writer) }
-    var effort: WidgetWriter.Effort? { model.flatMap { effort(of: writer, with: $0) } }
+    var model: AgentTool.Model? { model(of: writer) }
+    var effort: AgentTool.Effort? { model.flatMap { effort(of: writer, with: $0) } }
     /// Until the person signs in, asking it can only fail.
-    var isSignedOut: Bool { statuses[writer] == .signedOut }
+    var isSignedOut: Bool { status(of: writer) == .signedOut }
+    /// Whether the person chose one for widgets, apart from the default.
+    var isOwn: Bool { chosen != nil }
 
-    func models(of writer: WidgetWriter) -> [WidgetWriter.Model] {
-        if case let .ready(models) = statuses[writer] { models } else { [] }
+    func models(of writer: WidgetWriter) -> [AgentTool.Model] {
+        if case let .ready(models, _) = status(of: writer) { models } else { [] }
     }
 
-    func model(of writer: WidgetWriter) -> WidgetWriter.Model? {
-        let chosen = chosenModels[writer.rawValue], models = models(of: writer)
+    func model(of writer: WidgetWriter) -> AgentTool.Model? {
+        let chosen = chosenModels[writer.rawValue] ?? (followsDefault(writer) ? assistants.model : nil), models = models(of: writer)
         // Before its models are known.
         if models.isEmpty { return chosen.map { .init(id: $0, name: $0) } }
         return models.first { $0.id == chosen } ?? models.first
     }
 
     /// The chosen effort, or the nearest shorter one that `model` has.
-    func effort(of writer: WidgetWriter, with model: WidgetWriter.Model) -> WidgetWriter.Effort? {
-        let chosen = chosenEfforts[writer.rawValue].flatMap(WidgetWriter.Effort.init)
+    func effort(of writer: WidgetWriter, with model: AgentTool.Model) -> AgentTool.Effort? {
+        let chosen = chosenEfforts[writer.rawValue].flatMap(AgentTool.Effort.init) ?? (followsDefault(writer) ? assistants.effort : nil)
         if models(of: writer).isEmpty { return chosen }
         // The others can think for minutes before they write.
-        let wanted = WidgetWriter.Effort.allCases.prefix { $0 != chosen ?? (writer == .claude ? .medium : .low) }.count
-        return model.efforts.last { WidgetWriter.Effort.allCases.firstIndex(of: $0)! <= wanted } ?? model.efforts.first
+        let wanted = AgentTool.Effort.allCases.prefix { $0 != chosen ?? (writer == .claude ? .medium : .low) }.count
+        return model.efforts.last { AgentTool.Effort.allCases.firstIndex(of: $0)! <= wanted } ?? model.efforts.first
+    }
+
+    /// Whether it uses the default's model and effort: one saved with its own model never does.
+    private func followsDefault(_ writer: WidgetWriter) -> Bool {
+        chosenModels[writer.rawValue] == nil && writer.tool != nil && writer.tool == assistants.preferred
     }
 
     /// Such as “Codex, GPT-6.3-Astra”.
@@ -197,7 +104,7 @@ final class WidgetWriterChoice {
         [writer.title, models(of: writer).first { $0.id == model }?.name].compactMap { $0 }.joined(separator: ", ")
     }
 
-    func choose(_ writer: WidgetWriter, model: WidgetWriter.Model?, effort: WidgetWriter.Effort? = nil) {
+    func choose(_ writer: WidgetWriter, model: AgentTool.Model?, effort: AgentTool.Effort? = nil) {
         chosen = writer
         defaults.set(writer.rawValue, forKey: "widgetWriter")
         guard let model else { return }
@@ -207,26 +114,12 @@ final class WidgetWriterChoice {
         defaults.set(chosenEfforts, forKey: "widgetWriterEfforts")
     }
 
-    /// Finds the tools on this Mac, first where they usually are, then as the user's terminal does.
-    func findWriters() async {
-        for writer in WidgetWriter.allCases where writer.tool?.executable != nil && (statuses[writer] ?? .missing) == .missing { statuses[writer] = .found }
-        await loadTerminalEnvironment()
-        guard !Task.isCancelled else { return }
-        for writer in WidgetWriter.allCases where writer != .chat {
-            if writer.tool?.executable == nil { statuses[writer] = .missing } else if (statuses[writer] ?? .missing) == .missing { statuses[writer] = .found }
-        }
-    }
-
-    /// Finds the tools and asks each whether it can write, in place of a check that still runs.
-    func checkWriters() {
-        check?.cancel()
-        check = Task { [weak self] in
-            await self?.findWriters()
-            await withTaskGroup(of: (WidgetWriter, WidgetWriter.Status).self) { group in
-                for writer in WidgetWriter.allCases { group.addTask { (writer, await writer.status()) } }
-                for await (writer, status) in group where !Task.isCancelled && self?.statuses[writer] != status { self?.statuses[writer] = status }
-            }
-        }
+    /// Follows the default again.
+    func useDefault() {
+        chosen = nil
+        chosenModels = [:]
+        chosenEfforts = [:]
+        for key in ["widgetWriter", "widgetWriterModels", "widgetWriterEfforts"] { defaults.removeObject(forKey: key) }
     }
 
     /// What a render shows, whatever is on the Mac that draws it.
@@ -234,7 +127,6 @@ final class WidgetWriterChoice {
         chosen = nil
         chosenModels = [:]
         chosenEfforts = [:]
-        let models = ["Sonnet", "Opus", "Haiku", "Fable"].map { WidgetWriter.Model(id: $0.lowercased(), name: $0, efforts: WidgetWriter.Effort.allCases) }
-        statuses = [.claude: .ready(models), .codex: .signedOut, .antigravity: .missing, .chat: .ready([])]
+        assistants.showSample()
     }
 }

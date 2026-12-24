@@ -1,7 +1,7 @@
 import Foundation
 
 enum SettingsSearchResult: String, CaseIterable, Identifiable {
-    case login, barVisibility, menuBar, windows, hover, commandPalette, contextualHUD, describeWidget, dropZone, autopilot, agents, sound, workspaces, access, configuration, commandLine, updates, help, feedback, support, uninstall
+    case login, barVisibility, menuBar, windows, hover, commandPalette, contextualHUD, describeWidget, dropZone, autopilot, agents, sound, workspaces, assistants, access, configuration, commandLine, updates, help, feedback, support, uninstall
     case barSize, barLook, barPlacement, screenSetups, everyWidget, everyGroup, clockFormat, later, widgetContent, widgetStyle, widgetBehavior, addWidget
     case theme, colors, glass, popups, animation, roles, workspaceStyle, modeAliases
     case profiles, library, store, packageUpdates, packageSources, status
@@ -33,6 +33,7 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
                        "labs experimental claude code codex ai agent session hook approve deny permission request worktree open popup")
         case .sound: ("Sound ducking", .labs, "Sound", "labs experimental audio duck music lower call microphone volume mixer")
         case .workspaces: ("Workspace manager", .workspaces, "", "aerospace yabai omniwm rift kiwidesk spaces mission control desktops source rescan reconnect connection")
+        case .assistants: ("AI assistants", .assistants, "", "ai claude code codex chatgpt antigravity gemini sign in login account connect install model thinking default")
         case .access: ("Permissions and setup", .permissions, "", "access accessibility device control data system app protection override privacy security calendar location automation denied desktop shortcuts keyboard spaces setup onboarding getting started run again")
         case .configuration: ("Configuration file", .configuration, "Configuration file", "json path reload finder temporary icloud sync macs")
         case .commandLine: ("Install the stablebar command", .configuration, "Command line", "terminal shell path cli script usr local bin")

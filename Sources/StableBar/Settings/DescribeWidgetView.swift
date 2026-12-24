@@ -12,7 +12,6 @@ struct DescribeWidgetView: View {
     let editor: ConfigurationEditor
     @State private var deleting: WidgetPackageManifest?
     @FocusState private var focused: Bool
-    @Environment(\.offscreenSnapshot) private var offscreen
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var library: PackageLibrary { editor.store.packageLibrary }
@@ -34,10 +33,7 @@ struct DescribeWidgetView: View {
         }
         .animation(.easeOut(duration: 0.12), value: editor.describedPage == nil)
         .task { await described.load() }
-        .onAppear(perform: checkWriters)
-        .onReceive(NotificationCenter.default.publisher(for: loginShellEnvironmentLoaded)) { _ in checkWriters() }
-        // Such as after signing in to one in Terminal.
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in checkWriters() }
+        .checksAssistants(described.choice.assistants)
         .onChange(of: editor.store.effectiveDocument) { library.configurationChanged() }
         // Also when it's finished before the page shows again.
         .onChange(of: described.machine.mode, initial: true) { _, mode in
@@ -49,10 +45,6 @@ struct DescribeWidgetView: View {
             case .idle, .failed: editor.describedPage = nil
             }
         }
-    }
-
-    private func checkWriters() {
-        if !offscreen { described.choice.checkWriters() }
     }
 
     private var list: some View {

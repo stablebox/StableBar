@@ -17,7 +17,7 @@ struct FeedbackView: View {
     @Bindable var editor: ConfigurationEditor
     @Environment(\.feedbackSample) private var sample
     @State private var account: String?
-    @State private var agents: [TriageAgent] = []
+    @State private var agents: [TriageAgent]?
     @State private var found: [FoundIssue]?
     @State private var searching = false
     @State private var confirmsPost = false
@@ -136,8 +136,9 @@ struct FeedbackView: View {
                     }
                     if editor.postingFeedback { ProgressView().controlSize(.small) }
                 }
-                if !agents.isEmpty {
+                if let agents {
                     HStack {
+                        if agents.isEmpty { Button("Set up an assistant to investigate…") { editor.section = .assistants } }
                         ForEach(agents, id: \.self) { agent in
                             Button("Investigate with \(agent.label)…") { investigate(agent) }
                         }

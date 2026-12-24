@@ -4,14 +4,19 @@ import AppKit
 /// command-line tool answers without a terminal, which the palette shows the answer of.
 @MainActor
 enum PaletteAgents {
-    private static let askers: [AgentTool: (String) -> [String]] = [
-        .claude: { ["-p", "--permission-mode", "plan", "--no-session-persistence", "--", $0] },
-        .codex: { ["exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "-C", NSHomeDirectory(), "--", $0] },
+    private static let askers: [AgentTool: (_ model: String?, _ effort: String?) -> [String]] = [
+        .claude: { ["-p", "--permission-mode", "plan", "--no-session-persistence"] + option("--model", $0) + option("--effort", $1) },
+        .codex: {
+            ["exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "-C", NSHomeDirectory()]
+                + option("-m", $0) + option("-c", $1.map { "model_reasoning_effort=\"\($0)\"" })
+        },
     ]
     private static let askPrefix = "agent:ask:"
 
     static func entries(_ sessions: AgentSessions = .shared) -> [PaletteEntry] {
-        let asks = askers.keys.sorted { $0.name < $1.name }.compactMap { tool -> PaletteEntry? in
+        // The default assistant first.
+        let tools = AgentTool.allCases.filter { askers[$0] != nil }, preferred = Assistants.shared.preferred
+        let asks = (tools.filter { $0 == preferred } + tools.filter { $0 != preferred }).compactMap { tool -> PaletteEntry? in
             guard tool.executable != nil else { return nil }
             var command = PaletteCommand(id: askPrefix + tool.rawValue, title: "Ask \(tool.name)", kind: .agent, keywords: ["ai", "question"])
             command.verb = "Ask"
@@ -37,9 +42,27 @@ enum PaletteAgents {
         guard let executable = tool.executable else {
             throw CommandFailure(message: "\(tool.name) isn’t installed.")
         }
-        // From the home folder, as in a new terminal, rather than StableBar's working folder, the root of the disk.
-        let output = try await runCommand(executable.path, arguments: askers[tool]!(question), timeout: 300, environment: terminalEnvironment,
-                                          directory: FileManager.default.homeDirectoryForCurrentUser.path)
-        return String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            // From the home folder, as in a new terminal, rather than StableBar's working folder, the root of the disk.
+            let output = try await runCommand(executable.path, arguments: arguments(for: tool, question), timeout: 300,
+                                              environment: terminalEnvironment, directory: FileManager.default.homeDirectoryForCurrentUser.path)
+            return String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        } catch let failure as CommandFailure {
+            throw await tool.status() == .signedOut ? AssistantSignedOut(tool: tool) : failure
+        }
     }
+
+    /// Read-only, with the tool's own model and effort unless it's the default assistant and those are set.
+    static func arguments(for tool: AgentTool, _ question: String, assistants: Assistants = .shared) -> [String] {
+        let isPreferred = tool == assistants.preferred
+        return askers[tool]!(isPreferred ? assistants.model : nil, isPreferred ? assistants.effort?.rawValue : nil) + ["--", question]
+    }
+
+    private static func option(_ name: String, _ value: String?) -> [String] { value.map { [name, $0] } ?? [] }
+}
+
+/// Return on it in the palette opens Settings › AI assistants.
+struct AssistantSignedOut: LocalizedError {
+    let tool: AgentTool
+    var errorDescription: String? { "\(tool.name) isn’t signed in." }
 }
