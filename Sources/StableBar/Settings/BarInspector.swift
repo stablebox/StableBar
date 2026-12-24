@@ -403,6 +403,7 @@ struct BarInspector: View {
         }
         let layoutChoices: [WidgetLayoutChoice]? = if case .clock = widget.content { WidgetLayoutChoice.clock }
             else if let name = widget.providerName, store.configuration?.providers[name]?.type == "calendar" { WidgetLayoutChoice.calendar }
+            else if let name = widget.providerName, store.configuration?.providers[name]?.type == "network" { WidgetLayoutChoice.network }
             else { nil }
         if let layoutChoices {
             let tokens = (try? store.effectiveDocument["tokens"]?.decoded([String: ConfigurationValue].self)) ?? [:]

@@ -15,9 +15,9 @@ private func block(_ json: String) throws -> PopupBlock {
         (#"{"widgets":[{"id":"note","type":"text","text":"A","position":"left","transition":"spin"}]}"#,
          "widgets.note: transition: Use none, fade, roll or numeric."),
         (#"{"widgets":[{"id":"note","type":"text","text":"A","position":"left","layout":{"type":"row","transition":"fade","children":[]}}]}"#,
-         "widgets.note: layout.transition: Transitions apply to text, field and symbol blocks."),
+         "widgets.note: layout.transition: Transitions apply to text, field, symbol and networkRates blocks."),
         (#"{"widgets":[{"id":"note","type":"text","text":"A","position":"left","layout":{"type":"progress","source":"x","height":2,"transition":"roll"}}]}"#,
-         "widgets.note: layout.transition: Transitions apply to text, field and symbol blocks.")
+         "widgets.note: layout.transition: Transitions apply to text, field, symbol and networkRates blocks.")
     ] {
         let error = #expect(throws: (any Error).self) { try loader.load(url, data: Data(json.utf8)) }
         #expect(error.map(errorMessage) == message)

@@ -1464,7 +1464,8 @@ func setupKeepsStarterWidgetsChangedByOverrides(inProfile: Bool) throws {
 
 /// Settings reads a widget's layout after the theme's tokens have replaced their references.
 @Test func settingsNamesEveryLayoutChoiceOnceItsTokensResolve() throws {
-    for (type, choices) in [("clock", WidgetLayoutChoice.clock), ("calendar", WidgetLayoutChoice.calendar)] {
+    for (type, choices) in [("clock", WidgetLayoutChoice.clock), ("calendar", WidgetLayoutChoice.calendar),
+                            ("network", WidgetLayoutChoice.network)] {
         for choice in choices {
             // The theme's warning color, then one the file sets itself.
             for tokens in [[:], ["warning": ConfigurationValue.string("#123456")]] {

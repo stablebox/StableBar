@@ -19,7 +19,7 @@ let styleColorKeys: Set<String> = ["foreground", "background", "hoverForeground"
 /// `layout` without the colors its blocks' styles and their states set, and how many it had. A layout Settings offers
 /// by name keeps its colors, which are part of that choice.
 func layoutRemovingColors(_ layout: ConfigurationValue) -> (layout: ConfigurationValue, colors: Int) {
-    let offered = (WidgetLayoutChoice.clock + WidgetLayoutChoice.calendar).map(\.layout)
+    let offered = (WidgetLayoutChoice.clock + WidgetLayoutChoice.calendar + WidgetLayoutChoice.network).map(\.layout)
     guard !offered.contains(layout) else { return (layout, 0) }
     var colors = 0
     func withoutColors(_ value: ConfigurationValue) -> ConfigurationValue? {

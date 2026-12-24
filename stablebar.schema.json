@@ -1079,7 +1079,8 @@
                 "progress",
                 "ring",
                 "equalizer",
-                "battery"
+                "battery",
+                "networkRates"
               ]
             },
             {
@@ -1123,6 +1124,10 @@
         },
         "source": {
           "$ref": "#/definitions/string"
+        },
+        "mirrorSource": {
+          "$ref": "#/definitions/string",
+          "description": "For graph blocks: a second 0–1 series drawn rising above a center midline while source hangs below it."
         },
         "row": {
           "$ref": "#/definitions/block"
@@ -1261,7 +1266,7 @@
         },
         "transition": {
           "$ref": "#/definitions/transition",
-          "description": "For text, field and symbol blocks; defaults to the widget's."
+          "description": "For text, field, symbol and networkRates blocks; defaults to the widget's."
         },
         "min": {
           "$ref": "#/definitions/number"
