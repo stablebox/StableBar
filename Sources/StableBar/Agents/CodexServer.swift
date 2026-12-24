@@ -35,7 +35,7 @@ actor CodexServer {
         let output = Pipe()
         server.executableURL = codex
         server.arguments = ["app-server"] + arguments
-        server.environment = shellEnvironment.withLock { $0 }.merging(environment) { $1 }
+        server.environment = terminalEnvironment.merging(environment) { $1 }
         server.currentDirectoryURL = FileManager.default.temporaryDirectory
         server.standardInput = input
         server.standardOutput = output

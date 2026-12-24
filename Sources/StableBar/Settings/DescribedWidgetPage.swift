@@ -234,6 +234,7 @@ struct DescribedWidgetPage: View {
                         }
                         Button("Fix with \(described.choice.writer.name)") { Task { await described.fix(id, error: script.report) } }
                             .buttonStyle(.borderedProminent)
+                            .disabled(described.choice.isSignedOut)
                     }
                 }
                 .groupRow()
@@ -285,8 +286,8 @@ struct DescribedWidgetPage: View {
                 .onSubmit(ask)
             Button(action: ask) { Image(systemName: "arrow.up.circle.fill").font(.system(size: 18)) }
                 .buttonStyle(.borderless)
-                .foregroundStyle(text.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.tint))
-                .disabled(text.isEmpty)
+                .foregroundStyle(text.isEmpty || described.choice.isSignedOut ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.tint))
+                .disabled(text.isEmpty || described.choice.isSignedOut)
                 .help("Send")
                 .accessibilityLabel("Send")
         }
@@ -303,7 +304,7 @@ struct DescribedWidgetPage: View {
     }
 
     private func ask() {
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, !described.choice.isSignedOut else { return }
         guard let shown else { return described.ask(text) }
         if let script, script.error != nil, shown.manifest.version == active?.manifest.version {
             Task { await described.fix(shown.manifest.id, error: script.report, saying: text) }

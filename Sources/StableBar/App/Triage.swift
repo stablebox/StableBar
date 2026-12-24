@@ -8,10 +8,9 @@ enum TriageAgent: String, CaseIterable, Sendable {
 
     var label: String { self == .claude ? "Claude Code" : "Codex" }
 
-    /// The agents with an executable on `path`, a colon-separated search path.
-    static func installed(path: String) -> [InstalledTriageAgent] {
+    static func installed() -> [InstalledTriageAgent] {
         allCases.compactMap { agent in
-            executableFile(named: agent.rawValue, path: path).map { InstalledTriageAgent(agent: agent, executable: $0) }
+            AgentTool(rawValue: agent.rawValue)!.executable.map { InstalledTriageAgent(agent: agent, executable: $0) }
         }
     }
 }
@@ -73,9 +72,12 @@ struct TriageFacts {
 /// for Unix executables, since `.command` files stay with Terminal even when iTerm is the default terminal. Opening a file
 /// doesn't need Automation access.
 @discardableResult func openInTerminal(_ command: String, script: URL) throws -> String {
-    // Some terminals run the script without a login shell. `zsh -l` gives the command the environment
-    // `readLoginShellEnvironment` found it in.
-    try Data("#!/bin/zsh -l\n\(command)\n".utf8).write(to: script)
+    // An interactive shell would run a `.zshrc` that hands over to tmux or another shell instead of the command, so the script
+    // brings what the agents depend on. It leaves out the other variables, which can hold secrets.
+    let exports = ["PATH", "CLAUDE_CONFIG_DIR", "CODEX_HOME"].compactMap { name in
+        terminalEnvironment[name].map { "export \(name)=\(CommandLineTool.quoted($0))\n" }
+    }
+    try Data("#!/bin/zsh -l\n\(exports.joined())\(command)\n".utf8).write(to: script)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
     guard let terminal = NSWorkspace.shared.urlForApplication(toOpen: script), NSWorkspace.shared.open(script) else {
         throw CommandFailure(message: "macOS couldn't open \(script.path).")
@@ -89,9 +91,8 @@ enum Triage {
     static let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "StableBar/triage")
 
     @MainActor static func run(configuration: URL, agent requested: TriageAgent?, model: String?, notes: URL?) throws {
-        let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
         let terminal = isatty(STDIN_FILENO) == 1 && isatty(STDOUT_FILENO) == 1
-        let selected = try choose(from: TriageAgent.installed(path: path), requested: requested, ask: terminal ? { agents in
+        let selected = try choose(from: TriageAgent.installed(), requested: requested, ask: terminal ? { agents in
             try pick(from: agents, read: { readLine() }, write: { print($0, terminator: ""); fflush(stdout) })
         } : nil)
         let files = try writeContextInHelper(configuration: configuration)

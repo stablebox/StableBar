@@ -1,5 +1,4 @@
-import AppKit
-import os
+import Foundation
 
 /// What writes described widgets: a command-line tool of the user's, with its own sign-in, or any chat app through copy
 /// and paste.
@@ -32,12 +31,7 @@ enum WidgetWriter: String, CaseIterable, Decodable, Sendable {
     }
 
     var name: String {
-        switch self {
-        case .claude: AgentKind.claude.name
-        case .codex: AgentKind.codex.name
-        case .antigravity: AgentKind.antigravity.name
-        case .chat: "a chat app"
-        }
+        tool?.name ?? "a chat app"
     }
 
     /// On its own, as in a menu.
@@ -53,50 +47,18 @@ enum WidgetWriter: String, CaseIterable, Decodable, Sendable {
         }
     }
 
-    /// Its maker's own installer, which puts it in `~/.local/bin`, then its sign-in.
-    var installCommand: String {
-        switch self {
-        case .claude: "curl -fsSL https://claude.ai/install.sh | bash && ~/.local/bin/claude auth login"
-        case .codex: "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh && ~/.local/bin/codex login"
-        case .antigravity: "curl -fsSL https://antigravity.google/cli/install.sh | bash && ~/.local/bin/agy login"
-        case .chat: ""
-        }
-    }
-
-    /// Its own sign-in.
-    var signInCommand: String {
-        CommandLineTool.quoted(tool?.path ?? "") + (self == .claude ? " auth login" : " login")
-    }
-
-    /// What the tools are found and run with, as in the user's terminal: one installed with npm needs the `node` on its `PATH`,
-    /// and a sign-in can depend on a variable such as `CLAUDE_CONFIG_DIR`.
-    static var environment: [String: String] {
-        withToolFolders(terminalEnvironment.withLock { $0 } ?? shellEnvironment.withLock { $0 })
-    }
-
-    var tool: URL? {
-        let path = Self.environment["PATH"]!
-        switch self {
-        case .claude: return executableFile(named: "claude", path: path)
-        case .codex:
-            // The ChatGPT app brings a copy.
-            let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex")
-            return executableFile(named: "codex", path: path)
-                ?? app.flatMap { executableFile(named: "codex", path: $0.appending(path: "Contents/Resources/codex-cli/bin").path) }
-        case .antigravity: return executableFile(named: "agy", path: path)
-        case .chat: return nil
-        }
-    }
+    /// The tool that writes, or nil for a chat app.
+    var tool: AgentTool? { AgentTool(rawValue: rawValue) }
 
     /// Whether it can write, and with which models, the usual one first.
     func status() async -> Status {
-        guard let tool else { return self == .chat ? .ready([]) : .missing }
+        guard let executable = tool?.executable else { return self == .chat ? .ready([]) : .missing }
         do {
             switch self {
             case .claude:
                 struct Account: Decodable { let loggedIn: Bool }
                 do {
-                    _ = try await runCommand(tool.path, arguments: ["auth", "status"], timeout: 30, environment: Self.environment)
+                    _ = try await runCommand(executable.path, arguments: ["auth", "status"], timeout: 30, environment: terminalEnvironment)
                 } catch let failure as CommandFailure {
                     guard let account = try? JSONDecoder().decode(Account.self, from: failure.stdout), !account.loggedIn else { throw failure }
                     return .signedOut
@@ -104,7 +66,7 @@ enum WidgetWriter: String, CaseIterable, Decodable, Sendable {
                 // Claude Code lists no models, but always knows the newest of each family by these names.
                 return .ready(["Sonnet", "Opus", "Haiku", "Fable"].map { Model(id: $0.lowercased(), name: $0, efforts: Effort.allCases) })
             case .codex:
-                return try await CodexServer.run(tool, environment: Self.environment) { server in
+                return try await CodexServer.run(executable) { server in
                     let account = try JSONDecoder().decode(CodexReply<CodexAccount>.self, from: await server.call("account/read")).result
                     if account.account == nil, account.requiresOpenaiAuth { return .signedOut }
                     let models = try JSONDecoder().decode(CodexReply<CodexModels>.self, from: await server.call("model/list")).result.data
@@ -115,13 +77,13 @@ enum WidgetWriter: String, CaseIterable, Decodable, Sendable {
                 }
             case .antigravity:
                 do {
-                    _ = try await runCommand(tool.path, arguments: ["login", "--status"], timeout: 30, environment: Self.environment)
+                    _ = try await runCommand(executable.path, arguments: ["login", "--status"], timeout: 30, environment: terminalEnvironment)
                 } catch let failure as CommandFailure where failure.exitStatus == 1 {
                     return .signedOut
                 } catch let failure as CommandFailure where failure.exitStatus == 2 {
                     // An older one doesn't know the question.
                 }
-                let output = try await runCommand(tool.path, arguments: ["models"], timeout: 30, environment: Self.environment)
+                let output = try await runCommand(executable.path, arguments: ["models"], timeout: 30, environment: terminalEnvironment)
                 return .ready(antigravityModels(String(decoding: output, as: UTF8.self)))
             case .chat: return .ready([])
             }
@@ -130,9 +92,6 @@ enum WidgetWriter: String, CaseIterable, Decodable, Sendable {
         }
     }
 }
-
-/// The environment of the user's terminal once it's been read.
-private let terminalEnvironment = OSAllocatedUnfairLock<[String: String]?>(initialState: nil)
 
 struct CodexReply<Result: Decodable>: Decodable { let result: Result }
 private struct CodexAccount: Decodable {
@@ -210,6 +169,8 @@ final class WidgetWriterChoice {
 
     var model: WidgetWriter.Model? { model(of: writer) }
     var effort: WidgetWriter.Effort? { model.flatMap { effort(of: writer, with: $0) } }
+    /// Until the person signs in, asking it can only fail.
+    var isSignedOut: Bool { statuses[writer] == .signedOut }
 
     func models(of writer: WidgetWriter) -> [WidgetWriter.Model] {
         if case let .ready(models) = statuses[writer] { models } else { [] }
@@ -248,12 +209,11 @@ final class WidgetWriterChoice {
 
     /// Finds the tools on this Mac, first where they usually are, then as the user's terminal does.
     func findWriters() async {
-        for writer in WidgetWriter.allCases where writer.tool != nil && (statuses[writer] ?? .missing) == .missing { statuses[writer] = .found }
-        let variables = await readTerminalEnvironment()
+        for writer in WidgetWriter.allCases where writer.tool?.executable != nil && (statuses[writer] ?? .missing) == .missing { statuses[writer] = .found }
+        await loadTerminalEnvironment()
         guard !Task.isCancelled else { return }
-        terminalEnvironment.withLock { $0 = variables ?? $0 }
         for writer in WidgetWriter.allCases where writer != .chat {
-            if writer.tool == nil { statuses[writer] = .missing } else if (statuses[writer] ?? .missing) == .missing { statuses[writer] = .found }
+            if writer.tool?.executable == nil { statuses[writer] = .missing } else if (statuses[writer] ?? .missing) == .missing { statuses[writer] = .found }
         }
     }
 

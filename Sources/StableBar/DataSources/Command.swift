@@ -2,9 +2,15 @@ import Darwin
 import Foundation
 import os
 
-let shellEnvironment = OSAllocatedUnfairLock(initialState: ProcessInfo.processInfo.environment)
-/// Posted once `shellEnvironment` holds the login shell's environment instead of the app's own.
+/// What every script and tool runs with: the login shell's environment, or the app's own until that's been read. Its `PATH`
+/// ends with the folders of `withToolFolders` and those only the user's terminal has, so what works there is found here.
+let shellEnvironment = OSAllocatedUnfairLock(initialState: withToolFolders(ProcessInfo.processInfo.environment))
+/// Posted once `shellEnvironment` holds the login shell's environment instead of the app's own, and when its `PATH` grows.
 let loginShellEnvironmentLoaded = Notification.Name("StableBarLoginShellEnvironmentLoaded")
+
+/// A shell starts with the app's own, as it does in a terminal: many profiles put a folder first only when the `PATH` they get
+/// doesn't have it.
+private let startingPath = ["PATH": ProcessInfo.processInfo.environment["PATH", default: ""]]
 
 /// Reads the environment a login shell exports. Right after login, a profile that runs `brew shellenv`,
 /// keychain lookups or nvm can take far longer than usual, so a failed read is retried with backoff
@@ -14,7 +20,7 @@ func readLoginShellEnvironment(shell: String = "/bin/zsh", timeout: Double = 60,
     var failures = 0
     while true {
         do {
-            let output = try await runCommand(shell, arguments: ["-lc", "/usr/bin/env -0"], timeout: timeout)
+            let output = try await runCommand(shell, arguments: ["-lc", "/usr/bin/env -0"], timeout: timeout, environment: startingPath)
             return environmentVariables(output)
         } catch {
             try Task.checkCancellation()
@@ -33,10 +39,28 @@ func readTerminalEnvironment(shell: String = ProcessInfo.processInfo.environment
     let mark = "__STABLEBAR__"
     guard let output = try? await runCommand(shell, arguments: ["-l", "-i", "-c", "printf \(mark); /usr/bin/env -0; printf \(mark)"], timeout: timeout,
                                              // Oh My Zsh can update itself when a shell starts.
-                                             environment: ["DISABLE_AUTO_UPDATE": "true"]),
+                                             environment: startingPath.merging(["DISABLE_AUTO_UPDATE": "true"]) { $1 }),
           let start = output.range(of: Data(mark.utf8)), let end = output.range(of: Data(mark.utf8), in: start.upperBound..<output.endIndex)
     else { return nil }
     return environmentVariables(output[start.upperBound..<end.lowerBound])
+}
+
+private let readTerminal = OSAllocatedUnfairLock<[String: String]?>(initialState: nil)
+
+/// What coding agents are found and run with, as in the user's terminal: one installed with npm needs the `node` that comes
+/// first there, and a sign-in can depend on a variable such as `CLAUDE_CONFIG_DIR`. Scripts get only the `PATH`, since what
+/// else `.zshrc` sets, such as a token, is meant for the terminal.
+var terminalEnvironment: [String: String] { readTerminal.withLock { $0 } ?? shellEnvironment.withLock { $0 } }
+
+/// Reads `terminalEnvironment` anew. Returns whether that added a folder to the `PATH` of `shellEnvironment`.
+@discardableResult func loadTerminalEnvironment() async -> Bool {
+    guard let variables = await readTerminalEnvironment(), !Task.isCancelled else { return false }
+    readTerminal.withLock { $0 = withToolFolders(variables) }
+    return shellEnvironment.withLock { shell in
+        let path = shell["PATH"]
+        shell = adding(variables["PATH", default: ""].split(separator: ":").map(String.init), toPathOf: shell)
+        return shell["PATH"] != path
+    }
 }
 
 /// What `env -0` printed.
@@ -47,11 +71,16 @@ private func environmentVariables(_ output: Data) -> [String: String] {
     return Dictionary(variables.map { (String(decoding: $0[0], as: UTF8.self), String(decoding: $0[1], as: UTF8.self)) }) { $1 }
 }
 
-/// `variables` with the folders at the end of its `PATH` that installers of coding agents use, which people often add only in
-/// `.zshrc`, or for Claude Code's oldest one, as an alias.
+/// `variables` with the folders at the end of its `PATH` that Homebrew and installers of coding agents use, which people
+/// often add only in `.zshrc`, or for Claude Code's oldest one, as an alias.
 func withToolFolders(_ variables: [String: String]) -> [String: String] {
-    let folders = ["\(NSHomeDirectory())/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "\(NSHomeDirectory())/.claude/local"]
-    return variables.merging(["PATH": folders.joined(separator: ":")]) { "\($0):\($1)" }
+    adding(["\(NSHomeDirectory())/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "\(NSHomeDirectory())/.claude/local"], toPathOf: variables)
+}
+
+/// `variables` with those of `folders` its `PATH` doesn't have at the end of it, so nothing found before changes.
+func adding(_ folders: [String], toPathOf variables: [String: String]) -> [String: String] {
+    let path = variables["PATH", default: ""].split(separator: ":").map(String.init)
+    return variables.merging(["PATH": (path + folders.filter { !path.contains($0) }).joined(separator: ":")]) { $1 }
 }
 
 extension Task {

@@ -6,7 +6,7 @@ enum CodexHookTrust {
     /// Trusts the hooks in `installer`'s file that run its command, where Codex doesn't trust them yet.
     @MainActor static func trust(_ installer: AgentHookInstaller) async throws {
         let keys = Set(places(of: installer.command, in: try Data(contentsOf: installer.file)).map { "\(installer.file.path):\($0)" })
-        guard let codex = executableFile(named: "codex", path: shellEnvironment.withLock { $0["PATH"] ?? "" }) else {
+        guard let codex = AgentTool.codex.executable else {
             throw CommandFailure(message: "StableBar couldn’t find the codex command")
         }
         try await CodexServer.run(codex, environment: ["CODEX_HOME": installer.file.deletingLastPathComponent().path]) {

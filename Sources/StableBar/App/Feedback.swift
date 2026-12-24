@@ -93,7 +93,7 @@ struct Feedback {
         return url
     }
 
-    /// The account the GitHub CLI on the login shell's PATH is signed in to on github.com, or nil when `gh` is missing,
+    /// The account the GitHub CLI on the terminal's PATH is signed in to on github.com, or nil when `gh` is missing,
     /// signed out or failed.
     static func gitHubAccount() async -> String? {
         guard let gh = gitHubCLI(),

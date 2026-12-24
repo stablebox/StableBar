@@ -359,8 +359,8 @@ final class AgentSessions {
     }
 
     private static func fetchAntigravityTitle(for conversationID: String) async -> String? {
-        guard let agy = executableFile(named: "agy", path: shellEnvironment.withLock { $0["PATH"] ?? "" })?.path,
-              let data = try? await runCommand(agy, arguments: ["conversations", "list", "--limit", "0"]) else { return nil }
+        guard let agy = AgentTool.antigravity.executable,
+              let data = try? await runCommand(agy.path, arguments: ["conversations", "list", "--limit", "0"], environment: terminalEnvironment) else { return nil }
         return antigravityTitle(for: conversationID, in: String(decoding: data, as: UTF8.self))
     }
 

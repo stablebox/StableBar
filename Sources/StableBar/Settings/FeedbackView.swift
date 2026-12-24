@@ -178,7 +178,7 @@ struct FeedbackView: View {
                 agents = sample.agents
                 return
             }
-            agents = TriageAgent.installed(path: shellEnvironment.withLock { $0["PATH", default: ""] }).map(\.agent)
+            agents = TriageAgent.installed().map(\.agent)
             async let signedIn = Feedback.gitHubAccount()
             await store.crashReports.refresh()
             editor.feedback.report = await store.bugReport()

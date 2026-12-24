@@ -483,17 +483,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task {
             let environment = Task {
                 let variables = try await readLoginShellEnvironment()
-                shellEnvironment.withLock { $0 = variables }
+                shellEnvironment.withLock { $0 = withToolFolders(variables) }
                 NotificationCenter.default.post(name: loginShellEnvironmentLoaded, object: nil)
             }
             // A profile can take much longer to read right after login, so the bar starts after 10 seconds
             // at most, and what started with the app's own environment runs again once the shell's arrives.
             let loaded = await environment.finishes(within: .seconds(10))
             store.start(on: ScreenSetup(NSScreen.screens.map(BarDisplay.init)))
-            if !loaded {
-                Task { [store] in
-                    if (try? await environment.value) != nil { store.loginShellEnvironmentLoaded() }
-                }
+            Task { [store] in
+                guard (try? await environment.value) != nil else { return }
+                if !loaded { store.loginShellEnvironmentLoaded() }
+                // The bar doesn't wait for it: an interactive shell can take seconds to start.
+                guard await loadTerminalEnvironment() else { return }
+                NotificationCenter.default.post(name: loginShellEnvironmentLoaded, object: nil)
+                store.terminalPathLoaded()
             }
             systemContext = SystemContext(sharesReads: true) { [store] in store.configurationStore.refreshContext() }
             systemContext!.start()

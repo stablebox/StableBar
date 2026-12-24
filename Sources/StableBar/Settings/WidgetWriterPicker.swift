@@ -27,7 +27,8 @@ struct WidgetWriterButton: View {
         .fixedSize()
         .help("Who writes your widgets")
         .accessibilityLabel("Written by")
-        .popover(isPresented: $isOpen, arrowEdge: .bottom) { WidgetWriterPanel(choice: choice, shown: choice.writer) }
+        // Not at the middle, which moves with the name of the model.
+        .popover(isPresented: $isOpen, attachmentAnchor: .rect(.rect(CGRect(x: 0, y: 0, width: 90, height: 24))), arrowEdge: .bottom) { WidgetWriterPanel(choice: choice, shown: choice.writer) }
     }
 }
 
@@ -46,7 +47,7 @@ struct WidgetWriterPanel: View {
                                  .map { ($0, "exclamationmark.triangle") }))
             Group {
                 if let problem = shown.problem(choice.statuses[shown]) {
-                    WidgetWriterProblem(writer: shown, status: choice.statuses[shown]!, text: problem)
+                    WidgetWriterProblem(tool: shown.tool!, status: choice.statuses[shown]!, text: problem)
                 } else if choice.statuses[shown] == .found {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
@@ -123,7 +124,7 @@ struct WidgetWriterPanel: View {
 
 /// Why an assistant can't write, and what to do about it.
 private struct WidgetWriterProblem: View {
-    let writer: WidgetWriter
+    let tool: AgentTool
     let status: WidgetWriter.Status
     let text: String
     @State private var error: String?
@@ -132,11 +133,11 @@ private struct WidgetWriterProblem: View {
         VStack(spacing: 8) {
             Text(text).lineLimit(8).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             if status == .missing {
-                Button("Install \(writer.name)…") { runInTerminal(writer.installCommand) }
-                caption("Your terminal opens with \(writer.maker)’s installer, then its sign-in. Come back here when it’s done.")
+                Button("Install \(tool.name)…") { runInTerminal(tool.installCommand) }
+                caption("Your terminal opens with \(tool.maker)’s installer, then its sign-in. Come back here when it’s done.")
             } else if status == .signedOut {
-                Button("Sign in…") { runInTerminal(writer.signInCommand) }
-                caption("Your terminal opens with \(writer.name)’s own sign-in. Come back here when it’s done.")
+                Button("Sign in…") { runInTerminal(tool.signInCommand) }
+                caption("Your terminal opens with \(tool.name)’s own sign-in. Come back here when it’s done.")
             }
             if let error { StoreErrorLabel(error) }
         }
@@ -148,7 +149,7 @@ private struct WidgetWriterProblem: View {
 
     private func runInTerminal(_ command: String) {
         do {
-            try openInTerminal(command, script: FileManager.default.temporaryDirectory.appending(path: "StableBar-\(writer.rawValue)"))
+            try openInTerminal(command, script: FileManager.default.temporaryDirectory.appending(path: "StableBar-\(tool.rawValue)"))
         } catch {
             self.error = errorMessage(error)
         }
@@ -157,15 +158,6 @@ private struct WidgetWriterProblem: View {
 
 extension WidgetWriter {
     var shortName: String { self == .chat ? "Chat app" : name }
-
-    fileprivate var maker: String {
-        switch self {
-        case .claude: "Anthropic"
-        case .codex: "OpenAI"
-        case .antigravity: "Google"
-        case .chat: ""
-        }
-    }
 
     /// Why it can't write, in words.
     func problem(_ status: Status?) -> String? {

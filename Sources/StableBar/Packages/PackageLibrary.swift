@@ -932,7 +932,7 @@ enum PackageFilter: String, Decodable {
 }
 
 extension PackageCatalog {
-    /// IDs of the packages suggested for the tools on the login shell's PATH and the apps installed on this Mac.
+    /// IDs of the packages suggested for the tools on the terminal's PATH and the apps installed on this Mac.
     var suggestedIDs: Set<String> {
         let path = shellEnvironment.withLock { $0["PATH", default: ""] }.split(separator: ":")
         return Set(suggestions.filter { suggestion in

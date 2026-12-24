@@ -108,9 +108,9 @@ struct DescribeWidgetView: View {
                     Spacer(minLength: 8)
                     Button(writer == .chat ? "Copy request" : "Build widget", action: build)
                         .buttonStyle(.borderedProminent)
-                        .disabled(text.isEmpty)
+                        .disabled(text.isEmpty || described.choice.isSignedOut)
                 }
-                Text(writer.note)
+                Text(described.choice.isSignedOut ? "\(writer.name) isn’t signed in. Choose it above to sign in." : writer.note)
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if case let .failed(request, error) = described.machine.mode, request.changing == nil { StoreErrorLabel(error) }
@@ -142,7 +142,7 @@ struct DescribeWidgetView: View {
     }
 
     private func build() {
-        guard !text.isEmpty, described.machine.request == nil else { return }
+        guard !text.isEmpty, !described.choice.isSignedOut, described.machine.request == nil else { return }
         // Answers are given on the page.
         described.send(.cancel)
         described.ask(text)

@@ -204,8 +204,19 @@ final class BarStore: NSObject {
     /// Runs again what started with the app's own environment while the login shell's was still being read.
     func loginShellEnvironmentLoaded() {
         workspaceStore.reconnect()
+        restartScripts { _ in true }
+    }
+
+    /// Runs again what failed, now that the `PATH` has the folders only the user's terminal has.
+    func terminalPathLoaded() {
+        if workspaceStore.connectionError != nil { workspaceStore.reconnect() }
+        restartScripts { $0.error != nil }
+    }
+
+    private func restartScripts(where isIncluded: (ScriptWidget) -> Bool) {
         var restarted = Set<ObjectIdentifier>()
-        for script in Array(widgetScripts.scripts.values) + Array(widgetScripts.providers.values) where restarted.insert(ObjectIdentifier(script)).inserted {
+        for script in Array(widgetScripts.scripts.values) + Array(widgetScripts.providers.values)
+        where isIncluded(script) && restarted.insert(ObjectIdentifier(script)).inserted {
             script.refresh(ScriptEvent(sender: "startup"))
         }
     }

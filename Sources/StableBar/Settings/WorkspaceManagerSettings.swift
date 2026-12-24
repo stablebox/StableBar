@@ -42,7 +42,7 @@ final class WorkspaceManagerFinder {
 
     init(lookup: WorkspaceManagerLookup = .installed, notifications: NotificationCenter = .default) {
         self.lookup = lookup
-        // Until the login shell's PATH arrives, a scan misses what Homebrew installed.
+        // Until the shell's PATH arrives, a scan misses what's installed outside the usual folders.
         observation = NotificationObservation(loginShellEnvironmentLoaded, in: notifications) { [weak self] in self?.send(.rescan) }
     }
 

@@ -6,7 +6,7 @@ import Foundation
 @Sendable func askForWidget(_ request: DescribeWidgetStateMachine.Request, changing previous: DescribedWidgets.Previous?,
                             correcting refusal: DescribeWidgetStateMachine.Refusal?,
                             onDraft: @escaping @MainActor @Sendable (DescribedWidgetDraft) async -> Void) async throws -> String {
-    guard let tool = request.writer.tool else { throw CommandFailure(message: "\(request.writer.name) isn’t installed.") }
+    guard let tool = request.writer.tool?.executable else { throw CommandFailure(message: "\(request.writer.name) isn’t installed.") }
     let prompt = try await widgetPrompt(request, changing: previous, correcting: refusal)
     switch request.writer {
     case .claude: return try await askClaudeCode(prompt, tool: tool, model: request.model, effort: request.effort, onDraft: onDraft)
@@ -19,7 +19,7 @@ import Foundation
 /// What the request's writer expects to build, in a sentence or two from its quickest model, since the chosen one can think
 /// for minutes before its first word. Nil for Codex, which starts within seconds.
 @Sendable func firstIdea(_ request: DescribeWidgetStateMachine.Request, changing previous: DescribedWidgets.Previous?) async throws -> String? {
-    guard [.claude, .antigravity].contains(request.writer), let tool = request.writer.tool else { return nil }
+    guard [.claude, .antigravity].contains(request.writer), let tool = request.writer.tool?.executable else { return nil }
     let role = """
         Another assistant is working on the request below: a widget for the person's bar on their Mac. While they wait, tell them in one \
         or two short sentences what they will most likely get and where its values come from. For an error, say what most likely causes it. \
@@ -30,11 +30,11 @@ import Foundation
     let output: Data
     if request.writer == .claude {
         output = try await runCommand(tool.path, arguments: claudeCodeArguments(model: "haiku") + ["--system-prompt", role, "--", prompt], timeout: 60,
-                                      environment: WidgetWriter.environment, directory: FileManager.default.homeDirectoryForCurrentUser.path)
+                                      environment: terminalEnvironment, directory: FileManager.default.homeDirectoryForCurrentUser.path)
     } else {
         let model = antigravityModel(request.model, request.effort.map { _ in .low }).map { ["--model", $0] } ?? []
         output = try await runCommand(tool.path, arguments: antigravityArguments([role, prompt]) + model, timeout: 60,
-                                      environment: WidgetWriter.environment, directory: FileManager.default.temporaryDirectory.path)
+                                      environment: terminalEnvironment, directory: FileManager.default.temporaryDirectory.path)
     }
     let idea = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     return idea.isEmpty ? nil : idea
@@ -117,7 +117,7 @@ private func askClaudeCode(_ prompt: String, tool: URL, model: String?, effort: 
         + (effort.map { ["--effort", $0.rawValue] } ?? []) + ["--", prompt]
     var stream = ClaudeCodeStream()
     do {
-        for try await line in commandLines(tool.path, arguments: arguments, timeout: 900, environment: WidgetWriter.environment,
+        for try await line in commandLines(tool.path, arguments: arguments, timeout: 900, environment: terminalEnvironment,
                                            directory: FileManager.default.homeDirectoryForCurrentUser.path, keepsEveryLine: true) {
             if let draft = try stream.read(line.stdout) { await onDraft(draft) }
         }
@@ -186,7 +186,7 @@ private func askCodex(_ prompt: String, tool: URL, model: String?, effort: Widge
     let instructions = try await BlockingWork.run { [guide] in try String(contentsOf: guide, encoding: .utf8) }
     let off = ["shell_tool", "unified_exec", "apps", "plugins", "browser_use", "browser_use_external", "computer_use", "image_generation",
                "multi_agent", "hooks", "memories", "goals", "tool_suggest", "sleep_tool"].flatMap { ["--disable", $0] }
-    return try await CodexServer.run(tool, arguments: ["-c", #"web_search="disabled""#] + off, environment: WidgetWriter.environment,
+    return try await CodexServer.run(tool, arguments: ["-c", #"web_search="disabled""#] + off,
                                      timeout: .seconds(900)) { server in
         let settings = try JSONDecoder().decode(CodexReply<CodexSettings>.self, from: await server.call("config/read")).result.config
         // Leaving out an MCP server of the person's keeps it, so each is turned off by name.
@@ -261,7 +261,7 @@ private func askAntigravity(_ prompt: String, tool: URL, model: String?,
         + (model.map { ["--model", $0] } ?? [])
     var draft = DescribedWidgetAnswer(), result: AntigravityLine.Result?
     do {
-        for try await line in commandLines(tool.path, arguments: arguments, timeout: 910, environment: WidgetWriter.environment,
+        for try await line in commandLines(tool.path, arguments: arguments, timeout: 910, environment: terminalEnvironment,
                                            directory: FileManager.default.temporaryDirectory.path, keepsEveryLine: true) {
             let line = try JSONDecoder().decode(AntigravityLine.self, from: line.stdout)
             if let next = line.step?.text.flatMap({ draft.add($0) }) { await onDraft(next) }
