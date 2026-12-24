@@ -28,7 +28,7 @@ import Testing
     [ "$1 $2 $3" = "-l -i -c" ] || exit 1
     echo 'Last login: PATH=/wrong'
     CLAUDE_CONFIG_DIR='/two
-    lines' PATH="/tools/from zshrc:/usr/bin" /bin/sh -c "$4"
+    lines' PATH="/tools/from zshrc:/usr/bin" /bin/sh -c "${4%;*}; echo 'Running a hook'; ${4##*;}"
     echo 'Bye'
     """.utf8).write(to: shell)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: shell.path)

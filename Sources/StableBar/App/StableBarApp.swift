@@ -482,7 +482,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         Task {
             let environment = Task {
-                let variables = withToolFolders(try await readLoginShellEnvironment())
+                let variables = try await readLoginShellEnvironment()
                 shellEnvironment.withLock { $0 = variables }
                 NotificationCenter.default.post(name: loginShellEnvironmentLoaded, object: nil)
             }

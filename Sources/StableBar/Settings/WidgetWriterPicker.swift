@@ -113,10 +113,10 @@ private struct WidgetWriterProblem: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            Text(text).lineLimit(8).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             if status == .missing {
                 Link("Get \(writer.name)", destination: writer.website)
-            } else {
+            } else if status == .signedOut {
                 Button("Copy “\(writer.signIn)”") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(writer.signIn, forType: .string)
@@ -134,9 +134,9 @@ extension WidgetWriter {
         switch status {
         case .missing:
             switch self {
-            case .claude: "Claude Code isn’t on this Mac. The Claude app alone can’t build widgets for you, so install Claude Code too, or choose Chat app."
-            case .codex: "Neither Codex nor the ChatGPT app is on this Mac. Either one builds widgets."
-            case .antigravity: "Antigravity’s command-line tool, agy, isn’t on this Mac. The Antigravity app doesn’t bring it."
+            case .claude: "StableBar can’t find Claude Code. The Claude app alone can’t build widgets for you, so install Claude Code too, or choose Chat app."
+            case .codex: "StableBar can’t find Codex or the ChatGPT app. Either one can build widgets."
+            case .antigravity: "StableBar can’t find agy, Antigravity’s command-line tool. The Antigravity app doesn’t bring it."
             case .chat: nil
             }
         case .signedOut: "\(name) isn’t signed in. Run this in Terminal, sign in, and come back:"

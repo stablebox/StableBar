@@ -117,9 +117,15 @@ final class DescribedWidgets {
     }
 
     /// Asks the chosen writer for a new widget, or for a change to a version of one.
-    func ask(_ text: String, changing: DescribeWidgetStateMachine.Version? = nil, part: DescribeWidgetStateMachine.Part? = nil, error: String? = nil) {
-        send(.ask(.init(text: text, changing: changing, part: part, error: error, writer: choice.writer,
-                        model: choice.model?.id, effort: choice.effort)))
+    func ask(_ text: String, changing: DescribeWidgetStateMachine.Version? = nil, part: DescribeWidgetStateMachine.Part? = nil) {
+        var request = request(text)
+        request.changing = changing
+        request.part = part
+        send(.ask(request))
+    }
+
+    private func request(_ text: String) -> DescribeWidgetStateMachine.Request {
+        .init(text: text, writer: choice.writer, model: choice.model?.id, effort: choice.effort)
     }
 
     func send(_ event: DescribeWidgetStateMachine.Event) {
@@ -169,11 +175,14 @@ final class DescribedWidgets {
         library.configurationChanged()
         guard let manifest = onBar(id)?.manifest else { return }
         let accounts = library.secretAccounts(ofWidget: id)
+        // Goes to the writer the button named, whichever is found meanwhile.
+        var request = request(text)
+        request.changing = .init(id: id, version: manifest.version)
         do {
-            let shared = try await BlockingWork.run {
+            request.error = try await BlockingWork.run {
                 try accounts.compactMap(secret).reduce(error) { $0.replacingOccurrences(of: $1, with: "•••") }
             }
-            ask(text, changing: .init(id: id, version: manifest.version), error: shared)
+            send(.ask(request))
         } catch {
             self.error = "StableBar couldn’t read the widget’s saved tokens to leave them out, so it sent nothing. \(errorMessage(error))"
         }

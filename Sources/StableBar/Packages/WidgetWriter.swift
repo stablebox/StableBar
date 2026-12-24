@@ -100,14 +100,12 @@ enum WidgetWriter: String, CaseIterable, Decodable, Sendable {
             switch self {
             case .claude:
                 struct Account: Decodable { let loggedIn: Bool }
-                let output: Data
                 do {
-                    output = try await runCommand(tool.path, arguments: ["auth", "status"], timeout: 30, environment: Self.environment)
-                } catch let failure as CommandFailure where failure.exitStatus == 1 {
-                    output = failure.stdout
+                    _ = try await runCommand(tool.path, arguments: ["auth", "status"], timeout: 30, environment: Self.environment)
+                } catch let failure as CommandFailure {
+                    guard let account = try? JSONDecoder().decode(Account.self, from: failure.stdout), !account.loggedIn else { throw failure }
+                    return .signedOut
                 }
-                // An older one doesn't know the question.
-                if let account = try? JSONDecoder().decode(Account.self, from: output), !account.loggedIn { return .signedOut }
                 // Claude Code lists no models, but always knows the newest of each family by these names.
                 return .ready(["Sonnet", "Opus", "Haiku", "Fable"].map { Model(id: $0.lowercased(), name: $0, efforts: Effort.allCases) })
             case .codex:
@@ -164,16 +162,20 @@ func antigravityModels(_ output: String) -> [WidgetWriter.Model] {
         let parts = line.split(separator: "\t")
         // Its orchestrators only hand out work.
         guard parts.count == 2, !parts[0].contains("orchestrator") else { continue }
-        guard let match = parts[0].wholeMatch(of: /(.+)-(low|medium|high|xhigh|max)/) else {
+        guard let (id, effort) = antigravityEffort(String(parts[0])) else {
             models.append(.init(id: String(parts[0]), name: String(parts[1])))
             continue
         }
-        let id = String(match.1), effort = WidgetWriter.Effort(rawValue: String(match.2))!
         if !models.contains(where: { $0.id == id }) { models.append(.init(id: id, name: String(parts[1].replacing(/\ \([^(]+\)$/, with: "")))) }
         let index = models.firstIndex { $0.id == id }!
         models[index].efforts = WidgetWriter.Effort.allCases.filter { $0 == effort || models[index].efforts.contains($0) }
     }
     return models
+}
+
+/// The model and the effort in an ID such as `gemini-4-neon-low`.
+private func antigravityEffort(_ id: String) -> (model: String, effort: WidgetWriter.Effort)? {
+    id.wholeMatch(of: /(.+)-(low|medium|high|xhigh|max)/).map { (String($0.1), WidgetWriter.Effort(rawValue: String($0.2))!) }
 }
 
 /// Which writer, model and effort the person chose, among those on this Mac.
@@ -185,12 +187,19 @@ final class WidgetWriterChoice {
     private var chosenModels: [String: String]
     private var chosenEfforts: [String: String]
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var check: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         chosen = defaults.string(forKey: "widgetWriter").flatMap(WidgetWriter.init)
         chosenModels = defaults.dictionary(forKey: "widgetWriterModels") as? [String: String] ?? [:]
         chosenEfforts = defaults.dictionary(forKey: "widgetWriterEfforts") as? [String: String] ?? [:]
+        // StableBar 0.24.0 saved them as one.
+        let antigravity = WidgetWriter.antigravity.rawValue
+        if chosenEfforts[antigravity] == nil, let (model, effort) = chosenModels[antigravity].flatMap(antigravityEffort) {
+            chosenModels[antigravity] = model
+            chosenEfforts[antigravity] = effort.rawValue
+        }
     }
 
     /// The chosen one while it's on this Mac, or the first that can write.
@@ -241,22 +250,27 @@ final class WidgetWriterChoice {
         defaults.set(chosenModels, forKey: "widgetWriterModels")
         defaults.set(chosenEfforts, forKey: "widgetWriterEfforts")
     }
+
     /// Finds the tools on this Mac, first where they usually are, then as the user's terminal does.
     func findWriters() async {
         for writer in WidgetWriter.allCases where writer.tool != nil && (statuses[writer] ?? .missing) == .missing { statuses[writer] = .found }
         let variables = await readTerminalEnvironment()
+        guard !Task.isCancelled else { return }
         terminalEnvironment.withLock { $0 = variables ?? $0 }
         for writer in WidgetWriter.allCases where writer != .chat {
             if writer.tool == nil { statuses[writer] = .missing } else if (statuses[writer] ?? .missing) == .missing { statuses[writer] = .found }
         }
     }
 
-    /// Finds the tools and asks each whether it can write.
-    func checkWriters() async {
-        await findWriters()
-        await withTaskGroup(of: (WidgetWriter, WidgetWriter.Status).self) { group in
-            for writer in WidgetWriter.allCases { group.addTask { (writer, await writer.status()) } }
-            for await (writer, status) in group where !Task.isCancelled && statuses[writer] != status { statuses[writer] = status }
+    /// Finds the tools and asks each whether it can write, in place of a check that still runs.
+    func checkWriters() {
+        check?.cancel()
+        check = Task { [weak self] in
+            await self?.findWriters()
+            await withTaskGroup(of: (WidgetWriter, WidgetWriter.Status).self) { group in
+                for writer in WidgetWriter.allCases { group.addTask { (writer, await writer.status()) } }
+                for await (writer, status) in group where !Task.isCancelled && self?.statuses[writer] != status { self?.statuses[writer] = status }
+            }
         }
     }
 

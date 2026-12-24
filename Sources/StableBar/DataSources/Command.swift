@@ -41,16 +41,17 @@ func readTerminalEnvironment(shell: String = ProcessInfo.processInfo.environment
 
 /// What `env -0` printed.
 private func environmentVariables(_ output: Data) -> [String: String] {
+    // A shell's hooks can print after it.
     let variables = output.split(separator: 0).map { $0.split(separator: UInt8(ascii: "="), maxSplits: 1, omittingEmptySubsequences: false) }
-    return Dictionary(uniqueKeysWithValues: variables.map { (String(decoding: $0[0], as: UTF8.self), String(decoding: $0[1], as: UTF8.self)) })
+        .filter { $0.count == 2 }
+    return Dictionary(variables.map { (String(decoding: $0[0], as: UTF8.self), String(decoding: $0[1], as: UTF8.self)) }) { $1 }
 }
 
-/// `variables` with the folders at the end of its `PATH` that installers of command-line tools use, which people often add
-/// only in `.zshrc`, or for Claude Code's oldest one, as an alias.
+/// `variables` with the folders at the end of its `PATH` that installers of coding agents use, which people often add only in
+/// `.zshrc`, or for Claude Code's oldest one, as an alias.
 func withToolFolders(_ variables: [String: String]) -> [String: String] {
-    let folders = (variables["PATH"] ?? "").split(separator: ":").map(String.init)
-    let tools = ["\(NSHomeDirectory())/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "\(NSHomeDirectory())/.claude/local"]
-    return variables.merging(["PATH": (folders + tools.filter { !folders.contains($0) }).joined(separator: ":")]) { $1 }
+    let folders = ["\(NSHomeDirectory())/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "\(NSHomeDirectory())/.claude/local"]
+    return variables.merging(["PATH": folders.joined(separator: ":")]) { "\($0):\($1)" }
 }
 
 extension Task {

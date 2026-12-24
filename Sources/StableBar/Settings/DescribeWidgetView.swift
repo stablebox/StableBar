@@ -34,10 +34,10 @@ struct DescribeWidgetView: View {
         }
         .animation(.easeOut(duration: 0.12), value: editor.describedPage == nil)
         .task { await described.load() }
-        .task { await checkWriters() }
-        .onReceive(NotificationCenter.default.publisher(for: loginShellEnvironmentLoaded)) { _ in Task { await checkWriters() } }
+        .onAppear(perform: checkWriters)
+        .onReceive(NotificationCenter.default.publisher(for: loginShellEnvironmentLoaded)) { _ in checkWriters() }
         // Such as after signing in to one in Terminal.
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in Task { await checkWriters() } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in checkWriters() }
         .onChange(of: editor.store.effectiveDocument) { library.configurationChanged() }
         // Also when it's finished before the page shows again.
         .onChange(of: described.machine.mode, initial: true) { _, mode in
@@ -51,9 +51,8 @@ struct DescribeWidgetView: View {
         }
     }
 
-    private func checkWriters() async {
-        if offscreen { return }
-        await described.choice.checkWriters()
+    private func checkWriters() {
+        if !offscreen { described.choice.checkWriters() }
     }
 
     private var list: some View {

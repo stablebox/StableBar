@@ -351,6 +351,16 @@ private actor Writer {
                        .init(id: "gemini-5", name: "Gemini 5")])
 }
 
+@Test @MainActor func anAntigravityModelSavedWithItsEffortIsKept() throws {
+    let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+    defaults.set("antigravity", forKey: "widgetWriter")
+    defaults.set(["antigravity": "gemini-helium-high", "claude": "opus"], forKey: "widgetWriterModels")
+    let choice = WidgetWriterChoice(defaults: defaults)
+    #expect(choice.model(of: .antigravity)?.id == "gemini-helium")
+    #expect(choice.effort(of: .antigravity, with: .init(id: "gemini-helium", name: "Gemini Helium")) == .high)
+    #expect(choice.model(of: .claude)?.id == "opus")
+}
+
 @Test func claudeCodeSaysWhyItGaveNoWidget() throws {
     var stream = ClaudeCodeStream()
     _ = try stream.read(Data(#"{"type":"result","is_error":true,"subtype":"success","result":"Not logged in · Please run /login"}"#.utf8))

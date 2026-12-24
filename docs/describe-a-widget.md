@@ -13,7 +13,7 @@ The button under the field says who writes your widgets. Its panel stays open wh
 | **Antigravity** | [`agy`](https://antigravity.google), signed in | Google |
 | **Chat app** | Any app or website you can chat with, such as the Claude app | Wherever you paste them |
 
-StableBar finds these tools the way your terminal does, including what you set in `.zshrc`, and in the folders their installers use. An assistant that can't write shows a warning sign, and choosing it says why: it isn't on this Mac, it isn't signed in, or it stops with an error. StableBar looks again each time you come back to it.
+StableBar finds these tools the way your terminal does, including what you set in `.zshrc`, and in the folders their installers use. An assistant that can't write shows a warning sign, and choosing it says why: StableBar can't find it, it isn't signed in, or it stops with an error. StableBar looks again each time you come back to it.
 
 With only the ChatGPT app, choose **Codex**: the app brings its own copy. The Claude app and the Antigravity app don't bring a tool that StableBar can use, so install Claude Code or `agy` too, or choose **Chat app**.
 
