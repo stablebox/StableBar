@@ -70,7 +70,7 @@ struct WorkspaceView: View {
                     if showsApps {
                         if configuration?.windows == true {
                             ForEach(workspace.windows) { window in
-                                windowButton(windows: [window], in: workspace, drawing: drawing(glyph, window.isFocused ? highlight : nil), below: zoomedBelow, action: { workspaceStore.focus(window) }) {
+                                windowButton(windows: [window], in: workspace, icon: iconStyle(glyph, window.isFocused ? highlight : nil), below: zoomedBelow, action: { workspaceStore.focus(window) }) {
                                     HStack(spacing: style.spacing ?? 4) {
                                         appIcon(window.app, named: window.title.isEmpty ? window.app.name : window.title, style: glyph,
                                                 color: textColor, spacing: style.spacing ?? 4, highlight: window.isFocused ? highlight : nil)
@@ -91,7 +91,7 @@ struct WorkspaceView: View {
                             ForEach(workspace.apps) { app in
                                 let windows = workspace.windows.filter { $0.app.bundleID == app.bundleID }
                                 let focused = windows.contains(where: \.isFocused)
-                                windowButton(windows: windows, in: workspace, drawing: drawing(glyph, focused ? highlight : nil), below: zoomedBelow, action: { workspaceStore.select(workspace) }) {
+                                windowButton(windows: windows, in: workspace, icon: iconStyle(glyph, focused ? highlight : nil), below: zoomedBelow, action: { workspaceStore.select(workspace) }) {
                                     appIcon(app, named: app.name, style: glyph, color: textColor, spacing: style.spacing ?? 4, highlight: focused ? highlight : nil)
                                 }
                                 .padding(.leading, room?.place == .before(bundleID: app.bundleID) ? room?.width ?? 0 : 0)
@@ -261,7 +261,7 @@ struct WorkspaceView: View {
         return lifted.width + spacing
     }
 
-    @ViewBuilder private func windowButton(windows: [WorkspaceWindow], in workspace: Workspace, drawing: AppIcons, below: CGFloat,
+    @ViewBuilder private func windowButton(windows: [WorkspaceWindow], in workspace: Workspace, icon: WidgetStyle, below: CGFloat,
                                            action: @escaping () -> Void,
                                            @ViewBuilder label: @escaping () -> some View) -> some View {
         if canDragWindows && !windows.isEmpty {
@@ -270,7 +270,9 @@ struct WorkspaceView: View {
             // icon of windows already moved shows only once the carried one has settled over it.
             let away = lifted?.fromPreview == false && windows.contains { lifted?.windows.contains($0.id) == true }
             let glyph = configuration?.appGlyphs.flatMap { glyphs in windows.first.flatMap { appGlyph(for: $0.app, in: glyphs) } }
-            WorkspaceWindowDragSource(store: workspaceStore, windows: windows, showsAppIcon: glyph == nil && drawing != .pixel, action: action) {
+            let pixels = glyph == nil && drawing(icon) == .pixel
+                ? WorkspacePixelIconSpace(size: iconSize(icon), below: below) : nil
+            WorkspaceWindowDragSource(store: workspaceStore, windows: windows, showsAppIcon: glyph == nil && pixels == nil, pixelIcon: pixels, action: action) {
                 Button(action: action) { label().padding(.bottom, below).contentShape(Rectangle()) }.buttonStyle(.plain)
             }
             .opacity(away ? 0 : 1)
@@ -291,17 +293,21 @@ struct WorkspaceView: View {
         WorkspaceCellShape(cornerRadius: style.cornerRadius ?? base.cornerRadius ?? max(appearance.cornerRadius - 4, 0), corners: configuration?.corners)
     }
 
-    private func drawing(_ style: WidgetStyle, _ highlight: FocusedWindowHighlight?) -> AppIcons {
-        highlight?.style.appIcons ?? style.appIcons ?? appearance.appIcons
+    /// An app icon's style: the focused window's `highlight` over the cell's.
+    private func iconStyle(_ style: WidgetStyle, _ highlight: FocusedWindowHighlight?) -> WidgetStyle {
+        highlight.map { $0.style.inheriting(style) } ?? style
     }
+
+    private func drawing(_ icon: WidgetStyle) -> AppIcons { icon.appIcons ?? appearance.appIcons }
+
+    private func iconSize(_ icon: WidgetStyle) -> CGSize { CGSize(width: icon.width ?? 14, height: icon.height ?? 14) }
 
     /// An app's icon, named `name` in its tooltip: the app's name, or a window's title.
     @ViewBuilder private func appIcon(_ app: WorkspaceApp, named name: String, style: WidgetStyle, color: Color, spacing: CGFloat,
                                       highlight: FocusedWindowHighlight? = nil) -> some View {
         let zoom = magnification ?? 1
-        let drawing = drawing(style, highlight)
-        let style = highlight.map { $0.style.inheriting(style) } ?? style
-        let size = NSSize(width: style.width ?? 14, height: style.height ?? 14)
+        let style = iconStyle(style, highlight)
+        let drawing = drawing(style), size = iconSize(style)
         let icon = Group {
             if let glyphs = configuration?.appGlyphs, let text = appGlyph(for: app, in: glyphs) {
                 Text(text)

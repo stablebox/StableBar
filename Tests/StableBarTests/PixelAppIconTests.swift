@@ -62,6 +62,13 @@ private final class CountedImage: NSImage {
         #expect(PixelIcon(image, side: PixelIcon.widest + 1, tones: 4) == nil)
     }
 
+    @Test func anIconTooThinForAnyPixelHasNoPixelArt() {
+        // A line that covers about a third of the two columns it falls in.
+        let line = icon { _ in fill(0.5, CGRect(x: 48.5, y: 0, width: 3, height: 100)) }
+        #expect(PixelIcon(line, side: 12, tones: 4) == nil)
+        #expect(PixelIcon(line, side: 50, tones: 4) != nil)
+    }
+
     @Test func aRareToneWinsAPixelItCoversLessOf() throws {
         // White covers 40 % of one pixel in a black icon.
         let image = icon { rect in
@@ -183,6 +190,21 @@ private final class CountedImage: NSImage {
         #expect(!inner.contains(CGPoint(x: 14.5, y: 1.5)) && inner.contains(CGPoint(x: 15.5, y: 1.5)))
         #expect(shape.path(in: CGRect(x: 0, y: 0, width: 4, height: 4)).boundingRect.width == 4)
         #expect(shape.path(in: .zero).isEmpty)
+        // A border nearly as wide as the cell leaves less room than the steps take.
+        let cell = CGRect(x: 0, y: 0, width: 40, height: 8)
+        #expect(shape.inset(by: 3.5).path(in: cell).boundingRect == cell.insetBy(dx: 3.5, dy: 3.5))
+    }
+
+    @Test(arguments: WorkspaceCorners.allCases) func theCornerRadiusAndTheBorderAnimate(corners: WorkspaceCorners) {
+        let rect = CGRect(x: 0, y: 0, width: 40, height: 30)
+        func shape(_ radius: CGFloat, _ inset: CGFloat) -> WorkspaceCellShape {
+            WorkspaceCellShape(cornerRadius: radius, corners: corners).inset(by: inset)
+        }
+        var moving = shape(4, 0), way = shape(12, 2).animatableData
+        way -= moving.animatableData
+        way.scale(by: 0.5)
+        moving.animatableData += way
+        #expect(moving.path(in: rect) == shape(8, 1).path(in: rect))
     }
 
     @Test func roundCornersDrawARoundedRectangle() {

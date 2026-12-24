@@ -70,6 +70,7 @@ struct PixelIcon: Equatable, Sendable {
             tones[index] = tone
             colors[index] = (0..<3).reduce(0) { $0 << 8 | UInt32(min(sums[tone * 3 + $1] / covered[tone], 255)) } << 8 | 0xff
         }
+        guard tones.contains(where: { $0 != nil }) else { return nil }
         self.side = side
         self.tones = tones
         self.colors = colors
@@ -160,8 +161,8 @@ struct PixelIcon: Equatable, Sendable {
     }
 }
 
-/// Draws an app icon as pixel art in the middle of the space it gets, in pixels of two points. One too faint to turn into
-/// pixels is drawn as it is.
+/// Draws an app icon as pixel art in the middle of the space it gets, in pixels of two points. One too faint or too thin to
+/// turn into pixels is drawn as it is.
 struct PixelAppIcon: View {
     let image: NSImage
     let palette: [HexColor]
