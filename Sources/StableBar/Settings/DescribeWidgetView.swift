@@ -34,8 +34,10 @@ struct DescribeWidgetView: View {
         }
         .animation(.easeOut(duration: 0.12), value: editor.describedPage == nil)
         .task { await described.load() }
-        .task { await findWriters() }
-        .onReceive(NotificationCenter.default.publisher(for: loginShellEnvironmentLoaded)) { _ in Task { await findWriters() } }
+        .task { await checkWriters() }
+        .onReceive(NotificationCenter.default.publisher(for: loginShellEnvironmentLoaded)) { _ in Task { await checkWriters() } }
+        // Such as after signing in to one in Terminal.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in Task { await checkWriters() } }
         .onChange(of: editor.store.effectiveDocument) { library.configurationChanged() }
         // Also when it's finished before the page shows again.
         .onChange(of: described.machine.mode, initial: true) { _, mode in
@@ -49,10 +51,9 @@ struct DescribeWidgetView: View {
         }
     }
 
-    private func findWriters() async {
+    private func checkWriters() async {
         if offscreen { return }
-        described.choice.findWriters()
-        await described.choice.loadModels()
+        await described.choice.checkWriters()
     }
 
     private var list: some View {
@@ -104,13 +105,13 @@ struct DescribeWidgetView: View {
             } else {
                 let writer = described.choice.writer
                 HStack(spacing: 8) {
-                    WidgetWriterMenu(choice: described.choice)
+                    WidgetWriterButton(choice: described.choice)
                     Spacer(minLength: 8)
                     Button(writer == .chat ? "Copy request" : "Build widget", action: build)
                         .buttonStyle(.borderedProminent)
                         .disabled(text.isEmpty)
                 }
-                Text(described.choice.writers == [.chat] ? "\(writer.note) With Claude Code, Codex or Antigravity on this Mac, StableBar asks for you." : writer.note)
+                Text(writer.note)
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if case let .failed(request, error) = described.machine.mode, request.changing == nil { StoreErrorLabel(error) }

@@ -9,9 +9,9 @@ import Foundation
     guard let tool = request.writer.tool else { throw CommandFailure(message: "\(request.writer.name) isn’t installed.") }
     let prompt = try await widgetPrompt(request, changing: previous, correcting: refusal)
     switch request.writer {
-    case .claude: return try await askClaudeCode(prompt, tool: tool, model: request.model, onDraft: onDraft)
-    case .codex: return try await askCodex(prompt, tool: tool, model: request.model, onDraft: onDraft)
-    case .antigravity: return try await askAntigravity(prompt, tool: tool, model: request.model, onDraft: onDraft)
+    case .claude: return try await askClaudeCode(prompt, tool: tool, model: request.model, effort: request.effort, onDraft: onDraft)
+    case .codex: return try await askCodex(prompt, tool: tool, model: request.model, effort: request.effort, onDraft: onDraft)
+    case .antigravity: return try await askAntigravity(prompt, tool: tool, model: antigravityModel(request.model, request.effort), onDraft: onDraft)
     case .chat: preconditionFailure("A chat app is asked by the person.")
     }
 }
@@ -30,11 +30,11 @@ import Foundation
     let output: Data
     if request.writer == .claude {
         output = try await runCommand(tool.path, arguments: claudeCodeArguments(model: "haiku") + ["--system-prompt", role, "--", prompt], timeout: 60,
-                                      directory: FileManager.default.homeDirectoryForCurrentUser.path)
+                                      environment: WidgetWriter.environment, directory: FileManager.default.homeDirectoryForCurrentUser.path)
     } else {
-        let model = request.model.map { ["--model", $0.replacing(/-[a-z]+$/, with: "-low")] } ?? []
+        let model = antigravityModel(request.model, request.effort.map { _ in .low }).map { ["--model", $0] } ?? []
         output = try await runCommand(tool.path, arguments: antigravityArguments([role, prompt]) + model, timeout: 60,
-                                      directory: FileManager.default.temporaryDirectory.path)
+                                      environment: WidgetWriter.environment, directory: FileManager.default.temporaryDirectory.path)
     }
     let idea = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     return idea.isEmpty ? nil : idea
@@ -110,13 +110,14 @@ struct DescribedWidgetAnswer {
 
 // MARK: Claude Code
 
-private func askClaudeCode(_ prompt: String, tool: URL, model: String?,
+private func askClaudeCode(_ prompt: String, tool: URL, model: String?, effort: WidgetWriter.Effort?,
                            onDraft: @MainActor @Sendable (DescribedWidgetDraft) async -> Void) async throws -> String {
     let arguments = claudeCodeArguments(model: model ?? "sonnet") + ["--output-format", "stream-json", "--verbose", "--include-partial-messages",
-                                                                     "--json-schema", DescribedWidgetFiles.schema, "--system-prompt-file", guide.path, "--", prompt]
+                                                                     "--json-schema", DescribedWidgetFiles.schema, "--system-prompt-file", guide.path]
+        + (effort.map { ["--effort", $0.rawValue] } ?? []) + ["--", prompt]
     var stream = ClaudeCodeStream()
     do {
-        for try await line in commandLines(tool.path, arguments: arguments, timeout: 300,
+        for try await line in commandLines(tool.path, arguments: arguments, timeout: 900, environment: WidgetWriter.environment,
                                            directory: FileManager.default.homeDirectoryForCurrentUser.path, keepsEveryLine: true) {
             if let draft = try stream.read(line.stdout) { await onDraft(draft) }
         }
@@ -180,12 +181,13 @@ struct ClaudeCodeStream {
 // MARK: Codex
 
 /// Codex's app server is the only way to see its answer while it's written.
-private func askCodex(_ prompt: String, tool: URL, model: String?,
+private func askCodex(_ prompt: String, tool: URL, model: String?, effort: WidgetWriter.Effort?,
                       onDraft: @escaping @MainActor @Sendable (DescribedWidgetDraft) async -> Void) async throws -> String {
     let instructions = try await BlockingWork.run { [guide] in try String(contentsOf: guide, encoding: .utf8) }
     let off = ["shell_tool", "unified_exec", "apps", "plugins", "browser_use", "browser_use_external", "computer_use", "image_generation",
                "multi_agent", "hooks", "memories", "goals", "tool_suggest", "sleep_tool"].flatMap { ["--disable", $0] }
-    return try await CodexServer.run(tool, arguments: ["-c", #"web_search="disabled""#] + off, timeout: .seconds(300)) { server in
+    return try await CodexServer.run(tool, arguments: ["-c", #"web_search="disabled""#] + off, environment: WidgetWriter.environment,
+                                     timeout: .seconds(900)) { server in
         let settings = try JSONDecoder().decode(CodexReply<CodexSettings>.self, from: await server.call("config/read")).result.config
         // Leaving out an MCP server of the person's keeps it, so each is turned off by name.
         let servers = Dictionary(uniqueKeysWithValues: (settings.servers ?? [:]).keys.map { ("mcp_servers.\($0).enabled", false) })
@@ -195,7 +197,7 @@ private func askCodex(_ prompt: String, tool: URL, model: String?,
             """)
         let id = try JSONDecoder().decode(CodexReply<CodexThread>.self, from: thread).result.thread.id
         _ = try await server.call("turn/start", """
-            {"threadId":\(json(id)),"effort":"low","input":[{"type":"text","text":\(json(prompt))}],"outputSchema":\(DescribedWidgetFiles.schema)}
+            {"threadId":\(json(id)),"effort":\(json(effort ?? .low)),"input":[{"type":"text","text":\(json(prompt))}],"outputSchema":\(DescribedWidgetFiles.schema)}
             """)
         var draft = DescribedWidgetAnswer(), answer: String?
         while let line = await server.next() {
@@ -221,7 +223,6 @@ private func askCodex(_ prompt: String, tool: URL, model: String?,
     }
 }
 
-private struct CodexReply<Result: Decodable>: Decodable { let result: Result }
 private struct CodexThread: Decodable {
     struct Thread: Decodable { let id: String }
     let thread: Thread
@@ -256,11 +257,11 @@ private func askAntigravity(_ prompt: String, tool: URL, model: String?,
     let instructions = try await BlockingWork.run { [guide] in try String(contentsOf: guide, encoding: .utf8) }
     let form = "Answer with only this JSON object, whose properties are all texts, in the order of this schema, and use no tools:\n"
         + DescribedWidgetFiles.schema
-    let arguments = antigravityArguments([instructions, prompt, form]) + ["--output-format", "stream-json", "--print-timeout", "300s"]
+    let arguments = antigravityArguments([instructions, prompt, form]) + ["--output-format", "stream-json", "--print-timeout", "900s"]
         + (model.map { ["--model", $0] } ?? [])
     var draft = DescribedWidgetAnswer(), result: AntigravityLine.Result?
     do {
-        for try await line in commandLines(tool.path, arguments: arguments, timeout: 310,
+        for try await line in commandLines(tool.path, arguments: arguments, timeout: 910, environment: WidgetWriter.environment,
                                            directory: FileManager.default.temporaryDirectory.path, keepsEveryLine: true) {
             let line = try JSONDecoder().decode(AntigravityLine.self, from: line.stdout)
             if let next = line.step?.text.flatMap({ draft.add($0) }) { await onDraft(next) }
@@ -274,6 +275,11 @@ private func askAntigravity(_ prompt: String, tool: URL, model: String?,
         throw CommandFailure(message: "Antigravity: \(result?.error ?? "No widget came back.")")
     }
     return answer
+}
+
+/// Antigravity names a model with its effort.
+private func antigravityModel(_ model: String?, _ effort: WidgetWriter.Effort?) -> String? {
+    model.map { [$0, effort?.rawValue].compactMap { $0 }.joined(separator: "-") }
 }
 
 private func antigravityArguments(_ prompt: [String]) -> [String] {

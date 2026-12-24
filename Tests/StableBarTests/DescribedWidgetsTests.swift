@@ -336,6 +336,21 @@ private actor Writer {
     #expect(machine.request == request)
 }
 
+@Test func antigravitysModelsAreListedOnceWithTheirEfforts() {
+    let models = antigravityModels("""
+        gemini-4-neon-high\tGemini Neon (High)
+        gemini-4-neon-low\tGemini Neon (Low)
+        gemini-pro-orchestrator\tOrchestrator (Carbon)
+        claude-opus-5-5-medium\tClaude Opus 5.5 (Medium)
+        gemini-4-neon-xhigh\tGemini Neon (XHigh)
+        gemini-5\tGemini 5
+
+        """)
+    #expect(models == [.init(id: "gemini-4-neon", name: "Gemini Neon", efforts: [.low, .high, .xhigh]),
+                       .init(id: "claude-opus-5-5", name: "Claude Opus 5.5", efforts: [.medium]),
+                       .init(id: "gemini-5", name: "Gemini 5")])
+}
+
 @Test func claudeCodeSaysWhyItGaveNoWidget() throws {
     var stream = ClaudeCodeStream()
     _ = try stream.read(Data(#"{"type":"result","is_error":true,"subtype":"success","result":"Not logged in · Please run /login"}"#.utf8))

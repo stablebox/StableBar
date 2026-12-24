@@ -118,7 +118,8 @@ final class DescribedWidgets {
 
     /// Asks the chosen writer for a new widget, or for a change to a version of one.
     func ask(_ text: String, changing: DescribeWidgetStateMachine.Version? = nil, part: DescribeWidgetStateMachine.Part? = nil, error: String? = nil) {
-        send(.ask(.init(text: text, changing: changing, part: part, error: error, writer: choice.writer, model: choice.model?.id)))
+        send(.ask(.init(text: text, changing: changing, part: part, error: error, writer: choice.writer,
+                        model: choice.model?.id, effort: choice.effort)))
     }
 
     func send(_ event: DescribeWidgetStateMachine.Event) {

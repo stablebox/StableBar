@@ -537,6 +537,16 @@ enum SceneRenderer {
                 .environment(\.storeLayout, scene.store?.layout ?? .grid)
                 .environment(\.workspaceManagersSample, Set(scene.workspaceManagers ?? WorkspaceSource.windowManagers))
                 .environment(\.iCloudSyncSample, iCloudSample)
+                // A popover is a window of its own, so the panel lies over the page, under its button.
+                .overlay(alignment: .topLeading) {
+                    if let writer = scene.writerPanel {
+                        WidgetWriterPanel(choice: library.described.choice, shown: writer)
+                            .background(SettingsPalette.background, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).pixelBorder(SettingsPalette.groupBorder))
+                            .shadow(radius: 12, y: 4)
+                            .offset(x: 289, y: 200)
+                    }
+                }
             try await OffscreenSnapshot.write(drawn(settings, with: []),
                                               size: NSSize(width: CGFloat(scene.width ?? 1080), height: CGFloat(scene.height ?? 760)),
                                               dark: dark, ready: {

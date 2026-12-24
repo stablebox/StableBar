@@ -1,0 +1,147 @@
+import SwiftUI
+
+/// Who writes widgets, with which model and how much it thinks. Opens the panel that changes them.
+struct WidgetWriterButton: View {
+    let choice: WidgetWriterChoice
+    @State private var isOpen = false
+
+    var body: some View {
+        Button { isOpen = true } label: {
+            HStack(spacing: 6) {
+                if let problem = choice.writer.problem(choice.statuses[choice.writer]) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(SettingsPalette.warning).help(problem)
+                }
+                Text(choice.writer.shortName)
+                Text([choice.model?.name, choice.effort?.name].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(.secondary)
+            }
+            .font(.callout)
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .frame(height: 24)
+            .background(SettingsPalette.control, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).pixelBorder(SettingsPalette.groupBorder))
+            .contentShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help("Who writes your widgets")
+        .accessibilityLabel("Written by")
+        .popover(isPresented: $isOpen, arrowEdge: .bottom) { WidgetWriterPanel(choice: choice, shown: choice.writer) }
+    }
+}
+
+/// The assistants, and the models and thinking of the one that shows. It stays open, so they're chosen one after another.
+struct WidgetWriterPanel: View {
+    let choice: WidgetWriterChoice
+    /// One that's missing shows what it needs without being chosen.
+    @State var shown: WidgetWriter
+    @State private var hovered: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SettingsSegments(selection: Binding(get: { shown }, set: show), options: WidgetWriter.allCases.map { ($0, $0.shortName) },
+                             symbols: Dictionary(uniqueKeysWithValues: WidgetWriter.allCases.filter { $0.problem(choice.statuses[$0]) != nil }
+                                 .map { ($0, "exclamationmark.triangle") }))
+            if let problem = shown.problem(choice.statuses[shown]) {
+                WidgetWriterProblem(writer: shown, status: choice.statuses[shown]!, text: problem)
+            } else if choice.statuses[shown] == .found {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Asking \(shown.name) for its models…").foregroundStyle(.secondary)
+                }
+            } else if let model = choice.model(of: shown) {
+                section("Model") {
+                    VStack(spacing: 1) { ForEach(choice.models(of: shown), id: \.id) { row($0, isChosen: $0.id == model.id) } }
+                }
+                if let effort = choice.effort(of: shown, with: model) {
+                    section("Thinking") {
+                        SettingsSegments(selection: Binding(get: { effort }, set: { choice.choose(shown, model: model, effort: $0) }),
+                                         options: model.efforts.map { ($0, $0.name) })
+                    }
+                }
+            }
+            if shown.problem(choice.statuses[shown]) == nil {
+                Text(shown == .chat ? shown.note : "More thinking takes longer and uses more of your plan.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(.system(size: 13))
+        .padding(14)
+        .frame(width: 460)
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.2), value: shown)
+    }
+
+    private func show(_ writer: WidgetWriter) {
+        shown = writer
+        if choice.statuses[writer] != .missing { choice.choose(writer, model: nil) }
+    }
+
+    private func section(_ title: String, @ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            content()
+        }
+    }
+
+    private func row(_ model: WidgetWriter.Model, isChosen: Bool) -> some View {
+        Button { choice.choose(shown, model: model) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.tint).opacity(isChosen ? 1 : 0)
+                Text(model.name)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 26)
+            .background(isChosen || hovered == model.id ? SettingsPalette.control : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside { hovered = model.id } else if hovered == model.id { hovered = nil }
+        }
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+}
+
+/// Why an assistant can't write, and what to do about it.
+private struct WidgetWriterProblem: View {
+    let writer: WidgetWriter
+    let status: WidgetWriter.Status
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(text).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            if status == .missing {
+                Link("Get \(writer.name)", destination: writer.website)
+            } else {
+                Button("Copy “\(writer.signIn)”") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(writer.signIn, forType: .string)
+                }
+            }
+        }
+    }
+}
+
+extension WidgetWriter {
+    var shortName: String { self == .chat ? "Chat app" : name }
+
+    /// Why it can't write, in words.
+    func problem(_ status: Status?) -> String? {
+        switch status {
+        case .missing:
+            switch self {
+            case .claude: "Claude Code isn’t on this Mac. The Claude app alone can’t build widgets for you, so install Claude Code too, or choose Chat app."
+            case .codex: "Neither Codex nor the ChatGPT app is on this Mac. Either one builds widgets."
+            case .antigravity: "Antigravity’s command-line tool, agy, isn’t on this Mac. The Antigravity app doesn’t bring it."
+            case .chat: nil
+            }
+        case .signedOut: "\(name) isn’t signed in. Run this in Terminal, sign in, and come back:"
+        case let .broken(error): "\(name) is on this Mac, but doesn’t run:\n\(error)"
+        case .found, .ready, nil: nil
+        }
+    }
+}

@@ -290,7 +290,7 @@ struct DescribedWidgetPage: View {
                 .help("Send")
                 .accessibilityLabel("Send")
         }
-        WidgetWriterMenu(choice: described.choice).controlSize(.small)
+        WidgetWriterButton(choice: described.choice)
     }
 
     private func show(andUse version: DescribedWidgets.Version) {

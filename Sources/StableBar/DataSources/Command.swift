@@ -15,8 +15,7 @@ func readLoginShellEnvironment(shell: String = "/bin/zsh", timeout: Double = 60,
     while true {
         do {
             let output = try await runCommand(shell, arguments: ["-lc", "/usr/bin/env -0"], timeout: timeout)
-            let variables = output.split(separator: 0).map { $0.split(separator: UInt8(ascii: "="), maxSplits: 1, omittingEmptySubsequences: false) }
-            return Dictionary(uniqueKeysWithValues: variables.map { (String(decoding: $0[0], as: UTF8.self), String(decoding: $0[1], as: UTF8.self)) })
+            return environmentVariables(output)
         } catch {
             try Task.checkCancellation()
             failures += 1
@@ -24,6 +23,34 @@ func readLoginShellEnvironment(shell: String = "/bin/zsh", timeout: Double = 60,
             try await Task.sleep(for: .seconds(providerRetryDelay(interval: retryDelay, failures: failures)))
         }
     }
+}
+
+/// The environment of the user's terminal, with what their shell sets only when it's interactive, such as in `.zshrc`. Nil
+/// when the shell doesn't answer.
+func readTerminalEnvironment(shell: String = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh",
+                             timeout: Double = 15) async -> [String: String]? {
+    // A profile can print something of its own before and after.
+    let mark = "__STABLEBAR__"
+    guard let output = try? await runCommand(shell, arguments: ["-l", "-i", "-c", "printf \(mark); /usr/bin/env -0; printf \(mark)"], timeout: timeout,
+                                             // Oh My Zsh can update itself when a shell starts.
+                                             environment: ["DISABLE_AUTO_UPDATE": "true"]),
+          let start = output.range(of: Data(mark.utf8)), let end = output.range(of: Data(mark.utf8), in: start.upperBound..<output.endIndex)
+    else { return nil }
+    return environmentVariables(output[start.upperBound..<end.lowerBound])
+}
+
+/// What `env -0` printed.
+private func environmentVariables(_ output: Data) -> [String: String] {
+    let variables = output.split(separator: 0).map { $0.split(separator: UInt8(ascii: "="), maxSplits: 1, omittingEmptySubsequences: false) }
+    return Dictionary(uniqueKeysWithValues: variables.map { (String(decoding: $0[0], as: UTF8.self), String(decoding: $0[1], as: UTF8.self)) })
+}
+
+/// `variables` with the folders at the end of its `PATH` that installers of command-line tools use, which people often add
+/// only in `.zshrc`, or for Claude Code's oldest one, as an alias.
+func withToolFolders(_ variables: [String: String]) -> [String: String] {
+    let folders = (variables["PATH"] ?? "").split(separator: ":").map(String.init)
+    let tools = ["\(NSHomeDirectory())/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "\(NSHomeDirectory())/.claude/local"]
+    return variables.merging(["PATH": (folders + tools.filter { !folders.contains($0) }).joined(separator: ":")]) { $1 }
 }
 
 extension Task {

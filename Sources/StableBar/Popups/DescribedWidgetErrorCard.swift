@@ -40,7 +40,7 @@ struct DescribedWidgetErrorCard: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .onAppear { if !offscreen { store.packageLibrary.described.choice.findWriters() } }
+        .task { if !offscreen { await store.packageLibrary.described.choice.findWriters() } }
     }
 
     @ViewBuilder private var actions: some View {

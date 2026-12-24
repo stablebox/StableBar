@@ -69,8 +69,8 @@ extension DescribedWidgets {
         case .think where draft.thoughts > 0:
             // A word is about four thirds of a token.
             "About \((draft.thoughts * 3 / 4).formatted()) words of thought so far"
-        case .think where request.writer == .antigravity && request.model?.hasSuffix("-low") != true && draft == DescribedWidgetDraft():
-            "It doesn’t show its thoughts, and this model can take minutes. A Low one starts sooner."
+        case .think where request.writer == .antigravity && request.effort != .low && draft == DescribedWidgetDraft():
+            "It doesn’t show its thoughts, and can take minutes. With Thinking on Low, it starts sooner."
         case .layout: draft.text(.layoutNote)
         case .script: draft.finished[.script] == "" ? "It needs none." : draft.text(.scriptNote)
         case .think, .sample, .check: nil
@@ -224,30 +224,5 @@ private struct ChatExchange: View {
                 HStack(spacing: 8) { actions() }.controlSize(.small)
             }
         }
-    }
-}
-
-/// Chooses who writes widgets, among what's on this Mac, and with which model.
-struct WidgetWriterMenu: View {
-    let choice: WidgetWriterChoice
-
-    var body: some View {
-        Menu(choice.title(choice.writer, model: choice.model?.id)) {
-            ForEach(choice.writers, id: \.self) { writer in
-                if let models = choice.models[writer], !models.isEmpty {
-                    Menu(writer.title) { ForEach(models, id: \.id) { item($0.name, writer, $0) } }
-                } else {
-                    item(writer.title, writer, nil)
-                }
-            }
-        }
-        .fixedSize()
-        .help("Who writes your widgets")
-        .accessibilityLabel("Written by")
-    }
-
-    private func item(_ title: String, _ writer: WidgetWriter, _ model: WidgetWriter.Model?) -> some View {
-        Toggle(title, isOn: Binding(get: { choice.writer == writer && (model == nil || choice.model == model) },
-                                    set: { _ in choice.choose(writer, model: model) }))
     }
 }

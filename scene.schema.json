@@ -537,6 +537,7 @@
       }
     },
     "pointedPart": { "description": "With section describeWidget and a package, the part of its preview the pointer is on, by its name.", "type": "string" },
+    "writerPanel": { "description": "With section describeWidget, opens the panel that chooses who writes widgets, on this assistant.", "enum": ["claude", "codex", "antigravity", "chat"] },
     "sampleState": { "description": "With storeStage and a package, the state of the package's sample.json to draw, by name, in place of its first.", "type": "string" },
     "store": {
       "description": "With section packages, without a package: what the Store's wall shows.",

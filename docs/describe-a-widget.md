@@ -4,24 +4,28 @@
 
 ## Who writes it
 
-The menu under the field lists the assistants StableBar finds on your Mac, each with its models. Your choice also counts for changes and fixes.
+The button under the field says who writes your widgets. Its panel stays open while you choose the assistant, its model and how much it thinks. More **Thinking** can give a better widget, but takes longer and uses more of your plan. Your choice also counts for changes and fixes.
 
 | Assistant | What it needs | Where your words go |
 |---|---|---|
-| **Claude Code** | [`claude`](https://claude.com/claude-code) on your login shell's `PATH`, signed in | Anthropic |
-| **Codex** | [`codex`](https://developers.openai.com/codex/cli) on your `PATH` or the ChatGPT app, signed in | OpenAI |
-| **Antigravity** | [`agy`](https://antigravity.google) on your `PATH`, signed in | Google |
-| **A chat app** | Any app or website you can chat with, such as the Claude app | Wherever you paste them |
+| **Claude Code** | [`claude`](https://claude.com/claude-code), signed in | Anthropic |
+| **Codex** | [`codex`](https://developers.openai.com/codex/cli) or the ChatGPT app, signed in | OpenAI |
+| **Antigravity** | [`agy`](https://antigravity.google), signed in | Google |
+| **Chat app** | Any app or website you can chat with, such as the Claude app | Wherever you paste them |
+
+StableBar finds these tools the way your terminal does, including what you set in `.zshrc`, and in the folders their installers use. An assistant that can't write shows a warning sign, and choosing it says why: it isn't on this Mac, it isn't signed in, or it stops with an error. StableBar looks again each time you come back to it.
+
+With only the ChatGPT app, choose **Codex**: the app brings its own copy. The Claude app and the Antigravity app don't bring a tool that StableBar can use, so install Claude Code or `agy` too, or choose **Chat app**.
 
 StableBar runs your own tool with your description and its guide to widgets, without tools, so it can't read your files or run anything. Antigravity keeps these requests in its own list, `agy conversations list`; the others save nothing. When you name an app that's on your Mac, such as a browser, StableBar adds what that app offers to AppleScript. StableBar has no API key and doesn't read your sign-in: what you ask counts toward your plan. Codex also reads your own `~/.codex/AGENTS.md`, which it doesn't let other apps turn off.
 
-With **A chat app**, choose **Copy request**, paste it into the app, copy its whole answer and choose **Paste** in StableBar. When StableBar can't use the answer, it copies what's wrong for you to paste into the same chat.
+With **Chat app**, choose **Copy request**, paste it into the app, copy its whole answer and choose **Paste** in StableBar. When StableBar can't use the answer, it copies what's wrong for you to paste into the same chat.
 
 ## While it's written
 
 The steps show what the assistant plans, where the values will come from and what it assumed, and beside them runs the text it's writing. The preview shows the widget's layout with dashes, then sample values.
 
-An assistant can think for minutes before it writes. So with Claude Code and Antigravity, StableBar also asks the assistant's quickest model what to expect, and shows that as the plan within seconds, until the plan itself is there. Claude Code also says how much it has thought. In Antigravity, the **Low** models start much sooner than the others.
+An assistant can think for minutes before it writes. So with Claude Code and Antigravity, StableBar also asks the assistant's quickest model what to expect, and shows that as the plan within seconds, until the plan itself is there. Claude Code also says how much it has thought. With **Thinking** on **Low**, Antigravity starts much sooner. StableBar stops waiting after 15 minutes.
 
 Going back to the list doesn't stop it, and **Watch** shows it again. **Cancel** stops it.
 

@@ -21,6 +21,8 @@ struct DescribeWidgetStateMachine: StateMachine, Equatable {
         var writer = WidgetWriter.claude
         /// The ID of the writer's model. Nil for its usual one.
         var model: String?
+        /// How long that thinks. Nil for its usual time.
+        var effort: WidgetWriter.Effort?
         /// What was said about it before, oldest first.
         var earlier: [Exchange] = []
     }

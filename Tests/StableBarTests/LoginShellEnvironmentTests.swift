@@ -18,6 +18,25 @@ import Testing
     #expect(environment == ["PATH": "/opt/homebrew/bin:/usr/bin", "EMPTY": ""])
 }
 
+@Test func theTerminalsEnvironmentIsReadPastWhatItsProfilePrints() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let shell = directory.appending(path: "shell")
+    try Data("""
+    #!/bin/sh
+    [ "$1 $2 $3" = "-l -i -c" ] || exit 1
+    echo 'Last login: PATH=/wrong'
+    CLAUDE_CONFIG_DIR='/two
+    lines' PATH="/tools/from zshrc:/usr/bin" /bin/sh -c "$4"
+    echo 'Bye'
+    """.utf8).write(to: shell)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: shell.path)
+    let variables = try #require(await readTerminalEnvironment(shell: shell.path, timeout: 60))
+    #expect(variables["PATH"] == "/tools/from zshrc:/usr/bin")
+    #expect(variables["CLAUDE_CONFIG_DIR"] == "/two\nlines")
+}
+
 @Test func waitingForATaskLeavesItRunningPastTheLimit() async throws {
     let slow = Task {
         try await Task.sleep(for: .milliseconds(500))
