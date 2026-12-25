@@ -351,7 +351,6 @@ final class PowerMonitor: ChangeMonitor, @unchecked Sendable {
     func start(changed: @escaping @Sendable () -> Void) throws {
         stop()
         self.changed = changed
-        history?.beginRun()
         guard let source = IOPSNotificationCreateRunLoopSource({ context in
             guard let context else { return }
             Unmanaged<PowerMonitor>.fromOpaque(context).takeUnretainedValue().changed?()
@@ -361,6 +360,7 @@ final class PowerMonitor: ChangeMonitor, @unchecked Sendable {
         }
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         self.source = source
+        history?.beginRun()
         relay.start(changed)
         lowPowerObserver = NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: nil) { [weak self] _ in
             self?.relay.notify()

@@ -55,10 +55,14 @@ struct BatteryHistoryFile: Sendable {
     static let root = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Application Support/StableBar/Battery", directoryHint: .isDirectory)
 
+    static let logger = Logger(subsystem: "org.stablebar.app", category: "battery")
+
     let url: URL
 
     init(url: URL) { self.url = url }
 
+    /// The file of the bar started with `configuration`. A screen setup's own bar shares its main bar's, as
+    /// `ScriptStateFolder` does: it's the same battery, so changing screens keeps the chart.
     init(configuration: URL, root: URL = Self.root) {
         url = root.appending(path: "\(configurationKey(configuration)).json")
     }
@@ -91,7 +95,8 @@ final class BatteryHistory: Sendable {
     private struct State {
         var samples: [BatterySample] = []
         var loaded = false
-        var runActive = false
+        /// How many monitors record into this history: a bar can have several battery providers.
+        var activeMonitors = 0
         var nextStartsRun = false
         var lastWasStateChange = false
         var dirty = false
@@ -116,21 +121,26 @@ final class BatteryHistory: Sendable {
         state.withLock { $0.rateTracker.process(telemetry, onAC: onAC) }
     }
 
-    /// Marks the next recorded sample as starting a new run (after launch, wake or screen unlock).
+    /// Adds a monitor. The first one starts a new run (after launch, wake or screen unlock), which its first sample marks.
     func beginRun() {
         state.withLock {
-            $0.runActive = true
-            $0.nextStartsRun = true
+            if $0.activeMonitors == 0 { $0.nextStartsRun = true }
+            $0.activeMonitors += 1
         }
     }
 
-    /// Stamps a closing sample at the pause/quit boundary so only the actual unrecorded interval draws dashed,
-    /// then flushes any unsaved samples off the main thread.
+    /// Removes a monitor. The last one stamps a closing sample at the pause boundary so only the actual unrecorded
+    /// interval draws dashed. Flushes any unsaved samples off the main thread.
     func endRun(at date: Date? = nil) {
+        removeMonitors(1, at: date)
+    }
+
+    private func removeMonitors(_ count: Int, at date: Date? = nil) {
         let now = (date ?? clock()).timeIntervalSince1970
         state.withLock { s in
-            guard s.runActive else { return }
-            s.runActive = false
+            guard s.activeMonitors > 0 else { return }
+            s.activeMonitors = max(s.activeMonitors - count, 0)
+            guard s.activeMonitors == 0 else { return }
             s.nextStartsRun = false
             if let last = s.samples.last, now - last.timestamp >= 1 {
                 s.samples.append(BatterySample(timestamp: now, percent: last.percent, state: last.state, watts: last.watts, gap: false))
@@ -146,7 +156,7 @@ final class BatteryHistory: Sendable {
     /// Returns true when `done` will be called asynchronously once the write lands on disk.
     @MainActor
     func finishSaving(done: @escaping @MainActor () -> Void) -> Bool {
-        endRun()
+        removeMonitors(.max)
         let inFlight = state.withLock { $0.writeScheduled }
         guard inFlight else { return false }
         writer.async {
@@ -288,7 +298,16 @@ final class BatteryHistory: Sendable {
                     return next
                 }
                 guard let snapshot else { return }
-                try? file.save(snapshot)
+                do {
+                    try file.save(snapshot)
+                } catch {
+                    BatteryHistoryFile.logger.error("The battery history couldn't be saved: \(error.localizedDescription, privacy: .public)")
+                    // Still unsaved, so the next reading or quitting tries again without waiting out the save interval.
+                    state.withLock {
+                        $0.dirty = true
+                        $0.lastSavedAt = nil
+                    }
+                }
             }
         }
     }

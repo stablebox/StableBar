@@ -504,6 +504,49 @@ private func battery(_ extra: [String: Any] = [:]) -> [String: Any] {
     #expect(tail[1].timestamp == base.addingTimeInterval(-57).timeIntervalSince1970 && tail[1].state == .charging)
 }
 
+@Test func batteryHistoryRunLastsUntilItsLastMonitorStops() {
+    let base = Date(timeIntervalSince1970: 1_792_662_060)
+    let history = BatteryHistory(clock: { base })
+
+    history.beginRun()
+    history.record(percent: 1.0, state: .charged, watts: 0, at: base.addingTimeInterval(-4 * 3600))
+    // A second battery provider starts while the first one still listens, then stops before it.
+    history.beginRun()
+    history.record(percent: 0.99, state: .battery, watts: -12.0, at: base.addingTimeInterval(-3 * 3600))
+    history.endRun(at: base.addingTimeInterval(-2 * 3600))
+    history.endRun(at: base.addingTimeInterval(-3600))
+
+    let samples = history.samples(at: base)
+    #expect(samples.map(\.gap) == [false, false, false])
+    #expect(samples.last?.timestamp == base.addingTimeInterval(-3600).timeIntervalSince1970)
+
+    // The next monitor starts a new run, as nothing recorded in between.
+    history.beginRun()
+    history.record(percent: 0.90, state: .battery, watts: -12.0, at: base)
+    #expect(history.samples(at: base).last?.gap == true)
+}
+
+@Test func batteryHistoryRetriesAFailedSaveWithTheNextReading() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "battery-retry-\(UUID().uuidString)", directoryHint: .isDirectory)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let root = dir.appending(path: "Battery")
+    let file = BatteryHistoryFile(configuration: dir.appending(path: "config.json"), root: root)
+    let base = Date(timeIntervalSince1970: 1_792_662_060)
+    let history = BatteryHistory(file: file, clock: { base })
+
+    // A file where the folder belongs makes every save fail.
+    try Data().write(to: root)
+    history.beginRun()
+    history.record(percent: 0.70, state: .battery, watts: -12.0, at: base.addingTimeInterval(-120))
+    history.flushForTesting()
+    try FileManager.default.removeItem(at: root)
+
+    history.record(percent: 0.69, state: .battery, watts: -12.0, at: base.addingTimeInterval(-60))
+    history.flushForTesting()
+    #expect(try file.load().map(\.percent) == [0.70, 0.69])
+}
+
 @Test @MainActor func batteryHistorySavesStateChangesImmediatelyAndWaitsInFinishSaving() async throws {
     let dir = FileManager.default.temporaryDirectory.appending(path: "battery-quit-\(UUID().uuidString)", directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: dir) }

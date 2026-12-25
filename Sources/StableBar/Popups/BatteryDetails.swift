@@ -95,7 +95,11 @@ struct BatteryDetails: View {
     private var header: some View {
         HStack(alignment: .top, spacing: 8) {
             HStack(spacing: 10) {
-                BatteryGlyph(level: percent, fields: fields, iconSize: 26)
+                if present {
+                    BatteryGlyph(level: percent, fields: fields, iconSize: 26)
+                } else {
+                    Image(systemName: "powerplug.fill").font(.system(size: 26)).accessibilityHidden(true)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(present ? "\(fields["percent"] ?? "—")%" : "Power adapter")
                         .font(.system(size: 28, weight: .semibold, design: .rounded)).monospacedDigit()
