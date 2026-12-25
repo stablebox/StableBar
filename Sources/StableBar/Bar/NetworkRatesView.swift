@@ -43,9 +43,11 @@ struct NetworkRatesView: View {
         RollingFontSpec(name: style.fontName ?? "system", size: valueSize, weight: valueWeight, monospacedDigits: true)
     }
 
-    /// Below 1 KiB/s (or 1 kbit/s in bits mode) renders as `"B"`/`"b"`, sharing the 1 KiB/s quiet floor.
+    /// Whether the rate is under the activity graph's floor. Read from the formatted rate, since the raw one
+    /// changes with every sample and would redraw the widget each time. Only bits use a lowercase `"k"`.
     static func isIdle(value: String, unit: String) -> Bool {
-        unit == "B" || unit == "b" || value == "0" || value.isEmpty || value == "—"
+        if unit == "k", let kilobits = Double(value) { return kilobits * 1000 / 8 < NativeMetrics.networkIdleThreshold }
+        return unit == "B" || unit == "b" || value == "0" || value.isEmpty || value == "—"
     }
 
     /// VoiceOver summary used when `networkRates` stands on its own, such as in a popup or hover layout.

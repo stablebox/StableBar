@@ -380,12 +380,12 @@ main { position: relative; z-index: 1; overflow-x: clip; }
 .mc b { font-weight: 500; }
 .mc span { text-align: right; }
 .mc i { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: linear-gradient(var(--accent) 0 0) 0 / var(--p) 100% no-repeat, var(--track); }
-.w.net { display: grid; gap: 0; line-height: 1.05; }
-.w.net span { display: grid; grid-template-columns: 8px 22px 9px; gap: 2px; align-items: baseline; font-size: 9.5px; }
-.w.net i { font-style: normal; font-size: 8px; text-align: center; opacity: .82; }
-.w.net i.dn { color: var(--accent); opacity: 1; }
-.w.net b { font-weight: 600; text-align: right; }
-.w.net u { text-decoration: none; font-size: 8px; opacity: .66; }
+.w.net, .theme-preview .preview-tile.net { display: grid; gap: 0; line-height: 1.05; }
+.w.net span, .theme-preview .preview-tile.net span { display: grid; grid-template-columns: 8px 22px 9px; gap: 2px; align-items: baseline; font-size: 9.5px; }
+.w.net i, .theme-preview .preview-tile.net i { font-style: normal; font-size: 8px; text-align: center; opacity: .82; }
+.w.net i.dn, .theme-preview .preview-tile.net i.dn { color: var(--accent); opacity: 1; }
+.w.net b, .theme-preview .preview-tile.net b { font-weight: 600; text-align: right; }
+.w.net u, .theme-preview .preview-tile.net u { text-decoration: none; font-size: 8px; opacity: .66; }
 
 /* Below the bar while editing: a hint, Undo and Done */
 .edit-ctl {

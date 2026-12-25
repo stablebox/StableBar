@@ -226,3 +226,18 @@ import Testing
     let bold = try renderedPixels(of: PopupBlockView(block: block, inheritedStyle: WidgetStyle(foreground: HexColor(0xffffffff), fontSize: 13, fontWeight: "bold"), fields: fields, context: context))
     #expect(regular.rgba != bold.rgba, "Configured fontWeight must affect networkRates in the system font")
 }
+
+@Test(arguments: [NetworkUnits.bytes, .bits]) func networkRatesDimBelowTheGraphsFloorInBothUnits(units: NetworkUnits) {
+    func idle(_ bytes: Double) -> Bool {
+        let rate = units.compactRate(bytes)
+        return NetworkRatesView.isIdle(value: rate.value, unit: rate.unit)
+    }
+    for quiet in [0, 100, 125, 500, 990] {
+        #expect(idle(Double(quiet)), "\(quiet) B/s is under the floor")
+        #expect(NativeMetrics.networkActivity(Double(quiet)) == 0)
+    }
+    for busy in [1100, 5 * 1024, 240 * 1024, 5 * 1024 * 1024] {
+        #expect(!idle(Double(busy)), "\(busy) B/s is over the floor")
+        #expect(NativeMetrics.networkActivity(Double(busy)) > 0)
+    }
+}
