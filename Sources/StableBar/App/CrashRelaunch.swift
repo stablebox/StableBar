@@ -21,16 +21,9 @@ enum CrashRelaunch {
         try? spawnDetached(executable, arguments: ["--config", configuration.path, "--relaunch-after-crash"], input: ends[0])
         close(ends[0])
         toHelper = ends[1]
-        for signal in [SIGTERM, SIGINT, SIGHUP] {
-            Darwin.signal(signal) { signal in
-                CrashRelaunch.quitting()
-                Darwin.signal(signal, SIG_DFL)
-                raise(signal)
-            }
-        }
     }
 
-    /// Tells the helper the bar ends on purpose.
+    /// Tells the helper the bar ends on purpose. `QuitSignals` calls it from a signal handler.
     static func quitting() {
         var quit = UInt8(ascii: "q")
         _ = write(toHelper, &quit, 1)

@@ -91,6 +91,7 @@ private func ownAuditToken() throws -> Data {
         .menu: "quit from a StableBar menu", .command: "quit by StableBar --quit",
         .controlTaken: "quit at launch, another StableBar controls this configuration", .update: "quit to install an update",
         .uninstall: "quit to finish uninstalling", .applicationMove: "quit to relaunch from Applications",
+        .signal: "quit by a signal, such as from kill",
     ]
     for (cause, words) in causes {
         let record = QuitRecord.make(date: date, intent: cause, quit: nil, pauses: [.screenLocked], version: nil) { _ in loginwindow }

@@ -17,6 +17,8 @@ struct QuitRecord: Codable, Equatable, Identifiable, Sendable {
         case uninstall
         /// Move to Applications relaunches the copy in Applications.
         case applicationMove
+        /// A signal, such as from `kill`, Control-C or closing the Terminal window the bar runs in.
+        case signal
         /// A Quit Apple Event that StableBar didn't ask for, such as one from loginwindow, Activity Monitor or `osascript`.
         case appleEvent
         /// None of the above.
@@ -71,6 +73,7 @@ struct QuitRecord: Codable, Equatable, Identifiable, Sendable {
         case .update: "quit to install an update"
         case .uninstall: "quit to finish uninstalling"
         case .applicationMove: "quit to relaunch from Applications"
+        case .signal: "quit by a signal, such as from kill"
         case .appleEvent: "quit by a Quit Apple Event"
         case .unknown: "quit for a reason StableBar didn't record"
         }

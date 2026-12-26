@@ -369,6 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let editingKeyboard = BarEditingKeyboard()
     private let menuBarStrip = MenuBarStrip()
     private var control: RuntimeControl?
+    private var quitSignals: QuitSignals?
     private var systemContext: SystemContext?
     private var panels: [CGDirectDisplayID: BarPanel] = [:]
     private var watchedDisplay: Int?
@@ -490,6 +491,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         CrashRelaunch.start(configuration: store.configurationStore.sharedConfigurationURL)
+        quitSignals = QuitSignals()
         if Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil {
             let update = AppUpdate()
             do {
