@@ -117,8 +117,9 @@ struct EssentialsDetails: View {
                     ForEach(Array(apps.enumerated()), id: \.offset) { _, app in
                         HStack(spacing: 8) {
                             if let path = app["path"] {
-                                Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().frame(width: 18, height: 18)
-                                    .styledAppIcon(appearance.appIcons, color: appearance.foreground)
+                                let icon = (appearance.appIcons == .pixel ? PixelIcons.source(for: path) : nil) ?? NSWorkspace.shared.icon(forFile: path)
+                                Image(nsImage: icon).resizable().frame(width: 18, height: 18)
+                                    .styledAppIcon(appearance.appIcons, image: icon, palette: appearance.appIconColors, color: appearance.foreground)
                             }
                             Text(app["name"] ?? "").lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                             Text(app["memory"] ?? "").frame(width: 68, alignment: .trailing)

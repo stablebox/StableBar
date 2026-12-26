@@ -382,6 +382,14 @@
             }
           ]
         },
+        "corners": {
+          "anyOf": [
+            { "enum": ["round", "stepped"] },
+            { "$ref": "#/definitions/reference" },
+            { "type": "null" }
+          ],
+          "description": "How the corners of the cells and of the focused window's highlight are drawn: round, or stepped, a curve in square pixels of 2 points, for pixel art. round by default."
+        },
         "indicatorStyle": {
           "anyOf": [
             {
@@ -837,11 +845,19 @@
         },
         "appIcons": {
           "anyOf": [
-            { "enum": ["color", "tinted"] },
+            { "enum": ["color", "tinted", "pixel"] },
             { "$ref": "#/definitions/reference" },
             { "type": "null" }
           ],
-          "description": "How app icons are drawn: color, in their own colors, or tinted, in the text color with their own light and dark parts. color by default."
+          "description": "How app icons are drawn: color, in their own colors, tinted, in the text color with their own light and dark parts, or pixel, as pixel art in pixels of 2 points, in the colors of appIconColors. color by default."
+        },
+        "appIconColors": {
+          "anyOf": [
+            { "type": "array", "minItems": 2, "maxItems": 8, "items": { "allOf": [{ "$ref": "#/definitions/color" }, { "not": { "type": "null" } }] } },
+            { "$ref": "#/definitions/reference" },
+            { "type": "null" }
+          ],
+          "description": "The colors of pixel app icons, from the darkest to the lightest. Without them, the icons keep their own colors."
         },
         "paddingHorizontal": {
           "$ref": "#/definitions/number"
@@ -1514,6 +1530,14 @@
               "type": "null"
             }
           ]
+        },
+        "corners": {
+          "anyOf": [
+            { "enum": ["round", "stepped"] },
+            { "$ref": "#/definitions/reference" },
+            { "type": "null" }
+          ],
+          "description": "How the corners of the cells and of the focused window's highlight are drawn: round, or stepped, a curve in square pixels of 2 points, for pixel art. round by default."
         },
         "indicatorStyle": {
           "anyOf": [

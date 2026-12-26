@@ -199,6 +199,7 @@ struct WorkspaceConfiguration: Decodable, Sendable {
     }
 
     var indicator: Indicator?
+    var corners: WorkspaceCorners?
     var appGlyphs: [String: String]?
     var layoutGlyphs: [String: String]?
     var hideApps: [String]?
@@ -219,7 +220,7 @@ struct WorkspaceConfiguration: Decodable, Sendable {
     private var cells: [WorkspaceState?: WorkspaceCellStyle] = [:]
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case indicator, indicatorStyle, style, focusedStyle, visibleStyle, emptyStyle, appStyle, focusedAppStyle, visibleAppStyle
+        case indicator, corners, indicatorStyle, style, focusedStyle, visibleStyle, emptyStyle, appStyle, focusedAppStyle, visibleAppStyle
         case focusedWindowStyle
         case appGlyphs, layoutGlyphs, hideApps, hideWorkspaces, showEmpty, showApps, windows, titleLength, magnification, previews, badges
         case order
@@ -229,6 +230,7 @@ struct WorkspaceConfiguration: Decodable, Sendable {
         try decoder.rejectUnknownKeys(CodingKeys.self)
         let values = try decoder.container(keyedBy: CodingKeys.self)
         indicator = try values.decodeIfPresent(Indicator.self, forKey: .indicator)
+        corners = try values.decodeIfPresent(WorkspaceCorners.self, forKey: .corners)
         appGlyphs = try values.decodeIfPresent([String: String].self, forKey: .appGlyphs)
         layoutGlyphs = try values.decodeIfPresent([String: String].self, forKey: .layoutGlyphs)
         hideApps = try values.decodeIfPresent([String].self, forKey: .hideApps)
@@ -264,7 +266,9 @@ struct WorkspaceConfiguration: Decodable, Sendable {
         }
     }
 
-    var usesModeStates: Bool { style.usesModeStates || appStyle.usesModeStates || indicatorStyle.usesModeStates }
+    var usesModeStates: Bool {
+        style.usesModeStates || appStyle.usesModeStates || indicatorStyle.usesModeStates || focusedWindowStyle?.usesModeStates == true
+    }
 
     func cellStyle(_ state: WorkspaceState?, mode: ModePresentation = ModePresentation()) -> WorkspaceCellStyle {
         if mode.active && usesModeStates {

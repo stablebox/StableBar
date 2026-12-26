@@ -235,6 +235,38 @@ func workspaceWindowDragDisablesWhenTheManagerBecomesUnsupported(source: Workspa
     #expect(!fixture.panel.isVisible)
 }
 
+@Test @MainActor func workspaceDragLiftsAPixelIconAsItsDrawn() async throws {
+    let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
+    {"bar":{"height":40},"widgets":[{"id":"spaces","type":"workspaces","position":"left",
+      "workspace":{"appStyle":{"width":24,"height":24,"appIcons":"pixel"}}}]}
+    """#.utf8))
+    let fixture = OffscreenBar(configuration: configuration,
+        display: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil), width: 600, workspaces: dragWorkspaces())
+    defer { fixture.close() }
+    await fixture.settle()
+    #expect(workspaceDragSources(fixture.host).map(\.showsAppIcon) == [false, false])
+}
+
+/// A pixel icon sits in the middle of the space its style gives it, before the window's title when there is one.
+@Test(arguments: [false, true], [CGSize(width: 32, height: 16), CGSize(width: 16, height: 28), CGSize(width: 24, height: 24)])
+@MainActor func workspaceDragLiftsAWholePixelIcon(windows: Bool, space: CGSize) async throws {
+    let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
+    {"bar":{"height":40},"widgets":[{"id":"spaces","type":"workspaces","position":"left",
+      "workspace":{"windows":\#(windows),"appStyle":{"width":\#(space.width),"height":\#(space.height),"appIcons":"pixel"}}}]}
+    """#.utf8))
+    let fixture = OffscreenBar(configuration: configuration,
+        display: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil), width: 600, workspaces: dragWorkspaces())
+    defer { fixture.close() }
+    await fixture.settle()
+    let source = try #require(workspaceDragSources(fixture.host).first)
+    let whole = try #require(source.window).convertToScreen(source.convert(source.bounds, to: nil))
+    let lifted = try #require(source.iconScreenFrame)
+    let side = min(space.width, space.height)
+    #expect(lifted.size == CGSize(width: side, height: side))
+    #expect(lifted.midX - whole.minX == space.width / 2)
+    #expect(lifted.midY == whole.midY)
+}
+
 @MainActor private func workspaceDragSources(_ view: NSView) -> [WorkspaceWindowDragSourceView] {
     (view as? WorkspaceWindowDragSourceView).map { [$0] } ?? view.subviews.flatMap(workspaceDragSources)
 }

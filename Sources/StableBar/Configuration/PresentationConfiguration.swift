@@ -9,7 +9,7 @@ enum PresentationRole: String, Decodable, CaseIterable, Sendable {
 struct WorkspaceDefaults: Decodable, Sendable {
     let properties: [String: ConfigurationValue]
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case indicator, indicatorStyle, style, appStyle, focusedWindowStyle }
+    enum CodingKeys: String, CodingKey, CaseIterable { case indicator, corners, indicatorStyle, style, appStyle, focusedWindowStyle }
 
     init() { properties = [:] }
 
@@ -17,6 +17,7 @@ struct WorkspaceDefaults: Decodable, Sendable {
         try decoder.rejectUnknownKeys(CodingKeys.self)
         let values = try decoder.container(keyedBy: CodingKeys.self)
         _ = try values.decodeIfPresent(WorkspaceConfiguration.Indicator.self, forKey: .indicator)
+        _ = try values.decodeIfPresent(WorkspaceCorners.self, forKey: .corners)
         for key in [CodingKeys.indicatorStyle, .style, .appStyle, .focusedWindowStyle] {
             _ = try values.decodeIfPresent(WidgetStyle.self, forKey: key)
         }
@@ -109,6 +110,7 @@ extension WidgetStyle {
             if let color { value[key] = color.configurationValue }
         }
         if let background { value["background"] = background.configurationValue }
+        if let appIconColors { value["appIconColors"] = .array(appIconColors.map(\.configurationValue)) }
         for (key, number) in [("borderWidth", borderWidth), ("cornerRadius", cornerRadius), ("flare", flare), ("fontSize", fontSize),
                               ("iconSize", iconSize), ("paddingHorizontal", paddingHorizontal), ("paddingVertical", paddingVertical),
                               ("spacing", spacing), ("width", width), ("minWidth", minWidth), ("maxWidth", maxWidth),
@@ -131,7 +133,7 @@ extension WidgetStyle {
     /// (including their nested states) propagate into its children.
     var inheritedByBlocks: WidgetStyle {
         WidgetStyle(foreground: foreground, accent: accent, accentText: accentText, fontName: fontName,
-                    fontSize: fontSize, fontWeight: fontWeight, iconSize: iconSize, symbolVariant: symbolVariant, appIcons: appIcons, spacing: spacing,
-                    states: states?.mapValues(\.inheritedByBlocks))
+                    fontSize: fontSize, fontWeight: fontWeight, iconSize: iconSize, symbolVariant: symbolVariant, appIcons: appIcons,
+                    appIconColors: appIconColors, spacing: spacing, states: states?.mapValues(\.inheritedByBlocks))
     }
 }

@@ -1,10 +1,11 @@
 import SwiftUI
 
 extension View {
-    /// Draws this app icon in its own colors, or tinted in `color`: its light parts strongest when the color reads light
-    /// and its dark parts when it reads dark, over a faint silhouette, so light and dark icons both stay visible.
-    func styledAppIcon(_ appIcons: AppIcons, color: Color) -> some View {
-        modifier(AppIconTint(appIcons: appIcons, color: color))
+    /// Draws this view of the app icon `image` in its own colors, as pixel art in `palette`, or tinted in `color`: its
+    /// light parts strongest when the color reads light and its dark parts when it reads dark, over a faint silhouette,
+    /// so light and dark icons both stay visible.
+    func styledAppIcon(_ appIcons: AppIcons, image: NSImage, palette: [HexColor], color: Color) -> some View {
+        modifier(AppIconTint(appIcons: appIcons, image: image, palette: palette, color: color))
     }
 }
 
@@ -18,6 +19,8 @@ func readsLight(_ color: Color.Resolved, in colorScheme: ColorScheme) -> Bool {
 
 private struct AppIconTint: ViewModifier {
     let appIcons: AppIcons
+    let image: NSImage
+    let palette: [HexColor]
     let color: Color
     @Environment(\.self) private var environment
 
@@ -25,6 +28,8 @@ private struct AppIconTint: ViewModifier {
         switch appIcons {
         case .color:
             content
+        case .pixel:
+            content.hidden().overlay { PixelAppIcon(image: image, palette: palette) }
         case .tinted:
             let light = readsLight(color.resolve(in: environment), in: environment.colorScheme)
             content.hidden()

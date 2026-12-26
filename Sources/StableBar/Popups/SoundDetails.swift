@@ -215,10 +215,11 @@ struct SoundDetails: View {
         let tempMuted = state.temporaryMuted.contains(app.id)
         let effectiveMuted = setting.muted || tempMuted
         let isDucked = (state.ducked[app.id] ?? 1) < 0.99
+        let icon = (appearance.appIcons == .pixel ? PixelIcons.source(for: app.id) : nil) ?? appIcon(app.id)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Image(nsImage: appIcon(app.id)).resizable().frame(width: 18, height: 18)
-                    .styledAppIcon(appearance.appIcons, color: appearance.foreground)
+                Image(nsImage: icon).resizable().frame(width: 18, height: 18)
+                    .styledAppIcon(appearance.appIcons, image: icon, palette: appearance.appIconColors, color: appearance.foreground)
                 Text(app.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
                 if app.playing {
                     Equalizer(playing: true, height: 9).foregroundStyle(appearance.accent).fixedSize()

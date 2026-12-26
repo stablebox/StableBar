@@ -1,0 +1,40 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "workspaceSource": "aerospace",
+    "bar": { "height": 44, "background": "#2b1b23" },
+    "defaults": { "foreground": "#fde495", "background": null, "borderWidth": 0, "accent": "#fde495", "accentText": "#2b1b23" },
+    "workspaceDefaults": {
+      "indicator": "cells",
+      "corners": "stepped",
+      "style": {
+        "foreground": "#f4943c", "fontWeight": "bold", "height": 30, "paddingHorizontal": 8, "spacing": 5, "cornerRadius": 8,
+        "states": {
+          "focused": {
+            "background": "#fde495", "foreground": "#2b1b23",
+            "shadowColor": "#ad342b", "shadowRadius": 0, "shadowOffsetX": 2, "shadowOffsetY": 4
+          },
+          "visible": { "borderColor": "#f4943c", "borderWidth": 2 }
+        }
+      },
+      "appStyle": { "width": 24, "height": 24, "appIcons": "pixel", "appIconColors": ["#2b1b23", "#ad342b", "#f4943c", "#fde495"] }
+    },
+    "widgets": [
+      { "id": "workspaces", "type": "workspaces", "position": "left" },
+      { "id": "own-colors", "type": "workspaces", "position": "right", "workspace": { "appStyle": { "appIconColors": null } } }
+    ]
+  },
+  "workspaces": [
+    { "workspace": "1", "workspace-is-focused": false, "workspace-is-visible": true, "monitor-appkit-nsscreen-screens-id": 1 },
+    { "workspace": "2", "workspace-is-focused": true, "workspace-is-visible": true, "monitor-appkit-nsscreen-screens-id": 1 },
+    { "workspace": "3", "workspace-is-focused": false, "workspace-is-visible": false, "monitor-appkit-nsscreen-screens-id": 1 }
+  ],
+  "windows": [
+    { "window-id": 1, "window-title": "Safari", "workspace": "1", "app-name": "Safari", "app-bundle-id": "com.apple.Safari" },
+    { "window-id": 2, "window-title": "zsh", "workspace": "2", "app-name": "Terminal", "app-bundle-id": "com.apple.Terminal" },
+    { "window-id": 3, "window-title": "Inbox", "workspace": "2", "app-name": "Mail", "app-bundle-id": "com.apple.mail" },
+    { "window-id": 4, "window-title": "Music", "workspace": "3", "app-name": "Music", "app-bundle-id": "com.apple.Music" }
+  ],
+  "draw": "bar",
+  "width": 700
+}

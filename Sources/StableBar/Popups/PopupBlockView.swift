@@ -509,7 +509,7 @@ struct PopupBlockView: View {
         case .appIcon:
             if let icon = context.appIcon {
                 Image(nsImage: icon).resizable().frame(width: appearance.iconSize, height: appearance.iconSize)
-                    .styledAppIcon(appearance.appIcons, color: hoveredForeground ?? appearance.foreground)
+                    .styledAppIcon(appearance.appIcons, image: icon, palette: appearance.appIconColors, color: hoveredForeground ?? appearance.foreground)
             }
         case .appUpdate:
             if let update = context.update, let version = update.version {

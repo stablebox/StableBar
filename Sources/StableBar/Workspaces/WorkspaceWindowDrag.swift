@@ -166,13 +166,21 @@ final class WorkspaceWindowDragSession {
     }
 }
 
+/// The space a cell gives a pixel icon at its leading end, and the room it leaves below for a magnified one.
+struct WorkspacePixelIconSpace {
+    let size: CGSize
+    let below: CGFloat
+}
+
 /// Keep the button's keyboard and accessibility actions, while AppKit distinguishes
 /// a click from a drag and reports cancellation, Escape and drops outside the bar.
 struct WorkspaceWindowDragSource<Content: View>: NSViewRepresentable {
     let store: WorkspaceStore
     let windows: [WorkspaceWindow]
-    /// Whether the cell draws the app's own icon, which a drag lifts sharp and large, rather than a text glyph.
+    /// Whether the cell draws the app's own icon, which a drag lifts sharp and large, rather than a text glyph or pixel art.
     var showsAppIcon = true
+    /// Where the cell draws a pixel icon, which a drag lifts as it's drawn.
+    var pixelIcon: WorkspacePixelIconSpace?
     /// A tile of a workspace's window preview, which a drag lifts whole.
     var inPreview = false
     /// The content's size, when the caller knows it, as for a preview's tile. The nested hosting view then doesn't
@@ -191,6 +199,7 @@ struct WorkspaceWindowDragSource<Content: View>: NSViewRepresentable {
         view.store = store
         view.windows = windows
         view.showsAppIcon = showsAppIcon
+        view.pixelIcon = pixelIcon
         view.inPreview = inPreview
         view.action = action
     }
@@ -205,6 +214,7 @@ class WorkspaceWindowDragSourceView: WidgetHostingView, NSDraggingSource {
     weak var store: WorkspaceStore?
     var windows: [WorkspaceWindow] = []
     var showsAppIcon = true
+    var pixelIcon: WorkspacePixelIconSpace?
     var inPreview = false
     var action: () -> Void = {}
     private var mouseDownPoint: NSPoint?
@@ -250,12 +260,17 @@ class WorkspaceWindowDragSourceView: WidgetHostingView, NSDraggingSource {
         beginWindowDrag(with: draggingItem, event: event)
     }
 
-    /// The icon's square: the whole view for an app's icon, the leading end of a window's icon and title. A preview's
-    /// tile is all icon.
+    /// The icon's square: the whole view for an app's icon, the leading end of a window's icon and title, and the middle
+    /// of the space a pixel icon gets there. A preview's tile is all icon.
     private var iconBounds: NSRect {
         if inPreview { return bounds }
-        let side = min(bounds.width, bounds.height)
-        return NSRect(x: 0, y: isFlipped ? 0 : bounds.height - side, width: side, height: side)
+        var side = min(bounds.width, bounds.height), left: CGFloat = 0, top: CGFloat = 0
+        if let pixelIcon {
+            side = min(pixelIcon.size.width, pixelIcon.size.height)
+            left = (pixelIcon.size.width - side) / 2
+            top = (bounds.height - pixelIcon.below - side) / 2
+        }
+        return NSRect(x: left, y: isFlipped ? top : bounds.height - top - side, width: side, height: side)
     }
 
     var iconScreenFrame: CGRect? {
