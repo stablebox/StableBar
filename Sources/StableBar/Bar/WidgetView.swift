@@ -203,9 +203,12 @@ struct WidgetView: View {
         case .script, .provider:
             let temporary = store.barPresentation.presentations[widget.id]?.temporaryFields
             let script = store.widgetScripts.scripts[widget.id]
-            let text = temporary?["text"] ?? script?.text ?? "…"
-            guard text.isEmpty else { return text }
-            return script?.valuePercent ?? ""
+            return scriptAccessibilityValue(
+                isNetwork: store.configuration?.providerType(of: widget) == DataSourceType.network.name,
+                connection: temporary?["connection"] ?? script?.field("connection"),
+                text: temporary?["text"] ?? script?.text ?? "…",
+                fallback: script?.valuePercent ?? ""
+            )
         case .later:
             return Later.shared.status ?? ""
         default:
@@ -721,7 +724,9 @@ struct WidgetBlocks: View {
                     blockView
                         .accessibilityElement(children: .combine)
                         .accessibilityLabel(accessibilityName)
-                        .modifier(WidgetScriptAccessibilityValue(script: script, temporaryText: temporaryFields?["text"]))
+                        .modifier(WidgetScriptAccessibilityValue(script: script, temporaryText: temporaryFields?["text"],
+                                                                 isNetwork: providerType == DataSourceType.network.name,
+                                                                 temporaryConnection: temporaryFields?["connection"]))
                 } else {
                     blockView
                 }
@@ -752,7 +757,12 @@ struct WidgetBlocks: View {
                     blockView
                         .accessibilityElement(children: .combine)
                         .accessibilityLabel(accessibilityName)
-                        .accessibilityValue(label.text)
+                        .accessibilityValue(scriptAccessibilityValue(
+                            isNetwork: providerType == DataSourceType.network.name,
+                            connection: label.fields["connection"],
+                            text: label.text,
+                            fallback: ""
+                        ))
                 } else {
                     blockView
                 }
@@ -794,13 +804,27 @@ private extension WidgetConfiguration {
     }
 }
 
+/// `connection` and `fallback` are read only when they count, so a view doesn't observe a value it doesn't use.
+func scriptAccessibilityValue(isNetwork: Bool, connection: @autoclosure () -> String?, text: String,
+                              fallback: @autoclosure () -> String) -> String {
+    if isNetwork, connection() == "offline" { return "Offline" }
+    return text.isEmpty ? fallback() : text
+}
+
 private struct WidgetScriptAccessibilityValue: ViewModifier {
     let script: ScriptWidget
     let temporaryText: String?
+    var isNetwork = false
+    var temporaryConnection: String?
 
     func body(content: Content) -> some View {
-        let text = temporaryText ?? script.text
-        content.accessibilityValue(text.isEmpty ? script.valuePercent : text)
+        let value = scriptAccessibilityValue(
+            isNetwork: isNetwork,
+            connection: temporaryConnection ?? script.field("connection"),
+            text: temporaryText ?? script.text,
+            fallback: script.valuePercent
+        )
+        content.accessibilityValue(value)
     }
 }
 

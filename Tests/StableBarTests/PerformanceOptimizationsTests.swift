@@ -439,6 +439,70 @@ private final class FakeBackgroundMonitor: ChangeMonitor {
     }
 }
 
+@Test @MainActor func networkTileAndBlockTreeStayQuietOnRateListAndSeriesUpdates() async throws {
+    let json = #"""
+    {"widgets":[
+      {"id":"stacked","type":"network","position":"right"},
+      {"id":"sparkline","type":"network","position":"right",
+       "layout":{"type":"row","children":[
+         {"type":"graph","height":16,"source":"downloadActivity","mirrorSource":"uploadActivity","lineWidth":1.1,"style":{"width":28}},
+         {"type":"networkRates"}]}}]}
+    """#
+    let config = try JSONDecoder().decode(Configuration.self, from: Data(json.utf8))
+    let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    store.configuration = config
+    defer { store.stop() }
+    let initial = ScriptOutput(
+        text: "↓1.2 MiB/s ↑240 KiB/s", icon: "network",
+        fields: ["interface": "en0", "downloadRate": "1.2 MiB/s", "uploadRate": "240 KiB/s",
+                 "downloadValue": "1.2", "downloadUnit": "M", "uploadValue": "240", "uploadUnit": "K",
+                 "connection": "wifi"],
+        lists: ["interfaces": [["name": "en0", "downloadRate": "1.2 MiB/s", "uploadRate": "240 KiB/s"]]],
+        values: ["download": 1_258_291, "upload": 245_760],
+        series: ["downloadActivity": [0.5, 0.6], "uploadActivity": [0.4, 0.46]]
+    )
+    let stackedScript = ScriptWidget()
+    let sparklineScript = ScriptWidget()
+    store.widgetScripts.scripts = ["stacked": stackedScript, "sparkline": sparklineScript]
+    store.barPresentation.preparePresentations()
+    try stackedScript.accept(initial)
+    try sparklineScript.accept(initial)
+
+    let stackedWidget = config.widgets[0]
+    let sparklineWidget = config.widgets[1]
+    let stackedTile = WidgetView(widget: stackedWidget, defaults: config.defaults, popupDefaults: config.popupDefaults, store: store,
+                                 monitor: 1, defaultAnimation: WidgetAnimation(), defaultTransition: .numeric)
+    let stackedBlocks = WidgetBlocks(widget: stackedWidget, store: store,
+                                     style: LayoutStyle(inherited: config.defaults, states: StyleStates(), tracksHover: false),
+                                     runAction: { _, _ in })
+    let sparklineTile = WidgetView(widget: sparklineWidget, defaults: config.defaults, popupDefaults: config.popupDefaults, store: store,
+                                   monitor: 1, defaultAnimation: WidgetAnimation(), defaultTransition: .numeric)
+    let sparklineBlocks = WidgetBlocks(widget: sparklineWidget, store: store,
+                                       style: LayoutStyle(inherited: config.defaults, states: StyleStates(), tracksHover: false),
+                                       runAction: { _, _ in })
+
+    let updated = ScriptOutput(
+        text: "↓2.4 MiB/s ↑310 KiB/s", icon: "network",
+        fields: ["interface": "en0, en1", "downloadRate": "2.4 MiB/s", "uploadRate": "310 KiB/s",
+                 "downloadValue": "2.4", "downloadUnit": "M", "uploadValue": "310", "uploadUnit": "K",
+                 "connection": "wifi"],
+        lists: ["interfaces": [["name": "en0", "downloadRate": "2.4 MiB/s", "uploadRate": "310 KiB/s"]]],
+        values: ["download": 2_516_582, "upload": 317_440],
+        series: ["downloadActivity": [0.6, 0.66], "uploadActivity": [0.46, 0.5]]
+    )
+
+    try await confirmation("Network tile and block tree stay quiet on raw values, lists, compact fields and series updates", expectedCount: 0) { invalidated in
+        withObservationTracking {
+            _ = stackedTile.body
+            _ = stackedBlocks.body
+            _ = sparklineTile.body
+            _ = sparklineBlocks.body
+        } onChange: { invalidated() }
+        try stackedScript.accept(updated)
+        try sparklineScript.accept(updated)
+    }
+}
+
 private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     var layoutCalls = 0
     override func layout() {

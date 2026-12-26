@@ -173,7 +173,7 @@ private func battery(_ extra: [String: Any] = [:]) -> [String: Any] {
     var loader = ConfigurationLoader()
     let json = #"{"widgets":[{"id":"power","type":"battery","position":"right","layout":{"type":"battery","transition":"fade"}}]}"#
     let error = #expect(throws: (any Error).self) { try loader.load(url, data: Data(json.utf8)) }
-    #expect(error.map(errorMessage) == "widgets.power: layout.transition: Transitions apply to text, field and symbol blocks.")
+    #expect(error.map(errorMessage) == "widgets.power: layout.transition: Transitions apply to text, field, symbol and networkRates blocks.")
 }
 
 @Test func batteryWidgetsDrawOnlyTheirBatteryUnlessTheMacHasNone() throws {

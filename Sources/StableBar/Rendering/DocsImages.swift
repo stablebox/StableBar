@@ -281,7 +281,16 @@ enum DocsImages {
                           {"name":"Safari","pid":"101","path":"/Applications/Safari.app","memory":"840 MB","cpu":"4"},
                           {"name":"Finder","pid":"102","path":"/System/Library/CoreServices/Finder.app","memory":"120 MB","cpu":"1"}]}}
         """#,
-        "network": #"{"text":"↓1.2 MiB/s ↑240 KiB/s","icon":"network","fields":{"interface":"en0","downloadRate":"1.2 MiB/s","uploadRate":"240 KiB/s","connection":"wifi","connectionIcon":"wifi"},"lists":{"interfaces":[{"name":"en0","downloadRate":"1.2 MiB/s","uploadRate":"240 KiB/s"}]},"values":{"download":1258291,"upload":245760}}"#,
+        "network": #"""
+        {"text":"↓1.2 MiB/s ↑240 KiB/s","icon":"network",
+         "fields":{"interface":"en0","downloadRate":"1.2 MiB/s","uploadRate":"240 KiB/s",
+                   "downloadValue":"1.2","downloadUnit":"M","uploadValue":"240","uploadUnit":"K",
+                   "connection":"wifi","connectionIcon":"wifi"},
+         "lists":{"interfaces":[{"name":"en0","downloadRate":"1.2 MiB/s","uploadRate":"240 KiB/s"}]},
+         "values":{"download":1258291,"upload":245760},
+         "series":{"downloadActivity":[0.08,0.10,0.12,0.16,0.24,0.35,0.48,0.60,0.72,0.80,0.76,0.68,0.56,0.44,0.32,0.22,0.16,0.14,0.18,0.26,0.36,0.46,0.54,0.58,0.52,0.44,0.38,0.34,0.38,0.48,0.62,0.74,0.84,0.88,0.82,0.70,0.58,0.46,0.36,0.30,0.28,0.34,0.44,0.56,0.66,0.72,0.68,0.60,0.54,0.50,0.54,0.62,0.68,0.70,0.64,0.58,0.56,0.60,0.62,0.60],
+                   "uploadActivity":[0.04,0.05,0.06,0.08,0.10,0.14,0.18,0.22,0.20,0.16,0.14,0.12,0.14,0.18,0.24,0.30,0.36,0.42,0.48,0.44,0.36,0.28,0.20,0.16,0.14,0.16,0.20,0.24,0.26,0.22,0.18,0.16,0.18,0.22,0.28,0.34,0.40,0.44,0.42,0.36,0.28,0.22,0.18,0.16,0.20,0.26,0.32,0.38,0.42,0.46,0.44,0.38,0.34,0.32,0.36,0.40,0.44,0.48,0.46,0.46]}}
+        """#,
         "disk": #"""
         {"text":"59%","icon":"internaldrive","tooltip":"412 GB free on Macintosh HD",
          "fields":{"percent":"59","volume":"Macintosh HD","format":"APFS","used":"582 GB","free":"412 GB","total":"994 GB"},

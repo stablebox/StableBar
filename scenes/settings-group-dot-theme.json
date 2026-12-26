@@ -74,7 +74,11 @@
       "fields": {
         "interface": "en0",
         "downloadRate": "1.2 MiB/s",
-        "uploadRate": "240 KiB/s"
+        "uploadRate": "240 KiB/s",
+        "downloadValue": "1.2",
+        "downloadUnit": "M",
+        "uploadValue": "240",
+        "uploadUnit": "K"
       },
       "values": {
         "download": 1258291,

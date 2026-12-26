@@ -12,7 +12,7 @@ import Testing
     }
     let transition = #"{"widgets":[{"id":"music","type":"text","text":"A","position":"left","layout":{"type":"equalizer","transition":"fade"}}]}"#
     let error = #expect(throws: (any Error).self) { try loader.load(url, data: Data(transition.utf8)) }
-    #expect(error.map(errorMessage) == "widgets.music: layout.transition: Transitions apply to text, field and symbol blocks.")
+    #expect(error.map(errorMessage) == "widgets.music: layout.transition: Transitions apply to text, field, symbol and networkRates blocks.")
 }
 
 @Test func equalizerBarsBounceApartWhilePlayingAndSettleWhenNot() {
