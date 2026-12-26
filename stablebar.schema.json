@@ -655,6 +655,57 @@
         "unnotched"
       ]
     },
+    "barPicture": {
+      "type": "object",
+      "description": "Paths of image files, relative to the file that names them. A package's stay inside the package. They can't use tokens or settings. An image at least as tall as the bar shrinks to its height; a shorter one grows by a whole number, with sharp pixels.",
+      "additionalProperties": false,
+      "properties": {
+        "left": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The picture left of the middle, whose right edge meets it."
+        },
+        "middle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Repeated between the two halves: under the notch, or behind the widgets in the middle."
+        },
+        "right": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The picture right of the middle, whose left edge meets it."
+        },
+        "bank": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The end of the picture beside the left widgets, and mirrored beside the right ones, which then sit on the bar's background. Without it, the picture runs behind them."
+        }
+      }
+    },
     "glass": {
       "type": "object",
       "additionalProperties": false,
@@ -2513,6 +2564,17 @@
         "flow": {
           "$ref": "#/definitions/boolean",
           "description": "Draws a bar at the top edge, its tooltips and its popups as one sheet of Liquid Glass, as Melt does. Off by default."
+        },
+        "picture": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/barPicture"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A picture behind the bar's widgets, from image files. Its halves meet around the notch, around the widgets in the middle of a bar without one, or else in the middle of the bar."
         },
         "inset": {
           "$ref": "#/definitions/number"

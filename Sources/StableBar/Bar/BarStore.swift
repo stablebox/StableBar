@@ -144,6 +144,8 @@ final class BarStore: NSObject {
         let profilesChanged = configurationStore.enabledProfilesChanged() || profiles != loader.profiles
         adopt(loader)
         if effectiveDocument == loader.document, screenDocuments == loader.screenDocuments, configuration?.providers == next.providers {
+            // The documents name a picture's files, but don't say when one changed.
+            if configuration?.pictures != next.pictures { configuration = next }
             origins = loader.origins
             activeProfiles = loader.activeProfiles
             configurationError = nil

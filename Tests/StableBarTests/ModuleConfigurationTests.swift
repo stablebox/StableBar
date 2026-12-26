@@ -484,6 +484,7 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
         "packageSelection": WidgetPackageSelection.CodingKeys.allCases, "rule": StyleRule.CodingKeys.allCases,
         "ruleCondition": RuleCondition.CodingKeys.allCases, "workspaceDefaults": WorkspaceDefaults.CodingKeys.allCases,
         "glass": GlassSettings.CodingKeys.allCases, "screen": ScreenConfiguration.CodingKeys.allCases,
+        "barPicture": BarPicture.CodingKeys.allCases,
         "packageSource": PackageSource.CodingKeys.allCases, "menuBarItem": MenuBarItemReference.CodingKeys.allCases,
         "sliderEndStop": SliderEndStop.CodingKeys.allCases, "httpOutput": HTTPOutput.CodingKeys.allCases,
         "audio": AudioConfiguration.CodingKeys.allCases, "ducking": DuckingRule.CodingKeys.allCases,

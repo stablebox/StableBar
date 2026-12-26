@@ -74,15 +74,6 @@ struct BarView: View {
                 let units = BarUnit.make(widgets: widgets + [store.update?.widget, store.packageLibrary.updateWidget].compactMap { $0 }, groups: config.groups)
                 PlacedUnits(store: store, display: display, nativeDecorations: nativeDecorations, preview: preview, config: config,
                             units: units, scale: scale, notch: notch, editWidths: editWidths, focusedWidget: $focusedWidget)
-                .background(alignment: .topLeading) {
-                    if config.bar.fillNotch, !config.bar.belowMenuBar, let notch = config.bar.notch(on: display) {
-                        UnevenRoundedRectangle(bottomLeadingRadius: 11, bottomTrailingRadius: 11)
-                            .fill(.black)
-                            .frame(width: notch.upperBound - notch.lowerBound, height: display.notchHeight)
-                            .offset(x: notch.lowerBound - config.bar.horizontalMargin, y: -config.bar.offset - config.bar.verticalMargin)
-                            .allowsHitTesting(false)
-                    }
-                }
                 .modifier(BarSurface(store: store, settings: config.bar, kind: ScreenKind(display), drawsFlow: drawsFlow))
                 .overlay(alignment: .topTrailing) {
                     if let error = store.configurationError {
@@ -192,7 +183,27 @@ struct PlacedUnits: View {
                 .plan(width: geometry.size.width / scale, items: items)
             let visible = Set(units.filter { plan.placements[$0.id] != nil }.flatMap { $0.widgets.map(\.id) })
             ZStack(alignment: .topLeading) {
-                Color.clear.allowsHitTesting(false)
+                // In overlays, so a notch taller than the strip doesn't grow the stack and move the widgets.
+                Color.clear
+                    .overlay(alignment: .topLeading) {
+                        if let picture = config.bar.picture {
+                            BarPictureView(picture: picture,
+                                           layout: BarPictureLayout(width: geometry.size.width / scale, notch: notch, units: units, plan: plan,
+                                                                    overflowWidth: moreWidth),
+                                           size: CGSize(width: geometry.size.width / scale, height: geometry.size.height / scale),
+                                           animation: config.bar.animation.value)
+                        }
+                    }
+                    .overlay(alignment: .topLeading) {
+                        if config.bar.fillNotch, !config.bar.belowMenuBar, let notch = config.bar.notch(on: display) {
+                            UnevenRoundedRectangle(bottomLeadingRadius: 11 / scale, bottomTrailingRadius: 11 / scale)
+                                .fill(.black)
+                                .frame(width: (notch.upperBound - notch.lowerBound) / scale, height: display.notchHeight / scale)
+                                .offset(x: (notch.lowerBound - config.bar.horizontalMargin) / scale,
+                                        y: -(config.bar.offset + config.bar.verticalMargin) / scale)
+                        }
+                    }
+                    .allowsHitTesting(false)
                 if let divider = config.bar.divider, divider.background != nil {
                     let width = divider.width ?? 1
                     ForEach(plan.dividers.keys.sorted(), id: \.self) { id in
