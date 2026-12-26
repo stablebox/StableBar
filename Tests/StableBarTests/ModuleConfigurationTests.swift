@@ -494,6 +494,7 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
         "hudRule": ContextualHUDRule.CodingKeys.allCases, "hudItem": ContextualHUDItem.CodingKeys.allCases,
         "dropZone": DropZoneConfiguration.CodingKeys.allCases, "dropScript": DropScript.CodingKeys.allCases,
         "dropImage": DropImageSettings.CodingKeys.allCases, "dropShelf": DropShelfSettings.CodingKeys.allCases,
+        "timeOfDay": TimeCondition.CodingKeys.allCases,
         "autopilot": AutopilotConfiguration.CodingKeys.allCases,
         "reflex": AutopilotReflex.CodingKeys.allCases, "reflexTriggers": AutopilotTriggers.CodingKeys.allCases,
         "reflexActions": AutopilotActions.CodingKeys.allCases, "agents": AgentsConfiguration.CodingKeys.allCases, "later": LaterConfiguration.CodingKeys.allCases

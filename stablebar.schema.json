@@ -2707,6 +2707,26 @@
         }
       }
     },
+    "timeOfDay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "type": "string",
+          "pattern": "^(([01]?[0-9]|2[0-3]):[0-5][0-9]|(sunrise|sunset)([+-]([01]?[0-9]|2[0-3]):[0-5][0-9])?)$",
+          "description": "A time such as 22:00, or sunrise or sunset, with an offset such as sunset-1:30. The sun's times are those of the city that names the Mac's time zone, so they need no Location access."
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^(([01]?[0-9]|2[0-3]):[0-5][0-9]|(sunrise|sunset)([+-]([01]?[0-9]|2[0-3]):[0-5][0-9])?)$",
+          "description": "When it ends, written like from."
+        }
+      }
+    },
     "conditions": {
       "type": "object",
       "additionalProperties": false,
@@ -2766,6 +2786,17 @@
             "type": "string"
           },
           "description": "Bundle identifiers of apps, any of which focused matches. Use app for one app: releases before apps read it."
+        },
+        "time": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/timeOfDay"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The time of day, from one moment up to another, past midnight when the second is the earlier one."
         },
         "theme": {
           "$ref": "#/definitions/string",
