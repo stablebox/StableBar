@@ -526,6 +526,23 @@ private func battery(_ extra: [String: Any] = [:]) -> [String: Any] {
     #expect(history.samples(at: base).last?.gap == true)
 }
 
+@Test func batteryHistoryIgnoresAReadingThatFinishesAfterItsMonitorStopped() {
+    let base = Date(timeIntervalSince1970: 1_792_662_060)
+    let history = BatteryHistory(clock: { base })
+
+    history.beginRun()
+    history.record(percent: 0.80, state: .battery, watts: -12.0, at: base.addingTimeInterval(-3 * 3600))
+    history.endRun(at: base.addingTimeInterval(-2 * 3600))
+    // A background read that was under way when the Mac went to sleep ends as it wakes.
+    history.record(percent: 0.80, state: .battery, watts: -12.0, at: base.addingTimeInterval(-3601))
+    history.beginRun()
+    history.record(percent: 0.78, state: .battery, watts: -12.0, at: base.addingTimeInterval(-3600))
+
+    let samples = history.samples(at: base)
+    #expect(samples.map(\.gap) == [false, false, true])
+    #expect(samples[1].timestamp == base.addingTimeInterval(-2 * 3600).timeIntervalSince1970)
+}
+
 @Test func batteryHistoryRetriesAFailedSaveWithTheNextReading() throws {
     let dir = FileManager.default.temporaryDirectory.appending(path: "battery-retry-\(UUID().uuidString)", directoryHint: .isDirectory)
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -542,9 +559,10 @@ private func battery(_ extra: [String: Any] = [:]) -> [String: Any] {
     history.flushForTesting()
     try FileManager.default.removeItem(at: root)
 
-    history.record(percent: 0.69, state: .battery, watts: -12.0, at: base.addingTimeInterval(-60))
+    // The retry doesn't wait for a reading that adds a sample.
+    history.record(percent: 0.70, state: .battery, watts: -12.0, at: base.addingTimeInterval(-60))
     history.flushForTesting()
-    #expect(try file.load().map(\.percent) == [0.70, 0.69])
+    #expect(try file.load().map(\.percent) == [0.70])
 }
 
 @Test @MainActor func batteryHistorySavesStateChangesImmediatelyAndWaitsInFinishSaving() async throws {

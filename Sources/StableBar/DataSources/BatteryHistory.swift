@@ -159,7 +159,9 @@ final class BatteryHistory: Sendable {
         removeMonitors(.max)
         let inFlight = state.withLock { $0.writeScheduled }
         guard inFlight else { return false }
-        writer.async {
+        writer.async { [self] in
+            // A save marked as scheduled may not be queued yet, so write what's pending before replying.
+            writePending()
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { done() }
             }
@@ -168,10 +170,12 @@ final class BatteryHistory: Sendable {
     }
 
     /// Records a reading if it starts a run, changes state or whole percentage, or spans the periodic interval.
+    /// A background read can finish after its monitor stopped: without a run it's ignored, so it can't bridge a pause.
     func record(percent: Double, state kind: BatterySample.Kind, watts: Double?, at date: Date? = nil) {
         let now = (date ?? clock()).timeIntervalSince1970
         ensureLoaded(now: now)
-        let save: (needed: Bool, force: Bool) = state.withLock { s in
+        let changedState: Bool = state.withLock { s in
+            guard s.activeMonitors > 0 else { return false }
             s.samples = Self.pruned(s.samples, at: now)
             let isRunStart = s.nextStartsRun
             s.nextStartsRun = false
@@ -182,7 +186,7 @@ final class BatteryHistory: Sendable {
                 s.samples.append(BatterySample(timestamp: now, percent: clamped, state: kind, watts: watts, gap: false))
                 s.lastWasStateChange = false
                 s.dirty = true
-                return (true, true)
+                return true
             }
 
             let elapsed = now - last.timestamp
@@ -198,10 +202,10 @@ final class BatteryHistory: Sendable {
                     s.lastWasStateChange = false
                     s.dirty = true
                 }
-                return (stateChanged || (s.lastSavedAt.map { now - $0 >= Self.diskSaveInterval } ?? true), stateChanged)
+                return stateChanged
             }
 
-            guard elapsed >= 0 else { return (false, false) }
+            guard elapsed >= 0 else { return false }
 
             if stateChanged {
                 if s.lastWasStateChange, !percentChanged, elapsed < Self.minStateChangeSpacing {
@@ -213,7 +217,7 @@ final class BatteryHistory: Sendable {
                 }
                 s.samples = Self.pruned(s.samples, at: now)
                 s.dirty = true
-                return (true, true)
+                return true
             }
 
             if percentChanged || elapsed >= Self.periodicSampleInterval {
@@ -221,7 +225,7 @@ final class BatteryHistory: Sendable {
                 s.samples = Self.pruned(s.samples, at: now)
                 s.lastWasStateChange = false
                 s.dirty = true
-                return (s.lastSavedAt.map { now - $0 >= Self.diskSaveInterval } ?? true, false)
+                return false
             }
 
             // Fill in watts once a stale-withheld sample refreshes on the same percentage without appending a duplicate point.
@@ -229,9 +233,9 @@ final class BatteryHistory: Sendable {
                 s.samples[s.samples.count - 1].watts = watts
                 s.dirty = true
             }
-            return (false, false)
+            return false
         }
-        if save.needed { scheduleSaveIfNeeded(force: save.force, now: now) }
+        scheduleSaveIfNeeded(force: changedState, now: now)
     }
 
     func samples(at date: Date? = nil) -> [BatterySample] {
@@ -272,7 +276,7 @@ final class BatteryHistory: Sendable {
     }
 
     private func scheduleSaveIfNeeded(force: Bool, now: TimeInterval? = nil) {
-        guard let file else { return }
+        guard file != nil else { return }
         let timestamp = now ?? clock().timeIntervalSince1970
         let shouldStart: Bool = state.withLock { s in
             guard s.dirty else { return false }
@@ -287,26 +291,30 @@ final class BatteryHistory: Sendable {
             return true
         }
         guard shouldStart else { return }
-        writer.async { [state, file] in
-            while true {
-                let snapshot: [BatterySample]? = state.withLock { s in
-                    guard let next = s.pendingWrite else {
-                        s.writeScheduled = false
-                        return nil
-                    }
-                    s.pendingWrite = nil
-                    return next
+        writer.async { [self] in writePending() }
+    }
+
+    /// Writes snapshots until none is pending. Runs on `writer`.
+    private func writePending() {
+        guard let file else { return }
+        while true {
+            let snapshot: [BatterySample]? = state.withLock { s in
+                guard let next = s.pendingWrite else {
+                    s.writeScheduled = false
+                    return nil
                 }
-                guard let snapshot else { return }
-                do {
-                    try file.save(snapshot)
-                } catch {
-                    BatteryHistoryFile.logger.error("The battery history couldn't be saved: \(error.localizedDescription, privacy: .public)")
-                    // Still unsaved, so the next reading or quitting tries again without waiting out the save interval.
-                    state.withLock {
-                        $0.dirty = true
-                        $0.lastSavedAt = nil
-                    }
+                s.pendingWrite = nil
+                return next
+            }
+            guard let snapshot else { return }
+            do {
+                try file.save(snapshot)
+            } catch {
+                BatteryHistoryFile.logger.error("The battery history couldn't be saved: \(error.localizedDescription, privacy: .public)")
+                // Still unsaved, so the next reading or quitting tries again without waiting out the save interval.
+                state.withLock {
+                    $0.dirty = true
+                    $0.lastSavedAt = nil
                 }
             }
         }

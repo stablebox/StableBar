@@ -117,7 +117,7 @@ struct BatteryDetails: View {
                             RollingText(text: Self.displaySignedWatts(watts),
                                         fontSpec: RollingFontSpec(name: "system", size: 15, weight: "semibold", monospacedDigits: true),
                                         foreground: rateColor, alignment: .trailing,
-                                        transition: reduceMotion ? .none : .numeric,
+                                        transition: reduceMotion ? .fade : .numeric,
                                         animation: WidgetAnimation(curve: .snappy, duration: 0.25))
                                 .font(.system(size: 15, weight: .semibold)).monospacedDigit()
                         }
