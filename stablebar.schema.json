@@ -1363,6 +1363,10 @@
           "$ref": "#/definitions/string",
           "description": "For sliders: an SF Symbol drawn on the fill at its leading end, in accentText. Allowed when filled is true or omitted; hidden when the slider draws natively."
         },
+        "continuous": {
+          "$ref": "#/definitions/boolean",
+          "description": "For sliders with onChange: true sends each value the slider passes while it moves, instead of only the one it lands on. While the command runs, only the newest value waits for it. dismissOnControl doesn't close the popup for such a slider. Off by default. Not allowed with set, whose sliders always send while they move."
+        },
         "options": {
           "type": "array",
           "items": {

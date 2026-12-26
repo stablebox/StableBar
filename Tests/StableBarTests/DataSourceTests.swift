@@ -1421,3 +1421,58 @@ private final class ReaderProbe {
     let empty = ImageRenderer(content: VStack { SourcePermissionList(permissions: []) }.frame(width: 480))
     #expect((empty.nsImage?.size.height ?? 0) == 0)
 }
+
+@Test @MainActor func aRefreshAfterOutputLetsAContinuousSourceSendBeforeItRestarts() async throws {
+    let sources = FakeSources()
+    let script = ScriptWidget()
+    defer { script.stop() }
+    script.start(schedule: SourceSchedule(interval: nil, continuous: true)) { sources.make() }
+    try await awaitCondition { sources.made.first?.emit != nil }
+    for index in 1...5 { script.refresh(ScriptEvent(sender: "action \(index)"), afterOutput: true) }
+    #expect(sources.made.count == 1)
+    #expect(sources.made[0].stopped == 0)
+    sources.made[0].emit?(.output(.success(ScriptOutput(text: "first"))))
+    try await awaitCondition { sources.made.count == 2 && sources.made[1].emit != nil }
+    #expect(script.output.text == "first")
+    #expect(sources.made[0].stopped == 1)
+    #expect(sources.made[1].refreshes == ["action 5"], "The refreshes that waited run once, as the newest")
+    sources.made[1].emit?(.output(.success(ScriptOutput(text: "second"))))
+    try await awaitCondition { script.output.text == "second" }
+    #expect(sources.made.count == 2)
+    script.refresh(ScriptEvent(sender: "action 6"), afterOutput: true)
+    #expect(sources.made.count == 3, "A run that sent its output restarts at once")
+    script.refresh(ScriptEvent(sender: "manual"))
+    #expect(sources.made.count == 4, "Any other refresh restarts at once")
+}
+
+@Test @MainActor func aVolumeSliderRefreshesTheWidgetsDataButNotItsAudioListeners() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let url = directory.appending(path: "config.json")
+    try Data("""
+        {"widgets":[{"id":"sound","type":"provider","provider":"sound","position":"right"},
+                    {"id":"both","type":"provider","provider":"both","position":"right"}],
+         "providers":{"sound":{"type":"audio"},"mic":{"type":"microphone"},"music":{"type":"nowPlaying"},
+                      "both":{"type":"merge","providers":["sound","mic","music"]}}}
+        """.utf8).write(to: url)
+    let sources = ["audio": FakeSources(), "microphone": FakeSources(), "nowPlaying": FakeSources()]
+    let registry = DataSourceRegistry(types: DataSourceRegistry.builtIn.types.map { type in
+        guard let fakes = sources[type.name] else { return type }
+        var type = type
+        type.makeSource = { _, _ in fakes.make() }
+        return type
+    })
+    let store = BarStore(configurationURL: url, registry: registry)
+    defer {
+        store.stop()
+        try? FileManager.default.removeItem(at: directory)
+    }
+    store.configurationStore.reloadConfiguration()
+    let widgets = try #require(store.configuration?.widgets)
+    func made() -> [Int] { ["audio", "microphone", "nowPlaying"].map { sources[$0]!.made.count } }
+    #expect(made() == [1, 1, 1])
+    for widget in widgets { store.widgetScripts.refresh(widget, event: ScriptEvent(sender: "action"), exceptAudio: true) }
+    #expect(made() == [1, 1, 2], "The audio listeners report the volume themselves")
+    store.widgetScripts.refresh(widgets[0], event: ScriptEvent(sender: "action"))
+    #expect(made() == [2, 1, 2], "Any other action restarts them")
+}

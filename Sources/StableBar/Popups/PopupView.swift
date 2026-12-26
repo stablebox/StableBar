@@ -102,7 +102,7 @@ struct PopupView: View {
                             store.widgetScripts.move(.item(item), to: placement, before: nil, in: widget)
                         }, states: states, update: store.update,
                            path: pointedWidget == widget.id && view == nil ? BlockPath(root: .popup) : nil) { action, environment in
-                            if environment.isEmpty ? popup.dismissOnAction : popup.dismissOnControl { store.popup.close() }
+                            if environment.isEmpty ? popup.dismissOnAction : popup.dismisses(afterControl: action) { store.popup.close() }
                             store.widgetScripts.runAction(action, widget: widget,
                                                           event: ScriptEvent(sender: environment.isEmpty ? "mouse.clicked" : "control.changed", environment: environment))
                         }, topLevel: true, back: view == nil ? nil : { navigation.view = nil })

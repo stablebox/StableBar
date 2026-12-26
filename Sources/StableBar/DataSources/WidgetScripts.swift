@@ -35,6 +35,8 @@ final class WidgetScripts {
     private var eventObservers: [NSObjectProtocol] = []
     private var actions: [UUID: Task<Void, Never>] = [:]
     private var actionTails: [String: (id: UUID, task: Task<Void, Never>)] = [:]
+    /// The `latest` actions that wait for their turn, with the newest value to run them with.
+    private var waitingValues: [UUID: (action: BlockAction, event: ScriptEvent)] = [:]
 
     init(store: BarStore) {
         self.store = store
@@ -308,11 +310,19 @@ final class WidgetScripts {
         }
     }
 
-    /// Refreshes `widget` and, for a merge, the providers it combines, which hold its data.
-    func refresh(_ widget: WidgetConfiguration, event: ScriptEvent) {
+    /// Refreshes `widget` and, for a merge, the providers it combines, which hold its data. For `afterOutput`, see
+    /// `ScriptWidget.refresh`. `exceptAudio` leaves out the audio providers: their listeners report a volume that a moving
+    /// slider sets, and restarting them for each value would wait on coreaudiod on the main thread.
+    func refresh(_ widget: WidgetConfiguration, event: ScriptEvent, afterOutput: Bool = false, exceptAudio: Bool = false) {
         guard let store else { return }
-        scripts[widget.id]?.refresh(event)
-        for input in store.configuration!.providerNames(readBy: widget).dropFirst() { providers[input]?.refresh(event) }
+        let configuration = store.configuration!
+        func refreshes(_ provider: String) -> Bool {
+            !exceptAudio || ![DataSourceType.audio.name, DataSourceType.microphone.name].contains(configuration.providers[provider]!.type)
+        }
+        if widget.providerName.map(refreshes) ?? true { scripts[widget.id]?.refresh(event, afterOutput: afterOutput) }
+        for input in configuration.providerNames(readBy: widget).dropFirst() where refreshes(input) {
+            providers[input]?.refresh(event, afterOutput: afterOutput)
+        }
     }
 
     @discardableResult
@@ -325,36 +335,32 @@ final class WidgetScripts {
     func runAction(_ action: BlockAction, widget: WidgetConfiguration,
                    event: ScriptEvent = ScriptEvent(sender: "mouse.clicked")) -> Task<Void, Never> {
         guard let store, store.barEditing.allowsWidgetActions else { return Task {} }
+        if let tail = actionTails[widget.id], waitingValues[tail.id]?.action == action {
+            waitingValues[tail.id]!.event = event
+            return tail.task
+        }
         let id = UUID()
+        if action.isLatest { waitingValues[id] = (action, event) }
         let script = scripts[widget.id]
         let environment = commandEnvironment(widget, configuration: store.configuration!)
         let previous = actionTails[widget.id]?.task
         let task = Task {
             await previous?.value
+            let event = waitingValues.removeValue(forKey: id)?.event ?? event
             defer {
                 actions.removeValue(forKey: id)
                 if actionTails[widget.id]?.id == id { actionTails.removeValue(forKey: widget.id) }
             }
             do {
                 try Task.checkCancellation()
-                switch action {
-                case let .command(command):
-                    _ = try await runCommand("/bin/zsh", arguments: ["-c", command],
-                                             timeout: widget.timeout, environment: event.commandEnvironment(environment))
-                case let .set(setting):
-                    let value = event.environment["VALUE"]!
-                    try await BlockingWork.run { try setting.set(value) }
-                case let .nowPlaying(command):
-                    try await NowPlaying.send(command)
-                case let .selectAudioDevice(id, input):
-                    // coreaudiod answers once it has moved every app's sound, which takes tens of milliseconds.
-                    try await BlockingWork.run { try AudioMonitor.setDefaultDevice(id, input: input) }
-                }
+                try await perform(action, event: event, timeout: widget.timeout, environment: environment)
                 // The audio providers' listeners follow the default device, and restarting them would wait on coreaudiod on the
                 // main thread.
                 let followsItself = if case .selectAudioDevice = action { true } else { false }
                 if !followsItself, let script, scripts[widget.id] === script {
-                    refresh(widget, event: ScriptEvent(sender: "action", environment: event.environment))
+                    let setsVolume = if case .latest(.set) = action { true } else { false }
+                    refresh(widget, event: ScriptEvent(sender: "action", environment: event.environment), afterOutput: action.isLatest,
+                            exceptAudio: setsVolume)
                 }
                 if actionErrors[widget.id] != nil { actionErrors[widget.id] = nil }
             } catch {
@@ -365,6 +371,24 @@ final class WidgetScripts {
         actions[id] = task
         actionTails[widget.id] = (id, task)
         return task
+    }
+
+    private func perform(_ action: BlockAction, event: ScriptEvent, timeout: Double, environment: [String: String]) async throws {
+        switch action {
+        case let .command(command):
+            _ = try await runCommand("/bin/zsh", arguments: ["-c", command],
+                                     timeout: timeout, environment: event.commandEnvironment(environment))
+        case let .set(setting):
+            let value = event.environment["VALUE"]!
+            try await BlockingWork.run { try setting.set(value) }
+        case let .nowPlaying(command):
+            try await NowPlaying.send(command)
+        case let .selectAudioDevice(id, input):
+            // coreaudiod answers once it has moved every app's sound, which takes tens of milliseconds.
+            try await BlockingWork.run { try AudioMonitor.setDefaultDevice(id, input: input) }
+        case let .latest(action):
+            try await perform(action, event: event, timeout: timeout, environment: environment)
+        }
     }
 
     func move(_ source: MenuBarItemSource, to placement: MenuBarItemPlacement, before index: Int?, in widget: WidgetConfiguration) {
@@ -404,6 +428,7 @@ final class WidgetScripts {
         for action in actions.values { action.cancel() }
         actions.removeAll()
         actionTails.removeAll()
+        waitingValues.removeAll()
         for observer in eventObservers { DistributedNotificationCenter.default().removeObserver(observer) }
         eventObservers.removeAll()
     }

@@ -162,3 +162,54 @@ func filledSlidersDeliverContinuouslyOnlyWhenRequested(continuous: Bool) async t
     try #require(await poll { !state.editing })
     #expect(continuous ? state.sent.count > sent : state.sent.count == sent)
 }
+
+@Test func aContinuousSliderDecodesAndKeepsItsPopupOpen() throws {
+    let command = BlockAction.command("set")
+    for (properties, action) in [("", command), (#", "continuous":false"#, command), (#", "continuous":true"#, .latest(command))] {
+        let block = try sliderBlock(properties)
+        guard case let .slider(_, _, _, _, _, _, decoded) = block.content else {
+            Issue.record("Expected a slider")
+            return
+        }
+        #expect(decoded == action)
+    }
+    for setting in [NativeSetting.volume, .inputVolume] {
+        for filled in [true, false] {
+            let json = #"{"type":"slider","title":"Volume","source":"volume","set":"\#(setting.rawValue)","filled":\#(filled)}"#
+            switch try JSONDecoder().decode(PopupBlock.self, from: Data(json.utf8)).content {
+            case let .slider(_, _, _, _, _, _, action), let .filledSlider(_, _, _, _, _, _, _, action):
+                #expect(action == .latest(.set(setting)), "A slider with set is always live")
+            default: Issue.record("Expected a slider")
+            }
+        }
+    }
+    var popup = PopupConfiguration(style: WidgetStyle(), layout: try sliderBlock())
+    #expect(!popup.dismisses(afterControl: command))
+    popup.dismissOnControl = true
+    #expect(popup.dismisses(afterControl: command))
+    #expect(!popup.dismisses(afterControl: .latest(command)), "The popup would close under the pointer")
+}
+
+@Test func aSliderLetGoIgnoresTheValuesItOnlyPassed() {
+    var echo = SliderEcho()
+    #expect(!echo.isOutdated(3, step: 1))
+    for value in [1.0, 2, 3] { echo.send(value) }
+    echo.letGo()
+    #expect(echo.isOutdated(2, step: 1))
+    #expect(echo.isOutdated(1.2, step: 1), "A source may round what it was sent")
+    #expect(!echo.isOutdated(3, step: 1), "The value it landed on")
+    #expect(!echo.isOutdated(8, step: 1), "A value from elsewhere")
+    let release = echo.release
+    echo.send(4)
+    #expect(echo.release == nil)
+    echo.letGo()
+    #expect(echo.release != release, "Letting go again starts a new wait")
+    #expect(echo.isOutdated(3, step: 1), "What it landed on before is now outdated")
+    echo.settle()
+    #expect(echo.release == nil)
+    #expect(!echo.isOutdated(2, step: 1))
+    for value in [6.0, 1, 0] { echo.send(value) }
+    echo.letGo()
+    #expect(echo.isOutdated(1, step: 5), "An end stop closer to the range than half a step")
+    #expect(!echo.isOutdated(0, step: 5))
+}

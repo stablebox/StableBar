@@ -404,11 +404,13 @@ struct PopupBlockView: View {
                 filledSlider(title: title, value: value, minimum: minimum, maximum: maximum, step: step,
                              endStop: endStop, icon: block.sliderIcon, action: action, style: style, appearance: appearance)
             } else if let endStop {
-                EndStopSlider(title: title, value: value, minimum: minimum, maximum: maximum, step: step, endStop: endStop) {
+                EndStopSlider(title: title, value: value, minimum: minimum, maximum: maximum, step: step, endStop: endStop,
+                              continuous: action.isLatest) {
                     context.runAction(action, ["VALUE": String($0)])
                 }
             } else {
-                PopupSlider(title: title, value: value, minimum: minimum, maximum: maximum, step: step, appearance: appearance) {
+                PopupSlider(title: title, value: value, minimum: minimum, maximum: maximum, step: step, appearance: appearance,
+                            continuous: action.isLatest) {
                     context.runAction(action, ["VALUE": String($0)])
                 }
             }
@@ -544,7 +546,7 @@ extension PopupBlockView {
         let inset = (style.box.paddingTop ?? style.box.paddingVertical ?? 0) + (style.box.paddingBottom ?? style.box.paddingVertical ?? 0)
         return FilledSlider(title: title, value: value, minimum: minimum, maximum: maximum, step: step, endStop: endStop, icon: icon,
                             height: max((style.box.height ?? 28) - inset, 1), drawsTrack: style.box.background == nil,
-                            appearance: appearance, continuous: context.continuousSliders, detent: context.sliderDetent,
+                            appearance: appearance, continuous: context.continuousSliders || action.isLatest, detent: context.sliderDetent,
                             spokenValue: context.sliderSpokenValue) {
             context.runAction(action, ["VALUE": String($0)])
         }

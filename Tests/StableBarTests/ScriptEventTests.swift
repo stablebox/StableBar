@@ -454,3 +454,130 @@ func widgetActionsRunInOrderAndStoppingCancelsQueuedWork(stop: Bool) async throw
         "Name":"Song","Play Date":"1970-01-01T00:00:00Z"}
         """)
 }
+
+@Test @MainActor func aSliderThatMovesFasterThanItsCommandRunsItWithTheNewestValueInItsTurn() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let log = directory.appending(path: "actions")
+    let release = directory.appending(path: "release")
+    let configuration: [String: Any] = [
+        "environment": ["LOG": log.path, "RELEASE": release.path],
+        "widgets": [["id": "time", "type": "text", "position": "right", "text": "Time", "timeout": 120]]
+    ]
+    let store = BarStore()
+    store.configuration = try JSONDecoder().decode(Configuration.self, from: JSONSerialization.data(withJSONObject: configuration))
+    defer {
+        store.stop()
+        try? FileManager.default.removeItem(at: directory)
+    }
+    let widget = try #require(store.configuration?.widgets.first)
+    let slider = BlockAction.latest(.command(#"while [ ! -f "$RELEASE" ]; do sleep 0.01; done; printf "slider:$VALUE\n" >> "$LOG""#))
+    func move(to value: Int) -> Task<Void, Never> {
+        store.widgetScripts.runAction(slider, widget: widget, event: ScriptEvent(sender: "control.changed", environment: ["VALUE": String(value)]))
+    }
+    var tasks = [store.widgetScripts.runAction(#"while [ ! -f "$RELEASE" ]; do sleep 0.01; done; printf 'first\n' >> "$LOG""#, widget: widget)]
+    tasks += (1...3).map(move)
+    tasks.append(store.widgetScripts.runAction(#"printf 'button\n' >> "$LOG""#, widget: widget))
+    tasks += (4...6).map(move)
+    try Data().write(to: release)
+    for task in tasks { await task.value }
+    #expect(try String(contentsOf: log, encoding: .utf8) == "first\nslider:3\nbutton\nslider:6\n")
+    #expect(store.widgetScripts.actionErrors.isEmpty)
+}
+
+@Test @MainActor func aSliderThatMovesWhileItsCommandRunsRunsItAgainWithTheNewestValue() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let log = directory.appending(path: "actions")
+    let started = directory.appending(path: "started")
+    let release = directory.appending(path: "release")
+    let configuration: [String: Any] = [
+        "environment": ["LOG": log.path, "STARTED": started.path, "RELEASE": release.path],
+        "widgets": [["id": "time", "type": "text", "position": "right", "text": "Time", "timeout": 120]]
+    ]
+    let store = BarStore()
+    store.configuration = try JSONDecoder().decode(Configuration.self, from: JSONSerialization.data(withJSONObject: configuration))
+    defer {
+        store.stop()
+        try? FileManager.default.removeItem(at: directory)
+    }
+    let widget = try #require(store.configuration?.widgets.first)
+    let slider = BlockAction.latest(.command(#"touch "$STARTED"; while [ ! -f "$RELEASE" ]; do sleep 0.01; done; echo "$VALUE" >> "$LOG""#))
+    func move(to value: Int) -> Task<Void, Never> {
+        store.widgetScripts.runAction(slider, widget: widget, event: ScriptEvent(sender: "control.changed", environment: ["VALUE": String(value)]))
+    }
+    var tasks = [move(to: 1)]
+    try await awaitCondition { FileManager.default.fileExists(atPath: started.path) }
+    tasks += (2...4).map(move)
+    try Data().write(to: release)
+    for task in tasks { await task.value }
+    #expect(try String(contentsOf: log, encoding: .utf8) == "1\n4\n")
+}
+
+@Test @MainActor func aMovingSliderLetsAStreamSendItsOutputBeforeItRestarts() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let url = directory.appending(path: "config.json")
+    let log = directory.appending(path: "runs")
+    let release = directory.appending(path: "release")
+    let configuration: [String: Any] = [
+        "widgets": [["id": "time", "type": "provider", "provider": "zones", "position": "right", "timeout": 120]],
+        "providers": ["zones": [
+            "type": "stream", "environment": ["LOG": log.path, "RELEASE": release.path],
+            "command": #"echo run >> "$LOG"; while [ ! -f "$RELEASE" ]; do sleep 0.01; done; printf '{"text":"%s"}\n' "$VALUE"; exec sleep 120"#
+        ]]
+    ]
+    try JSONSerialization.data(withJSONObject: configuration).write(to: url)
+    let store = BarStore(configurationURL: url)
+    defer {
+        store.stop()
+        try? FileManager.default.removeItem(at: directory)
+    }
+    store.configurationStore.reloadConfiguration()
+    let widget = try #require(store.configuration?.widgets.first)
+    let script = try #require(store.widgetScripts.scripts["time"])
+    func runs() -> Int { (try? String(contentsOf: log, encoding: .utf8))?.split(separator: "\n").count ?? 0 }
+    try await awaitCondition { runs() == 1 }
+    for value in 1...3 {
+        await store.widgetScripts.runAction(.latest(.command("true")), widget: widget,
+                                            event: ScriptEvent(sender: "control.changed", environment: ["VALUE": String(value)])).value
+    }
+    #expect(script.diagnostics.restartCount == 0)
+    try Data().write(to: release)
+    try await awaitCondition { script.output.text == "3" }
+    #expect(script.diagnostics.restartCount == 1)
+    #expect(runs() == 2)
+}
+
+@Test @MainActor func aStreamThatEndsWithoutOutputStillRunsTheRefreshThatWaitedForIt() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let url = directory.appending(path: "config.json")
+    let started = directory.appending(path: "started")
+    let release = directory.appending(path: "release")
+    let configuration: [String: Any] = [
+        "widgets": [["id": "time", "type": "provider", "provider": "zones", "position": "right", "timeout": 120]],
+        "providers": ["zones": [
+            "type": "stream", "environment": ["STARTED": started.path, "RELEASE": release.path],
+            "command": #"""
+                if [ ! -f "$STARTED" ]; then touch "$STARTED"; while [ ! -f "$RELEASE" ]; do sleep 0.01; done; exit 1; fi
+                printf '{"text":"%s"}\n' "$VALUE"; exec sleep 120
+                """#
+        ]]
+    ]
+    try JSONSerialization.data(withJSONObject: configuration).write(to: url)
+    let store = BarStore(configurationURL: url)
+    defer {
+        store.stop()
+        try? FileManager.default.removeItem(at: directory)
+    }
+    store.configurationStore.reloadConfiguration()
+    let widget = try #require(store.configuration?.widgets.first)
+    let script = try #require(store.widgetScripts.scripts["time"])
+    try await awaitCondition { FileManager.default.fileExists(atPath: started.path) }
+    await store.widgetScripts.runAction(.latest(.command("true")), widget: widget,
+                                        event: ScriptEvent(sender: "control.changed", environment: ["VALUE": "5"])).value
+    #expect(script.output.text != "5")
+    try Data().write(to: release)
+    try await awaitCondition { script.output.text == "5" }
+}

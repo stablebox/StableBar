@@ -286,6 +286,10 @@ final class ScriptWidget {
     private var source: (any DataSource)?
     private var schedule = SourceSchedule()
     private var changeObservers: [any NSObjectProtocol] = []
+    /// Whether the current run has yet to send its first output.
+    @ObservationIgnored private var awaitsOutput = false
+    /// The refresh that restarts a continuous source once the current run has sent an output.
+    @ObservationIgnored private var waitingRefresh: ScriptEvent?
     /// Whether sources with optional detail reads (such as `system` process lists) should include them.
     @ObservationIgnored private var detailedReads = true
     /// A continuous run open this long is steady: an update it sends, or the failure that ends it,
@@ -348,6 +352,7 @@ final class ScriptWidget {
         let schedule = schedule
         self.source = source
         diagnostics.suspended = false
+        awaitsOutput = true
         if let change = schedule.change, changeObservers.isEmpty {
             changeObservers = change.notifications.map { name in
                 change.center.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
@@ -362,6 +367,8 @@ final class ScriptWidget {
             for await event in stream {
                 if Task.isCancelled { return }
                 timer?.cancel()
+                awaitsOutput = true
+                waitingRefresh = nil
                 if event.canWait, let rest {
                     await rest.value
                     if Task.isCancelled { return }
@@ -392,6 +399,8 @@ final class ScriptWidget {
                         if let process { record(process) }
                         try accept(result.get())
                         if schedule.continuous, elapsed() >= steadyRun { diagnostics.consecutiveFailures = 0 }
+                        awaitsOutput = false
+                        if let event = waitingRefresh { refresh(event) }
                     }
                     try Task.checkCancellation()
                     if case let (error, process)? = failure.withLock({ $0 }) {
@@ -424,6 +433,7 @@ final class ScriptWidget {
                     }
                 }
                 source.stop()
+                awaitsOutput = false
                 let duration = elapsed().components
                 diagnostics.lastDuration = Double(duration.seconds) + Double(duration.attoseconds) / 1e18
                 diagnostics.running = false
@@ -435,6 +445,11 @@ final class ScriptWidget {
                         delay = max(interval, pause)
                         diagnostics.slowedDown = busy > max(interval, leastInterval)
                     }
+                }
+                // The run ended without the output this refresh waited for.
+                if let event = waitingRefresh {
+                    refresh(event)
+                    return
                 }
                 diagnostics.nextDelay = delay
                 if let delay {
@@ -483,9 +498,15 @@ final class ScriptWidget {
         if let previous, outputChanged { onOutputChange?(previous, next) }
     }
 
-    func refresh(_ event: ScriptEvent) {
+    /// Runs a polled source again, or restarts a continuous one. With `afterOutput`, a continuous source that hasn't sent
+    /// anything since it started does so first: refreshed faster than it starts, it would otherwise never send anything.
+    func refresh(_ event: ScriptEvent, afterOutput: Bool = false) {
         if makeSource == nil || diagnostics.suspended { return }
         if schedule.continuous {
+            if afterOutput, awaitsOutput {
+                waitingRefresh = event
+                return
+            }
             cancel()
             diagnostics.restartCount += 1
             begin(event)
@@ -522,6 +543,8 @@ final class ScriptWidget {
         events = nil
         source = nil
         changeObservers = []
+        awaitsOutput = false
+        waitingRefresh = nil
         diagnostics.running = false
         diagnostics.nextDelay = nil
     }

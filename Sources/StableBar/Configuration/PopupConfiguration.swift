@@ -21,6 +21,12 @@ struct PopupConfiguration: Decodable, Sendable {
         case height, style, layout, views, alignment, offset, openOnHover, dismissOnAction, dismissOnControl, pinnable, animation, onOpen, onClose
     }
 
+    /// Whether a change of a control that runs `action` closes the popup. A slider that sends values while it moves
+    /// never does, since the popup would close under the pointer.
+    func dismisses(afterControl action: BlockAction) -> Bool {
+        dismissOnControl && !action.isLatest
+    }
+
     init(height: Double? = nil, style: WidgetStyle, layout: PopupBlock) {
         self.height = height
         self.style = style
@@ -235,7 +241,7 @@ struct PopupBlock: Decodable, Sendable {
         case hideWhenEmpty, showWhen, hideWhen, scrollSpeed, min, max, step, onChange, options, searchFields, open, openField, quitField
         case openMenuBarItem, selectInputSourceField, selectOutputDeviceField, selectInputDeviceField, nowPlayingCommand, view, transition
         case placeholder, onSubmit, autofocus, wrap, maxHeight, markdown, shimmer, groupsSource, optionsSource, levelsSource, endStop
-        case fitWidth, sendButton, busy, onStop, starsSource, onStar, filled, icon, gap, segments, set
+        case fitWidth, sendButton, busy, onStop, starsSource, onStar, filled, icon, gap, segments, set, continuous
     }
 
     init(content: PopupContent, role: PresentationRole? = nil, style: WidgetStyle = WidgetStyle(), hideWhenEmpty: String? = nil, monospacedDigits: Bool = true,
@@ -392,7 +398,12 @@ struct PopupBlock: Decodable, Sendable {
             sliderIcon = icon
             let title = try values.decode(String.self, forKey: .title)
             let source = try values.decode(String.self, forKey: .source)
-            let action = try controlAction([.volume, .inputVolume])
+            let control = try controlAction([.volume, .inputVolume])
+            let continuous = try values.decodeIfPresent(Bool.self, forKey: .continuous)
+            if continuous != nil, case .set = control {
+                throw DecodingError.dataCorruptedError(forKey: .continuous, in: values, debugDescription: "A slider with set always sends its value while it moves; remove continuous, which only applies to onChange.")
+            }
+            let action = if case .set = control { BlockAction.latest(control) } else { continuous == true ? .latest(control) : control }
             content = filled == true
                 ? .filledSlider(title: title, source: source, minimum: minimum, maximum: maximum, step: step, endStop: endStop,
                                 icon: icon, action: action)
@@ -670,12 +681,19 @@ enum PopupAlignment: String, Decodable, Sendable {
 }
 
 /// What a block runs: a shell command, or for a slider or toggle with `set`, a setting StableBar changes itself.
-enum BlockAction: Sendable {
+indirect enum BlockAction: Equatable, Sendable {
     case command(String)
     case set(NativeSetting)
     case nowPlaying(NowPlaying.Command)
     /// Makes the audio device with this ID the default output, or with `input` the default input.
     case selectAudioDevice(String, input: Bool)
+    /// The action of a slider that sends values while it moves. While one waits for its turn, a newer value replaces its
+    /// own, so a slow command never falls behind the pointer.
+    case latest(BlockAction)
+
+    var isLatest: Bool {
+        if case .latest = self { true } else { false }
+    }
 }
 
 struct PopupControlOption: Decodable, Sendable {
