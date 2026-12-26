@@ -36,8 +36,12 @@ jobs:
   current:
     name: Check revision
     runs-on: ubuntu-latest
+    permissions:
+      checks: read
+      contents: read
     outputs:
       build: ${{ steps.revision.outputs.build }}
+      tested: ${{ steps.queue.outputs.tested }}
       app: ${{ steps.changes.outputs.app }}
       packaging: ${{ steps.changes.outputs.packaging }}
       screens: ${{ steps.changes.outputs.screens }}
@@ -54,6 +58,19 @@ jobs:
             echo "Skipping this push because main has moved on."
           else
             echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+      # The merge queue pushes to main the same commit it ran Test on.
+      - name: Look for the merge queue's tests
+        id: queue
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          passed=$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA/check-runs?check_name=Test" \
+            --jq '[.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success")] | length')
+          if (( passed > 0 )); then
+            echo "tested=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'
@@ -84,6 +101,7 @@ jobs:
             echo "site=true" >> "$GITHUB_OUTPUT"
           fi
 
+  # On main, a commit the merge queue tested only builds, for the cache pull requests start from.
   test:
     name: Test
     needs: current
@@ -112,6 +130,8 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-debug-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-debug-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-
+      - name: Date sources by their contents
+        run: node .github/scripts/date-sources.mjs
       - name: Build
         run: |
           swift --version
@@ -130,6 +150,7 @@ jobs:
       # doesn't use. A failure here doesn't fail the job by itself: the next step decides.
       - name: Test
         id: test
+        if: needs.current.outputs.tested != 'true'
         continue-on-error: true
         run: |
           set -o pipefail
@@ -191,12 +212,15 @@ jobs:
 
   # Runs on main, and on pull requests that change the app, so a release-only failure shows up
   # before it merges and leaves main without a beta. Pull requests that draw screens use it too.
+  # The docs images and the installer are steps here, not jobs: each job waits for a Mac of its own.
   build:
     name: Build release
+    env:
+      STABLEBAR_PREBUILT_DIR: .build/release
     needs: current
     if: needs.current.outputs.build == 'true' && (github.ref == 'refs/heads/main' || needs.current.outputs.app == 'true' || needs.current.outputs.screens == 'true')
     runs-on: macos-26
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
         with:
@@ -211,6 +235,8 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-release-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-release-${{ steps.swift.outputs.version }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-
+      - name: Date sources by their contents
+        run: node .github/scripts/date-sources.mjs
       - name: Compile release
         run: swift build -c release --disable-keychain
       # Only pushes to main save a cache, so pull requests and other runs don't push main's out of
@@ -227,38 +253,48 @@ jobs:
           name: release-build
           path: release-build.tar
           retention-days: 1
-
-  # Draws the images in docs/images for stable releases, and on pull requests that change the app so
-  # a broken render shows up before it merges. Pushes to main already draw them in Draw main's
-  # screens. The release commits them beside CHANGELOG.md.
-  docs-images:
-    name: Docs images
-    env:
-      STABLEBAR_PREBUILT_DIR: release-build
-    needs: [current, build]
-    if: (github.event_name == 'workflow_dispatch' && inputs.channel == 'stable' && github.ref == 'refs/heads/main') || needs.current.outputs.app == 'true'
-    runs-on: macos-26
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with:
-          name: release-build
-      - name: Extract release binary
-        run: |
-          mkdir release-build
-          tar -xf release-build.tar -C release-build
-      - name: Render
+      # Draws the images in docs/images for stable releases, and on pull requests that change the app
+      # so a broken render shows up before it merges. Pushes to main already draw them in Draw main's
+      # screens. The release commits them beside CHANGELOG.md.
+      - name: Render docs images
+        id: docs
+        if: (github.event_name == 'workflow_dispatch' && inputs.channel == 'stable') || needs.current.outputs.app == 'true'
         run: |
           brew install webp
           ./scripts/render-docs-images.sh
       - uses: actions/upload-artifact@v7
+        if: steps.docs.outcome == 'success'
         with:
           name: docs-images
           path: docs/images/*.webp
           retention-days: 1
+      # Builds the DMG as the beta does, for pull requests that change the scripts, resources or this
+      # workflow. Pull requests get no Developer ID, so the app is ad-hoc signed; only the beta and
+      # release jobs sign and notarize.
+      - name: Build the installer
+        if: needs.current.outputs.packaging == 'true'
+        env:
+          VERSION: 0.0.0-pr.${{ github.event.pull_request.number }}
+        run: |
+          brew install create-dmg
+          ./scripts/set-version.sh "$VERSION" "$GITHUB_RUN_NUMBER"
+          STABLEBAR_RELEASE_BUILD=1 ./scripts/package.sh
+      - name: Check the installer
+        if: needs.current.outputs.packaging == 'true'
+        env:
+          VERSION: 0.0.0-pr.${{ github.event.pull_request.number }}
+        run: |
+          hdiutil verify dist/StableBar.dmg
+          volume=$(mktemp -d)
+          hdiutil attach dist/StableBar.dmg -nobrowse -readonly -mountpoint "$volume"
+          app="$volume/StableBar.app"
+          codesign --verify --deep --strict "$app"
+          stamped="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' "$app/Contents/Info.plist" | paste -sd ' ' -)"
+          if [[ "$stamped" != "$VERSION $GITHUB_RUN_NUMBER" ]]; then
+            echo "::error::The app is version $stamped, not $VERSION $GITHUB_RUN_NUMBER."
+            exit 1
+          fi
+          "$app/Contents/MacOS/StableBar" --validate Resources/config.json
 
   # Draws main's docs images and scenes, for the pull requests based on this commit: their Draw
   # screens job compares with these instead of drawing the base again.
@@ -336,48 +372,6 @@ jobs:
             sleep 30
           done
           echo "main's run $run is still going after 40 minutes, so the base draws its own screens."
-
-  # Builds the DMG as the beta does, for pull requests that change the scripts, resources or this
-  # workflow. Pull requests get no Developer ID, so the app is ad-hoc signed; only the beta and
-  # release jobs sign and notarize.
-  package:
-    name: Package
-    env:
-      STABLEBAR_PREBUILT_DIR: release-build
-      VERSION: 0.0.0-pr.${{ github.event.pull_request.number }}
-    needs: [current, build]
-    if: github.event_name == 'pull_request' && needs.current.outputs.packaging == 'true'
-    runs-on: macos-26
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8
-        with:
-          name: release-build
-      - name: Extract release binary
-        run: |
-          mkdir release-build
-          tar -xf release-build.tar -C release-build
-      - name: Build the installer
-        run: |
-          brew install create-dmg
-          ./scripts/set-version.sh "$VERSION" "$GITHUB_RUN_NUMBER"
-          STABLEBAR_RELEASE_BUILD=1 ./scripts/package.sh
-      - name: Check the installer
-        run: |
-          hdiutil verify dist/StableBar.dmg
-          volume=$(mktemp -d)
-          hdiutil attach dist/StableBar.dmg -nobrowse -readonly -mountpoint "$volume"
-          app="$volume/StableBar.app"
-          codesign --verify --deep --strict "$app"
-          stamped="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' -c 'Print :CFBundleVersion' "$app/Contents/Info.plist" | paste -sd ' ' -)"
-          if [[ "$stamped" != "$VERSION $GITHUB_RUN_NUMBER" ]]; then
-            echo "::error::The app is version $stamped, not $VERSION $GITHUB_RUN_NUMBER."
-            exit 1
-          fi
-          "$app/Contents/MacOS/StableBar" --validate Resources/config.json
 
   commits:
     name: Commit messages
@@ -701,7 +695,7 @@ jobs:
     name: Release
     env:
       STABLEBAR_PREBUILT_DIR: release-build
-    needs: [test, build, docs-images]
+    needs: [test, build]
     if: github.event_name == 'workflow_dispatch' && inputs.channel == 'stable' && github.ref == 'refs/heads/main'
     environment: release
     runs-on: macos-26
