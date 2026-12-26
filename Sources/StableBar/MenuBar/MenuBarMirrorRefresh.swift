@@ -11,7 +11,7 @@ struct MenuBarMirrorRefresh: StateMachine {
 
     enum Event: Equatable {
         case itemsChanged(live: Bool)
-        /// The timer fired or the items just turned live.
+        /// The timer fired, the items just turned live, or items came or went.
         case due(displayAwake: Bool)
         case copied
     }
