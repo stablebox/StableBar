@@ -120,7 +120,7 @@ indirect enum PopupContent: Sendable {
     case column([PopupBlock])
     case text(String)
     case field(String)
-    case graph(height: Double, source: String?, lineWidth: Double)
+    case graph(height: Double, source: String?, mirrorSource: String?, lineWidth: Double)
     case list(source: String, row: PopupBlock, orientation: ListOrientation)
     case button(title: String, command: String)
     /// A slider over `minimum`…`maximum`, and past a notch the `endStop` when it has one.
@@ -154,6 +154,9 @@ indirect enum PopupContent: Sendable {
     /// A battery filled to `values[source]` or `fields[source]`, showing charging, the adapter and a
     /// battery that needs service from the `state` and `health` fields.
     case battery(source: String)
+    /// Compact two-line upload/download network speeds reading `uploadValue`, `uploadUnit`,
+    /// `downloadValue`, `downloadUnit` and `connection`.
+    case networkRates
     /// The frontmost app's icon, drawn by an active-app widget's default layout. Configurations can't use it.
     case appIcon
     /// The icon the Input menu shows for the selected input source, from the path in `fields[source]`, drawn by an input
@@ -227,7 +230,7 @@ struct PopupBlock: Decodable, Sendable {
     let transition: WidgetTransition?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case type, role, style, alignment, children, text, field, height, source, row, orientation, title, onClick
+        case type, role, style, alignment, children, text, field, height, source, mirrorSource, row, orientation, title, onClick
         case path, fit, tinted, name, animation, styleSource, styleField, onClickField, lineWidth
         case hideWhenEmpty, showWhen, hideWhen, scrollSpeed, min, max, step, onChange, options, searchFields, open, openField, quitField
         case openMenuBarItem, selectInputSourceField, selectOutputDeviceField, selectInputDeviceField, nowPlayingCommand, view, transition
@@ -360,6 +363,7 @@ struct PopupBlock: Decodable, Sendable {
         case "graph":
             content = .graph(height: try values.decode(Double.self, forKey: .height),
                              source: try values.decodeIfPresent(String.self, forKey: .source),
+                             mirrorSource: try values.decodeIfPresent(String.self, forKey: .mirrorSource),
                              lineWidth: try values.decodeIfPresent(Double.self, forKey: .lineWidth) ?? 1.5)
         case "list":
             content = .list(source: try values.decode(String.self, forKey: .source),
@@ -458,15 +462,17 @@ struct PopupBlock: Decodable, Sendable {
             content = .equalizer(source: try values.decodeIfPresent(String.self, forKey: .source), height: height)
         case "battery":
             content = .battery(source: try values.decodeIfPresent(String.self, forKey: .source) ?? "percent")
+        case "networkRates":
+            content = .networkRates
         default:
             throw DecodingError.dataCorruptedError(forKey: .type, in: values, debugDescription: "Unknown popup block type.")
         }
         if transition != nil {
             switch content {
-            case .text, .field, .symbol: break
+            case .text, .field, .symbol, .networkRates: break
             default:
                 throw DecodingError.dataCorruptedError(forKey: .transition, in: values,
-                                                       debugDescription: "Transitions apply to text, field and symbol blocks.")
+                                                       debugDescription: "Transitions apply to text, field, symbol and networkRates blocks.")
             }
         }
         let optionsApply = switch content {
@@ -570,11 +576,12 @@ extension PopupBlock {
             break
         case let .field(name):
             if !insideListRow && !liveLeaves { needs.fields.insert(name) }
-        case let .graph(_, source, _):
+        case let .graph(_, source, mirrorSource, _):
             if !liveLeaves || insideListRow {
-                // A named series that's missing falls back to the history.
+                // A named series that's missing falls back to the history unless mirrored.
                 if let source { needs.series.insert(source) }
-                needs.readsSamples = true
+                if let mirrorSource { needs.series.insert(mirrorSource) }
+                if mirrorSource == nil { needs.readsSamples = true }
             }
         case let .list(source, row, _):
             needs.lists.insert(source)
@@ -624,6 +631,10 @@ extension PopupBlock {
                 needs.fields.insert(source)
                 needs.fields.insert("state")
                 needs.fields.insert("health")
+            }
+        case .networkRates:
+            if !liveLeaves || insideListRow {
+                needs.fields.formUnion(["downloadValue", "downloadUnit", "uploadValue", "uploadUnit", "connection"])
             }
         case let .inputSourceIcon(source):
             if !insideListRow { needs.fields.insert(source) }
