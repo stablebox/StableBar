@@ -68,7 +68,7 @@ struct WidgetSampleContent: View {
         case "audio": ScriptOutput(text: "45%", icon: "speaker.wave.2", value: 0.45)
         case "inputSource": ScriptOutput(text: "FR", icon: "keyboard")
         case "privacy": ScriptOutput(text: "", fields: ["microphone": "true"])
-        case "system": ScriptOutput(text: "24%", icon: "cpu", value: 0.24, fields: ["memory": "54"], values: ["cpu": 0.24, "memory": 0.54])
+        case "system": ScriptOutput(text: "24%", icon: "cpu", value: 0.24, fields: ["cpu": "24", "memory": "54", "disk": "62"], values: ["cpu": 0.24, "memory": 0.54, "disk": 0.62])
         case "network": ScriptOutput(text: "↓ 1.2 MB/s  ↑ 80 KB/s", icon: "network")
         case "calendar": ScriptOutput(text: "Team meeting", icon: "calendar", fields: ["title": "Team meeting", "phase": "soon", "minutes": "9", "countdown": "in 9m",
                                                                                                  "joinCommand": "open 'https://meet.google.com'"])

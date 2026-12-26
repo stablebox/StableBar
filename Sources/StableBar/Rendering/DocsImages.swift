@@ -274,9 +274,9 @@ enum DocsImages {
         """#,
         "system": #"""
         {"text":"18%","icon":"cpu","value":0.18,
-         "fields":{"cpu":"18","cpuUser":"12","cpuSystem":"6","memory":"54","memoryUsed":"17.3 GB","memoryCompressed":"1.2 GB",
+         "fields":{"cpu":"18","cpuUser":"12","cpuSystem":"6","memory":"54","disk":"59","memoryUsed":"17.3 GB","memoryCompressed":"1.2 GB",
                    "swap":"256 MB","pressure":"normal","thermal":"nominal","load":"1.62 1.80 1.74","uptime":"2d 4h"},
-         "values":{"cpu":0.18,"memory":0.54},
+         "values":{"cpu":0.18,"memory":0.54,"disk":0.59},
          "lists":{"apps":[{"name":"Xcode","pid":"100","path":"/Applications/Xcode.app","memory":"2.1 GB","cpu":"12"},
                           {"name":"Safari","pid":"101","path":"/Applications/Safari.app","memory":"840 MB","cpu":"4"},
                           {"name":"Finder","pid":"102","path":"/System/Library/CoreServices/Finder.app","memory":"120 MB","cpu":"1"}]}}

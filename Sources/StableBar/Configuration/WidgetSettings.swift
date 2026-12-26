@@ -208,7 +208,7 @@ struct WidgetLayoutChoice: Equatable {
 /// battery, whose icon is its battery block, `volume` for sound, `cpu`, `memory` or both, in
 /// order, for system, and `disk` for disk.
 enum WidgetMetricDisplay: String, CaseIterable {
-    case standard, changes, icon, value, meter, labelValueMeter, ring, graph, custom
+    case standard, changes, icon, value, meter, labelValueMeter, ring, graph, halo, custom
 
     var title: String {
         switch self {
@@ -220,22 +220,47 @@ enum WidgetMetricDisplay: String, CaseIterable {
         case .labelValueMeter: "Label, value and meter"
         case .ring: "Ring and value"
         case .graph: "Graph and value"
+        case .halo: "System halo"
         case .custom: "Custom layout"
         }
     }
 
     /// The choices for `source`, its default first: battery's shows only its battery, with the
     /// percentage in its tooltip, sound's shows the volume only after a change, so it adds that, and
-    /// system's draws a graph. Disk keeps no history to graph. The others keep icon and value as a
-    /// layout of their own.
+    /// system's draws a graph (and adds the circular System halo combining Disk, CPU and Memory).
+    /// Disk keeps no history to graph. The others keep icon and value as a layout of their own.
     static func choices(for source: String) -> [Self] {
         switch source {
-        case "percent": [.icon] + allCases.filter { $0 != .changes && $0 != .icon }
-        case "volume": [.changes] + allCases.filter { $0 != .changes }
+        case "percent": [.icon] + allCases.filter { $0 != .changes && $0 != .icon && $0 != .halo }
+        case "volume": [.changes] + allCases.filter { $0 != .changes && $0 != .halo }
         case "cpu", "memory": [.graph] + allCases.filter { $0 != .changes && $0 != .graph }
-        case "disk": allCases.filter { $0 != .changes && $0 != .graph }
-        default: allCases.filter { $0 != .changes }
+        case "disk": allCases.filter { $0 != .changes && $0 != .graph && $0 != .halo }
+        default: allCases.filter { $0 != .changes && $0 != .halo }
         }
+    }
+
+    /// The `layout` for the circular System halo, wrapped in a plain row so switching display choices
+    /// replaces `children` cleanly without leaving properties behind.
+    static func haloLayout(textured: Bool) -> ConfigurationValue {
+        var block: [String: ConfigurationValue] = ["type": .string("systemHalo")]
+        if textured { block["texture"] = .bool(true) }
+        return .object(["type": .string("row"), "children": .array([.object(block)])])
+    }
+
+    /// Whether a System halo layout opts into the diagonal `///` hatch texture.
+    static func haloTextured(_ layout: ConfigurationValue?) -> Bool {
+        guard let block = haloBlock(in: layout) else { return false }
+        return block["texture"] == .bool(true)
+    }
+
+    private static func haloBlock(in layout: ConfigurationValue?) -> [String: ConfigurationValue]? {
+        guard case let .object(properties)? = layout, properties["type"] == .string("row"),
+              case let .array(children)? = properties["children"], children.count == 1,
+              case let .object(block) = children[0], block["type"] == .string("systemHalo") else { return nil }
+        let allowedKeys: Set<String> = ["type", "texture"]
+        guard Set(block.keys).isSubset(of: allowedKeys) else { return nil }
+        if let texture = block["texture"], texture != .bool(true), texture != .bool(false) { return nil }
+        return block
     }
 
     /// The `layout` that shows this choice, `null` for the default layout, or nil for a custom one.
@@ -245,6 +270,7 @@ enum WidgetMetricDisplay: String, CaseIterable {
         case .graph where sources == ["cpu"]: return .null
         case .icon where sources == ["percent"]: return .null
         case .standard where sources == ["disk"]: return .null
+        case .halo: return Self.haloLayout(textured: false)
         case .custom: return nil
         case .labelValueMeter:
             // A plain row on top, like the other choices: editing merges a new layout into the old one, so a top-level
@@ -320,6 +346,7 @@ enum WidgetMetricDisplay: String, CaseIterable {
 
     static func current(_ layout: ConfigurationValue?, sources: [String]) -> Self {
         if layout == nil || layout == .null { return choices(for: sources[0])[0] }
+        if choices(for: sources[0]).contains(.halo), haloBlock(in: layout) != nil { return .halo }
         guard case let .object(properties) = layout, properties["type"] == .string("row") else { return .custom }
         return choices(for: sources[0]).first {
             guard case let .object(candidate)? = $0.layout(for: sources) else { return false }

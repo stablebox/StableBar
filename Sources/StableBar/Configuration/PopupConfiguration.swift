@@ -154,6 +154,9 @@ indirect enum PopupContent: Sendable {
     /// A battery filled to `values[source]` or `fields[source]`, showing charging, the adapter and a
     /// battery that needs service from the `state` and `health` fields.
     case battery(source: String)
+    /// A circular Twin-Wing Halo showing Disk on the left wing, Memory on the right wing, four curved
+    /// CPU dots below, a top percentage and a center emblem. `textured` opts into /// and × hatching.
+    case systemHalo(cpu: String, disk: String, memory: String, textured: Bool)
     /// The frontmost app's icon, drawn by an active-app widget's default layout. Configurations can't use it.
     case appIcon
     /// The icon the Input menu shows for the selected input source, from the path in `fields[source]`, drawn by an input
@@ -233,6 +236,7 @@ struct PopupBlock: Decodable, Sendable {
         case openMenuBarItem, selectInputSourceField, selectOutputDeviceField, selectInputDeviceField, nowPlayingCommand, view, transition
         case placeholder, onSubmit, autofocus, wrap, maxHeight, markdown, shimmer, groupsSource, optionsSource, levelsSource, endStop
         case fitWidth, sendButton, busy, onStop, starsSource, onStar, filled, icon, gap, segments, set
+        case leftSource, rightSource, texture
     }
 
     init(content: PopupContent, role: PresentationRole? = nil, style: WidgetStyle = WidgetStyle(), hideWhenEmpty: String? = nil, monospacedDigits: Bool = true,
@@ -458,6 +462,11 @@ struct PopupBlock: Decodable, Sendable {
             content = .equalizer(source: try values.decodeIfPresent(String.self, forKey: .source), height: height)
         case "battery":
             content = .battery(source: try values.decodeIfPresent(String.self, forKey: .source) ?? "percent")
+        case "systemHalo":
+            content = .systemHalo(cpu: try values.decodeIfPresent(String.self, forKey: .source) ?? "cpu",
+                                  disk: try values.decodeIfPresent(String.self, forKey: .leftSource) ?? "disk",
+                                  memory: try values.decodeIfPresent(String.self, forKey: .rightSource) ?? "memory",
+                                  textured: try values.decodeIfPresent(Bool.self, forKey: .texture) ?? false)
         default:
             throw DecodingError.dataCorruptedError(forKey: .type, in: values, debugDescription: "Unknown popup block type.")
         }
@@ -526,6 +535,60 @@ extension PopupBlock {
         default: []
         }
         return (view.map { [$0] } ?? []) + inside.flatMap(\.openedViews)
+    }
+
+    /// The first `systemHalo` block's metric keys inside this layout, used so VoiceOver speaks all three channels.
+    var systemHaloSources: (cpu: String, disk: String, memory: String)? {
+        switch content {
+        case let .systemHalo(cpu, disk, memory, _):
+            return (cpu, disk, memory)
+        case let .row(children), let .column(children), let .ring(_, _, _, children):
+            for child in children {
+                if let found = child.systemHaloSources { return found }
+            }
+            return nil
+        default:
+            return nil
+        }
+    }
+
+    /// The first visible `systemHalo` block's metric keys, skipping any hidden candidate or ancestor.
+    func visibleSystemHaloSources(fields: [String: String], values: [String: Double]) -> (cpu: String, disk: String, memory: String)? {
+        guard !isHidden(fields: fields, values: values) else { return nil }
+        switch content {
+        case let .systemHalo(cpu, disk, memory, _):
+            return (cpu, disk, memory)
+        case let .row(children), let .column(children), let .ring(_, _, _, children):
+            for child in children {
+                if let found = child.visibleSystemHaloSources(fields: fields, values: values) { return found }
+            }
+            return nil
+        default:
+            return nil
+        }
+    }
+
+    /// Field and value keys read by visibility rules along paths that contain a `systemHalo` block.
+    var systemHaloVisibilityNeeds: (fields: Set<String>, values: Set<String>) {
+        guard systemHaloSources != nil else { return ([], []) }
+        var fields: Set<String> = []
+        var values: Set<String> = []
+        if let field = hideWhenEmpty { fields.insert(field) }
+        for condition in (showWhen ?? []) + (hideWhen ?? []) {
+            if let field = condition.field { fields.insert(field) }
+            if let value = condition.value { values.insert(value) }
+        }
+        switch content {
+        case let .row(children), let .column(children), let .ring(_, _, _, children):
+            for child in children where child.systemHaloSources != nil {
+                let nested = child.systemHaloVisibilityNeeds
+                fields.formUnion(nested.fields)
+                values.formUnion(nested.values)
+            }
+        default:
+            break
+        }
+        return (fields, values)
     }
 
     /// Whether a view starts with its title: a shown column whose first block is a text block, which then sits beside the
@@ -624,6 +687,13 @@ extension PopupBlock {
                 needs.fields.insert(source)
                 needs.fields.insert("state")
                 needs.fields.insert("health")
+            }
+        case let .systemHalo(cpu, disk, memory, _):
+            if !liveLeaves || insideListRow {
+                for key in [cpu, disk, memory] {
+                    needs.values.insert(key)
+                    if !insideListRow { needs.fields.insert(key) }
+                }
             }
         case let .inputSourceIcon(source):
             if !insideListRow { needs.fields.insert(source) }
