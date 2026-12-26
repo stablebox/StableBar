@@ -816,6 +816,7 @@ struct ConfigurationLoader: Sendable {
         layer.values = try substituteConfigurationReferences(.object(layer.values), prefix: "@token.", values: tokens,
                                                             budget: referenceExpansionBudget)
             .decoded([String: ConfigurationValue].self)
+        try validatePicture(in: layer.values, written: beforeTokens)
         var originBudget = ConfigurationOriginPathBudget(shared: referenceExpansionBudget)
         let tokenSources = layer.origins
         try tokenOrigins(.object(beforeTokens), origins: tokenSources, tokens: tokens, into: &layer.origins, budget: &originBudget)
@@ -1086,6 +1087,7 @@ struct ConfigurationLoader: Sendable {
         do { values = try movingCustomization(values) }
         catch { throw CommandFailure(message: "\(url.lastPathComponent): \(errorMessage(error))") }
         if let release = ConfigurationSchema.release(values["$schema"]) { NewerConfiguration.current?.written(for: release) }
+        values = try resolvingPicturePaths(in: values, of: url, package: boundary)
         let includes = try values.removeValue(forKey: "includes")?.decoded([String].self) ?? []
         var merged = ConfigurationLayer(values: ["widgets": .array([])], origins: [:])
         if boundary != nil, values["packages"] != nil { throw WidgetPackageError.nestedPackages }
