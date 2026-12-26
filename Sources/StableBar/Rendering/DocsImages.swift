@@ -301,8 +301,21 @@ enum DocsImages {
                               "used":"200 GB","free":"300 GB","total":"500 GB","state":"","ejectable":"true","drive":"disk4","driveVolumes":"Backup"}]}}
         """#,
         "battery": #"""
-        {"text":"82%","icon":"battery.75percent","tooltip":"82%, 4:45 left","values":{"percent":0.82},
-         "fields":{"percent":"82","state":"battery","present":"true","health":"normal","timeRemaining":"285"}}
+        {"text":"82%","icon":"battery.75percent","tooltip":"82%, 4:45 left",
+         "values":{"percent":0.82,"batteryWatts":-11.8,"systemWatts":11.8},
+         "fields":{"percent":"82","state":"battery","present":"true","health":"normal","timeRemaining":"285",
+                   "batteryWatts":"-11.8 W","systemWatts":"11.8 W","capacity":"92","cycles":"389"},
+         "lists":{"history":[
+           {"time":"1792575660","percent":"58","state":"battery","watts":"-12.4"},
+           {"time":"1792582860","percent":"46","state":"charging","watts":"42.0"},
+           {"time":"1792590060","percent":"72","state":"charging","watts":"38.0"},
+           {"time":"1792597260","percent":"98","state":"charging","watts":"14.5"},
+           {"time":"1792600860","percent":"100","state":"charged","watts":"0.0"},
+           {"time":"1792611660","percent":"100","state":"charged","watts":"0.0"},
+           {"time":"1792647660","percent":"98","state":"battery","watts":"-10.2","gap":"true"},
+           {"time":"1792654860","percent":"90","state":"battery","watts":"-12.4"},
+           {"time":"1792662060","percent":"82","state":"battery","watts":"-11.8"}
+         ]}}
         """#,
         "calendar": #"""
         {"text":"Design review","icon":"calendar",

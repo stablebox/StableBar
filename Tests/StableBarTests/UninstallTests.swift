@@ -195,11 +195,15 @@ private let app = URL(filePath: "/Applications/StableBar.app", directoryHint: .i
 @Test func uninstallDeletesWhatWidgetScriptsKeptOnThisMac() throws {
     let home = try temporaryDirectory()
     let files = UninstallSnapshot.files(home: home, bundleID: "org.stablebar.app")
-    // A bar that still runs can start its first script after the snapshot, such as while Terminal asks to confirm.
+    // A bar that still runs can start its first script or flush battery history after the snapshot.
     let state = home.appending(path: "Library/Application Support/StableBar/State", directoryHint: .isDirectory)
+    let battery = home.appending(path: "Library/Application Support/StableBar/Battery", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: state.appending(path: "bar"), withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(at: battery, withIntermediateDirectories: true)
+    try Data("[]".utf8).write(to: battery.appending(path: "bar.json"))
     try Uninstall.removeFiles(files, home: home)
     #expect(!FileManager.default.fileExists(atPath: state.path))
+    #expect(!FileManager.default.fileExists(atPath: battery.path))
 }
 
 @Test func uninstallFindsAHomebrewInstall() throws {

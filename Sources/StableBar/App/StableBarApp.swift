@@ -381,18 +381,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var asideBars: [CGDirectDisplayID: BarPanel] = [:]
     private var statusItem: NSStatusItem!
     let quitHistory: QuitHistory
+    private let batteryHistory: BatteryHistory?
 
     convenience init(configurationURL: URL) {
-        let store = BarStore(configurationURL: configurationURL)
+        let batteryHistory = BatteryHistory(file: BatteryHistoryFile(configuration: configurationURL))
+        let store = BarStore(configurationURL: configurationURL,
+                             registry: .standard(batteryHistory: batteryHistory))
         store.widgetScripts.stateFolder = ScriptStateFolder(configuration: configurationURL)
-        self.init(store: store, quitHistory: .standard)
+        self.init(store: store, quitHistory: .standard, batteryHistory: batteryHistory)
     }
 
     /// `quitHistory` defaults to none so a test that quits a delegate leaves the Mac's quit history alone.
-    init(store: BarStore, panels: [CGDirectDisplayID: BarPanel] = [:], quitHistory: QuitHistory = .none) {
+    init(store: BarStore, panels: [CGDirectDisplayID: BarPanel] = [:], quitHistory: QuitHistory = .none,
+         batteryHistory: BatteryHistory? = nil) {
         self.store = store
         self.panels = panels
         self.quitHistory = quitHistory
+        self.batteryHistory = batteryHistory
         super.init()
     }
 
@@ -932,7 +937,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.configurationStore.flushCustomization()
         QuitLog.recordQuit(pauses: store.widgetScripts.pauses, history: quitHistory)
         let reply: @MainActor () -> Void = { sender.reply(toApplicationShouldTerminate: true) }
-        let shelfDone: @MainActor () -> Void = { if !DropShelfStore.shared.finishShuttingDown(done: reply) { reply() } }
+        let batterySaved: @MainActor () -> Void = { [weak self] in
+            if self?.batteryHistory?.finishSaving(done: reply) != true { reply() }
+        }
+        let shelfDone: @MainActor () -> Void = { if !DropShelfStore.shared.finishShuttingDown(done: batterySaved) { batterySaved() } }
         let laterSaved: @MainActor () -> Void = { if !Later.shared.finishSaving(done: shelfDone) { shelfDone() } }
         let notesSaved: @MainActor () -> Void = { if !FloatingNotes.shared.finishSaving(done: laterSaved) { laterSaved() } }
         let saved: @MainActor () -> Void = { if !ClipboardHistory.shared.finishSaving(done: notesSaved) { notesSaved() } }
@@ -940,7 +948,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if ClipboardHistory.shared.finishSaving(done: notesSaved) { return .terminateLater }
         if FloatingNotes.shared.finishSaving(done: laterSaved) { return .terminateLater }
         if Later.shared.finishSaving(done: shelfDone) { return .terminateLater }
-        if DropShelfStore.shared.finishShuttingDown(done: reply) { return .terminateLater }
+        if DropShelfStore.shared.finishShuttingDown(done: batterySaved) { return .terminateLater }
+        if batteryHistory?.finishSaving(done: reply) == true { return .terminateLater }
         return .terminateNow
     }
 

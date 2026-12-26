@@ -47,6 +47,9 @@ struct SourceSchedule: Equatable, Sendable {
     /// Runs stay open and the source sends updates as they happen, like a stream or a native
     /// listener. A refresh restarts the run.
     var continuous = false
+    /// Native push sources only add a graph sample when `value` changes so updates to auxiliary fields
+    /// (such as live battery watts) don't flood the 60-sample bar sparkline.
+    var distinctSamplesOnly = false
     /// Notifications that refresh the source while it runs, such as calendar's
     /// `EKEventStoreChanged`.
     var change: SourceChange? = nil
@@ -208,11 +211,17 @@ protocol ChangeMonitor: AnyObject, Sendable {
     func stop()
     /// Drops any cached state before an explicit refresh so wake or user-triggered refreshes read fresh values.
     func invalidateCache()
+    /// Tells monitors with optional detail data (such as battery history) whether a popup or inspector needs it.
+    /// Returns true when the source should perform an immediate read without restarting the monitor.
+    @discardableResult
+    func setDetailedReads(_ needed: Bool) -> Bool
 }
 
 extension ChangeMonitor {
     var readsOffMainActor: Bool { false }
     func invalidateCache() {}
+    @discardableResult
+    func setDetailedReads(_ needed: Bool) -> Bool { false }
 }
 
 /// Hands a monitor's changes from the thread that hears of them to the main queue. At most one hop
@@ -311,6 +320,20 @@ final class PushSource: DataSource {
     init(monitor: any ChangeMonitor) {
         self.monitor = monitor
         queue = monitor.readsOffMainActor ? DispatchQueue(label: "StableBar.PushSource.\(type(of: monitor))") : nil
+    }
+
+    @discardableResult
+    func setDetailedReads(_ needed: Bool) -> Bool {
+        guard monitor.setDetailedReads(needed) else { return false }
+        if let queue {
+            scheduleBackgroundRead(force: true, queue: queue, background: background, monitor: monitor)
+        } else if let emit {
+            let output = Result { try monitor.read() }
+            if case let .success(next) = output { last.withLock { $0 = next } }
+            emit(.output(output))
+        }
+        // Handled in place so `ScriptWidget` keeps the existing continuous listener alive.
+        return false
     }
 
     func start(emit: @escaping @Sendable (SourceUpdate) -> Void) {
