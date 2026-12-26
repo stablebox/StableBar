@@ -411,7 +411,7 @@ struct BarInspector: View {
             SettingsGroup("Display") {
                 SettingRow(title: "Show") {
                     Picker("Show", selection: Binding(get: { current?.title ?? "" }, set: { title in
-                        if let choice = layoutChoices.first(where: { $0.title == title }) { editor.set(["layout": choice.layout], for: widget.id) }
+                        if let choice = layoutChoices.first(where: { $0.title == title }) { editor.setDisplay(choice, for: widget.id) }
                     })) {
                         ForEach(layoutChoices, id: \.title) { choice in
                             Text(choice.title).tag(choice.title)

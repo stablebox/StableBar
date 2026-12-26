@@ -226,11 +226,25 @@ struct WidgetLayoutChoice: Equatable {
     static let calendar = [Self(title: "Title and countdown", layout: .null), countdownAndJoin]
     static let network = [Self(title: "Stacked", layout: .null), networkSparklineAndStacked, networkSparklineOnly, networkInline]
 
+    /// The `layout` that shows this choice in place of `earlier`. Editing merges a new layout into the old one, so this
+    /// clears what only `earlier` sets, such as a `transition`, which a row refuses. Its `style` stays.
+    func layout(replacing earlier: ConfigurationValue?) -> ConfigurationValue {
+        guard case let .object(properties) = layout, case let .object(old)? = earlier else { return layout }
+        let cleared = old.keys.filter { $0 != "style" && properties[$0] == nil }.map { ($0, ConfigurationValue.null) }
+        return .object(properties.merging(cleared) { $1 })
+    }
+
+    /// `layout` without the properties an edit cleared.
+    static func withoutCleared(_ layout: ConfigurationValue) -> ConfigurationValue {
+        guard case let .object(properties) = layout else { return layout }
+        return .object(properties.filter { $0.value != .null })
+    }
+
     /// The choice a loaded widget's `layout` shows, or nil for a custom one. Loading replaces token references, so each
     /// choice is compared with the same `tokens` in place. Plain row presets keep matching when a top-level `style` is
     /// present on the row.
     static func current(_ layout: ConfigurationValue?, in choices: [Self], tokens: [String: ConfigurationValue]) -> Self? {
-        let candidate = layout ?? .null
+        let candidate = withoutCleared(layout ?? .null)
         return choices.first { choice in
             guard let resolved = try? substituteConfigurationReferences(choice.layout, prefix: "@token.", values: tokens) else { return false }
             if resolved == candidate { return true }

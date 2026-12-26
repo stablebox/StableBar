@@ -241,3 +241,39 @@ import Testing
         #expect(NativeMetrics.networkActivity(Double(busy)) > 0)
     }
 }
+
+@Test(arguments: [
+    #"{"type":"field","field":"text","transition":"roll"}"#,
+    #"{"type":"field","field":"text","scrollSpeed":30,"style":{"maxWidth":120}}"#,
+    #"{"type":"row","hideWhen":{"field":"connection","equals":"offline"},"children":[{"type":"field","field":"downloadRate"}]}"#
+]) @MainActor func choosingANetworkDisplayReplacesACustomLayout(custom: String) throws {
+    let fixture = try ThemeGalleryFixture(#"{"widgets":[{"id":"net","type":"network","position":"right","layout":\#(custom)}],"profiles":[{"name":"fern","configuration":{}}]}"#)
+    defer { fixture.close() }
+    let store = try fixture.store()
+    defer { store.stop() }
+    let editor = ConfigurationEditor(store: store)
+    let before = try fixture.document()
+
+    for choice in WidgetLayoutChoice.network {
+        editor.setDisplay(choice, for: "net")
+        try editor.history.flush()
+        #expect(editor.error == nil, "\(choice.title)")
+        #expect(WidgetLayoutChoice.current(editor.properties(for: "net")["layout"], in: WidgetLayoutChoice.network, tokens: [:]) == choice,
+                "\(choice.title)")
+        #expect(store.configuration?.widgets.first { $0.id == "net" }?.layout?.transition == nil)
+        editor.undo()
+        try editor.history.flush()
+        #expect(try fixture.document() == before)
+    }
+}
+
+@Test @MainActor func voiceOverObservesOnlyTheValuesItReads() async throws {
+    let script = ScriptWidget()
+    try script.accept(ScriptOutput(text: "Ready", value: 0.25, fields: ["connection": "wifi"]))
+    try await confirmation("A widget with text ignores its value and connection", expectedCount: 0) { changed in
+        withObservationTracking {
+            _ = scriptAccessibilityValue(isNetwork: false, connection: script.field("connection"), text: script.text, fallback: script.valuePercent)
+        } onChange: { changed() }
+        try script.accept(ScriptOutput(text: "Ready", value: 0.5, fields: ["connection": "offline"]))
+    }
+}

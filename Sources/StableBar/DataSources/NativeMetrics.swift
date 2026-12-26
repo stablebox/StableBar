@@ -489,7 +489,7 @@ final class NativeMetrics: Sendable {
         var strainHistory: [String?] = []
         var network: [String: NetworkCounters] = [:]
         var networkTime: ContinuousClock.Instant?
-        var lastNetworkRates: (download: Double, upload: Double, interfaces: [String: (download: Double, upload: Double)])?
+        var lastNetworkRates: [String: (download: Double, upload: Double)]?
         var downloadHistory: [Double] = []
         var uploadHistory: [Double] = []
     }
@@ -504,6 +504,11 @@ final class NativeMetrics: Sendable {
     static func networkActivity(_ bytesPerSecond: Double) -> Double {
         guard bytesPerSecond.isFinite, bytesPerSecond >= networkIdleThreshold else { return 0 }
         return min(max(log2(bytesPerSecond / networkIdleThreshold) / 17, 0), 1)
+    }
+
+    /// Added in the order of the names, so the same rates always give the same totals.
+    private static func networkTotals(_ rates: [String: (download: Double, upload: Double)]) -> (download: Double, upload: Double) {
+        rates.sorted { $0.key < $1.key }.reduce((0, 0)) { ($0.0 + $1.value.download, $0.1 + $1.value.upload) }
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
@@ -642,21 +647,19 @@ final class NativeMetrics: Sendable {
                 let duration = previousTime.duration(to: now)
                 let elapsed = Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
                 if elapsed < Self.minimumNetworkSampleInterval {
-                    let cached = state.lastNetworkRates ?? (0, 0, [:])
-                    return (cached.download, cached.upload, cached.interfaces, state.downloadHistory, state.uploadHistory)
+                    // Only what's still connected counts, so the totals match the interfaces listed.
+                    let cached = (state.lastNetworkRates ?? [:]).filter { current[$0.key] != nil }
+                    let totals = Self.networkTotals(cached)
+                    return (totals.download, totals.upload, cached, state.downloadHistory, state.uploadHistory)
                 }
-                var download = 0.0
-                var upload = 0.0
                 var perInterface: [String: (download: Double, upload: Double)] = [:]
-                for name in current.keys.sorted() {
-                    let rates = state.network[name].map { current[name]!.rates(since: $0, elapsed: elapsed) } ?? (download: 0.0, upload: 0.0)
-                    download += rates.download
-                    upload += rates.upload
-                    perInterface[name] = rates
+                for (name, counters) in current {
+                    perInterface[name] = state.network[name].map { counters.rates(since: $0, elapsed: elapsed) } ?? (download: 0.0, upload: 0.0)
                 }
+                let (download, upload) = Self.networkTotals(perInterface)
                 state.network = current
                 state.networkTime = now
-                state.lastNetworkRates = (download, upload, perInterface)
+                state.lastNetworkRates = perInterface
                 state.downloadHistory = Array((state.downloadHistory + [Self.networkActivity(download)]).suffix(60))
                 state.uploadHistory = Array((state.uploadHistory + [Self.networkActivity(upload)]).suffix(60))
                 return (download, upload, perInterface, state.downloadHistory, state.uploadHistory)

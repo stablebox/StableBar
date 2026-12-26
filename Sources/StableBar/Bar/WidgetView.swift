@@ -804,9 +804,11 @@ private extension WidgetConfiguration {
     }
 }
 
-func scriptAccessibilityValue(isNetwork: Bool, connection: String?, text: String, fallback: String) -> String {
-    if isNetwork, connection == "offline" { return "Offline" }
-    return text.isEmpty ? fallback : text
+/// `connection` and `fallback` are read only when they count, so a view doesn't observe a value it doesn't use.
+func scriptAccessibilityValue(isNetwork: Bool, connection: @autoclosure () -> String?, text: String,
+                              fallback: @autoclosure () -> String) -> String {
+    if isNetwork, connection() == "offline" { return "Offline" }
+    return text.isEmpty ? fallback() : text
 }
 
 private struct WidgetScriptAccessibilityValue: ViewModifier {

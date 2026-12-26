@@ -645,6 +645,19 @@ private func provider(_ command: String, type: String = "stream", interval: Doub
     #expect(latest.series?["uploadActivity"]?.count == 60)
 }
 
+@Test func networkTotalsLeaveOutAnInterfaceUnpluggedBetweenSamples() {
+    let metrics = NativeMetrics()
+    let start = ContinuousClock.now
+    let wifi = NetworkCounters(received: 3000, sent: 1000)
+    _ = metrics.networkRates(current: ["en0": NetworkCounters(received: 1000, sent: 0), "en5": NetworkCounters(received: 0, sent: 0)], now: start)
+    let both = metrics.networkRates(current: ["en0": wifi, "en5": NetworkCounters(received: 8000, sent: 4000)], now: start + .seconds(1))
+    #expect(both.values?["download"] == 10_000 && both.values?["upload"] == 5000)
+
+    let unplugged = metrics.networkRates(current: ["en0": wifi], now: start + .milliseconds(1100))
+    #expect(unplugged.values?["download"] == 2000 && unplugged.values?["upload"] == 1000)
+    #expect(unplugged.lists?["interfaces"]?.map { $0["name"] } == ["en0"])
+}
+
 @Test func systemWarningsRespectThresholdsWithoutSuppressingHeatOrPressure() throws {
     let provider = try ConfigurationValue.object(["type": .string("system"), "cpuWarning": .number(0.8), "memoryWarning": .number(1.01)])
         .decoded(ProviderConfiguration.self)
