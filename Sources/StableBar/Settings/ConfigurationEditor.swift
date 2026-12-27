@@ -618,6 +618,11 @@ func profileChanges(from current: ConfigurationProfile?, to edited: Configuratio
         try JSONDecoder().decode([String: ConfigurationValue].self, from: JSONEncoder().encode($0))
     } ?? [:]
     var changes = changedProperties(from: previous, to: values)
+    // A time needs both its ends, also in a file that changes only one of another file's.
+    if case var .object(when)? = changes["when"], case .object? = when["time"], case let .object(edited)? = values["when"] {
+        when["time"] = edited["time"]
+        changes["when"] = .object(when)
+    }
     if !changes.isEmpty { changes["name"] = .string(edited.name) }
     return changes
 }

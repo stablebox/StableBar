@@ -19,6 +19,11 @@
         "name": "In a call",
         "when": { "camera": true, "microphone": true },
         "configuration": { "widgetOverrides": { "clock": { "enabled": false } } }
+      },
+      {
+        "name": "Evening",
+        "when": { "time": { "from": "sunset-1:00", "to": "23:30" } },
+        "configuration": { "tokens": { "accent": "#f4943c" } }
       }
     ]
   },
