@@ -3,7 +3,9 @@ import Foundation
 /// The command palette's search: whether it's turned on and open, and on what, everything or the clipboard history,
 /// what's typed, the commands its sources found, which result is selected and the commands run lately. Searching
 /// everything, a query that is a sum, a conversion, a number in another base or a color pins its answer first, which
-/// Return copies and ⌘Return pastes, with Tab cycling its notations when it offers several. Remaining results are
+/// Return copies and ⌘Return pastes, with Tab cycling its notations when it offers several; one that says it's a timer,
+/// a reminder or an idea pins what Later would keep, which Return saves, and one about something kept there, such as
+/// "push the call to friday", pins the change, which Return makes. Remaining results are
 /// grouped into sections ordered by their best match, so ↓ always steps straight down the list: the favorites before
 /// anything is typed, apps and commands, the files Spotlight found, and the commands that take the search itself. An
 /// alias finds its command first, and with a space after it starts typing what the command asks for; `=` lists the
@@ -83,6 +85,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         let question: String
         var text: String?
         var failure: String?
+        /// It failed because the agent isn't signed in, which Return helps with.
+        var isSignedOut = false
     }
 
     /// What ⌘K offers for any command the person can keep: making it a favorite, giving it an alias or a hotkey, and
@@ -154,9 +158,11 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         /// Lists only the clipboard history's copies of the next kind, or of the one before, as Tab and ⇧Tab do, from
         /// every kind through each one and back.
         case filterClipboard(Int)
+        /// What a sentence for Later is read with, and what it can be about.
+        case laterContext(LaterContext, LaterContents)
         /// The agent's answer, or why it couldn't give one.
         case replied(String)
-        case replyFailed(String)
+        case replyFailed(String, isSignedOut: Bool)
         /// The panel is off the screen.
         case hidden
         case launchDelayEnded
@@ -172,6 +178,10 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case copy(PaletteAnswer)
         /// Puts the answer on the clipboard and pastes it into the app in front.
         case paste(PaletteAnswer)
+        /// Keeps the text for later, as this reading.
+        case saveForLater(String, LaterReading)
+        /// Does what the text asks of what's kept for later.
+        case askLater(String, LaterRequest)
         /// Puts the text on the clipboard, and pastes it into the app in front when `pasting`.
         case put(String, pasting: Bool)
         /// Puts the time of the world clock's place at this index on the clipboard.
@@ -190,6 +200,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case searchFiles(String)
         /// Asks the command's agent its input.
         case ask(PaletteCommand)
+        /// Opens Settings › AI assistants, where the person signs in.
+        case openAssistants
         /// The command with this id ran, which ranks it higher next time.
         case used(String)
         /// Forgets the runs of the command with this id, which takes it out of the suggestions.
@@ -208,6 +220,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     static let ratesLast: TimeInterval = 3600
     /// Where a command offered for the search itself gets its id, so it can be listed beside itself.
     static let fallbackPrefix = "fallback:"
+    /// The command that keeps what's typed for later, listed while a Later widget is on the bar.
+    static let laterID = "later:save"
 
     private(set) var mode = Mode.closed
     private(set) var scope = Scope.everything
@@ -261,6 +275,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     private(set) var ratesFailed = false
     /// The kind of copies the clipboard scope lists, or nil for every kind.
     private(set) var clipboardKind: ClipboardHistoryStateMachine.Kind?
+    private(set) var laterContext = LaterContext()
+    private(set) var laterContents = LaterContents()
     /// Whether Escape goes back to the search, which the clipboard history was opened from.
     private(set) var returnsToSearch = false
     /// Whether the person moved the selection since the search changed, which arriving rates then leave alone.
@@ -373,6 +389,11 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
             isLoading = !finished
             rankKeepingSelection()
             return []
+        case let .laterContext(context, contents):
+            laterContext = context
+            laterContents = contents
+            if mode == .open { rankKeepingSelection() }
+            return []
         case let .usage(recents):
             self.recents = Array(recents.prefix(Self.recentLimit))
             return []
@@ -420,7 +441,10 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
             return []
         case .submit:
             guard mode == .open else { return [] }
-            if let reply { return reply.text.map { close() + [.put($0, pasting: false)] } ?? [] }
+            if let reply {
+                if reply.isSignedOut { return close() + [.openAssistants] }
+                return reply.text.map { close() + [.put($0, pasting: false)] } ?? []
+            }
             if let asking { return submit(asking) }
             guard let selected else { return [] }
             return run(selected)
@@ -439,6 +463,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
             return flip(command)
         case let .copyAnswer(index):
             guard mode == .open, let answer, answer.choices.indices.contains(index) else { return [] }
+            if let effects = later(answer) { return effects }
             let chosen = answer.choosing(index)
             remember(chosen)
             return close() + [.copy(chosen)]
@@ -554,9 +579,10 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
             guard mode == .open, reply != nil else { return [] }
             reply?.text = text
             return []
-        case let .replyFailed(message):
+        case let .replyFailed(message, isSignedOut):
             guard mode == .open, reply != nil else { return [] }
             reply?.failure = message
+            reply?.isSignedOut = isSignedOut
             return []
         case .hidden:
             guard case let .closing(command) = mode else { return [] }
@@ -695,6 +721,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         }
         if trimmed.isEmpty, rankFavoritesAndSuggestions() { return }
         let answer = PaletteAnswers.evaluate(query, ans: lastAnswer, rates: rates)
+            ?? (commands.contains { $0.id == Self.laterID }
+                ? PaletteAnswers.later(query, laterContext, laterContents) : nil)
         let commandLimit = answer == nil ? limit : max(limit - 1, 0)
         var ranked = PaletteRanking.rank(commands, query: query, recents: favorites + recents, limit: commandLimit)
         if let id = aliases[trimmed.lowercased()], let command = commands.first(where: { $0.id == id }) {
@@ -777,6 +805,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
             selection = nil
             return remember(command) + [.ask(command)]
         }
+        if let effects = command.answer.flatMap({ later($0) }) { return effects }
         if let answer = command.answer {
             let chosen = command.id == PaletteAnswer.commandID ? answer.choosing(chip) : answer
             guard pasting else {
@@ -788,6 +817,16 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         let effects = close()
         mode = .closing(command)
         return effects
+    }
+
+    /// Hands an answer of Later's to it; nil for any other.
+    private mutating func later(_ answer: PaletteAnswer) -> [Effect]? {
+        let text = query
+        return switch answer.later {
+        case let .keep(reading): close() + [.saveForLater(text, reading)]
+        case let .ask(request): close() + [.askLater(text, request)]
+        case nil: nil
+        }
     }
 
     /// Flips a switch at once, showing its new state before its work is done, so several can be flipped in one visit.

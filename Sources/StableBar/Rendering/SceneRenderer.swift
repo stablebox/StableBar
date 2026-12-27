@@ -64,11 +64,16 @@ enum SceneRenderer {
                 break
             }
         }
+        for (id, error) in scene.errors {
+            store.widgetScripts.scripts[id]?.error = error
+            store.widgetScripts.scripts[id]?.diagnostics.lastUpdated = DocsImages.date.addingTimeInterval(-14 * 60)
+        }
         AudioMixer.shared = AudioMixer(sample: scene.mixer?.state ?? MixerState(), rewind: scene.mixer?.rewind ?? [:],
                                        replay: scene.mixer?.replay.map { ($0.app, $0.seconds, $0.elapsed) })
         QuickToggles.shared = quickToggles(scene.quickToggles)
         Autopilot.shared = Autopilot(sample: configuration.autopilot)
         AgentSessions.shared = AgentSessions(sample: scene.agents.enumerated().map { agentSession($1, id: $0) }, configuration: configuration.agents)
+        Later.shared = later(scene.later, configuration: configuration.later)
         AgentSessions.shared.expanded = Set(scene.agents.indices.filter { scene.agents[$0].expanded }.map(String.init))
         DockedApps.shared = DockedApps(sample: configuration.widgets, open: Set(scene.dock?.open ?? []), revealed: Set(scene.dock?.revealed ?? []),
                                        revealing: Set(scene.dock?.revealing ?? []))
@@ -217,6 +222,28 @@ enum SceneRenderer {
                     let store = try store(for: scene, at: file, in: work.appending(path: "\(name)-\(appearance.rawValue)"),
                                           themes: bundledThemesDirectory, appearance: appearance)
                     defer { store.stop() }
+                    let described = store.packageLibrary.described
+                    described.choice.showSample()
+                    if !scene.packages.isEmpty { await described.load() }
+                    if let describing = scene.describing {
+                        var draft = DescribedWidgetDraft()
+                        if let written = describing.answer {
+                            let files = try DescribedWidgetFiles(in: URL(filePath: written.package, relativeTo: file.deletingLastPathComponent()))
+                            let texts = ["package": files.package, "config": files.config, "sample": files.sample, "script": files.script].merging(written.notes) { $1 }
+                            var answer = "{"
+                            for field in DescribedWidgetFiles.Field.allCases {
+                                let text = texts[field.rawValue] ?? "", isLast = field == written.writing
+                                let value = String(decoding: try JSONEncoder().encode(isLast ? String(text.prefix(text.count / 2)) : text), as: UTF8.self)
+                                answer += "\"\(field.rawValue)\":\(isLast ? String(value.dropLast()) : value + ",")"
+                                if isLast { break }
+                            }
+                            draft = DescribedWidgetDraft(answer)
+                        }
+                        draft.thoughts = describing.thoughts ?? 0
+                        let changing = scene.package.flatMap { described.widgets[$0]?.last?.manifest }
+                        await described.showSample(draft, of: .init(text: describing.text, changing: changing.map { .init(id: $0.id, version: $0.version) }, model: "sonnet"),
+                                                   idea: describing.idea, reply: describing.reply, started: DocsImages.date.addingTimeInterval(-14))
+                    }
                     let image = "\(name)-\(appearance.rawValue).png"
                     try await draw(scene, store: store, appearance: appearance, wallpaper: wallpaper, to: output.appending(path: image))
                     images.append(.string(image))
@@ -358,7 +385,7 @@ enum SceneRenderer {
         }
     }
 
-    private static let display = BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil)
+    static let display = BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil)
 
     /// Draws what `scene` asks for, from `store`, in one appearance, to the PNG file `url`.
     static func draw(_ scene: SceneFile, store: BarStore, appearance: SceneFile.Appearance, wallpaper: NSImage? = nil, to url: URL) async throws {
@@ -447,6 +474,7 @@ enum SceneRenderer {
                 case .screens: editor.section = .screens
                 case .motion: editor.section = .motion
                 case .workspaces: editor.section = .workspaces
+                case .assistants: editor.section = .assistants
                 case .permissions: editor.section = .permissions
                 case .configuration: editor.section = .configuration
                 case .autopilot:
@@ -455,6 +483,10 @@ enum SceneRenderer {
                 case .commandPalette:
                     editor.section = .labs
                     editor.labsFeature = .commandPalette
+                case .describeWidget:
+                    editor.section = .labs
+                    editor.labsFeature = .describeWidget
+                    editor.describedPage = scene.package.map(DescribedPage.widget) ?? (scene.describing == nil ? nil : .new)
                 case .bar: editor.section = .widgets
                 case .theme: editor.section = .appearance
                 case .profiles: editor.section = .profiles
@@ -502,9 +534,20 @@ enum SceneRenderer {
                 .environment(\.calendarsSample, calendarsSample)
                 .environment(\.sceneWallpaper, wallpaper)
                 .environment(\.storeItemInFront, scene.store?.open)
+                .environment(\.pointedPart, scene.pointedPart)
                 .environment(\.storeLayout, scene.store?.layout ?? .grid)
                 .environment(\.workspaceManagersSample, Set(scene.workspaceManagers ?? WorkspaceSource.windowManagers))
                 .environment(\.iCloudSyncSample, iCloudSample)
+                // A popover is a window of its own, so the panel lies over the page, under its button.
+                .overlay(alignment: .topLeading) {
+                    if let writer = scene.writerPanel {
+                        WidgetWriterPanel(choice: library.described.choice, shown: writer)
+                            .background(SettingsPalette.background, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).pixelBorder(SettingsPalette.groupBorder))
+                            .shadow(radius: 12, y: 4)
+                            .offset(x: 289, y: 200)
+                    }
+                }
             try await OffscreenSnapshot.write(drawn(settings, with: []),
                                               size: NSSize(width: CGFloat(scene.width ?? 1080), height: CGFloat(scene.height ?? 760)),
                                               dark: dark, ready: {
@@ -514,6 +557,8 @@ enum SceneRenderer {
                     // Crashes marks what it shows as seen once it has read the reports.
                     && (!waitsForCrashes || (!store.crashReports.reports.isEmpty && store.crashReports.unseen.isEmpty))
                     && (!waitsForQuits || !store.crashReports.quits.isEmpty)
+                    && (editor.labsFeature != .describeWidget || library.described.widgets.count == Set(library.installed.map(\.id)).count
+                        && (scene.package != nil || library.previews.count == library.described.widgets.count))
                     // The Store selects an included widget once it has loaded.
                     && (scene.package.map { id in
                         WidgetAddCatalog.builtIns.contains { $0.id == id } ? !library.loadedSources.isEmpty : library.draft?.inspection.manifest.id == id
@@ -564,8 +609,9 @@ enum SceneRenderer {
             let palette = CommandPalette()
             let sample = scene.palette ?? SceneFile.Palette()
             let clockCount = sample.clocks ? CommandPalette.clockPlaces(at: DocsImages.date).count : 0
+            let ids = sample.commands.enumerated().map { $1.kind == .stableBar && $1.fallback ? CommandPaletteStateMachine.laterID : "scene:\($0)" }
             palette.showSample(sample.commands.enumerated().map { index, command in
-                var sampled = PaletteCommand(id: "scene:\(index)", title: command.title, kind: command.kind, path: command.path,
+                var sampled = PaletteCommand(id: ids[index], title: command.title, kind: command.kind, path: command.path,
                                              subtitle: command.subtitle, shortcut: command.shortcut, symbol: command.symbol,
                                              isEnabled: command.enabled, isOn: command.on)
                 sampled.isFallback = command.fallback
@@ -576,10 +622,11 @@ enum SceneRenderer {
             }, query: sample.query, look: PaletteLook(store.configuration, on: ScreenKind(Self.display),
                                                        mode: store.barPresentation.modePresentation(on: ScreenKind(Self.display))),
                                clocks: clockCount,
-                               input: sample.commands.enumerated().lazy.compactMap { index, command in command.input.map { ("scene:\(index)", $0) } }.first,
+                               input: sample.commands.enumerated().lazy.compactMap { index, command in command.input.map { (ids[index], $0) } }.first,
                                reply: sample.reply, showsActions: sample.showsActions,
-                               favorites: sample.commands.indices.filter { sample.commands[$0].favorite }.map { "scene:\($0)" },
-                               recents: sample.commands.indices.filter { sample.commands[$0].suggested }.map { "scene:\($0)" })
+                               favorites: sample.commands.indices.filter { sample.commands[$0].favorite }.map { ids[$0] },
+                               recents: sample.commands.indices.filter { sample.commands[$0].suggested }.map { ids[$0] },
+                               later: Later.shared.context, kept: Later.shared.contents)
             // The palette wears the theme's own light or dark, as its panel does on screen; the wallpaper stays the scene's.
             let paletteScheme = palette.look.appearance?.colorScheme ?? (dark ? .dark : .light)
             try await OffscreenSnapshot.write(CommandPaletteView(palette: palette, focusOnAppear: false, insetsForMotion: false,
@@ -864,19 +911,34 @@ enum SceneRenderer {
     private static func drawPopup(_ popup: PopupConfiguration, of widget: WidgetConfiguration, store: BarStore,
                                   navigation: PopupNavigation = PopupNavigation(), height: CGFloat, dark: Bool,
                                   accessibilityDisplay: [SceneFile.AccessibilityDisplay], wallpaper: NSImage?, to url: URL) async throws {
+        let opened = try openedPopup(popup, of: widget, store: store, navigation: navigation)
+        try await OffscreenSnapshot.write(drawn(opened.view.background { backdrop(wallpaper, dark: dark) }, with: accessibilityDisplay),
+                                          size: NSSize(width: opened.width, height: height), dark: dark, to: url)
+    }
+
+    /// The popup of the widget `id`, as `openedPopup(_:of:store:navigation:)` gives it.
+    static func openedPopup(of id: String, store: BarStore) throws -> (view: some View, width: CGFloat) {
+        guard let widget = store.configuration?.look(on: .monitor).widgets.first(where: { $0.id == id }),
+              let popup = widgetPopup(widget, store: store) else {
+            throw CommandFailure(message: "widget: \(id) has no popup.")
+        }
+        return try openedPopup(popup, of: widget, store: store)
+    }
+
+    /// `widget`'s popup with its shadow, as the bar opens it, and the width of the two with the space around them.
+    private static func openedPopup(_ popup: PopupConfiguration, of widget: WidgetConfiguration, store: BarStore,
+                                    navigation: PopupNavigation = PopupNavigation()) throws -> (view: some View, width: CGFloat) {
         guard let look = store.configuration?.look(on: .monitor) else { throw CommandFailure(message: "The scene has no configuration.") }
         let style = popup.baseStyle(widget: widget, defaults: look.popupDefaults.popupStyle(over: look.defaults))
         let popupWidth = popup.width(in: style)
-        let content = PopupView(popup: popup, style: style, store: store, widget: widget, navigation: navigation)
+        let view = PopupView(popup: popup, style: style, store: store, widget: widget, navigation: navigation)
             .environment(\.screenKind, .monitor)
             .frame(width: popupWidth)
             .fixedSize(horizontal: false, vertical: true)
             .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background { backdrop(wallpaper, dark: dark) }
-        try await OffscreenSnapshot.write(drawn(content, with: accessibilityDisplay), size: NSSize(width: popupWidth + 48, height: height),
-                                          dark: dark, to: url)
+        return (view, popupWidth + 48)
     }
 
     /// The scene's wallpaper, filling the drawing from its top edge, or the tour's backdrop without one.
@@ -1067,7 +1129,7 @@ enum SceneRenderer {
                                                                       glyph: item.glyph, modifiers: item.modifiers))
     }
 
-    private static func bar(_ store: BarStore) -> some View {
+    static func bar(_ store: BarStore) -> some View {
         BarView(store: store, display: display)
             .environment(\.screenKind, .monitor)
             .frame(maxHeight: .infinity, alignment: .top)
@@ -1088,6 +1150,22 @@ enum SceneRenderer {
                             subthreads: sample.threads.enumerated().map { index, thread in
                                 AgentSubthread(id: String(index), title: thread.title, status: thread.error ? .failed : thread.done ? .done : .working)
                             })
+    }
+
+    static func later(_ sample: SceneFile.Later, configuration: LaterConfiguration = LaterConfiguration()) -> Later {
+        func item(_ kept: SceneFile.Later.Kept, id: Int) -> LaterItem {
+            let started = DocsImages.date.addingTimeInterval(Double(-kept.minutes * 60))
+            let reading = LaterSentence.analyze(kept.text, LaterContext(projects: sample.projects, hours: configuration.hours), now: started).reading
+            var item = LaterItem(id: String(id), text: kept.text, reading: reading, at: started)
+            if kept.paused { item.pausedAt = DocsImages.date }
+            return item
+        }
+        let history = sample.done.enumerated().map { LaterDone(item: item($1, id: -$0 - 1), date: DocsImages.date.addingTimeInterval(Double(-$1.minutes * 60))) }
+        let later = Later(sample: LaterContents(items: sample.kept.enumerated().map { item($1, id: $0) }, history: history, projects: sample.projects),
+                          configuration: configuration, typed: sample.typed, picking: sample.picking, things: sample.things, asks: sample.asks,
+                          editing: sample.editing.map(String.init), at: DocsImages.date)
+        later.showsHistory = sample.showsHistory
+        return later
     }
 
     static func quickToggles(_ sample: SceneFile.QuickToggles?) -> QuickToggles {
@@ -1129,15 +1207,15 @@ enum SceneRenderer {
     /// has them, or an empty output.
     private static func sample(_ scene: SceneFile, keys: [String]) throws -> ScriptWidget {
         let script = ScriptWidget()
-        let output: ScriptOutput
-        switch keys.lazy.compactMap({ scene.outputs[$0] }).first {
-        case let .string(text)?: output = try ScriptOutput.read(Data(text.utf8))
-        case let value?: output = try ScriptOutput.read(JSONEncoder().encode(value))
-        case nil: output = ScriptOutput(text: "")
-        }
-        try script.accept(output)
+        try script.accept(keys.lazy.compactMap({ scene.outputs[$0] }).first.map(output) ?? ScriptOutput(text: ""))
         if let samples = keys.lazy.compactMap({ scene.history[$0] }).first { script.samples = samples }
         return script
+    }
+
+    /// A sample output: an object as a script prints it, or plain text.
+    static func output(_ sample: ConfigurationValue) throws -> ScriptOutput {
+        if case let .string(text) = sample { return try ScriptOutput.read(Data(text.utf8)) }
+        return try ScriptOutput.read(JSONEncoder().encode(sample))
     }
 }
 

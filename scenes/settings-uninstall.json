@@ -4,5 +4,5 @@
   "appearances": ["dark"],
   "draw": "uninstall",
   "uninstall": "confirm",
-  "height": 410
+  "height": 426
 }

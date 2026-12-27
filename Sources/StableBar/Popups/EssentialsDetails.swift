@@ -36,7 +36,7 @@ struct EssentialsDetails: View {
                 } openCalendar: {
                     context.open(OpenTarget("com.apple.iCal")!)
                 }
-            case .battery: battery
+            case .battery: BatteryDetails(fields: fields, context: context, appearance: appearance)
             case .system: system
             case .network: network
             case .calendar: calendar
@@ -47,38 +47,6 @@ struct EssentialsDetails: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .foregroundStyle(appearance.foreground)
         .tint(appearance.accent)
-    }
-
-    private var battery: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 14) {
-                BatteryGlyph(level: context.values["percent"] ?? 0, fields: fields, iconSize: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(fields["present"] == "false" ? "Power adapter" : "\(fields["percent"] ?? "—")%")
-                        .font(.system(size: 28, weight: .semibold, design: .rounded)).monospacedDigit()
-                    Text(batteryState).font(.system(size: 12)).opacity(0.6)
-                }
-                Spacer(minLength: 0)
-            }
-            if fields["present"] != "false" {
-                meter(context.values["percent"] ?? 0)
-                if let minutes = fields["timeRemaining"].flatMap(Int.init), minutes > 0 {
-                    detail(fields["state"] == "charging" ? "Until full" : "Time remaining", "\(minutes / 60)h \(minutes % 60)m")
-                }
-                if let health = fields["health"] { detail("Battery health", health == "service" ? "Service recommended" : "Normal") }
-            }
-            Divider().overlay(appearance.foreground.opacity(0.12))
-            open("Battery settings", "x-apple.systempreferences:com.apple.preference.battery", symbol: "battery.100percent")
-        }
-    }
-
-    private var batteryState: String {
-        switch fields["state"] {
-        case "charging": "Charging"
-        case "charged": "Connected to power"
-        case "ac": "Connected to power"
-        default: "On battery power"
-        }
     }
 
     private var system: some View {

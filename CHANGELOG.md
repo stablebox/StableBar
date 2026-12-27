@@ -1,5 +1,64 @@
 # Changelog
 
+## [0.25.0](https://github.com/stablebox/StableBar/compare/v0.24.0...v0.25.0) (2026-12-24)
+
+### Features
+
+* connect AI assistants in one place and find every tool as the terminal does ([#1217](https://github.com/stablebox/StableBar/issues/1217)) by @Seb-GRAF ([84672d4](https://github.com/stablebox/StableBar/commit/84672d4b52d7c0a761fadcbcab7d5247337120c1))
+* keep timers, reminders and ideas for later from one sentence ([#1211](https://github.com/stablebox/StableBar/issues/1211)) by @Seb-GRAF ([533a3e4](https://github.com/stablebox/StableBar/commit/533a3e4347fe20c243905e6dd864c1d1e02250ec))
+
+## [0.24.0](https://github.com/stablebox/StableBar/compare/v0.23.0...v0.24.0) (2026-12-24)
+
+### Features
+
+* add a Support section to Settings and a support note to the website ([#1200](https://github.com/stablebox/StableBar/issues/1200)) by @Seb-GRAF ([7687165](https://github.com/stablebox/StableBar/commit/7687165fa1730b0a81ef1a750e2f3a2f51e0b8bb))
+* add quick actions, previews and multi-item staging to the shelf ([#1167](https://github.com/stablebox/StableBar/issues/1167)) by @M4n0x ([73bd48c](https://github.com/stablebox/StableBar/commit/73bd48c3c5643b6b0df2d565d0bec13416e7145b))
+* bring StableBar closer to the macOS menu bar ([#1197](https://github.com/stablebox/StableBar/issues/1197)) by @Seb-GRAF ([8b5b0bc](https://github.com/stablebox/StableBar/commit/8b5b0bc4c86342518eabe016a06156065f94f9cd))
+* describe a widget in plain words and let your own assistant build it ([#1212](https://github.com/stablebox/StableBar/issues/1212)) by @Seb-GRAF ([546df17](https://github.com/stablebox/StableBar/commit/546df176504ccd5a1f70561cfe62ec5f7a41a68b))
+* give widget scripts a folder for state that stays on this Mac ([#1171](https://github.com/stablebox/StableBar/issues/1171)) by @M4n0x ([8739042](https://github.com/stablebox/StableBar/commit/8739042b7c45101b40318713a8015bac5f326175)), closes [#1168](https://github.com/stablebox/StableBar/issues/1168)
+* include Melt and Melt Edge, Liquid Glass themes whose popups flow out of the bar ([#1160](https://github.com/stablebox/StableBar/issues/1160)) by @Seb-GRAF ([4f5ed1d](https://github.com/stablebox/StableBar/commit/4f5ed1d03b445b95c1404fbc24cde8790c2005dd))
+* jump to Rex terminal tabs and detect Rex host for agent sessions ([#1146](https://github.com/stablebox/StableBar/issues/1146)) by @ZeLebo ([488b949](https://github.com/stablebox/StableBar/commit/488b94995d0773d4deec45dbcc0c0547bd7e650d))
+* let clicks beside a widget, out to the screen's edges, reach it ([#1161](https://github.com/stablebox/StableBar/issues/1161)) by @Seb-GRAF ([4d04628](https://github.com/stablebox/StableBar/commit/4d04628a012251e11cc757a8fdd5099595211a7c))
+* manage paired Bluetooth devices and battery in Quick toggles ([#1131](https://github.com/stablebox/StableBar/issues/1131)) by @M4n0x ([875ecd7](https://github.com/stablebox/StableBar/commit/875ecd7a10248a821f82d1867be8d0c6056059af))
+* minimize a dragged preview tile into its icon over the bar ([#1148](https://github.com/stablebox/StableBar/issues/1148)) by @Seb-GRAF ([1575fc5](https://github.com/stablebox/StableBar/commit/1575fc5dc6dee237d91caf6ec65d8f7b12be2022))
+* preview a workspace's windows on hover ([#1110](https://github.com/stablebox/StableBar/issues/1110)) by @Seb-GRAF ([7550602](https://github.com/stablebox/StableBar/commit/755060289220eb6975bbf30abe4c788e3e29c80a))
+* reorganize Settings into a grouped sidebar ([#1115](https://github.com/stablebox/StableBar/issues/1115)) by @Seb-GRAF ([a0593c4](https://github.com/stablebox/StableBar/commit/a0593c40aede8ecbcb6dc356915588fe5cf23fb1))
+* rework widget grouping in Settings and show what a theme groups ([#1099](https://github.com/stablebox/StableBar/issues/1099)) by @M4n0x ([4ee757b](https://github.com/stablebox/StableBar/commit/4ee757b8e2ced560775179c1294454ce88771386))
+* show each KiwiDesk Space on its own screen, empty ones included ([#1126](https://github.com/stablebox/StableBar/issues/1126)) by [@hajiboy95](https://github.com/hajiboy95) ([5f29d27](https://github.com/stablebox/StableBar/commit/5f29d27ef66d9274bf537898d78502596c4e3911))
+* show Store widgets and themes as they look on the bar, as a grid or a list ([#1183](https://github.com/stablebox/StableBar/issues/1183)) by @Seb-GRAF ([f9a0ef6](https://github.com/stablebox/StableBar/commit/f9a0ef6662f86dc6788b78b1683037c452912cb0))
+* support Antigravity CLI (agy) coding agent hooks ([#1147](https://github.com/stablebox/StableBar/issues/1147)) by @ZeLebo ([9588db9](https://github.com/stablebox/StableBar/commit/9588db94203d3138ada527e1f2552e0b3fc716c2))
+* wrap the Menu bar items row across several lines ([#1142](https://github.com/stablebox/StableBar/issues/1142)) by @M4n0x ([86b9a37](https://github.com/stablebox/StableBar/commit/86b9a370e2d6c44b0dfeb772bee44cd7c1fbd6fc)), closes [#799](https://github.com/stablebox/StableBar/issues/799) [#892](https://github.com/stablebox/StableBar/issues/892)
+
+### Bug Fixes
+
+* clear resolved agent approvals and step through multi-question prompts ([#1181](https://github.com/stablebox/StableBar/issues/1181)) by @Seb-GRAF ([adcbddd](https://github.com/stablebox/StableBar/commit/adcbddd23d55fe2477421f0add30ad5c01e77c54)), closes [#1180](https://github.com/stablebox/StableBar/issues/1180)
+* compress shelf videos below their original size, or keep the original ([#1204](https://github.com/stablebox/StableBar/issues/1204)) by @M4n0x ([cdce080](https://github.com/stablebox/StableBar/commit/cdce0806e9dc53ee74f609581215816f5274abb6))
+* draw app menu titles in the hover text color under the pointer ([#1153](https://github.com/stablebox/StableBar/issues/1153)) by @Seb-GRAF ([5488f18](https://github.com/stablebox/StableBar/commit/5488f18b02e91434402c319b64ebed2e345ca863))
+* draw rolling text in the font it is sized with ([#1127](https://github.com/stablebox/StableBar/issues/1127)) by [@hajiboy95](https://github.com/hajiboy95) ([e536e0b](https://github.com/stablebox/StableBar/commit/e536e0bc7580e0d0d844ec859e777693353ffeca))
+* give each widget in a group the width it needs ([#1159](https://github.com/stablebox/StableBar/issues/1159)) by @Seb-GRAF ([aa2a750](https://github.com/stablebox/StableBar/commit/aa2a750f10112cbc98b9b44e056d345141272202))
+* hide the labels of sliders and toggles in hover controls ([#1128](https://github.com/stablebox/StableBar/issues/1128)) by [@hajiboy95](https://github.com/hajiboy95) ([b443372](https://github.com/stablebox/StableBar/commit/b44337255f61f9d4f510c87762262e93001e8b2e))
+* keep a popup's shadow under the card while it morphs into another ([#1151](https://github.com/stablebox/StableBar/issues/1151)) by @Seb-GRAF ([3aaa42b](https://github.com/stablebox/StableBar/commit/3aaa42b695b8709611c184e5d4a5147ffb2de75f))
+* keep Settings closed when StableBar starts at login ([#1143](https://github.com/stablebox/StableBar/issues/1143)) by @M4n0x ([65049d0](https://github.com/stablebox/StableBar/commit/65049d04dc1a4038df83d70c9d5d803795a9f4c4)), closes [#825](https://github.com/stablebox/StableBar/issues/825)
+* keep the bar running when a side of inline hover controls is empty ([#1125](https://github.com/stablebox/StableBar/issues/1125)) by [@hajiboy95](https://github.com/hajiboy95) ([912a01b](https://github.com/stablebox/StableBar/commit/912a01b3670d1c00b66d63a58b505401d844c6d1))
+* keep the original when Reduce PDF can't make a smaller copy ([#1207](https://github.com/stablebox/StableBar/issues/1207)) by @M4n0x ([dd027ac](https://github.com/stablebox/StableBar/commit/dd027ac2e36915434d352af975a58416b18dba06)), closes [#1205](https://github.com/stablebox/StableBar/issues/1205)
+* keep the Settings window clear of the bar like other windows ([#1157](https://github.com/stablebox/StableBar/issues/1157)) by @Seb-GRAF ([203b136](https://github.com/stablebox/StableBar/commit/203b136bea1c31c88ca09734193b506b2d4e03eb))
+* let a slider in hover controls drag from the first click ([#1156](https://github.com/stablebox/StableBar/issues/1156)) by @Seb-GRAF ([9bdbe73](https://github.com/stablebox/StableBar/commit/9bdbe737d8848d8f423218996750aac16f9afd34))
+* let Melt switch with the theme, turn white in light mode and keep its glass ([#1178](https://github.com/stablebox/StableBar/issues/1178)) by @Seb-GRAF ([6291b35](https://github.com/stablebox/StableBar/commit/6291b35a5e0ef85e92cd8a91772711bb4948b74e))
+* light the microphone while an app records from a non-default input ([#1098](https://github.com/stablebox/StableBar/issues/1098)) by @Seeow ([d717f31](https://github.com/stablebox/StableBar/commit/d717f31503b58f2cb68bdbb3e0eddaf97c21839d))
+* list Live Activities such as the camera in Menu bar items ([#1162](https://github.com/stablebox/StableBar/issues/1162)) by @Seb-GRAF ([2431a9d](https://github.com/stablebox/StableBar/commit/2431a9d6b734c93800b77d59227b182e0a198f3b))
+* show a connected Bluetooth headset as connected in Quick toggles ([#1138](https://github.com/stablebox/StableBar/issues/1138)) by @M4n0x ([df94a65](https://github.com/stablebox/StableBar/commit/df94a65d66b9f1b6c7955a9e7335110df2fd8369)), closes [#1136](https://github.com/stablebox/StableBar/issues/1136) [#1136](https://github.com/stablebox/StableBar/issues/1136)
+* show a live stream in Now playing instead of crashing on its endless duration ([#1152](https://github.com/stablebox/StableBar/issues/1152)) by @Seb-GRAF ([2326f20](https://github.com/stablebox/StableBar/commit/2326f20fe3d78898709b9c0e01556484b709136a))
+* show how to allow StableBar on macOS 27.3 ([#1173](https://github.com/stablebox/StableBar/issues/1173)) by @M4n0x ([9ec817f](https://github.com/stablebox/StableBar/commit/9ec817f2bdf9a73f617fb2332c82a6b2da31840e))
+* show the shelf tab and open the shelf on every display ([#1165](https://github.com/stablebox/StableBar/issues/1165)) by @M4n0x ([f4112e0](https://github.com/stablebox/StableBar/commit/f4112e0819a9715c1699e2865fb7fd452bbbabb7)), closes [#1164](https://github.com/stablebox/StableBar/issues/1164)
+* stop cutting text in a row that has the width it measured ([#1132](https://github.com/stablebox/StableBar/issues/1132)) by [@hajiboy95](https://github.com/hajiboy95) ([573ae12](https://github.com/stablebox/StableBar/commit/573ae12c959d3795afd104203c1fb616cd190b82))
+* stop lighting the microphone while Siri listens to the built-in speakers ([#1112](https://github.com/stablebox/StableBar/issues/1112)) by @Seeow ([c21921e](https://github.com/stablebox/StableBar/commit/c21921e025f76e46d387185c450191f5773fe228)), closes [#1098](https://github.com/stablebox/StableBar/issues/1098) [#1111](https://github.com/stablebox/StableBar/issues/1111)
+* stop the bar crashing when the workspace preview switches as it opens ([#1135](https://github.com/stablebox/StableBar/issues/1135)) by @M4n0x ([64e8b5e](https://github.com/stablebox/StableBar/commit/64e8b5e2a422e2c6e424c3b2ca6a9bf193c5c2c5))
+* warn only about iCloud conflict copies of the bar's own files ([#1170](https://github.com/stablebox/StableBar/issues/1170)) by @M4n0x ([832d9e2](https://github.com/stablebox/StableBar/commit/832d9e236a75c19c5bf16a398b1833526803e149)), closes [#1169](https://github.com/stablebox/StableBar/issues/1169)
+
+### Performance Improvements
+
+* optimize website initial load, layout stability and Canvas rendering ([#1107](https://github.com/stablebox/StableBar/issues/1107)) by @M4n0x ([09932fe](https://github.com/stablebox/StableBar/commit/09932fe093938eb2d73762d08934c8a9b0c705d1))
+
 ## [0.23.0](https://github.com/stablebox/StableBar/compare/v0.22.0...v0.23.0) (2026-12-18)
 
 ### Features

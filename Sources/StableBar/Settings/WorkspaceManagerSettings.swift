@@ -38,12 +38,14 @@ final class WorkspaceManagerFinder {
     private(set) var scan = WorkspaceManagerScan()
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private let lookup: WorkspaceManagerLookup
-    @ObservationIgnored private var observation: NotificationObservation?
+    @ObservationIgnored private var observations: [NotificationObservation] = []
 
     init(lookup: WorkspaceManagerLookup = .installed, notifications: NotificationCenter = .default) {
         self.lookup = lookup
-        // Until the login shell's PATH arrives, a scan misses what Homebrew installed.
-        observation = NotificationObservation(loginShellEnvironmentLoaded, in: notifications) { [weak self] in self?.send(.rescan) }
+        // Until the shell's PATH arrives, a scan misses what's installed outside the usual folders.
+        observations = [loginShellEnvironmentLoaded, terminalEnvironmentLoaded].map {
+            NotificationObservation($0, in: notifications) { [weak self] in self?.send(.rescan) }
+        }
     }
 
     func send(_ event: WorkspaceManagerScan.Event) {

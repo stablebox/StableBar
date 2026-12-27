@@ -331,6 +331,7 @@ private struct PaletteCardContent: View {
                 hasActions: !machine.actions.isEmpty,
                 isAsking: machine.asking != nil || machine.reply != nil,
                 replied: machine.reply?.text != nil,
+                offersSignIn: machine.reply?.isSignedOut == true,
                 look: look,
                 reducesMotion: reducesMotion,
                 motion: palette.motion
@@ -625,8 +626,19 @@ private struct PaletteHeroAnswerView: View {
                 } else {
                     let expression = answer.detail.trimmingCharacters(in: Self.expressionTrimSet)
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        answerValue(chosenAnswer.value, size: 24)
-                        Text("= \(expression)")
+                        answerValue(chosenAnswer.value, size: answer.later == nil ? 24 : 19)
+                        if case let .keep(reading) = answer.later, let project = reading.project {
+                            Text(project)
+                                .font(look.font(size: 11, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(foreground.opacity(0.08)))
+                                .overlay(Capsule().pixelBorder(foreground.opacity(0.14)))
+                                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.bottom] - 3 }
+                        }
+                        Text(answer.later == nil ? "= \(expression)" : expression)
                             .font(look.font(size: 13))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -639,7 +651,7 @@ private struct PaletteHeroAnswerView: View {
                 } label: {
                     let pillShape = RoundedRectangle(cornerRadius: 7, style: .continuous)
                     HStack(spacing: 4) {
-                        Text("Copy")
+                        Text(answer.command.action)
                         Text("↵").foregroundStyle(selected ? AnyShapeStyle(accent) : AnyShapeStyle(.tertiary))
                     }
                     .font(look.font(size: 11, weight: .medium))
@@ -650,7 +662,7 @@ private struct PaletteHeroAnswerView: View {
                     .overlay(pillShape.pixelBorder(selected ? accent.opacity(0.32) : foreground.opacity(0.1)))
                 }
                 .buttonStyle(PressButtonStyle(depth: 0.1))
-                .accessibilityLabel("Copy \(chosenAnswer.value)")
+                .accessibilityLabel("\(answer.command.action) \(chosenAnswer.value)")
             }
             if hasChips {
                 HStack(spacing: 6) {
@@ -727,7 +739,7 @@ private struct PaletteHeroAnswerView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(accent.opacity(0.18))
-                Image(systemName: answer.kind.symbol)
+                Image(systemName: answer.symbol)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(accent)
             }
@@ -1173,6 +1185,7 @@ private struct PaletteFooterView: View {
     let isAsking: Bool
     /// Whether an agent's answer is there to copy and paste.
     let replied: Bool
+    let offersSignIn: Bool
     let look: PaletteLook
     let reducesMotion: Bool
     let motion: PaletteMotion
@@ -1180,7 +1193,7 @@ private struct PaletteFooterView: View {
     @State private var footerHovered = false
 
     var body: some View {
-        let actionLabel = replied ? "Copy" : selectedCommand?.action ?? (scope == .clipboard ? "Paste" : "Run")
+        let actionLabel = replied ? "Copy" : offersSignIn ? "Sign in" : selectedCommand?.action ?? (scope == .clipboard ? "Paste" : "Run")
         let showsMove = resultCount > 1 && !replied
         let tabLabel = canCycleChips ? "Format" : scope == .clipboard ? "Filter"
             : isAsking ? nil : selectedCommand?.argument
@@ -1190,7 +1203,7 @@ private struct PaletteFooterView: View {
                 PaletteKeycapHintView(key: "↑↓", label: "Move", look: look)
             }
             PaletteKeycapHintView(key: "↵", label: actionLabel, look: look)
-            if selectedCommand?.answer != nil || replied {
+            if selectedCommand?.answer.map({ $0.later == nil }) == true || replied {
                 PaletteKeycapHintView(key: "⌘↵", label: "Paste", look: look)
             }
             if let tabLabel {

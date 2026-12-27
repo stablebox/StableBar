@@ -134,7 +134,7 @@ final class BarPresentation {
             return
         }
         let mode = modePresentation
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduceMotion = SpringClock.shared.reduceMotion
         let screenModes: [ScreenKind: ModePresentation] = prepared.widgets.isEmpty ? [:] : Dictionary(
             uniqueKeysWithValues: ScreenKind.allCases.compactMap { kind in
                 configuration.screenLooks[kind.rawValue] != nil || configuration.screenLayouts[kind.rawValue] != nil
@@ -235,7 +235,7 @@ final class BarPresentation {
             }
         }
         let mode = modePresentation
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let reduceMotion = SpringClock.shared.reduceMotion
         let screenOverrides = configuration.screenLooks.mapValues { OrderedStyleOverrides(widgets: $0.widgets, output: output) }
         cachedScreenOverrides = screenOverrides
         let screenModes = Dictionary(uniqueKeysWithValues: ScreenKind.allCases.compactMap { kind in

@@ -1,10 +1,11 @@
 import Foundation
 
 /// What the palette works out from the query itself, shown above the commands: a sum, a conversion, a number in other
-/// bases, a color in other notations, a time elsewhere, a date or an amount in another currency.
+/// bases, a color in other notations, a time elsewhere, a date or an amount in another currency; or the timer, reminder or
+/// idea it becomes in Later, or what it asks of those kept there.
 struct PaletteAnswer: Equatable, Sendable {
     enum Kind: String, Equatable, Sendable {
-        case math, unit, base, color, time, date, currency
+        case math, unit, base, color, time, date, currency, later
 
         var symbol: String {
             switch self {
@@ -15,6 +16,7 @@ struct PaletteAnswer: Equatable, Sendable {
             case .time: "clock"
             case .date: "calendar"
             case .currency: "banknote"
+            case .later: "bookmark"
             }
         }
     }
@@ -32,15 +34,35 @@ struct PaletteAnswer: Equatable, Sendable {
     /// The number `ans` stands for once the answer is copied or pasted.
     var number: Double?
     var swatch: Swatch?
+    /// What Return does in Later instead of copying anything.
+    var later: Later?
+
+    enum Later: Equatable, Sendable {
+        case keep(LaterReading)
+        case ask(LaterRequest)
+    }
 
     /// The command the palette lists for it, which a source never offers.
     var command: PaletteCommand {
-        var command = PaletteCommand(id: Self.commandID, title: value, kind: .answer, subtitle: detail, symbol: kind.symbol)
+        var command = PaletteCommand(id: Self.commandID, title: value, kind: .answer, subtitle: detail, symbol: symbol)
         command.answer = self
+        switch later {
+        case .keep: command.verb = "Save"
+        case let .ask(request): command.verb = request.isSearch ? "Show" : request.verb
+        case nil: break
+        }
         return command
     }
 
     static let commandID = "answer:live"
+
+    var symbol: String {
+        switch later {
+        case let .keep(reading): reading.kind.symbol
+        case let .ask(request): request.action.symbol
+        case nil: kind.symbol
+        }
+    }
 
     /// What the north arm offers to copy: the value, then for a number in other bases or a color, each other notation
     /// the detail lists.
@@ -61,7 +83,7 @@ struct PaletteAnswer: Equatable, Sendable {
         case .color:
             if lower.hasPrefix("#") { return "HEX" }
             return lower.prefix { $0 != "(" }.uppercased()
-        case .math, .unit, .time, .date, .currency:
+        case .math, .unit, .time, .date, .currency, .later:
             return choice
         }
     }
@@ -92,6 +114,17 @@ enum PaletteAnswers {
             ?? PaletteTimeZones.answer(trimmed, conversion: conversion, now: now, here: here)
             ?? PaletteDates.answer(trimmed, now: now, here: here)
             ?? PaletteMath.answer(trimmed, ans: ans)
+    }
+
+    /// What `query` asks of what's kept for later, or the timer, reminder or idea it says it is.
+    static func later(_ query: String, _ context: LaterContext, _ contents: LaterContents, now: Date = .now) -> PaletteAnswer? {
+        if let request = LaterSentence.request(in: query, context, now: now)?.matching(contents, now: now), !request.ids.isEmpty {
+            let items = request.items(in: contents)
+            return PaletteAnswer(kind: .later, value: LaterTime.names(items), detail: LaterTime.label(request, items, now: now), later: .ask(request))
+        }
+        let analysis = LaterSentence.analyze(query, context, now: now), reading = analysis.reading
+        guard analysis.isClear else { return nil }
+        return PaletteAnswer(kind: .later, value: reading.title, detail: LaterTime.label(reading, now: now) ?? "Idea", later: .keep(reading))
     }
 }
 

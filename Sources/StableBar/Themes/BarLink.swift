@@ -309,6 +309,11 @@ extension BarLink {
         }
         var look = try savingLook(of: applyingProfiles(store.activeProfiles, to: main), into: theme).theme
         look["tokens"] = try sharedTokens(of: look, theme: theme)
+        // A link carries no files.
+        if case var .object(bar)? = look["bar"] {
+            bar["picture"] = nil
+            look["bar"] = .object(bar)
+        }
         let configuration = try configurationData(look)
         let name = "\(current.manifest.name) (shared)"
         let hash = SHA256.hash(data: configuration + Data(name.utf8)).prefix(4).map { String(format: "%02x", $0) }.joined()

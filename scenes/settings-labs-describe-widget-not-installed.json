@@ -1,0 +1,10 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {},
+  "appearances": [
+    "dark"
+  ],
+  "draw": "settings",
+  "section": "describeWidget",
+  "writerPanel": "antigravity"
+}

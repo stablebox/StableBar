@@ -30,8 +30,8 @@ struct ConfigurationEditing: Sendable {
     func applying(_ edit: ConfigurationEdit, to root: [String: ConfigurationValue], widgetIDs: inout [String],
                           widgetPackageIDs: [String: String]) throws -> [String: ConfigurationValue] {
         var root = root
-        if edit.action == .package, edit.properties?["enabled"] == .bool(false) {
-            for (widget, package) in widgetPackageIDs where edit.properties?["id"] == .string(package) {
+        if edit.action == .package, edit.properties == nil || edit.properties?["enabled"] == .bool(false) {
+            for (widget, package) in widgetPackageIDs where (edit.properties?["id"] ?? edit.id.map(ConfigurationValue.string)) == .string(package) {
                 root = try removingReferences(to: widget, in: root)
             }
         }

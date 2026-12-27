@@ -795,6 +795,7 @@ final class WidgetPopup {
         if event.type == .keyDown {
             if event.keyCode == 53 {
                 let navigation = panel!.navigation
+                if navigation.cancel?() == true { return true }
                 if navigation.view == nil { close() } else { navigation.view = nil }
                 return true
             }

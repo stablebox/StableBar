@@ -2,7 +2,7 @@ import Foundation
 
 struct ConfigurationEdit: Codable, Equatable, Sendable {
     enum Action: String, Codable { case set, add, remove, reorder, screens, bar, defaults, popupDefaults, groupDefaults, roles, workspaceDefaults, tokens, providers, modeAliases, groups, workspaceSource, unset, profile, profiles, package, packageSource, theme
-        case audio, commandPalette, contextualHUD, dropZone, autopilot, agents
+        case audio, commandPalette, contextualHUD, dropZone, autopilot, agents, later
         /// Sets the top-level `themeMembers`, from `properties["themeMembers"]`; `null` removes it.
         case themeMembers
     }
@@ -87,7 +87,7 @@ struct ConfigurationEdit: Codable, Equatable, Sendable {
             }
             widgetIDs = order
         case .screens, .bar, .defaults, .popupDefaults, .groupDefaults, .roles, .workspaceDefaults, .tokens, .providers, .modeAliases, .groups,
-             .audio, .commandPalette, .contextualHUD, .dropZone, .autopilot, .agents:
+             .audio, .commandPalette, .contextualHUD, .dropZone, .autopilot, .agents, .later:
             let key = action.rawValue
             root[key] = .object(try requiredProperties()).overriding(root[key] ?? .object([:]))
         case .unset:
@@ -114,14 +114,17 @@ struct ConfigurationEdit: Codable, Equatable, Sendable {
             root["profiles"] = .array(try mergeProfiles(root["profiles"], with: .array(profiles.map(ConfigurationValue.object)))
                 .map(ConfigurationValue.object))
         case .package:
-            let package = try requiredProperties()
-            guard let id = try package["id"]?.decoded(String.self) else {
-                throw CommandFailure(message: "A package id is required.")
-            }
+            // A whole selection replaces the one with its id, or is appended; an id alone removes it with its settings.
             var packages = try root["packages"]?.decoded([[String: ConfigurationValue]].self) ?? []
-            if let index = packages.firstIndex(where: { $0["id"] == .string(id) }) { packages[index] = package }
-            else { packages.append(package) }
-            root["packages"] = .array(packages.map(ConfigurationValue.object))
+            if let package = properties {
+                guard let id = try package["id"]?.decoded(String.self) else { throw CommandFailure(message: "A package id is required.") }
+                if let index = packages.firstIndex(where: { $0["id"] == .string(id) }) { packages[index] = package }
+                else { packages.append(package) }
+            } else {
+                guard let id else { throw CommandFailure(message: "A package id is required.") }
+                packages.removeAll { $0["id"] == .string(id) }
+            }
+            root["packages"] = packages.isEmpty ? nil : .array(packages.map(ConfigurationValue.object))
         case .packageSource:
             // A whole source replaces the one with its id, or is appended; an id alone removes that source.
             var sources = try root["packageSources"]?.decoded([[String: ConfigurationValue]].self) ?? []

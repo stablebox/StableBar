@@ -62,8 +62,8 @@ struct WidgetSample {
     DocsImages.sampleOutputs[type] ?? WidgetSampleContent.sample(provider: type)
 }
 
-/// The coding agents, Quick toggles and sound mixer the Store's previews show, written as a scene gives them. Built once;
-/// nothing reads or changes this Mac.
+/// The coding agents, what's kept for later, Quick toggles and sound mixer the Store's previews show, written as a scene
+/// gives them. Built once; nothing reads or changes this Mac.
 @MainActor enum StoreSamples {
     static let agents = AgentSessions(sample: try! JSONDecoder().decode([SceneFile.Agent].self, from: Data(#"""
         [
@@ -76,6 +76,11 @@ struct WidgetSample {
             "reply": "Fixed 14 typos and two broken links in the widgets guide." }
         ]
         """#.utf8)).enumerated().map { SceneRenderer.agentSession($1, id: $0) }, configuration: AgentsConfiguration())
+
+    static let later = SceneRenderer.later(SceneFile.Later(kept: [
+        .init(text: "start a 45 minute timer for the bread", minutes: 27), .init(text: "remind me at 16:30 to call the garage", minutes: 40),
+        .init(text: "I had an idea, a widget that waters the plants", minutes: 200),
+    ]))
 
     static let toggles = SceneRenderer.quickToggles(try! JSONDecoder().decode(SceneFile.QuickToggles.self, from: Data(#"""
         {

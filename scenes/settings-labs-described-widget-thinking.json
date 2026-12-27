@@ -1,0 +1,15 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {},
+  "appearances": [
+    "dark"
+  ],
+  "draw": "settings",
+  "section": "describeWidget",
+  "describing": {
+    "text": "The next train from Zürich HB to Bern, and the next five when I click it",
+    "idea": "Shows the next train from Zürich HB to Bern with the minutes left, most likely from the free Swiss timetable at transport.opendata.ch. You won’t need an account.",
+    "thoughts": 2800
+  },
+  "height": 900
+}

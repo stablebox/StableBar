@@ -365,6 +365,18 @@ private final class FakeBackgroundMonitor: ChangeMonitor {
     }
 }
 
+@Test @MainActor func typingInLaterLeavesTheBarQuiet() async {
+    let milk = LaterItem(id: "1", text: "Milk", reading: LaterReading(kind: .idea, title: "Milk"), at: .now)
+    let later = Later(sample: LaterContents(items: [milk]), at: .now)
+    await confirmation("Typing and editing change only the popup", expectedCount: 0) { changed in
+        withObservationTracking { _ = later.items } onChange: { changed() }
+        later.type("start a 2 hour timer")
+        later.beginEdit("1")
+        later.change(LaterStateMachine.Edit(id: "1", title: "Oat milk", kind: .idea))
+    }
+    #expect(later.draft?.reading.kind == .timer && later.edit?.title == "Oat milk")
+}
+
 @Test @MainActor func systemWidgetViewAndBlocksStayQuietWhenOnlyGraphSeriesListsAndSubPercentValuesChange() async throws {
     let json = #"""
     {"providers":{"system":{"type":"system"}},
@@ -472,6 +484,70 @@ private final class FakeBackgroundMonitor: ChangeMonitor {
             values: ["cpu": 0.91, "memory": 0.72, "disk": 0.63],
             series: ["cpu": [0.42, 0.91]]
         ))
+    }
+}
+
+@Test @MainActor func networkTileAndBlockTreeStayQuietOnRateListAndSeriesUpdates() async throws {
+    let json = #"""
+    {"widgets":[
+      {"id":"stacked","type":"network","position":"right"},
+      {"id":"sparkline","type":"network","position":"right",
+       "layout":{"type":"row","children":[
+         {"type":"graph","height":16,"source":"downloadActivity","mirrorSource":"uploadActivity","lineWidth":1.1,"style":{"width":28}},
+         {"type":"networkRates"}]}}]}
+    """#
+    let config = try JSONDecoder().decode(Configuration.self, from: Data(json.utf8))
+    let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    store.configuration = config
+    defer { store.stop() }
+    let initial = ScriptOutput(
+        text: "↓1.2 MiB/s ↑240 KiB/s", icon: "network",
+        fields: ["interface": "en0", "downloadRate": "1.2 MiB/s", "uploadRate": "240 KiB/s",
+                 "downloadValue": "1.2", "downloadUnit": "M", "uploadValue": "240", "uploadUnit": "K",
+                 "connection": "wifi"],
+        lists: ["interfaces": [["name": "en0", "downloadRate": "1.2 MiB/s", "uploadRate": "240 KiB/s"]]],
+        values: ["download": 1_258_291, "upload": 245_760],
+        series: ["downloadActivity": [0.5, 0.6], "uploadActivity": [0.4, 0.46]]
+    )
+    let stackedScript = ScriptWidget()
+    let sparklineScript = ScriptWidget()
+    store.widgetScripts.scripts = ["stacked": stackedScript, "sparkline": sparklineScript]
+    store.barPresentation.preparePresentations()
+    try stackedScript.accept(initial)
+    try sparklineScript.accept(initial)
+
+    let stackedWidget = config.widgets[0]
+    let sparklineWidget = config.widgets[1]
+    let stackedTile = WidgetView(widget: stackedWidget, defaults: config.defaults, popupDefaults: config.popupDefaults, store: store,
+                                 monitor: 1, defaultAnimation: WidgetAnimation(), defaultTransition: .numeric)
+    let stackedBlocks = WidgetBlocks(widget: stackedWidget, store: store,
+                                     style: LayoutStyle(inherited: config.defaults, states: StyleStates(), tracksHover: false),
+                                     runAction: { _, _ in })
+    let sparklineTile = WidgetView(widget: sparklineWidget, defaults: config.defaults, popupDefaults: config.popupDefaults, store: store,
+                                   monitor: 1, defaultAnimation: WidgetAnimation(), defaultTransition: .numeric)
+    let sparklineBlocks = WidgetBlocks(widget: sparklineWidget, store: store,
+                                       style: LayoutStyle(inherited: config.defaults, states: StyleStates(), tracksHover: false),
+                                       runAction: { _, _ in })
+
+    let updated = ScriptOutput(
+        text: "↓2.4 MiB/s ↑310 KiB/s", icon: "network",
+        fields: ["interface": "en0, en1", "downloadRate": "2.4 MiB/s", "uploadRate": "310 KiB/s",
+                 "downloadValue": "2.4", "downloadUnit": "M", "uploadValue": "310", "uploadUnit": "K",
+                 "connection": "wifi"],
+        lists: ["interfaces": [["name": "en0", "downloadRate": "2.4 MiB/s", "uploadRate": "310 KiB/s"]]],
+        values: ["download": 2_516_582, "upload": 317_440],
+        series: ["downloadActivity": [0.6, 0.66], "uploadActivity": [0.46, 0.5]]
+    )
+
+    try await confirmation("Network tile and block tree stay quiet on raw values, lists, compact fields and series updates", expectedCount: 0) { invalidated in
+        withObservationTracking {
+            _ = stackedTile.body
+            _ = stackedBlocks.body
+            _ = sparklineTile.body
+            _ = sparklineBlocks.body
+        } onChange: { invalidated() }
+        try stackedScript.accept(updated)
+        try sparklineScript.accept(updated)
     }
 }
 
@@ -1161,5 +1237,50 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     try await awaitCondition {
         host.layoutSubtreeIfNeeded()
         return list.contentView.bounds.origin.y != top
+    }
+}
+
+@Test @MainActor func batteryBarWidgetStaysQuietWhenOnlyWattsAndHistoryChange() async throws {
+    let json = #"""
+    {"providers":{"battery":{"type":"battery"}},
+     "widgets":[{"id":"battery","type":"battery","position":"right","details":true}]}
+    """#
+    let config = try JSONDecoder().decode(Configuration.self, from: Data(json.utf8))
+    let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+    store.configuration = config
+    let script = ScriptWidget()
+    store.widgetScripts.scripts = ["battery": script]
+    store.barPresentation.preparePresentations()
+    defer { store.stop() }
+
+    try script.accept(ScriptOutput(
+        text: "64%", icon: "battery.100percent.bolt", tooltip: "64%, charging, full in 0:38", value: 0.64,
+        fields: ["percent": "64", "state": "charging", "present": "true", "health": "normal", "timeRemaining": "38",
+                 "batteryWatts": "+58.4 W", "powerIn": "76.2 W", "adapterWatts": "96 W", "systemWatts": "17.8 W"],
+        lists: ["history": [["time": "1792661000", "percent": "62", "state": "charging", "watts": "54.0"]]],
+        values: ["percent": 0.64, "batteryWatts": 58.4, "powerIn": 76.2, "adapterWatts": 96, "systemWatts": 17.8]
+    ))
+
+    let widget = try #require(config.widgets.first)
+    let tile = WidgetView(widget: widget, defaults: config.defaults, popupDefaults: config.popupDefaults, store: store,
+                          monitor: 1, defaultAnimation: WidgetAnimation(), defaultTransition: .numeric)
+    let blocks = WidgetBlocks(widget: widget, store: store, style: LayoutStyle(inherited: config.defaults, states: StyleStates(), tracksHover: false),
+                              runAction: { _, _ in })
+
+    try await confirmation("Battery bar tile and default glyph stay quiet on live watts and history churn", expectedCount: 0) { invalidated in
+        withObservationTracking {
+            _ = tile.body
+            _ = blocks.body
+        } onChange: { invalidated() }
+        try script.accept(ScriptOutput(
+            text: "64%", icon: "battery.100percent.bolt", tooltip: "64%, charging, full in 0:38", value: 0.64,
+            fields: ["percent": "64", "state": "charging", "present": "true", "health": "normal", "timeRemaining": "38",
+                     "batteryWatts": "+52.1 W", "powerIn": "71.0 W", "adapterWatts": "96 W", "systemWatts": "18.9 W"],
+            lists: ["history": [
+                ["time": "1792661000", "percent": "62", "state": "charging", "watts": "54.0"],
+                ["time": "1792662060", "percent": "64", "state": "charging", "watts": "52.1"],
+            ]],
+            values: ["percent": 0.64, "batteryWatts": 52.1, "powerIn": 71.0, "adapterWatts": 96, "systemWatts": 18.9]
+        ))
     }
 }

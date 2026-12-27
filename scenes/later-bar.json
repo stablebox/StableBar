@@ -1,0 +1,18 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      { "id": "later", "type": "later", "position": "right" },
+      { "id": "clock", "type": "clock", "format": "EEE MMM d  h:mm a", "position": "right" }
+    ]
+  },
+  "later": {
+    "kept": [
+      { "text": "start a 2 hour timer", "minutes": 48 },
+      { "text": "I had an idea, I want to migrate my app to rust", "minutes": 90 }
+    ]
+  },
+  "appearances": ["dark"],
+  "draw": "bar",
+  "width": 700
+}

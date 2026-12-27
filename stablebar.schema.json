@@ -324,6 +324,9 @@
     "agents": {
       "$ref": "#/definitions/agents"
     },
+    "later": {
+      "$ref": "#/definitions/later"
+    },
     "tokens": {
       "type": "object",
       "description": "Values referenced as \"@token.name\"."
@@ -651,6 +654,57 @@
         "notched",
         "unnotched"
       ]
+    },
+    "barPicture": {
+      "type": "object",
+      "description": "Paths of image files, relative to the file that names them. A package's stay inside the package. They can't use tokens or settings. An image at least as tall as the bar shrinks to its height; a shorter one grows by a whole number, with sharp pixels.",
+      "additionalProperties": false,
+      "properties": {
+        "left": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The picture left of the middle, whose right edge meets it."
+        },
+        "middle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Repeated between the two halves: under the notch, or behind the widgets in the middle."
+        },
+        "right": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The picture right of the middle, whose left edge meets it."
+        },
+        "bank": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The end of the picture beside the left widgets, and mirrored beside the right ones, which then sit on the bar's background. Without it, the picture runs behind them."
+        }
+      }
     },
     "glass": {
       "type": "object",
@@ -1077,7 +1131,8 @@
                 "ring",
                 "equalizer",
                 "battery",
-                "systemHalo"
+                "systemHalo",
+                "networkRates"
               ]
             },
             {
@@ -1121,6 +1176,10 @@
         },
         "source": {
           "$ref": "#/definitions/string"
+        },
+        "mirrorSource": {
+          "$ref": "#/definitions/string",
+          "description": "For graph blocks: a second 0–1 series drawn rising above a center midline while source hangs below it."
         },
         "row": {
           "$ref": "#/definitions/block"
@@ -1259,7 +1318,7 @@
         },
         "transition": {
           "$ref": "#/definitions/transition",
-          "description": "For text, field and symbol blocks; defaults to the widget's."
+          "description": "For text, field, symbol and networkRates blocks; defaults to the widget's."
         },
         "min": {
           "$ref": "#/definitions/number"
@@ -1720,6 +1779,7 @@
                 "contextualHUD",
                 "dropShelf",
                 "agents",
+                "later",
                 "clock",
                 "text",
                 "script",
@@ -2381,6 +2441,7 @@
                 "contextualHUD",
                 "dropShelf",
                 "agents",
+                "later",
                 "clock",
                 "text",
                 "script",
@@ -2522,6 +2583,17 @@
           "$ref": "#/definitions/boolean",
           "description": "Draws a bar at the top edge, its tooltips and its popups as one sheet of Liquid Glass, as Melt does. Off by default."
         },
+        "picture": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/barPicture"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A picture behind the bar's widgets, from image files. Its halves meet around the notch, around the widgets in the middle of a bar without one, or else in the middle of the bar."
+        },
         "inset": {
           "$ref": "#/definitions/number"
         },
@@ -2648,6 +2720,26 @@
         }
       }
     },
+    "timeOfDay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "type": "string",
+          "pattern": "^(([01]?[0-9]|2[0-3]):[0-5][0-9]|(sunrise|sunset)([+-]([01]?[0-9]|2[0-3]):[0-5][0-9])?)$",
+          "description": "A time such as 22:00, or sunrise or sunset, with an offset such as sunset-1:30. The sun's times are those of the city that names the Mac's time zone, so they need no Location access."
+        },
+        "to": {
+          "type": "string",
+          "pattern": "^(([01]?[0-9]|2[0-3]):[0-5][0-9]|(sunrise|sunset)([+-]([01]?[0-9]|2[0-3]):[0-5][0-9])?)$",
+          "description": "When it ends, written like from."
+        }
+      }
+    },
     "conditions": {
       "type": "object",
       "additionalProperties": false,
@@ -2707,6 +2799,17 @@
             "type": "string"
           },
           "description": "Bundle identifiers of apps, any of which focused matches. Use app for one app: releases before apps read it."
+        },
+        "time": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/timeOfDay"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The time of day, from one moment up to another, past midnight when the second is the earlier one."
         },
         "theme": {
           "$ref": "#/definitions/string",
@@ -3546,6 +3649,104 @@
             }
           ],
           "description": "The longest side in pixels; larger images shrink to it."
+        }
+      }
+    },
+    "later": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The Later widget: what the bar shows ahead of time, what happens when something is due, the times that words such as tomorrow and tonight mean, how long its history goes back, and Apple Intelligence.",
+      "properties": {
+        "shows": {
+          "anyOf": [
+            {
+              "enum": ["timer", "next", "icon"]
+            },
+            { "$ref": "#/definitions/reference" },
+            { "type": "null" }
+          ],
+          "description": "What the bar shows until something is due: the next timer, the next timer or reminder, or only the icon. timer when omitted."
+        },
+        "sounds": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether the bar plays a sound when something is due. On when omitted."
+        },
+        "openPopup": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether the popup opens when something is due, leaving the keyboard with the app you type in. On when omitted."
+        },
+        "snooze": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440
+            },
+            { "$ref": "#/definitions/reference" },
+            { "type": "null" }
+          ],
+          "description": "How many minutes the snooze button puts off what's due. 15 when omitted."
+        },
+        "timer": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1440
+            },
+            { "$ref": "#/definitions/reference" },
+            { "type": "null" }
+          ],
+          "description": "The minutes a timer set with the Timer button starts at. 25 when omitted."
+        },
+        "morning": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^([01]?[0-9]|2[0-3]):(00|15|30|45)$"
+            },
+            { "$ref": "#/definitions/reference" },
+            { "type": "null" }
+          ],
+          "description": "The time a day without one means, and morning. 09:00 when omitted."
+        },
+        "afternoon": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^([01]?[0-9]|2[0-3]):(00|15|30|45)$"
+            },
+            { "$ref": "#/definitions/reference" },
+            { "type": "null" }
+          ],
+          "description": "The time afternoon means. 14:00 when omitted."
+        },
+        "evening": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^([01]?[0-9]|2[0-3]):(00|15|30|45)$"
+            },
+            { "$ref": "#/definitions/reference" },
+            { "type": "null" }
+          ],
+          "description": "The time evening and tonight mean. 19:00 when omitted."
+        },
+        "historyDays": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3650
+            },
+            { "$ref": "#/definitions/reference" },
+            { "type": "null" }
+          ],
+          "description": "How many days what's done stays in the history; 0 keeps none. 30 when omitted."
+        },
+        "appleIntelligence": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether Apple's on-device model reads what you type. Needs macOS 26 and Apple Intelligence; nothing leaves the Mac. On when omitted."
         }
       }
     },

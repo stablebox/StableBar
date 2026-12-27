@@ -1,0 +1,44 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      {
+        "id": "later",
+        "type": "later",
+        "position": "right"
+      },
+      {
+        "id": "clock",
+        "type": "clock",
+        "position": "right"
+      }
+    ]
+  },
+  "later": {
+    "kept": [
+      {
+        "text": "tomorrow at 9 send the invoice",
+        "minutes": 40
+      },
+      {
+        "text": "every friday 16h timesheet",
+        "minutes": 50
+      },
+      {
+        "text": "Migrate the app to Rust",
+        "minutes": 300
+      }
+    ],
+    "typed": "Hey, could you send Marie the invoice by Thursday 2pm? And whenever you get a chance, please add Tom to the staging repo. Thanks!",
+    "asks": [
+      "send Marie the invoice by Thursday 2pm",
+      "add Tom to the staging repo"
+    ]
+  },
+  "appearances": [
+    "dark"
+  ],
+  "draw": "popup",
+  "widget": "later",
+  "height": 420
+}

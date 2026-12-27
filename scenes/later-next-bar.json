@@ -1,0 +1,33 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      {
+        "id": "later",
+        "type": "later",
+        "position": "right"
+      },
+      {
+        "id": "clock",
+        "type": "clock",
+        "position": "right"
+      }
+    ],
+    "later": {
+      "shows": "next"
+    }
+  },
+  "later": {
+    "kept": [
+      {
+        "text": "weekdays 14:00 standup",
+        "minutes": 60
+      }
+    ]
+  },
+  "appearances": [
+    "dark"
+  ],
+  "draw": "bar",
+  "width": 700
+}

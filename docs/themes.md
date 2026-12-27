@@ -39,9 +39,11 @@ Under every theme, StableBar loads the fallback: the values that fill whatever t
 
 A theme is a package whose `package.json` sets `"kind": "theme"`. Its configuration can contain only `tokens`, `defaults`, `popupDefaults`, `groupDefaults`, `roles`, `workspaceDefaults`, `bar`, `groups` and `profiles`, plus includes inside the package. Widgets, templates, widget overrides, popups, providers, environment variables and any other key are rejected when the theme is reviewed, installed or loaded, so a theme runs no commands and needs no command review. The themes that ship with StableBar are in [Resources/themes](../Resources/themes); [Clear](../Resources/themes/clear/config.json) defines every token below. Give each color a light and a dark value, such as `{ "light": "#1f2329", "dark": "#e6e9ef" }`, instead of a dark profile.
 
-A theme can change the whole look, not only its colors. [Slim](../Resources/themes/slim/config.json) draws the strip with `bar.style` and removes the widget tiles by setting `background` and `shadowColor` to `null` in `defaults`. Popups would show the system's material instead of the theme's colors, so it gives popups their own in `popupDefaults`. [Tonal](../Resources/themes/tonal/config.json) adds `bar.margin` and a corner radius so the strip floats.
+A theme can change the whole look, not only its colors. [Slim](../Resources/themes/slim/config.json) draws the strip with `bar.style` and removes the widget tiles by setting `background` and `shadowColor` to `null` in `defaults`. Popups would show the system's material instead of the theme's colors, so it gives popups their own in `popupDefaults`. [Tonal](../Resources/themes/tonal/config.json) adds `bar.margin` and a corner radius so the strip floats. A theme can also change with the hour, such as to warmer tokens at dusk, through a profile with a [`time` condition](configuration.md#theme-tokens-and-automatic-profiles).
 
 A theme can also fill its groups with [`members`](layout.md#adaptive-layout-and-groups), such as pills for the clock and the status widgets, and give every group a base look with [`groupDefaults`](layout.md#adaptive-layout-and-groups), its own groups and the ones people make. Such a theme should set [`minimumVersion`](packages.md#store) to the first release with what it uses: an older StableBar then refuses to install it. One that finds it already installed skips `members`, but stops at `groupDefaults` with an error.
+
+A theme can draw a picture behind the whole bar with [`bar.picture`](layout.md#displays-and-notch-placement), from image files in its folder.
 
 Install your own theme like any other package, then select it with its version:
 
@@ -69,7 +71,7 @@ in every profile, `bar` must be an object written out with only `height`, `margi
 `spacing`, `background`, `style`, `divider`, `notchWidth`, `notchSpacing`, `fillNotch`, `popupOffset`,
 `followsWallpaper`, `textFollowsBackground`, `flow` and `glass`, whose `transparency` uses 0…1.
 Colors inside it may use tokens or settings with `choices`; free-text string settings under `bar`
-are refused. Every numeric value under `bar`, including nested styles, states and gradients, must
+are refused, and so is `picture`, since a link carries no files. Every numeric value under `bar`, including nested styles, states and gradients, must
 be a finite JSON number literal within its permitted range; references that can supply numbers are
 refused. Bounds follow the full property path: `bar.height` uses 16…100, while `bar.style.height`
 uses 0…1,000. Properties with Settings controls follow those ranges, and other numeric values have

@@ -89,12 +89,7 @@ struct SourcePermissionList: View {
     }
 
     private var allowed: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "checkmark").fontWeight(.bold)
-            Text("Allowed")
-        }
-        .font(.callout)
-        .foregroundStyle(SettingsPalette.success)
+        SettingsCheck("Allowed")
     }
 }
 

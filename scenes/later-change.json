@@ -1,0 +1,51 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      {
+        "id": "later",
+        "type": "later",
+        "position": "right"
+      },
+      {
+        "id": "clock",
+        "type": "clock",
+        "position": "right"
+      }
+    ]
+  },
+  "later": {
+    "projects": [
+      "ACME"
+    ],
+    "kept": [
+      {
+        "text": "16:30 call Alex ACME",
+        "minutes": 30
+      },
+      {
+        "text": "tomorrow at 9 send the invoice",
+        "minutes": 40
+      },
+      {
+        "text": "every friday 16h timesheet",
+        "minutes": 50
+      },
+      {
+        "text": "Migrate the app to Rust",
+        "minutes": 300
+      },
+      {
+        "text": "25m pasta",
+        "minutes": 10
+      }
+    ],
+    "typed": "push the call to friday 15h"
+  },
+  "appearances": [
+    "dark"
+  ],
+  "draw": "popup",
+  "widget": "later",
+  "height": 300
+}

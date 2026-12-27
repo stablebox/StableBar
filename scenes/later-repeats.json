@@ -1,0 +1,45 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      {
+        "id": "later",
+        "type": "later",
+        "position": "right"
+      },
+      {
+        "id": "clock",
+        "type": "clock",
+        "position": "right"
+      }
+    ]
+  },
+  "later": {
+    "typed": "every friday 16h timesheet",
+    "picking": "reminder",
+    "kept": [
+      {
+        "text": "weekdays 9:30 standup",
+        "minutes": 60
+      },
+      {
+        "text": "every 45m stretch",
+        "minutes": 12
+      },
+      {
+        "text": "1st of every month pay the rent",
+        "minutes": 90
+      },
+      {
+        "text": "Migrate the app to Rust",
+        "minutes": 200
+      }
+    ]
+  },
+  "appearances": [
+    "dark"
+  ],
+  "draw": "popup",
+  "widget": "later",
+  "height": 560
+}

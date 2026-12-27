@@ -13,6 +13,11 @@ struct PackageSample: Decodable, Sendable {
 
         enum CodingKeys: String, CodingKey, CaseIterable { case name, outputs }
 
+        init(name: String, outputs: [String: ScriptOutput]) {
+            self.name = name
+            self.outputs = outputs
+        }
+
         init(from decoder: Decoder) throws {
             try decoder.rejectUnknownKeys(CodingKeys.self)
             let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -24,7 +29,7 @@ struct PackageSample: Decodable, Sendable {
     /// What the Store shows first: the widget on the bar, or its popup open. Without it, the popup when the widget has one.
     let focus: Focus?
     /// The first is shown first.
-    let states: [State]
+    private(set) var states: [State]
 
     enum CodingKeys: String, CodingKey, CaseIterable { case focus, states }
 
@@ -33,6 +38,13 @@ struct PackageSample: Decodable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         focus = try values.decodeIfPresent(Focus.self, forKey: .focus)
         states = try values.decode([State].self, forKey: .states)
+    }
+
+    /// The sample with what the widget shows on the bar now, `outputs`, before its own states.
+    func onBar(_ outputs: [String: ScriptOutput]) -> PackageSample {
+        var sample = self
+        sample.states = [State(name: "On your bar", outputs: outputs)] + states.map { State(name: $0.name ?? "Sample", outputs: $0.outputs) }
+        return sample
     }
 
     /// The sample in `data`. `$PACKAGE_DIR` in it is `directory`, as a script's output has it.

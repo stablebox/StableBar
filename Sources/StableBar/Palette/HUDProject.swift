@@ -236,8 +236,7 @@ final class HUDProject {
     }
 
     private static func ci(commit: String, repository: String) async -> CIStatus? {
-        let path = shellEnvironment.withLock { $0["PATH"] } ?? ""
-        guard let gh = executableFile(named: "gh", path: path + ":/opt/homebrew/bin:/usr/local/bin") else { return nil }
+        guard let gh = executableFile(named: "gh", path: shellEnvironment.withLock { $0["PATH", default: ""] }) else { return nil }
         let output = try? await runCommand(gh.path, arguments: ["run", "list", "--repo", repository, "--commit", commit, "--limit", "30",
                                                                 "--json", "status,conclusion,workflowName,url"],
                                            timeout: 20, environment: shellEnvironment.withLock { $0 })
@@ -274,8 +273,7 @@ enum GitTool {
     }
 
     private static let found = Task<String?, Never> {
-        let path = shellEnvironment.withLock { $0["PATH"] } ?? ""
-        if let git = executableFile(named: "git", path: path + ":/opt/homebrew/bin:/usr/local/bin"), git.path != "/usr/bin/git" {
+        if let git = executableFile(named: "git", path: shellEnvironment.withLock { $0["PATH", default: ""] }), git.path != "/usr/bin/git" {
             return git.path
         }
         guard let developer = try? await runCommand("/usr/bin/xcode-select", arguments: ["-p"], timeout: 5) else { return nil }

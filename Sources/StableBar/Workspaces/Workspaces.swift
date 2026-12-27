@@ -687,7 +687,7 @@ final class WorkspaceStore {
     private func executable() throws -> String {
         if let executablePath { return try executablePath() }
         guard let executable = source.executable(path: shellEnvironment.withLock { $0["PATH"] ?? "" }) else {
-            throw CommandFailure(message: "\(source.title) is not on your login shell's PATH.")
+            throw CommandFailure(message: "\(source.title) is not on your terminal's PATH.")
         }
         return executable
     }

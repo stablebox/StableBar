@@ -112,6 +112,22 @@ struct StableBarApp {
                     exit(report.failures > 0 ? 1 : 0)
                 }
                 NSApplication.shared.run()
+            case let .measure(url):
+                NSApplication.shared.setActivationPolicy(.accessory)
+                OffscreenSnapshot.showScrollBars()
+                // A workload costs the same whatever the Mac's own setting.
+                SpringClock.shared.reduceMotion = false
+                Task {
+                    do {
+                        let report = try await WorkloadRunner.run(Workload.read(url), at: url)
+                        print(String(decoding: try JSONEncoder().encode(report), as: UTF8.self))
+                    } catch {
+                        FileHandle.standardError.write(Data("\(url.lastPathComponent): \(errorMessage(error))\n".utf8))
+                        exit(1)
+                    }
+                    exit(0)
+                }
+                NSApplication.shared.run()
             case let .triage(url, agent, model, notes):
                 try Triage.run(configuration: url, agent: agent, model: model, notes: notes)
             case let .triageContext(url):
@@ -365,18 +381,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var asideBars: [CGDirectDisplayID: BarPanel] = [:]
     private var statusItem: NSStatusItem!
     let quitHistory: QuitHistory
+    private let batteryHistory: BatteryHistory?
 
     convenience init(configurationURL: URL) {
-        let store = BarStore(configurationURL: configurationURL)
+        let batteryHistory = BatteryHistory(file: BatteryHistoryFile(configuration: configurationURL))
+        let store = BarStore(configurationURL: configurationURL,
+                             registry: .standard(batteryHistory: batteryHistory))
         store.widgetScripts.stateFolder = ScriptStateFolder(configuration: configurationURL)
-        self.init(store: store, quitHistory: .standard)
+        self.init(store: store, quitHistory: .standard, batteryHistory: batteryHistory)
     }
 
     /// `quitHistory` defaults to none so a test that quits a delegate leaves the Mac's quit history alone.
-    init(store: BarStore, panels: [CGDirectDisplayID: BarPanel] = [:], quitHistory: QuitHistory = .none) {
+    init(store: BarStore, panels: [CGDirectDisplayID: BarPanel] = [:], quitHistory: QuitHistory = .none,
+         batteryHistory: BatteryHistory? = nil) {
         self.store = store
         self.panels = panels
         self.quitHistory = quitHistory
+        self.batteryHistory = batteryHistory
         super.init()
     }
 
@@ -403,7 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.onConfigurationChange = { [weak self] in
             guard let self else { return }
             updatePanels()
-            systemContext?.watch(store.profiles.filter(\.enabled))
+            systemContext?.watch(store.configurationStore.enabledProfiles)
             AudioMixer.shared.configure(store.configuration?.audio ?? AudioConfiguration())
             FeedbackToast.shared.store = store
             DockedApps.shared.store = store
@@ -420,6 +441,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             AgentSessions.shared.store = store
             AgentSessions.shared.configure(store.configuration?.agents ?? AgentsConfiguration(),
                                            active: store.configuration?.widgets.contains { $0.enabled && $0.content == .agents } == true)
+            Later.shared.store = store
+            Later.shared.configure(active: store.configuration?.widgets.contains { $0.enabled && $0.content == .later } == true,
+                                   store.configuration?.later ?? LaterConfiguration(),
+                                   file: LaterFile(configuration: store.configurationStore.sharedConfigurationURL))
             Autopilot.shared.store = store
             Autopilot.shared.configure(store.configuration?.autopilot ?? AutopilotConfiguration(),
                                        audio: store.configuration?.audio ?? AudioConfiguration())
@@ -435,6 +460,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 case let .widget(id): customization.show(store: store, widgetID: id)
                 case let .group(group): customization.show(store: store, groupID: group)
                 }
+            case let .customizeDescribed(id):
+                guard let self else { return }
+                customization.showDescribed(id, store: store)
+            case .customizeAssistants:
+                guard let self else { return }
+                customization.show(store: store, section: .assistants)
             case let .tryThemes(displayID):
                 let screens = NSScreen.screens
                 guard screens.indices.contains(displayID - 1) else { return }
@@ -476,21 +507,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task {
             let environment = Task {
                 let variables = try await readLoginShellEnvironment()
-                shellEnvironment.withLock { $0 = variables }
+                shellEnvironment.withLock { $0 = withToolFolders(variables) }
                 NotificationCenter.default.post(name: loginShellEnvironmentLoaded, object: nil)
             }
             // A profile can take much longer to read right after login, so the bar starts after 10 seconds
             // at most, and what started with the app's own environment runs again once the shell's arrives.
             let loaded = await environment.finishes(within: .seconds(10))
             store.start(on: ScreenSetup(NSScreen.screens.map(BarDisplay.init)))
-            if !loaded {
-                Task { [store] in
-                    if (try? await environment.value) != nil { store.loginShellEnvironmentLoaded() }
-                }
+            Task { [store] in
+                guard (try? await environment.value) != nil else { return }
+                if !loaded { store.loginShellEnvironmentLoaded() }
+                // The bar doesn't wait for it: an interactive shell can take seconds to start.
+                await loadTerminalEnvironment()
             }
             systemContext = SystemContext(sharesReads: true) { [store] in store.configurationStore.refreshContext() }
             systemContext!.start()
-            systemContext!.watch(store.profiles.filter(\.enabled))
+            systemContext!.watch(store.configurationStore.enabledProfiles)
             if let kind = applicationMoveResume.pendingKind {
                 switch kind {
                 case .setup: openSetup(reopened: false)
@@ -502,6 +534,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 Task.detached { await ApplicationMover.cleanUpPreviousCopies(using: ApplicationMoveSystem()) }
             }
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(terminalPathLoaded), name: terminalEnvironmentLoaded, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
                                                name: NSApplication.didChangeScreenParametersNotification, object: nil)
         appFullScreen.start()
@@ -524,6 +557,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(screenUnlocked),
                                                             name: Notification.Name("com.apple.screenIsUnlocked"), object: nil)
     }
+
+    @objc private func terminalPathLoaded() { store.terminalPathLoaded() }
 
     @objc private func screensChanged() {
         store.barEditing.screensChanged()
@@ -870,8 +905,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// `stablebar://add-source` opens Settings › Store with the Add source form filled in, and `stablebar://package`
     /// opens it on a package; nothing is added until the user confirms.
     func application(_ application: NSApplication, open urls: [URL]) {
+        let files = urls.filter(\.isFileURL)
+        if !files.isEmpty { Task { await openSharedWidgets(files) } }
         guard let section = store.receive(urls) else { return }
         customization.show(store: store, section: section)
+    }
+
+    private func openSharedWidgets(_ files: [URL]) async {
+        for file in files {
+            do {
+                customization.showDescribed(try await store.packageLibrary.described.open(file), store: store)
+            } catch {
+                NSApp.activate(ignoringOtherApps: true)
+                NSAlert(error: error).runModal()
+            }
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -889,13 +937,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.configurationStore.flushCustomization()
         QuitLog.recordQuit(pauses: store.widgetScripts.pauses, history: quitHistory)
         let reply: @MainActor () -> Void = { sender.reply(toApplicationShouldTerminate: true) }
-        let shelfDone: @MainActor () -> Void = { if !DropShelfStore.shared.finishShuttingDown(done: reply) { reply() } }
-        let notesSaved: @MainActor () -> Void = { if !FloatingNotes.shared.finishSaving(done: shelfDone) { shelfDone() } }
+        let batterySaved: @MainActor () -> Void = { [weak self] in
+            if self?.batteryHistory?.finishSaving(done: reply) != true { reply() }
+        }
+        let shelfDone: @MainActor () -> Void = { if !DropShelfStore.shared.finishShuttingDown(done: batterySaved) { batterySaved() } }
+        let laterSaved: @MainActor () -> Void = { if !Later.shared.finishSaving(done: shelfDone) { shelfDone() } }
+        let notesSaved: @MainActor () -> Void = { if !FloatingNotes.shared.finishSaving(done: laterSaved) { laterSaved() } }
         let saved: @MainActor () -> Void = { if !ClipboardHistory.shared.finishSaving(done: notesSaved) { notesSaved() } }
         if Autopilot.shared.stopBeforeQuitting(done: saved) { return .terminateLater }
         if ClipboardHistory.shared.finishSaving(done: notesSaved) { return .terminateLater }
-        if FloatingNotes.shared.finishSaving(done: shelfDone) { return .terminateLater }
-        if DropShelfStore.shared.finishShuttingDown(done: reply) { return .terminateLater }
+        if FloatingNotes.shared.finishSaving(done: laterSaved) { return .terminateLater }
+        if Later.shared.finishSaving(done: shelfDone) { return .terminateLater }
+        if DropShelfStore.shared.finishShuttingDown(done: batterySaved) { return .terminateLater }
+        if batteryHistory?.finishSaving(done: reply) == true { return .terminateLater }
         return .terminateNow
     }
 

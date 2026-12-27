@@ -1,0 +1,11 @@
+{
+  "states": [
+    {
+      "outputs": {
+        "my-pull-requests": {
+          "text": "3 to review"
+        }
+      }
+    }
+  ]
+}

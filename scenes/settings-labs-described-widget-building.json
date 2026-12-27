@@ -1,0 +1,20 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {},
+  "appearances": [
+    "dark"
+  ],
+  "draw": "settings",
+  "section": "describeWidget",
+  "describing": {
+    "text": "The next train from Zürich HB to Bern, and the next five when I click it",
+    "answer": {
+      "package": "../Tests/Fixtures/described-widgets/train",
+      "notes": {
+        "plan": "Shows the next train from Zürich HB to Bern and counts down to it. The times come from transport.opendata.ch; I assume you want every kind of train.",
+        "layoutNote": "The line and minutes on the bar, the next five on click"
+      },
+      "writing": "config"
+    }
+  }
+}

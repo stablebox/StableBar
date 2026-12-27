@@ -34,7 +34,7 @@ import Testing
     }
 }
 
-@Test func triageFindsAgentsOnPathInMenuOrder() throws {
+@Test func aToolIsTheFirstOnThePathThatRuns() throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let first = directory.appending(path: "first"), second = directory.appending(path: "second")
     try FileManager.default.createDirectory(at: first, withIntermediateDirectories: true)
@@ -47,10 +47,11 @@ import Testing
     try write(first.appending(path: "codex"), executable: false)
     try write(first.appending(path: "claude"), executable: true)
     try write(second.appending(path: "codex"), executable: true)
-    let installed = TriageAgent.installed(path: "\(first.path):\(second.path)")
-    #expect(installed.map(\.agent) == [.claude, .codex])
-    #expect(installed.map(\.executable.path) == [first.appending(path: "claude").path, second.appending(path: "codex").path])
-    #expect(TriageAgent.installed(path: first.path).map(\.agent) == [.claude])
+    try write(second.appending(path: "claude"), executable: true)
+    let path = "\(first.path):\(second.path)"
+    #expect(executableFile(named: "claude", path: path)?.path == first.appending(path: "claude").path)
+    #expect(executableFile(named: "codex", path: path)?.path == second.appending(path: "codex").path)
+    #expect(executableFile(named: "codex", path: first.path) == nil)
 }
 
 @Test func triageAsksOnlyWhenBothAgentsAreInstalledAndNoneIsRequested() throws {

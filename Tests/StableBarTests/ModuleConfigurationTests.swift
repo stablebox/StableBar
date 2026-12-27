@@ -431,6 +431,7 @@ private func writeConfiguration(_ json: String, to url: URL) throws {
         (#"{"widgets":[],"popups":{"ask":{"style":{},"layout":{"type":"symbol","name":"sparkles","shimmer":true}}}}"#, "popups.ask.layout.shimmer: shimmer applies to text and field blocks."),
         (#"{"widgets":[],"popups":{"ask":{"style":{},"layout":{"type":"field","field":"answer","wrap":true,"maxHeight":0}}}}"#, "popups.ask.layout.maxHeight: maxHeight must be greater than zero."),
         (#"{"widgets":[],"agents":{"clearFinishedAfter":0}}"#, "agents.clearFinishedAfter: clearFinishedAfter must be greater than zero."),
+        (#"{"widgets":[],"later":{"morning":"8:10"}}"#, "later.morning: morning must be a quarter hour such as 08:30."),
         (#"{"widgets":[}"#, "The given data was not valid JSON. Unexpected character '}' around line 1, column 13."),
         (#"{"providers":{"machine":{"type":"sytem"}},"widgets":[]}"#, "providers.machine.type: Unknown provider type."),
         (#"{"providers":{"feed":{"type":"stream"}},"widgets":[]}"#, "providers.feed: Missing property command."),
@@ -483,6 +484,7 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
         "packageSelection": WidgetPackageSelection.CodingKeys.allCases, "rule": StyleRule.CodingKeys.allCases,
         "ruleCondition": RuleCondition.CodingKeys.allCases, "workspaceDefaults": WorkspaceDefaults.CodingKeys.allCases,
         "glass": GlassSettings.CodingKeys.allCases, "screen": ScreenConfiguration.CodingKeys.allCases,
+        "barPicture": BarPicture.CodingKeys.allCases,
         "packageSource": PackageSource.CodingKeys.allCases, "menuBarItem": MenuBarItemReference.CodingKeys.allCases,
         "sliderEndStop": SliderEndStop.CodingKeys.allCases, "httpOutput": HTTPOutput.CodingKeys.allCases,
         "audio": AudioConfiguration.CodingKeys.allCases, "ducking": DuckingRule.CodingKeys.allCases,
@@ -492,9 +494,10 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
         "hudRule": ContextualHUDRule.CodingKeys.allCases, "hudItem": ContextualHUDItem.CodingKeys.allCases,
         "dropZone": DropZoneConfiguration.CodingKeys.allCases, "dropScript": DropScript.CodingKeys.allCases,
         "dropImage": DropImageSettings.CodingKeys.allCases, "dropShelf": DropShelfSettings.CodingKeys.allCases,
+        "timeOfDay": TimeCondition.CodingKeys.allCases,
         "autopilot": AutopilotConfiguration.CodingKeys.allCases,
         "reflex": AutopilotReflex.CodingKeys.allCases, "reflexTriggers": AutopilotTriggers.CodingKeys.allCases,
-        "reflexActions": AutopilotActions.CodingKeys.allCases, "agents": AgentsConfiguration.CodingKeys.allCases
+        "reflexActions": AutopilotActions.CodingKeys.allCases, "agents": AgentsConfiguration.CodingKeys.allCases, "later": LaterConfiguration.CodingKeys.allCases
     ]
     for (name, keys) in decoders {
         #expect(try schemaProperties(definitions[name]) == Set(keys.map(\.stringValue) + (name == "widget" ? ["template"] : [])), "\(name)")
@@ -648,7 +651,7 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
     }
     let registry = DataSourceRegistry.builtIn
     #expect(typeNames("provider") == Set(registry.types.map(\.name)))
-    #expect(typeNames("widget") == Set(["aerospace", "workspaces", "activeApp", "appMenu", "appleMenu", "controlCenter", "stableBar", "menuBarItems", "quickToggles", "clock", "text", "script", "provider", "spacer", "dockedApp", "contextualHUD", "dropShelf", "agents"]
+    #expect(typeNames("widget") == Set(["aerospace", "workspaces", "activeApp", "appMenu", "appleMenu", "controlCenter", "stableBar", "menuBarItems", "quickToggles", "clock", "text", "script", "provider", "spacer", "dockedApp", "contextualHUD", "dropShelf", "agents", "later"]
         + registry.types.filter(\.isNative).map(\.name)))
     // Each optional setting has a value of its type, which sets it, and one of another type, which the decoder rejects.
     let samples: [ProviderConfiguration.CodingKeys: (valid: String, invalid: String)] = [

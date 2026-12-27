@@ -17,7 +17,7 @@ struct FeedbackView: View {
     @Bindable var editor: ConfigurationEditor
     @Environment(\.feedbackSample) private var sample
     @State private var account: String?
-    @State private var agents: [TriageAgent] = []
+    @State private var agents: [TriageAgent]?
     @State private var found: [FoundIssue]?
     @State private var searching = false
     @State private var confirmsPost = false
@@ -136,8 +136,9 @@ struct FeedbackView: View {
                     }
                     if editor.postingFeedback { ProgressView().controlSize(.small) }
                 }
-                if !agents.isEmpty {
+                if let agents {
                     HStack {
+                        if agents.isEmpty { Button("Set up an assistant to investigate…") { editor.section = .assistants } }
                         ForEach(agents, id: \.self) { agent in
                             Button("Investigate with \(agent.label)…") { investigate(agent) }
                         }
@@ -178,12 +179,17 @@ struct FeedbackView: View {
                 agents = sample.agents
                 return
             }
-            agents = TriageAgent.installed(path: shellEnvironment.withLock { $0["PATH", default: ""] }).map(\.agent)
+            agents = Self.connectedAgents
             async let signedIn = Feedback.gitHubAccount()
             await store.crashReports.refresh()
             editor.feedback.report = await store.bugReport()
             account = await signedIn
         }
+        .onReceive(NotificationCenter.default.publisher(for: terminalEnvironmentLoaded)) { _ in agents = Self.connectedAgents }
+    }
+
+    private static var connectedAgents: [TriageAgent] {
+        TriageAgent.installed().map(\.agent).filter { Assistants.shared.statuses[AgentTool(rawValue: $0.rawValue)!] != .disconnected }
     }
 
     /// A field the issue form requires, with its label and description above it.

@@ -1,0 +1,24 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      { "id": "later", "type": "later", "position": "right" },
+      { "id": "clock", "type": "clock", "position": "right" }
+    ]
+  },
+  "later": {
+    "projects": ["ACME", "StableBar"],
+    "typed": "dem 14h ACME deploy",
+    "kept": [
+      { "text": "I had an idea, I want to migrate my app to rust", "minutes": 300 },
+      { "text": "#StableBar Ask the agents to write the release notes from the merged pull requests\nOnly what people can see, one line each", "minutes": 200 },
+      { "text": "2hr", "minutes": 48 },
+      { "text": "in 20 call the garage", "minutes": 21 },
+      { "text": "ven 14h ACME book the train", "minutes": 10 }
+    ]
+  },
+  "appearances": ["dark"],
+  "draw": "popup",
+  "widget": "later",
+  "height": 540
+}

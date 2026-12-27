@@ -8,10 +8,9 @@ enum TriageAgent: String, CaseIterable, Sendable {
 
     var label: String { self == .claude ? "Claude Code" : "Codex" }
 
-    /// The agents with an executable on `path`, a colon-separated search path.
-    static func installed(path: String) -> [InstalledTriageAgent] {
+    static func installed() -> [InstalledTriageAgent] {
         allCases.compactMap { agent in
-            executableFile(named: agent.rawValue, path: path).map { InstalledTriageAgent(agent: agent, executable: $0) }
+            AgentTool(rawValue: agent.rawValue)!.executable.map { InstalledTriageAgent(agent: agent, executable: $0) }
         }
     }
 }
@@ -69,15 +68,31 @@ struct TriageFacts {
     }
 }
 
+/// Writes `command` to `script` and opens that in the user's terminal. Returns the name of the app that opened it: the app
+/// for Unix executables, since `.command` files stay with Terminal even when iTerm is the default terminal. Opening a file
+/// doesn't need Automation access.
+@discardableResult func openInTerminal(_ command: String, script: URL) throws -> String {
+    // An interactive shell would run a `.zshrc` that hands over to tmux or another shell instead of the command, so the script
+    // brings what the agents depend on. It leaves out the other variables, which can hold secrets.
+    let exports = ["PATH", "CLAUDE_CONFIG_DIR", "CODEX_HOME"].compactMap { name in
+        terminalEnvironment[name].map { "export \(name)=\(CommandLineTool.quoted($0))\n" }
+    }
+    try Data("#!/bin/zsh -l\n\(exports.joined())\(command)\n".utf8).write(to: script)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    guard let terminal = NSWorkspace.shared.urlForApplication(toOpen: script), NSWorkspace.shared.open(script) else {
+        throw CommandFailure(message: "macOS couldn't open \(script.path).")
+    }
+    return terminal.deletingPathExtension().lastPathComponent
+}
+
 /// `StableBar triage`: writes facts about this Mac and a playbook, then hands the terminal to a coding agent,
 /// which asks the user what is going on and helps file an issue.
 enum Triage {
     static let folder = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "StableBar/triage")
 
     @MainActor static func run(configuration: URL, agent requested: TriageAgent?, model: String?, notes: URL?) throws {
-        let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
         let terminal = isatty(STDIN_FILENO) == 1 && isatty(STDOUT_FILENO) == 1
-        let selected = try choose(from: TriageAgent.installed(path: path), requested: requested, ask: terminal ? { agents in
+        let selected = try choose(from: TriageAgent.installed(), requested: requested, ask: terminal ? { agents in
             try pick(from: agents, read: { readLine() }, write: { print($0, terminator: ""); fflush(stdout) })
         } : nil)
         let files = try writeContextInHelper(configuration: configuration)
@@ -104,23 +119,16 @@ enum Triage {
                    in: files.prompt.deletingLastPathComponent())
     }
 
-    /// Returns the name of the app that opened the script: the app for Unix executables, since `.command` files stay with
-    /// Terminal even when iTerm is the default terminal. Opening a file doesn't need Automation access.
+    /// Returns the name of the app it starts in.
     static func openInTerminal(_ agent: TriageAgent, configuration: URL, notes: String) throws -> String {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let id = UUID().uuidString
-        let notesFile = folder.appending(path: "notes-\(id).md"), script = folder.appending(path: "triage-\(id)")
+        let notesFile = folder.appending(path: "notes-\(id).md")
         try Data(notes.utf8).write(to: notesFile)
         let command = [Bundle.main.executableURL!.path, "--config", configuration.path, "triage", "--agent", agent.rawValue,
                        "--notes", notesFile.path]
-        // Some terminals run the script without a login shell. `zsh -l` gives the agent the environment
-        // `readLoginShellEnvironment` found it in.
-        try Data("#!/bin/zsh -l\nexec \(command.map(CommandLineTool.quoted).joined(separator: " "))\n".utf8).write(to: script)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-        guard let terminal = NSWorkspace.shared.urlForApplication(toOpen: script), NSWorkspace.shared.open(script) else {
-            throw CommandFailure(message: "macOS couldn't open \(script.path).")
-        }
-        return terminal.deletingPathExtension().lastPathComponent
+        return try StableBar.openInTerminal("exec " + command.map(CommandLineTool.quoted).joined(separator: " "),
+                                            script: folder.appending(path: "triage-\(id)"))
     }
 
     /// The arguments of the copy of this command that writes the context: `StableBar --config PATH --triage-context`.

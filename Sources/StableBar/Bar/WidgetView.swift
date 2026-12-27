@@ -3,8 +3,14 @@ import SwiftUI
 @MainActor
 func widgetPopup(_ widget: WidgetConfiguration, store: BarStore) -> PopupConfiguration? {
     if widget.id == AppUpdate.widgetID { return AppUpdate.popup }
-    return widgetPopup(widget, popups: store.configuration?.popups ?? [:], chrome: store.widgetScripts.scripts[widget.id]?.chrome,
-                       providerType: store.configuration?.providerType(of: widget))
+    let script = store.widgetScripts.scripts[widget.id]
+    if let popup = widgetPopup(widget, popups: store.configuration?.popups ?? [:], chrome: script?.chrome,
+                               providerType: store.configuration?.providerType(of: widget)) { return popup }
+    // A described widget that stopped offers a fix in its popup, so it opens one also when it has none.
+    if script?.error != nil, widget.onClick == nil, script?.chrome.onClick == nil, widget.open == nil, store.packageLibrary.described.widgets[widget.id] != nil {
+        return PopupConfiguration(style: WidgetStyle(fontSize: 13, width: 340), layout: PopupBlock(content: .column([])))
+    }
+    return nil
 }
 
 /// `widget`'s popup from its configuration. `chrome`, from its script's latest output, can bring its own menu or click.
@@ -22,6 +28,11 @@ func widgetPopup(_ widget: WidgetConfiguration, popups: [String: PopupConfigurat
         var popup = PopupConfiguration(style: WidgetStyle(fontSize: 13, width: 380), layout: PopupBlock(content: .agentSessions))
         // Sessions and approvals come and go while it's open, and the popup grows and shrinks with them.
         popup.animation = WidgetAnimation()
+        return popup
+    }
+    if widget.content == .later, widget.onClick == nil, widget.open == nil {
+        var popup = PopupConfiguration(style: WidgetStyle(width: 380), layout: PopupBlock(content: .later))
+        popup.animation = LaterDetails.motion
         return popup
     }
     if case let .quickToggles(tiles) = widget.content, widget.onClick == nil, widget.open == nil {
@@ -196,9 +207,14 @@ struct WidgetView: View {
                let halo = visibleSystemHalo(in: layout, script: script, temporaryFields: temporary) {
                 return systemHaloAccessibilityValue(halo, script: script, temporaryFields: temporary)
             }
-            let text = temporary?["text"] ?? script?.text ?? "…"
-            guard text.isEmpty else { return text }
-            return script?.valuePercent ?? ""
+            return scriptAccessibilityValue(
+                isNetwork: store.configuration?.providerType(of: widget) == DataSourceType.network.name,
+                connection: temporary?["connection"] ?? script?.field("connection"),
+                text: temporary?["text"] ?? script?.text ?? "…",
+                fallback: script?.valuePercent ?? ""
+            )
+        case .later:
+            return Later.shared.status ?? ""
         default:
             return store.label(for: widget, date: date).overlaid(by: store.barPresentation.presentations[widget.id]?.temporaryFields).text
         }
@@ -288,7 +304,7 @@ struct WidgetView: View {
         let hasCells = switch widget.content {
         case .workspaces, .appMenu, .appleMenu: widget.layout == nil
         case .menuBarItems: widget.drawsMenuBarItems
-        case .contextualHUD, .dropShelf, .dockedApp, .agents: widget.layout == nil
+        case .contextualHUD, .dropShelf, .dockedApp, .agents, .later: widget.layout == nil
         default: false
         }
         let tile = Group {
@@ -575,6 +591,10 @@ struct WidgetView: View {
             AgentsPillView(appearance: WidgetAppearance(resolution.style(hovered: hovered, open: open), defaults: WidgetStyle()),
                            colors: AgentStatusColors(popupStateAccents(resolution.base, mode: resolution.mode)),
                            padding: EdgeInsets(top: padding.top, leading: 0, bottom: padding.bottom, trailing: 0))
+        case .later where widget.layout == nil:
+            LaterPillView(appearance: WidgetAppearance(resolution.style(hovered: hovered, open: open), defaults: WidgetStyle()),
+                          colors: AgentStatusColors(popupStateAccents(resolution.base, mode: resolution.mode)),
+                          padding: EdgeInsets(top: padding.top, leading: 0, bottom: padding.bottom, trailing: 0))
         case .contextualHUD where widget.layout == nil:
             ContextualHUDStripView(widget: widget, appearance: WidgetAppearance(resolution.style(hovered: false, open: open), defaults: WidgetStyle()),
                                    padding: padding)
@@ -664,9 +684,12 @@ struct WidgetBlocks: View {
     var accessibilityName: String? = nil
     let runAction: (BlockAction, [String: String]) -> Void
     @Environment(\.screenKind) private var screenKind
+    @Environment(\.pointedWidget) private var pointedWidget
+    @Environment(\.measuringBarWidths) private var measuring
 
     var body: some View {
         let script = store.widgetScripts.scripts[widget.id]
+        let path = pointedWidget == widget.id && block == nil && !measuring ? BlockPath(root: widget.layout == nil ? .tile : .layout) : nil
         let temporaryFields = store.barPresentation.presentations[widget.id]?.temporaryFields
         let providerType = store.configuration?.providerType(of: widget)
         if let script, widget.isScriptOrProvider {
@@ -699,13 +722,14 @@ struct WidgetBlocks: View {
                                                                      selectAudioDevice: { if store.barEditing.allowsWidgetActions { store.widgetScripts.selectAudioDevice($0, input: $1, widget: widget) } },
                                                                      states: style.states, tracksHover: style.tracksHover, appIcon: nil,
                                                                      motion: motion, liveScript: script, defaultIcon: widget.icon,
-                                                                     temporaryFields: temporaryFields,
+                                                                     temporaryFields: temporaryFields, path: path,
                                                                      runAction: runAction))
                 if let accessibilityName {
                     blockView
                         .accessibilityElement(children: .combine)
                         .accessibilityLabel(accessibilityName)
                         .modifier(WidgetScriptAccessibilityValue(script: script, temporaryFields: temporaryFields,
+                                                                 isNetwork: providerType == DataSourceType.network.name,
                                                                  haloLayout: layout.systemHaloSources != nil ? layout : nil))
                 } else {
                     blockView
@@ -732,12 +756,17 @@ struct WidgetBlocks: View {
                                                                      selectInputSource: { if store.barEditing.allowsWidgetActions { store.widgetScripts.selectInputSource($0, widget: widget) } },
                                                                      selectAudioDevice: { if store.barEditing.allowsWidgetActions { store.widgetScripts.selectAudioDevice($0, input: $1, widget: widget) } },
                                                                      states: style.states, tracksHover: style.tracksHover, appIcon: appIcon,
-                                                                     motion: motion, runAction: runAction))
+                                                                     motion: motion, path: path, runAction: runAction))
                 if let accessibilityName {
                     blockView
                         .accessibilityElement(children: .combine)
                         .accessibilityLabel(accessibilityName)
-                        .accessibilityValue(label.text)
+                        .accessibilityValue(scriptAccessibilityValue(
+                            isNetwork: providerType == DataSourceType.network.name,
+                            connection: label.fields["connection"],
+                            text: label.text,
+                            fallback: ""
+                        ))
                 } else {
                     blockView
                 }
@@ -806,17 +835,29 @@ func systemHaloAccessibilityValue(_ sources: (cpu: String, disk: String, memory:
                                               memory: percent(sources.memory))
 }
 
+/// `connection` and `fallback` are read only when they count, so a view doesn't observe a value it doesn't use.
+func scriptAccessibilityValue(isNetwork: Bool, connection: @autoclosure () -> String?, text: String,
+                              fallback: @autoclosure () -> String) -> String {
+    if isNetwork, connection() == "offline" { return "Offline" }
+    return text.isEmpty ? fallback() : text
+}
+
 private struct WidgetScriptAccessibilityValue: ViewModifier {
     let script: ScriptWidget
     let temporaryFields: [String: String]?
-    let haloLayout: PopupBlock?
+    var isNetwork = false
+    var haloLayout: PopupBlock?
 
     func body(content: Content) -> some View {
         if let haloLayout, let halo = visibleSystemHalo(in: haloLayout, script: script, temporaryFields: temporaryFields) {
             content.accessibilityValue(systemHaloAccessibilityValue(halo, script: script, temporaryFields: temporaryFields))
         } else {
-            let text = temporaryFields?["text"] ?? script.text
-            content.accessibilityValue(text.isEmpty ? script.valuePercent : text)
+            content.accessibilityValue(scriptAccessibilityValue(
+                isNetwork: isNetwork,
+                connection: temporaryFields?["connection"] ?? script.field("connection"),
+                text: temporaryFields?["text"] ?? script.text,
+                fallback: script.valuePercent
+            ))
         }
     }
 }

@@ -79,7 +79,8 @@ final class WidgetScripts {
         for name in usedProviders where providers[name] == nil {
             let script = ScriptWidget()
             let provider = next.providers[name]!
-            let environment = barEnvironment(next.environment, name: name)
+            let package = describedPackage(provider.environment)
+            let environment = barEnvironment(next.environment, name: name, describedPackage: package)
             if let events = store.registry[provider.type]?.events, !events.isEmpty {
                 script.onOutputChange = { [weak self, weak script] previous, output in
                     for event in events {
@@ -95,6 +96,7 @@ final class WidgetScripts {
                 }
             } else {
                 script.setDetailedReads(wantsDetailedReads(for: name, in: next))
+                script.leastInterval = package.map { leastInterval(of: provider.type, in: $0) }
                 script.start(provider: provider, registry: store.registry, environment: environment)
             }
             providers[name] = script
@@ -107,12 +109,22 @@ final class WidgetScripts {
                 scripts[widget.id] = parked.removeValue(forKey: widget.id)!.script
             case let .script(command, interval) where scripts[widget.id] == nil:
                 let script = ScriptWidget()
+                script.leastInterval = describedPackage(widget.environment).map { leastInterval(of: "script", in: $0) }
                 scripts[widget.id] = script
                 script.start(command: command, interval: interval, timeout: widget.timeout,
                              environment: commandEnvironment(widget, configuration: next))
             default: break
             }
         }
+    }
+
+    /// The package that what gets `environment` belongs to, when it was described in Labs.
+    private func describedPackage(_ environment: [String: String]) -> URL? {
+        environment["PACKAGE_DIR"].map { URL(filePath: $0) }.flatMap { isDescribedWidget($0) ? $0 : nil }
+    }
+
+    private func leastInterval(of type: String, in package: URL) -> Double {
+        DescribedWidgets.leastInterval(of: type, hosts: (try? WidgetPackageStore(directory: package).manifest(at: package))?.hosts ?? [])
     }
 
     func observeEvents(of next: Configuration) {
@@ -250,18 +262,20 @@ final class WidgetScripts {
 
     private func commandEnvironment(_ widget: WidgetConfiguration, configuration: Configuration) -> [String: String] {
         guard store != nil else { return [:] }
-        return barEnvironment(configuration.environment.merging(widget.environment) { _, widget in widget }, name: widget.id)
+        return barEnvironment(configuration.environment.merging(widget.environment) { _, widget in widget }, name: widget.id,
+                              describedPackage: describedPackage(widget.environment))
     }
 
-    /// `environment` with the `barVariables` set for the widget or provider `name`.
-    private func barEnvironment(_ environment: [String: String], name: String) -> [String: String] {
+    /// `environment` with the `barVariables` set for the widget or provider `name`, of `describedPackage` if it's in one.
+    private func barEnvironment(_ environment: [String: String], name: String, describedPackage: URL?) -> [String: String] {
         guard let store else { return environment }
         var environment = environment
         environment["NAME"] = name
         environment["CONFIG_DIR"] = store.configurationStore.configurationURL.deletingLastPathComponent().path
         environment["STABLEBAR"] = Bundle.main.executablePath
         environment["STABLEBAR_CONFIG"] = store.configurationStore.sharedConfigurationURL.path
-        environment["STABLEBAR_STATE_DIR"] = stateFolder?.url.path
+        let state = if let describedPackage { stateFolder?.folder(ofDescribed: describedPackage.deletingLastPathComponent().lastPathComponent) } else { stateFolder }
+        environment["STABLEBAR_STATE_DIR"] = state?.url.path
         return environment
     }
 
@@ -283,12 +297,12 @@ final class WidgetScripts {
             else { providerEvents = [] }
             let subscribed = (widget.events + providerEvents).contains(event)
             if subscribed, let script = scripts[widget.id], refreshed.insert(ObjectIdentifier(script)).inserted {
-                script.refresh(ScriptEvent(sender: event, environment: environment))
+                script.refresh(ScriptEvent(sender: event, environment: environment, canWait: true))
             }
             for input in store.configuration!.providerNames(readBy: widget).dropFirst()
             where subscribed || store.configuration!.providers[input]!.events.contains(event) {
                 if let script = providers[input], refreshed.insert(ObjectIdentifier(script)).inserted {
-                    script.refresh(ScriptEvent(sender: event, environment: environment))
+                    script.refresh(ScriptEvent(sender: event, environment: environment, canWait: true))
                 }
             }
         }

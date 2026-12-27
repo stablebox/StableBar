@@ -253,11 +253,13 @@ final class CommandPalette {
     /// Lists `commands` searched for `query` without opening the panel or running anything, for a scene drawn offscreen.
     func showSample(_ commands: [PaletteCommand], query: String, look: PaletteLook = PaletteLook(), clocks: Int = 0,
                     input: (id: String, text: String)? = nil, reply: String? = nil, showsActions: Bool = false,
-                    favorites: [String] = [], recents: [String] = []) {
+                    favorites: [String] = [], recents: [String] = [],
+                    later: LaterContext = LaterContext(), kept: LaterContents = LaterContents()) {
         self.look = look
         machine = CommandPaletteStateMachine(recents: recents, clocks: clocks)
         _ = machine.handle(.configure(limit: machine.limit, enabled: true, favorites: favorites))
         _ = machine.handle(.open(.everything))
+        _ = machine.handle(.laterContext(later, kept))
         _ = machine.handle(.commandsLoaded(commands, finished: true))
         _ = machine.handle(.queryChanged(query))
         if let input {
@@ -462,6 +464,8 @@ final class CommandPalette {
             case .loadCommands: load()
             case let .copy(answer): ClipboardHistory.shared.put(answer.value, pasting: false)
             case let .paste(answer): ClipboardHistory.shared.put(answer.value, pasting: true)
+            case let .saveForLater(text, reading): Later.shared.add(text, as: reading)
+            case let .askLater(text, request): Later.shared.answer(text, request)
             case let .copyClock(index):
                 let now = Date.now
                 let places = Self.clockPlaces(at: now)
@@ -484,6 +488,8 @@ final class CommandPalette {
                 ClipboardHistory.shared.put(text, pasting: pasting)
             case let .perform(command, action):
                 performers[command.id]?(action)
+            case .openAssistants:
+                store?.onWindowRequest?(.customizeAssistants)
             case let .used(id):
                 record(id)
             case let .forget(id):
@@ -532,7 +538,7 @@ final class CommandPalette {
                         self?.send(.replied(answer))
                     } catch {
                         guard !Task.isCancelled else { return }
-                        self?.send(.replyFailed(errorMessage(error)))
+                        self?.send(.replyFailed(errorMessage(error), isSignedOut: error is AssistantSignedOut))
                     }
                 }
             case .loadRates:
@@ -805,6 +811,9 @@ final class CommandPalette {
             publish(PaletteSources.clipboard(), finished: true)
             return
         }
+        if Later.shared.isOn {
+            send(.laterContext(Later.shared.context, Later.shared.contents))
+        }
         let wanted = Set(configuration.sources), target = target, store = store
         var entries = immediateEntries(wanted, target: target, refreshLiveState: false)
         let wantsSlowSources = (wanted.contains(.menus) && target != nil) || (wanted.contains(.menuBarItems) && store != nil)
@@ -860,6 +869,7 @@ final class CommandPalette {
                                                microphoneMuted: refreshLiveState ? nil : initialMicMuted)
         entries += PaletteScripts.entries(configuration.commands, webSearch: configuration.webSearch,
                                           environment: store?.configuration?.environment ?? [:], app: target)
+        if wanted.contains(.stableBar), Later.shared.isOn { entries.append(Later.paletteEntry) }
         entries += PaletteSnippets.entries(configuration.snippets)
         if wanted.contains(.system) { entries += PaletteSystemCommands.shared.entries + PaletteWindowCommands.entries(target: target) }
         if wanted.contains(.agents) { entries += PaletteAgents.entries() }

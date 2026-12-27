@@ -6,6 +6,10 @@ enum WindowRequest {
     case showCrashes
     case customizePackages
     case customizeItem(CustomizationTarget)
+    /// Opens the page of a described widget.
+    case customizeDescribed(String)
+    /// Opens Settings › AI assistants.
+    case customizeAssistants
     case tryThemes(Int)
     case endThemeTrial
     /// Hides the bar on every screen, or shows it again.
@@ -102,6 +106,8 @@ final class BarStore: NSObject {
         }
         configurationStore.reloadConfiguration()
         packageLibrary.startUpdateChecks()
+        // Popups offer a fix when a described widget stops working.
+        Task { await packageLibrary.described.load() }
         appWatcher.start()
     }
 
@@ -135,13 +141,15 @@ final class BarStore: NSObject {
     /// Shows `next`. With `profilesChange`, the active profiles changed with the situation, such as the
     /// app in front, so widgets join and leave the bar with their transitions.
     func display(_ next: Configuration, loader: ConfigurationLoader, profilesChange: Bool = false) {
-        let profilesChanged = profiles != loader.profiles
+        let profilesChanged = configurationStore.enabledProfilesChanged() || profiles != loader.profiles
         adopt(loader)
         if effectiveDocument == loader.document, screenDocuments == loader.screenDocuments, configuration?.providers == next.providers {
+            // The documents name a picture's files, but don't say when one changed.
+            if configuration?.pictures != next.pictures { configuration = next }
             origins = loader.origins
             activeProfiles = loader.activeProfiles
             configurationError = nil
-            // A profile that doesn't change the bar can still need the Wi-Fi network, camera or microphone watched.
+            // A profile that doesn't change the bar can still need the Wi-Fi network, camera, microphone or time watched.
             if profilesChanged { onConfigurationChange?() }
             return
         }
@@ -200,8 +208,19 @@ final class BarStore: NSObject {
     /// Runs again what started with the app's own environment while the login shell's was still being read.
     func loginShellEnvironmentLoaded() {
         workspaceStore.reconnect()
+        restartScripts { _ in true }
+    }
+
+    /// Runs again what failed, now that the `PATH` has the folders only the user's terminal has.
+    func terminalPathLoaded() {
+        if workspaceStore.connectionError != nil { workspaceStore.reconnect() }
+        restartScripts { $0.error != nil }
+    }
+
+    private func restartScripts(where isIncluded: (ScriptWidget) -> Bool) {
         var restarted = Set<ObjectIdentifier>()
-        for script in Array(widgetScripts.scripts.values) + Array(widgetScripts.providers.values) where restarted.insert(ObjectIdentifier(script)).inserted {
+        for script in Array(widgetScripts.scripts.values) + Array(widgetScripts.providers.values)
+        where isIncluded(script) && restarted.insert(ObjectIdentifier(script)).inserted {
             script.refresh(ScriptEvent(sender: "startup"))
         }
     }
@@ -213,6 +232,8 @@ final class BarStore: NSObject {
     /// Keeps the last `stablebar://` link StableBar opens for Settings and returns its section.
     func receive(_ urls: [URL]) -> CustomizationSection? {
         for url in urls.reversed() {
+            // `stablebar://assistants`, for a widget whose assistant isn't signed in.
+            if url.scheme?.lowercased() == "stablebar", url.host()?.lowercased() == "assistants" { return .assistants }
             do {
                 if let link = try ThemeLink(url: url) {
                     pendingLinks.theme?.discard()
@@ -253,6 +274,7 @@ final class BarStore: NSObject {
 
     func stop() {
         packageLibrary.stopUpdateChecks()
+        packageLibrary.described.send(.cancel)
         barEditing.end()
         configurationStore.endThemeTrial()
         pendingLinks.theme?.discard()

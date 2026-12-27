@@ -345,6 +345,7 @@ struct ProfilesView: View {
         context.wifi = live.wifi
         context.camera = live.camera
         context.microphone = live.microphone
+        context.clock = live.clock
         return context
     }
 
@@ -399,6 +400,12 @@ struct ProfilesView: View {
                     editor.setProfileCondition(name, \.appearance, value: context.appearance, control: "appearance")
                 }
                 .disabled(when.appearance != nil)
+            }
+            Section("Time") {
+                Button("Time of day") {
+                    editor.setProfileCondition(name, \.time, value: TimeCondition.choices[0], control: "time")
+                }
+                .disabled(when.time != nil)
             }
             Section("Power") {
                 Button("On battery or power adapter") {
@@ -480,6 +487,12 @@ struct ProfilesView: View {
             conditions.append(condition(\.appearance, .appearance, "Appearance", appearance == "dark" ? "Dark" : "Light",
                                         appearance == "dark" ? "Dark Mode is on" : "Light Mode is on",
                                         [("Light", "light"), ("Dark", "dark")]))
+        }
+        if let time = when.time {
+            let choices = TimeCondition.choices + (TimeCondition.choices.contains(time) ? [] : [time])
+            conditions.append(condition(\.time, .time, "Time", "\(time.from.title) to \(time.to.title)",
+                                        "it’s between \(time.from.phrase) and \(time.to.phrase)",
+                                        choices.map { ("\($0.from.title) to \($0.to.title)", $0) }))
         }
         if let battery = when.onBattery {
             conditions.append(condition(\.onBattery, .onBattery, "Power", battery ? "On battery" : "On power adapter",
@@ -698,6 +711,22 @@ struct ProfilesView: View {
             ]))
         }
     }
+}
+
+extension TimeCondition {
+    /// The times the Profiles page offers. Others are written in the file.
+    static let choices = [("sunset", "sunrise"), ("sunrise", "sunset"), ("6:00", "12:00"), ("9:00", "17:00"), ("18:00", "22:00"), ("22:00", "6:00")]
+        .map { TimeCondition(from: DayMoment($0)!, to: DayMoment($1)!) }
+}
+
+extension DayMoment {
+    /// “sunset” or “1:30 before sunset”.
+    var phrase: String {
+        guard let sign = text.firstIndex(where: { "+-".contains($0) }) else { return text }
+        return "\(text[text.index(after: sign)...]) \(text[sign] == "-" ? "before" : "after") \(text[..<sign])"
+    }
+
+    var title: String { phrase.prefix(1).uppercased() + phrase.dropFirst() }
 }
 
 struct ProfileGroups {

@@ -1,0 +1,1 @@
+{"text": "How many pull requests wait for my review", "writer": "Claude Code", "plan": "Shows how many open pull requests ask for your review, from GitHub. It needs a token of yours."}

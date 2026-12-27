@@ -21,6 +21,7 @@ struct WidgetSampleContent: View {
             case let .appMenu(expandOnHover, _): Text(expandOnHover ? "Finder" : "File   Edit   View")
             case .spacer: Label("Space", systemImage: "arrow.left.and.right")
             case .agents: Label("Agents", systemImage: "sparkles")
+            case .later: Label("Later", systemImage: "bookmark")
             case .dropShelf: Image(systemName: "tray")
             case .quickToggles: Image(systemName: widget.icon ?? widget.content.symbol)
             case let .dockedApp(apps):
@@ -46,7 +47,8 @@ struct WidgetSampleContent: View {
                 // A built-in provider's sample has the fields its widgets' own layouts read.
                 let layout = (sample == nil ? nil : widget.layout) ?? widget.defaultLayout(label, output: output, appIcon: false)!
                 PopupBlockView(block: layout, inheritedStyle: inheritedStyle, fields: label.fields,
-                               context: BlockContext(samples: Self.samples, values: output.values ?? [:], roles: roles, fillsWidth: false,
+                               context: BlockContext(samples: Self.samples, values: output.values ?? [:], series: output.series ?? [:],
+                                                     roles: roles, fillsWidth: false,
                                                      open: { _ in }, runAction: { _, _ in }))
             }
         }
@@ -68,7 +70,13 @@ struct WidgetSampleContent: View {
         case "inputSource": ScriptOutput(text: "FR", icon: "keyboard")
         case "privacy": ScriptOutput(text: "", fields: ["microphone": "true"])
         case "system": ScriptOutput(text: "24%", icon: "cpu", value: 0.24, fields: ["cpu": "24", "memory": "54", "disk": "62"], values: ["cpu": 0.24, "memory": 0.54, "disk": 0.62])
-        case "network": ScriptOutput(text: "↓ 1.2 MB/s  ↑ 80 KB/s", icon: "network")
+        case "network": ScriptOutput(text: "↓1.2 MiB/s ↑240 KiB/s", icon: "network",
+                                       fields: ["downloadRate": "1.2 MiB/s", "uploadRate": "240 KiB/s",
+                                                "downloadValue": "1.2", "downloadUnit": "M",
+                                                "uploadValue": "240", "uploadUnit": "K",
+                                                "connection": "wifi", "connectionIcon": "wifi"],
+                                       series: ["downloadActivity": Self.samples,
+                                                "uploadActivity": Self.samples.map { $0 * 0.45 }])
         case "calendar": ScriptOutput(text: "Team meeting", icon: "calendar", fields: ["title": "Team meeting", "phase": "soon", "minutes": "9", "countdown": "in 9m",
                                                                                                  "joinCommand": "open 'https://meet.google.com'"])
         default: nil

@@ -123,7 +123,7 @@ final class StarRequest {
     }
 }
 
-/// The user's star through the GitHub CLI on the login shell's PATH, always on github.com, whatever host `gh`
+/// The user's star through the GitHub CLI on the terminal's PATH, always on github.com, whatever host `gh`
 /// defaults to.
 struct GitHubStars: Sendable {
     var isInstalled: @Sendable () -> Bool

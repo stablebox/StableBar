@@ -41,6 +41,7 @@ final class PopupPanel: NSPanel {
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .keyDown, event.keyCode == 53, let onEscape {
+            if navigation.cancel?() == true { return }
             if navigation.view == nil { onEscape() } else { navigation.view = nil }
         } else {
             super.sendEvent(event)
@@ -204,6 +205,12 @@ final class PopupSize {
 @MainActor @Observable
 final class PopupNavigation {
     var view: String?
+    /// Runs before Escape closes the popup; returning true keeps the popup open, as when cancelling an in-place edit.
+    @ObservationIgnored var cancel: (() -> Bool)?
+}
+
+extension EnvironmentValues {
+    @Entry var popupNavigation: PopupNavigation?
 }
 
 /// A popup, or its shadow, drawn at the top of its window, or at the bottom when it opens upward, at `size`'s height and

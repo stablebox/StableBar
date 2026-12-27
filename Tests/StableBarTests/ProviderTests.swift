@@ -544,6 +544,120 @@ private func provider(_ command: String, type: String = "stream", interval: Doub
     #expect(NetworkUnits.bits.rate(1_250_000_000) == "10 Gbit/s")
 }
 
+@Test func compactNetworkRatesPromoteBeforeFourDigitsAtEveryUnit() {
+    func check(_ units: NetworkUnits, _ bytes: Double, _ value: String, _ unit: String) {
+        let formatted = units.compactRate(bytes)
+        #expect(formatted.value == value && formatted.unit == unit, "\(units) \(bytes) -> \(formatted)")
+    }
+    check(.bytes, 0, "0", "B")
+    check(.bytes, -10, "0", "B")
+    check(.bytes, .nan, "0", "B")
+    check(.bytes, .infinity, "0", "B")
+    check(.bytes, 999.4, "999", "B")
+    check(.bytes, 999.5, "1.0", "K")
+    check(.bytes, 1000, "1.0", "K")
+    check(.bytes, 1023, "1.0", "K")
+    check(.bytes, 1024, "1.0", "K")
+    check(.bytes, 9.94 * 1024, "9.9", "K")
+    check(.bytes, 9.95 * 1024, "10", "K")
+    check(.bytes, 240 * 1024, "240", "K")
+    check(.bytes, 999.4 * 1024, "999", "K")
+    check(.bytes, 999.5 * 1024, "1.0", "M")
+    check(.bytes, 1000 * 1024, "1.0", "M")
+    check(.bytes, 1023 * 1024, "1.0", "M")
+    check(.bytes, 1024 * 1024, "1.0", "M")
+    check(.bytes, 1.2 * 1024 * 1024, "1.2", "M")
+    check(.bytes, 999.4 * 1024 * 1024, "999", "M")
+    check(.bytes, 999.5 * 1024 * 1024, "1.0", "G")
+    check(.bytes, 1024 * 1024 * 1024, "1.0", "G")
+
+    check(.bits, 0, "0", "b")
+    check(.bits, 999.4 / 8, "999", "b")
+    check(.bits, 999.5 / 8, "1.0", "k")
+    check(.bits, 1000 / 8, "1.0", "k")
+    check(.bits, 1023 / 8, "1.0", "k")
+    check(.bits, 1024 / 8, "1.0", "k")
+    check(.bits, 999.4 * 1000 / 8, "999", "k")
+    check(.bits, 999.5 * 1000 / 8, "1.0", "M")
+    check(.bits, 1_000_000 / 8, "1.0", "M")
+    check(.bits, 999.5 * 1_000_000 / 8, "1.0", "G")
+    check(.bits, 1_250_000_000, "10", "G")
+}
+
+@Test func networkActivityUsesLogScaleWithOneKiBFloor() {
+    #expect(NativeMetrics.networkActivity(0) == 0)
+    #expect(NativeMetrics.networkActivity(-5) == 0)
+    #expect(NativeMetrics.networkActivity(.nan) == 0)
+    #expect(NativeMetrics.networkActivity(512) == 0)
+    #expect(NativeMetrics.networkActivity(1023) == 0)
+    #expect(NativeMetrics.networkActivity(1024) == 0)
+    let light = NativeMetrics.networkActivity(5 * 1024)
+    let browsing = NativeMetrics.networkActivity(1.2 * 1024 * 1024)
+    let heavy = NativeMetrics.networkActivity(128 * 1024 * 1024)
+    #expect(light > 0.1 && light < 0.2)
+    #expect(browsing > 0.55 && browsing < 0.65)
+    #expect(heavy == 1)
+    #expect(NativeMetrics.networkActivity(500 * 1024 * 1024) == 1)
+}
+
+@Test func networkRatesSkipInitialAndShortIntervalSamplesInHistory() {
+    let metrics = NativeMetrics()
+    let start = ContinuousClock.now
+    // First read sets baseline only and appends nothing to history.
+    let first = metrics.networkRates(current: ["en0": NetworkCounters(received: 1_000_000, sent: 500_000)], now: start, units: .bytes)
+    #expect(first.fields?["downloadValue"] == "0" && first.fields?["downloadUnit"] == "B")
+    #expect(first.series?["downloadActivity"] == [])
+    #expect(first.series?["uploadActivity"] == [])
+
+    // Rapid re-read (< 0.5s) reuses previous rates and keeps the original baseline.
+    let tooSoon = metrics.networkRates(current: ["en0": NetworkCounters(received: 1_500_000, sent: 600_000)],
+                                       now: start + .milliseconds(100), units: .bytes)
+    #expect(tooSoon.values?["download"] == 0)
+    #expect(tooSoon.series?["downloadActivity"] == [])
+
+    // Normal 2s sample computes delta from `start` (not `tooSoon`) and appends one activity point.
+    let normal = metrics.networkRates(current: ["en0": NetworkCounters(received: 1_000_000 + 2 * 1_258_291, sent: 500_000 + 2 * 245_760)],
+                                      now: start + .seconds(2), units: .bytes)
+    #expect(normal.fields?["downloadValue"] == "1.2" && normal.fields?["downloadUnit"] == "M")
+    #expect(normal.fields?["uploadValue"] == "240" && normal.fields?["uploadUnit"] == "K")
+    #expect(normal.series?["downloadActivity"]?.count == 1)
+    #expect(normal.series?["uploadActivity"]?.count == 1)
+    #expect((normal.series?["downloadActivity"]?.first ?? 0) > 0.55)
+
+    // Another short interval returns the last valid rate without recording a spike.
+    let shortAgain = metrics.networkRates(current: ["en0": NetworkCounters(received: 1_000_000 + 2 * 1_258_291 + 50_000_000, sent: 500_000 + 2 * 245_760)],
+                                          now: start + .milliseconds(2100), units: .bytes)
+    #expect(shortAgain.fields?["downloadValue"] == "1.2" && shortAgain.fields?["downloadUnit"] == "M")
+    #expect(shortAgain.series?["downloadActivity"]?.count == 1)
+
+    // History caps at 60 samples.
+    var cursor = start + .seconds(2)
+    var rx: UInt64 = 1_000_000 + 2 * 1_258_291
+    var tx: UInt64 = 500_000 + 2 * 245_760
+    var latest = normal
+    for _ in 0..<70 {
+        cursor += .seconds(1)
+        rx += 2048
+        tx += 2048
+        latest = metrics.networkRates(current: ["en0": NetworkCounters(received: rx, sent: tx)], now: cursor, units: .bytes)
+    }
+    #expect(latest.series?["downloadActivity"]?.count == 60)
+    #expect(latest.series?["uploadActivity"]?.count == 60)
+}
+
+@Test func networkTotalsLeaveOutAnInterfaceUnpluggedBetweenSamples() {
+    let metrics = NativeMetrics()
+    let start = ContinuousClock.now
+    let wifi = NetworkCounters(received: 3000, sent: 1000)
+    _ = metrics.networkRates(current: ["en0": NetworkCounters(received: 1000, sent: 0), "en5": NetworkCounters(received: 0, sent: 0)], now: start)
+    let both = metrics.networkRates(current: ["en0": wifi, "en5": NetworkCounters(received: 8000, sent: 4000)], now: start + .seconds(1))
+    #expect(both.values?["download"] == 10_000 && both.values?["upload"] == 5000)
+
+    let unplugged = metrics.networkRates(current: ["en0": wifi], now: start + .milliseconds(1100))
+    #expect(unplugged.values?["download"] == 2000 && unplugged.values?["upload"] == 1000)
+    #expect(unplugged.lists?["interfaces"]?.map { $0["name"] } == ["en0"])
+}
+
 @Test func systemWarningsRespectThresholdsWithoutSuppressingHeatOrPressure() throws {
     let provider = try ConfigurationValue.object(["type": .string("system"), "cpuWarning": .number(0.8), "memoryWarning": .number(1.01)])
         .decoded(ProviderConfiguration.self)

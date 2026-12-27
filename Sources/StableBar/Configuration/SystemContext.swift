@@ -37,10 +37,12 @@ final class SystemContext {
     /// The app's watch, whose reads every `current(checking:)` reuses. Another watch, such as Settings', keeps its
     /// reads to itself, so it can't replace the app's reading with an older one.
     private static weak var shared: SystemContext?
+    private let clock: DayClockWatch
     let changed: () -> Void
 
     init(sharesReads: Bool = false, changed: @escaping () -> Void) {
         self.changed = changed
+        clock = DayClockWatch(changed: changed)
         if sharesReads { Self.shared = self }
     }
 
@@ -68,7 +70,8 @@ final class SystemContext {
             displayCount: NSScreen.screens.count,
             externalDisplay: NSScreen.screens.contains { !BarDisplay(screen: $0).isBuiltIn },
             displays: NSScreen.screens.map(\.localizedName),
-            app: NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "")
+            app: NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "",
+            clock: DayClock(at: Date()))
         let checks = checks(profiles)
         if checks.wifi { context.wifi = (reads.wifi ?? wifiNetwork()) ?? "" }
         if checks.privacy, let privacy = reads.privacy ?? readPrivacy(PrivacyMonitor()) {
@@ -106,9 +109,10 @@ final class SystemContext {
         CFRunLoopAddSource(CFRunLoopGetMain(), powerSource, .commonModes)
     }
 
-    /// Watches the Wi-Fi network, camera and microphone while `profiles` check them. A watch that starts reads them
+    /// Watches the Wi-Fi network, camera, microphone and time while `profiles` check them. A watch that starts reads them
     /// once the reload that called this is done.
     func watch(_ profiles: [ConfigurationProfile]) {
+        clock.watch(profiles.compactMap(\.when?.time))
         let checks = Self.checks(profiles)
         guard checks.wifi != watchesWiFi || checks.privacy != watchesPrivacy else { return }
         let slowChanged: @Sendable () -> Void = { [weak self] in MainActor.assumeIsolated { self?.scheduleSlowCheck() } }
@@ -170,6 +174,7 @@ final class SystemContext {
         forgetSlowReads()
         wifi.stop()
         privacy.stop()
+        clock.watch([])
         watchesWiFi = false
         watchesPrivacy = false
     }

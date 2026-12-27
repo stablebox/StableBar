@@ -12,7 +12,7 @@ extension WidgetConfiguration {
 extension WidgetContent {
     var drawsOwnView: Bool {
         switch self {
-        case .workspaces, .appMenu, .appleMenu, .stableBar, .spacer: true
+        case .workspaces, .appMenu, .appleMenu, .stableBar, .spacer, .later: true
         default: false
         }
     }
@@ -36,6 +36,7 @@ extension WidgetContent {
         case .contextualHUD: "rectangle.split.3x1"
         case .dropShelf: "tray"
         case .agents: "sparkles"
+        case .later: "bookmark"
         }
     }
 }
@@ -654,6 +655,7 @@ struct WidgetsView: View {
     private func source(_ widget: WidgetConfiguration) -> PackageOrigin {
         if store.builtInWidgetIDs.contains(widget.id) { return .builtIn }
         guard let id = store.widgetPackageIDs[widget.id] else { return .builtIn }
+        if store.packageLibrary.described.widgets[id] != nil { return .described }
         return setup.choices.contains { $0.package?.id == id && $0.package?.sourceID == PackageSource.storeID } ? .listed : .installed
     }
 
@@ -802,8 +804,8 @@ private struct GroupCardHeader: View {
     }
 }
 
-/// Follows ⌥, which shows X-Ray while value sources show.
-private struct OptionKeyWatch: ViewModifier {
+/// Follows ⌥, such as to show X-Ray while value sources show.
+struct OptionKeyWatch: ViewModifier {
     @Binding var held: Bool
     @State private var monitor: Any?
 

@@ -35,7 +35,9 @@ final class ConfigurationEditor {
     /// The kind of screen whose own look Appearance opens on, as Open in Appearance asks; Appearance clears it.
     var appearanceScreen: ScreenKind?
     /// The feature Labs shows, or nil for the list of them.
-    var labsFeature: LabsFeature?
+    var labsFeature: LabsFeature? { didSet { describedPage = nil } }
+    /// What Describe a widget shows, or nil for the list of widgets.
+    var describedPage: DescribedPage?
     var widgetTab = WidgetTab.content
     var groupTab = GroupTab.members
     /// Whether the bar stage shows X-Ray: whose each pill is and why each widget is in it.
@@ -385,8 +387,12 @@ final class ConfigurationEditor {
             showWidget(clock.id)
             return
         }
+        if result == .later, let later = store.configuration?.widgets.first(where: { $0.content == .later }) {
+            showWidget(later.id)
+            return
+        }
         if [.menuBar, .windows].contains(result) { endProfileEditing() }
-        searchTarget = result == .clockFormat ? SettingsSearchResult.addWidget.id : result.id
+        searchTarget = [.clockFormat, .later].contains(result) ? SettingsSearchResult.addWidget.id : result.id
         section = result.section
     }
 
@@ -469,6 +475,10 @@ final class ConfigurationEditor {
             return
         }
         changeLook(ConfigurationEdit(action: .set, id: id, properties: properties))
+    }
+
+    func setDisplay(_ choice: WidgetLayoutChoice, for id: String) {
+        set(["layout": choice.layout(replacing: properties(for: id)["layout"])], for: id)
     }
 
     func setProvider(_ properties: [String: ConfigurationValue], for widget: WidgetConfiguration) {
@@ -608,6 +618,11 @@ func profileChanges(from current: ConfigurationProfile?, to edited: Configuratio
         try JSONDecoder().decode([String: ConfigurationValue].self, from: JSONEncoder().encode($0))
     } ?? [:]
     var changes = changedProperties(from: previous, to: values)
+    // A time needs both its ends, also in a file that changes only one of another file's.
+    if case var .object(when)? = changes["when"], case .object? = when["time"], case let .object(edited)? = values["when"] {
+        when["time"] = edited["time"]
+        changes["when"] = .object(when)
+    }
     if !changes.isEmpty { changes["name"] = .string(edited.name) }
     return changes
 }

@@ -431,6 +431,16 @@ private func opened(_ commands: [PaletteCommand] = sampleCommands, recents: [Str
     _ = palette.handle(.replied("Because."))
     #expect(palette.handle(.submit) == [.hide, .put("Because.", pasting: false)])
 
+    // One that isn't signed in takes Return to where the person signs in, and any other failure stays.
+    for isSignedOut in [true, false] {
+        palette = opened([ask])
+        _ = palette.handle(.submit)
+        _ = palette.handle(.queryChanged("why"))
+        _ = palette.handle(.submit)
+        _ = palette.handle(.replyFailed("No answer.", isSignedOut: isSignedOut))
+        #expect(palette.handle(.submit) == (isSignedOut ? [.hide, .openAssistants] : []))
+    }
+
     // Asked from a search, the answer takes the list's place, so no hidden row takes ⌘K or the arrows.
     var fallback = ask
     fallback.isFallback = true

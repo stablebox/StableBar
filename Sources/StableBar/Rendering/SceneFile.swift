@@ -15,8 +15,8 @@ struct SceneFile: Decodable {
     }
     enum Appearance: String, Decodable, CaseIterable { case dark, light }
     enum Section: String, Decodable, CaseIterable {
-        case general, bar, theme, screens, motion, profiles, packages, labs, autopilot, commandPalette
-        case workspaces, permissions, configuration, help, feedback, crashes, quits, support
+        case general, bar, theme, screens, motion, profiles, packages, labs, autopilot, commandPalette, describeWidget
+        case workspaces, assistants, permissions, configuration, help, feedback, crashes, quits, support
     }
     enum Tab: String, Decodable, CaseIterable {
         case content, members, style, behavior, look, placement
@@ -25,6 +25,42 @@ struct SceneFile: Decodable {
     }
     /// The Uninstall sheet's confirmation, or the steps that failed before StableBar quits.
     enum Uninstall: String, Decodable, CaseIterable { case confirm, failed }
+    /// A widget that's being written: `package`, with `notes` on it, up to the middle of `writing`.
+    struct Describing: Decodable {
+        /// The package it becomes, once some of it is written.
+        struct Answer: Decodable {
+            let package: String
+            let notes: [String: String]
+            let writing: DescribedWidgetFiles.Field
+
+            enum CodingKeys: String, CodingKey, CaseIterable { case package, notes, writing }
+
+            init(from decoder: Decoder) throws {
+                try decoder.rejectUnknownKeys(CodingKeys.self)
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                package = try values.decode(String.self, forKey: .package)
+                notes = try values.decode([String: String].self, forKey: .notes)
+                writing = try values.decode(DescribedWidgetFiles.Field.self, forKey: .writing)
+            }
+        }
+        let text: String
+        let idea: String?
+        let thoughts: Int?
+        let answer: Answer?
+        let reply: String?
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case text, idea, thoughts, answer, reply }
+
+        init(from decoder: Decoder) throws {
+            try decoder.rejectUnknownKeys(CodingKeys.self)
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            text = try values.decode(String.self, forKey: .text)
+            idea = try values.decodeIfPresent(String.self, forKey: .idea)
+            thoughts = try values.decodeIfPresent(Int.self, forKey: .thoughts)
+            answer = try values.decodeIfPresent(Answer.self, forKey: .answer)
+            reply = try values.decodeIfPresent(String.self, forKey: .reply)
+        }
+    }
     enum StarRequestLine: String, Decodable, CaseIterable {
         case repository, gitHubCLI, thanked
 
@@ -53,6 +89,8 @@ struct SceneFile: Decodable {
     var storeIndex: [ConfigurationValue] = []
     /// Script outputs keyed by widget id or provider name: an object as a script prints it, or plain text.
     var outputs: [String: ConfigurationValue] = [:]
+    /// What each script widget, by id, has failed with since it printed its output 14 minutes ago.
+    var errors: [String: String] = [:]
     /// Graph samples keyed by widget id or provider name.
     var history: [String: [Double]] = [:]
     /// AeroSpace's `list-workspaces --json` objects.
@@ -89,6 +127,8 @@ struct SceneFile: Decodable {
     var quickToggles: QuickToggles?
     /// The coding agents' sessions the Agents widget shows, in the order they started.
     var agents: [Agent] = []
+    /// What the Later widget keeps, and what's typed in its popup.
+    var later = Later()
     /// What the command palette lists and what's typed in it, for `palette`.
     var palette: Palette?
     /// The texts of the floating notes, newest first, for `notes`, which shows the first.
@@ -111,6 +151,12 @@ struct SceneFile: Decodable {
     var package: String?
     /// The state of the package's sample a storeStage scene draws, by name, in place of its first.
     var sampleState: String?
+    /// The widget being written.
+    var describing: Describing?
+    /// The part of a described widget's preview the pointer is on, by its name.
+    var pointedPart: String?
+    /// The assistant the panel that chooses who writes widgets shows, open on the page.
+    var writerPanel: WidgetWriter?
     /// What the Store's wall shows, in place of every widget.
     var store: Store?
     /// A linked theme's folder, relative to the scene file, shown above the Theme gallery.
@@ -156,7 +202,7 @@ struct SceneFile: Decodable {
     var height: Double?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case configuration, packages, packageOrigins, storeIndex, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, appMenus, menu, menuBarItems, mixer, dock, quickToggles, agents, palette, notes, dropZone, draw, widget, group, view, section, tab, package, sampleState, store, uninstall,
+        case configuration, packages, packageOrigins, storeIndex, outputs, errors, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, appMenus, menu, menuBarItems, mixer, dock, quickToggles, agents, later, palette, notes, dropZone, draw, widget, group, view, section, tab, package, sampleState, describing, pointedPart, writerPanel, store, uninstall,
              themeLink, barLink, untickedWidgets, xray, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, iCloudFiles, shareScreen, sharePreset, macOSMajorVersion, macOSMinorVersion, guideStep, appearances,
              accessibilityDisplay, wallpaper, width, height
     }
@@ -201,6 +247,30 @@ struct SceneFile: Decodable {
         var suggested: [PackageIndex.Entry] = []
         /// The Store's widgets presets can add, as if the Store listed them; without them, the Store can't be reached.
         var storeWidgets: [PackageIndex.Entry]?
+    }
+
+    struct Later: Equatable {
+        /// A sentence kept this many minutes ago, read as the field reads it.
+        struct Kept: Equatable {
+            var text: String
+            var minutes: Int
+            var paused = false
+        }
+
+        var kept: [Kept] = []
+        /// What's done, oldest first, this many minutes ago.
+        var done: [Kept] = []
+        var showsHistory = false
+        var projects: [String] = []
+        var typed = ""
+        /// The kind of time the picker below the field is open for.
+        var picking: LaterReading.Kind?
+        /// The separate things the model found in what's typed.
+        var things: [String] = []
+        /// What the model found that a message in the field asks for, in its words.
+        var asks: [String] = []
+        /// The index of the kept item open for editing.
+        var editing: Int?
     }
 
     /// A coding agent's session: working on `task` unless it's `done` or stopped with an `error`, and waiting while it
@@ -514,6 +584,7 @@ struct SceneFile: Decodable {
         packageOrigins = try values.decodeIfPresent([String: PackageInstallRecord.Origin].self, forKey: .packageOrigins) ?? [:]
         storeIndex = try values.decodeIfPresent([ConfigurationValue].self, forKey: .storeIndex) ?? []
         outputs = try values.decodeIfPresent([String: ConfigurationValue].self, forKey: .outputs) ?? [:]
+        errors = try values.decodeIfPresent([String: String].self, forKey: .errors) ?? [:]
         history = try values.decodeIfPresent([String: [Double]].self, forKey: .history) ?? [:]
         workspaces = try values.decodeIfPresent([ConfigurationValue].self, forKey: .workspaces)
         windows = try values.decodeIfPresent([ConfigurationValue].self, forKey: .windows)
@@ -536,6 +607,7 @@ struct SceneFile: Decodable {
         dock = try values.decodeIfPresent(Dock.self, forKey: .dock)
         quickToggles = try values.decodeIfPresent(QuickToggles.self, forKey: .quickToggles)
         agents = try values.decodeIfPresent([Agent].self, forKey: .agents) ?? []
+        later = try values.decodeIfPresent(Later.self, forKey: .later) ?? Later()
         palette = try values.decodeIfPresent(Palette.self, forKey: .palette)
         dropZone = try values.decodeIfPresent(DropZone.self, forKey: .dropZone)
         draw = try values.decode(Draw.self, forKey: .draw)
@@ -561,6 +633,9 @@ struct SceneFile: Decodable {
         tab = try values.decodeIfPresent(Tab.self, forKey: .tab)
         package = try values.decodeIfPresent(String.self, forKey: .package)
         sampleState = try values.decodeIfPresent(String.self, forKey: .sampleState)
+        describing = try values.decodeIfPresent(Describing.self, forKey: .describing)
+        pointedPart = try values.decodeIfPresent(String.self, forKey: .pointedPart)
+        writerPanel = try values.decodeIfPresent(WidgetWriter.self, forKey: .writerPanel)
         store = try values.decodeIfPresent(Store.self, forKey: .store)
         themeLink = try values.decodeIfPresent(String.self, forKey: .themeLink)
         barLink = try values.decodeIfPresent(String.self, forKey: .barLink)
@@ -651,15 +726,19 @@ struct SceneFile: Decodable {
             throw DecodingError.dataCorruptedError(forKey: .group, in: values,
                                                    debugDescription: "group belongs to a settings scene without a widget or a section, on its members, style or behavior tab.")
         }
-        if package != nil, draw == .storeStage ? widget != nil : draw != .settings || widget != nil || section != .packages {
+        if package != nil, draw == .storeStage ? widget != nil : draw != .settings || widget != nil || ![.packages, .describeWidget].contains(section) {
             throw DecodingError.dataCorruptedError(forKey: .package, in: values,
-                                                   debugDescription: "package belongs to the packages section of Settings or to a storeStage scene without a widget.")
+                                                   debugDescription: "package belongs to the packages or describeWidget section of Settings or to a storeStage scene without a widget.")
         }
         if draw == .storeStage, widget == nil, package == nil {
             throw DecodingError.dataCorruptedError(forKey: .draw, in: values, debugDescription: "A storeStage scene names a widget or a package.")
         }
         if sampleState != nil, draw != .storeStage || package == nil {
             throw DecodingError.dataCorruptedError(forKey: .sampleState, in: values, debugDescription: "sampleState belongs to a storeStage scene with a package.")
+        }
+        if describing != nil || pointedPart != nil || writerPanel != nil, section != .describeWidget {
+            throw DecodingError.dataCorruptedError(forKey: .section, in: values,
+                                                   debugDescription: "describing, pointedPart and writerPanel belong to the describeWidget section of Settings.")
         }
         if store != nil, draw != .settings || widget != nil || section != .packages || package != nil {
             throw DecodingError.dataCorruptedError(forKey: .store, in: values,
@@ -940,6 +1019,36 @@ extension SceneFile.Agent: Decodable {
         window = try values.decodeIfPresent(Int.self, forKey: .window)
         threads = try values.decodeIfPresent([Subthread].self, forKey: .threads) ?? []
         expanded = try values.decodeIfPresent(Bool.self, forKey: .expanded) ?? false
+    }
+}
+
+extension SceneFile.Later: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case kept, done, showsHistory, projects, typed, picking, things, asks, editing }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        kept = try values.decodeIfPresent([Kept].self, forKey: .kept) ?? []
+        done = try values.decodeIfPresent([Kept].self, forKey: .done) ?? []
+        showsHistory = try values.decodeIfPresent(Bool.self, forKey: .showsHistory) ?? false
+        projects = try values.decodeIfPresent([String].self, forKey: .projects) ?? []
+        typed = try values.decodeIfPresent(String.self, forKey: .typed) ?? ""
+        picking = try values.decodeIfPresent(LaterReading.Kind.self, forKey: .picking)
+        things = try values.decodeIfPresent([String].self, forKey: .things) ?? []
+        asks = try values.decodeIfPresent([String].self, forKey: .asks) ?? []
+        editing = try values.decodeIfPresent(Int.self, forKey: .editing)
+    }
+}
+
+extension SceneFile.Later.Kept: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case text, minutes, paused }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        text = try values.decode(String.self, forKey: .text)
+        minutes = try values.decodeIfPresent(Int.self, forKey: .minutes) ?? 0
+        paused = try values.decodeIfPresent(Bool.self, forKey: .paused) ?? false
     }
 }
 

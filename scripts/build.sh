@@ -18,6 +18,7 @@ if [[ -f "$build/libStableBarNowPlaying.dylib" ]]; then cp "$build/libStableBarN
 cp Resources/now-playing.pl "$app/Contents/Resources/now-playing.pl"
 ./scripts/prepare-app-info.sh "$app/Contents/Info.plist"
 cp Resources/config.json "$app/Contents/Resources/config.json"
+cat Resources/describe-widget.md docs/create-a-widget.md docs/providers.md docs/popups.md docs/styling.md > "$app/Contents/Resources/describe-widget.md"
 cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp Resources/StatusBarIconTemplate*.png "$app/Contents/Resources/"
 cp Resources/SetupWallpaper.jpg Resources/Share*.pdf "$app/Contents/Resources/"

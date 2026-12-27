@@ -25,6 +25,15 @@ struct ScriptStateFolder: Sendable {
     func create() throws {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     }
+
+    /// The folder that the described widget `id` has to itself, beside this one, so deleting the widget can delete it.
+    func folder(ofDescribed id: String) -> ScriptStateFolder {
+        ScriptStateFolder(url: url.deletingLastPathComponent().appending(path: "\(url.lastPathComponent)-\(id)", directoryHint: .isDirectory))
+    }
+
+    func remove() throws {
+        if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+    }
 }
 
 /// A name for the configuration file `url` that stays the same however the file is reached, such as through the link

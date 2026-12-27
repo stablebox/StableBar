@@ -4,17 +4,22 @@ import AppKit
 /// command-line tool answers without a terminal, which the palette shows the answer of.
 @MainActor
 enum PaletteAgents {
-    private static let askers: [AgentKind: (tool: String, arguments: (String) -> [String])] = [
-        .claude: ("claude", { ["-p", "--permission-mode", "plan", "--no-session-persistence", "--", $0] }),
-        .codex: ("codex", { ["exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "-C", NSHomeDirectory(), "--", $0] }),
+    private static let askers: [AgentTool: (_ model: String?, _ effort: String?) -> [String]] = [
+        .claude: { ["-p", "--permission-mode", "plan", "--no-session-persistence"] + option("--model", $0) + option("--effort", $1) },
+        .codex: {
+            ["exec", "--skip-git-repo-check", "--ephemeral", "-s", "read-only", "-C", NSHomeDirectory()]
+                + option("-m", $0) + option("-c", $1.map { "model_reasoning_effort=\"\($0)\"" })
+        },
     ]
     private static let askPrefix = "agent:ask:"
 
     static func entries(_ sessions: AgentSessions = .shared) -> [PaletteEntry] {
-        let path = shellEnvironment.withLock { $0["PATH"] } ?? ""
-        let asks = askers.keys.sorted { $0.name < $1.name }.compactMap { kind -> PaletteEntry? in
-            guard executableFile(named: askers[kind]!.tool, path: path) != nil else { return nil }
-            var command = PaletteCommand(id: askPrefix + kind.rawValue, title: "Ask \(kind.name)", kind: .agent, keywords: ["ai", "question"])
+        // The default assistant first.
+        let assistants = Assistants.shared, preferred = assistants.preferred
+        let tools = AgentTool.allCases.filter { askers[$0] != nil && assistants.statuses[$0] != .disconnected }
+        let asks = (tools.filter { $0 == preferred } + tools.filter { $0 != preferred }).compactMap { tool -> PaletteEntry? in
+            guard tool.executable != nil else { return nil }
+            var command = PaletteCommand(id: askPrefix + tool.rawValue, title: "Ask \(tool.name)", kind: .agent, keywords: ["ai", "question"])
             command.verb = "Ask"
             command.argument = "Question"
             command.isFallback = true
@@ -34,14 +39,31 @@ enum PaletteAgents {
 
     /// What the agent of `command`, a question for one, answers to `question`.
     static func answer(_ question: String, for command: PaletteCommand) async throws -> String {
-        let kind = AgentKind(rawValue: String(CommandPaletteStateMachine.commandID(of: command).dropFirst(askPrefix.count)))!
-        let asker = askers[kind]!
-        guard let tool = executableFile(named: asker.tool, path: shellEnvironment.withLock { $0["PATH"] } ?? "") else {
-            throw CommandFailure(message: "\(kind.name) isn’t installed.")
+        let tool = AgentTool(rawValue: String(CommandPaletteStateMachine.commandID(of: command).dropFirst(askPrefix.count)))!
+        guard let executable = tool.executable else {
+            throw CommandFailure(message: "\(tool.name) isn’t installed.")
         }
-        // From the home folder, as in a new terminal, rather than StableBar's working folder, the root of the disk.
-        let output = try await runCommand(tool.path, arguments: asker.arguments(question), timeout: 300,
-                                          directory: FileManager.default.homeDirectoryForCurrentUser.path)
-        return String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            // From the home folder, as in a new terminal, rather than StableBar's working folder, the root of the disk.
+            let output = try await runCommand(executable.path, arguments: arguments(for: tool, question), timeout: 300,
+                                              environment: terminalEnvironment, directory: FileManager.default.homeDirectoryForCurrentUser.path)
+            return String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        } catch let failure as CommandFailure {
+            throw await tool.status() == .signedOut ? AssistantSignedOut(tool: tool) : failure
+        }
     }
+
+    /// Read-only, with the tool's own model and effort unless it's the default assistant and those are set.
+    static func arguments(for tool: AgentTool, _ question: String, assistants: Assistants = .shared) -> [String] {
+        let isPreferred = tool == assistants.preferred
+        return askers[tool]!(isPreferred ? assistants.model : nil, isPreferred ? assistants.effort?.rawValue : nil) + ["--", question]
+    }
+
+    private static func option(_ name: String, _ value: String?) -> [String] { value.map { [name, $0] } ?? [] }
+}
+
+/// Return on it in the palette opens Settings › AI assistants.
+struct AssistantSignedOut: LocalizedError {
+    let tool: AgentTool
+    var errorDescription: String? { "\(tool.name) isn’t signed in." }
 }

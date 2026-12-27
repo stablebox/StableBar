@@ -1,0 +1,33 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "packages": [
+      {
+        "id": "my-pull-requests",
+        "version": "1.0.0"
+      }
+    ]
+  },
+  "packages": [
+    "../Tests/Fixtures/described-widgets/pull-requests"
+  ],
+  "appearances": [
+    "dark"
+  ],
+  "draw": "settings",
+  "section": "describeWidget",
+  "package": "my-pull-requests",
+  "outputs": {
+    "my-pull-requests": {
+      "text": "3 to review"
+    }
+  },
+  "errors": {
+    "my-pull-requests": "Enter your GitHub token under Settings"
+  },
+  "describing": {
+    "text": "",
+    "reply": "The widget is fine: GitHub only answers with a token of yours. Create one on github.com under Settings › Developer settings, with read access to pull requests, and enter it above as GitHub token."
+  },
+  "height": 960
+}

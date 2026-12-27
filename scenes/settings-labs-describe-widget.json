@@ -1,0 +1,21 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "packages": [
+      {
+        "id": "my-zurich-bern-train",
+        "version": "1.0.0"
+      }
+    ]
+  },
+  "packages": [
+    "../Tests/Fixtures/described-widgets/train",
+    "../Tests/Fixtures/described-widgets/train-red",
+    "../Tests/Fixtures/described-widgets/temperature"
+  ],
+  "appearances": [
+    "dark"
+  ],
+  "draw": "settings",
+  "section": "describeWidget"
+}
