@@ -36,15 +36,18 @@ print(json.dumps(json.loads(zlib.decompress(base64.urlsafe_b64decode(d + "=" * (
 Complete these checks before deciding. Without `gh` auth, search issues and PRs through the public
 API instead: `https://api.github.com/search/issues?q=repo:stablebox/StableBar+<terms>`. A check that
 still fails (network error, rate limit) is not an empty result: report it as unchecked and do not file.
+GitHub allows 30 searches a minute, or 10 without auth: at the limit, wait a minute, then run the rest.
 
 **Issues and pull requests in every state.** Closed issues hold shipped fixes and declined requests,
 and `gh issue list` and `gh pr list` default to open items. GitHub search requires every word in a
 query, so run several short queries: the reporter's words, then synonyms (freeze, stale, stop
 updating), component names (script widget, provider, popup, notch, AeroSpace) and exact error text.
+Pass each word as its own argument: words quoted together only match as that exact phrase, so keep
+quotes for error text.
 
 ```sh
-gh search issues --repo stablebox/StableBar "<terms>"   # open and closed
-gh search prs --repo stablebox/StableBar "<terms>"      # open, draft, merged and closed
+gh search issues --repo stablebox/StableBar <word> <word>   # open and closed
+gh search prs --repo stablebox/StableBar <word> <word>      # open, draft, merged and closed
 gh issue view <number> --repo stablebox/StableBar --comments
 ```
 
