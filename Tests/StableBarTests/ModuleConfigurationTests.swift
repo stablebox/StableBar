@@ -683,3 +683,35 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
     #expect(try JSONDecoder().decode(ProviderConfiguration.self, from: Data(#"{"type":"system","calendars":["Work"],"soon":10}"#.utf8))
         .type == "system")
 }
+
+/// The bytes of stack `work` uses, counted on a thread of its own.
+private func stackUsed(by work: @escaping @Sendable () throws -> Void) async throws -> Int {
+    try await withCheckedThrowingContinuation { continuation in
+        let thread = Thread {
+            let end = pthread_get_stackaddr_np(pthread_self()) - pthread_get_stacksize_np(pthread_self())
+            var marker = 0
+            let free = withUnsafeMutablePointer(to: &marker) { UnsafeMutableRawPointer($0) - end }
+            // The calls below this frame use a little stack of their own.
+            let filled = UnsafeMutableRawBufferPointer(start: end, count: free - 16384)
+            memset(end, 0xA5, filled.count)
+            continuation.resume(with: Result {
+                try work()
+                return free - (filled.firstIndex { $0 != 0xA5 } ?? filled.count)
+            })
+        }
+        thread.stackSize = 2 << 20
+        thread.start()
+    }
+}
+
+/// A background thread has 512 KB of stack, and what loads the configuration needs its share. A debug build
+/// copies whole widgets in each frame of the decoder, so a widget that grows takes many times its size.
+@Test func decodingAWidgetLeavesABackgroundThreadRoomToLoadIt() async throws {
+    let json = Data(#"""
+    {"widgets":[{"id":"spaces","type":"workspaces","position":"left",
+                 "layout":{"type":"row","children":[{"type":"text","text":"1","style":{"states":{"hover":{"fontSize":12}}}}]},
+                 "workspace":{"style":{"states":{"focused":{"fontSize":12}}},"appStyle":{"states":{"focused":{"fontSize":12}}}}}]}
+    """#.utf8)
+    let used = try await stackUsed { _ = try JSONDecoder().decode(Configuration.self, from: json) }
+    #expect(used < 288 * 1024, "Decoding used \(used / 1024) KB.")
+}

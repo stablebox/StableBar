@@ -579,7 +579,7 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
     let hoverLayout: PopupBlock?
     let overlay: PopupBlock?
     let animation: WidgetAnimation?
-    var workspace: WorkspaceConfiguration?
+    @Boxed var workspace: WorkspaceConfiguration?
     let events: [String]
     let environment: [String: String]
     let timeout: Double
