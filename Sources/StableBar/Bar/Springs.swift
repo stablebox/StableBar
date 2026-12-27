@@ -101,9 +101,10 @@ final class SpringClock: NSObject {
     static let shared = SpringClock(manual: false)
 
     var motion: BarMotion = .smooth
-    private var storedReduceMotion = false
+    private var storedReduceMotion: Bool?
+    /// The Mac's own setting, or off on a manual clock, until something sets it.
     var reduceMotion: Bool {
-        get { manual ? storedReduceMotion : NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+        get { storedReduceMotion ?? (!manual && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) }
         set { storedReduceMotion = newValue }
     }
     var feel: SpringFeel { .of(motion, reduceMotion: reduceMotion) }

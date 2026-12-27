@@ -385,7 +385,7 @@ enum SceneRenderer {
         }
     }
 
-    private static let display = BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil)
+    static let display = BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil)
 
     /// Draws what `scene` asks for, from `store`, in one appearance, to the PNG file `url`.
     static func draw(_ scene: SceneFile, store: BarStore, appearance: SceneFile.Appearance, wallpaper: NSImage? = nil, to url: URL) async throws {
@@ -911,19 +911,34 @@ enum SceneRenderer {
     private static func drawPopup(_ popup: PopupConfiguration, of widget: WidgetConfiguration, store: BarStore,
                                   navigation: PopupNavigation = PopupNavigation(), height: CGFloat, dark: Bool,
                                   accessibilityDisplay: [SceneFile.AccessibilityDisplay], wallpaper: NSImage?, to url: URL) async throws {
+        let opened = try openedPopup(popup, of: widget, store: store, navigation: navigation)
+        try await OffscreenSnapshot.write(drawn(opened.view.background { backdrop(wallpaper, dark: dark) }, with: accessibilityDisplay),
+                                          size: NSSize(width: opened.width, height: height), dark: dark, to: url)
+    }
+
+    /// The popup of the widget `id`, as `openedPopup(_:of:store:navigation:)` gives it.
+    static func openedPopup(of id: String, store: BarStore) throws -> (view: some View, width: CGFloat) {
+        guard let widget = store.configuration?.look(on: .monitor).widgets.first(where: { $0.id == id }),
+              let popup = widgetPopup(widget, store: store) else {
+            throw CommandFailure(message: "widget: \(id) has no popup.")
+        }
+        return try openedPopup(popup, of: widget, store: store)
+    }
+
+    /// `widget`'s popup with its shadow, as the bar opens it, and the width of the two with the space around them.
+    private static func openedPopup(_ popup: PopupConfiguration, of widget: WidgetConfiguration, store: BarStore,
+                                    navigation: PopupNavigation = PopupNavigation()) throws -> (view: some View, width: CGFloat) {
         guard let look = store.configuration?.look(on: .monitor) else { throw CommandFailure(message: "The scene has no configuration.") }
         let style = popup.baseStyle(widget: widget, defaults: look.popupDefaults.popupStyle(over: look.defaults))
         let popupWidth = popup.width(in: style)
-        let content = PopupView(popup: popup, style: style, store: store, widget: widget, navigation: navigation)
+        let view = PopupView(popup: popup, style: style, store: store, widget: widget, navigation: navigation)
             .environment(\.screenKind, .monitor)
             .frame(width: popupWidth)
             .fixedSize(horizontal: false, vertical: true)
             .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
             .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background { backdrop(wallpaper, dark: dark) }
-        try await OffscreenSnapshot.write(drawn(content, with: accessibilityDisplay), size: NSSize(width: popupWidth + 48, height: height),
-                                          dark: dark, to: url)
+        return (view, popupWidth + 48)
     }
 
     /// The scene's wallpaper, filling the drawing from its top edge, or the tour's backdrop without one.
@@ -1114,7 +1129,7 @@ enum SceneRenderer {
                                                                       glyph: item.glyph, modifiers: item.modifiers))
     }
 
-    private static func bar(_ store: BarStore) -> some View {
+    static func bar(_ store: BarStore) -> some View {
         BarView(store: store, display: display)
             .environment(\.screenKind, .monitor)
             .frame(maxHeight: .infinity, alignment: .top)
@@ -1192,15 +1207,15 @@ enum SceneRenderer {
     /// has them, or an empty output.
     private static func sample(_ scene: SceneFile, keys: [String]) throws -> ScriptWidget {
         let script = ScriptWidget()
-        let output: ScriptOutput
-        switch keys.lazy.compactMap({ scene.outputs[$0] }).first {
-        case let .string(text)?: output = try ScriptOutput.read(Data(text.utf8))
-        case let value?: output = try ScriptOutput.read(JSONEncoder().encode(value))
-        case nil: output = ScriptOutput(text: "")
-        }
-        try script.accept(output)
+        try script.accept(keys.lazy.compactMap({ scene.outputs[$0] }).first.map(output) ?? ScriptOutput(text: ""))
         if let samples = keys.lazy.compactMap({ scene.history[$0] }).first { script.samples = samples }
         return script
+    }
+
+    /// A sample output: an object as a script prints it, or plain text.
+    static func output(_ sample: ConfigurationValue) throws -> ScriptOutput {
+        if case let .string(text) = sample { return try ScriptOutput.read(Data(text.utf8)) }
+        return try ScriptOutput.read(JSONEncoder().encode(sample))
     }
 }
 

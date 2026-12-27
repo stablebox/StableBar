@@ -207,6 +207,19 @@ enum NetworkUnits: String, Decodable, Sendable {
         while value >= base && index < units.count - 1 { value /= base; index += 1 }
         return String(format: value < 10 && index > 0 ? "%.1f %@" : "%.0f %@", value, units[index])
     }
+
+    /// Compact value and one-letter unit (`"1.2"`, `"M"` or `"240"`, `"K"`), promoted before rounding reaches four digits
+    /// so stacked bar columns stay fixed width.
+    func compactRate(_ bytes: Double) -> (value: String, unit: String) {
+        let units = self == .bytes ? ["B", "K", "M", "G"] : ["b", "k", "M", "G"]
+        guard bytes.isFinite, bytes > 0 else { return ("0", units[0]) }
+        let base = self == .bytes ? 1024.0 : 1000.0
+        var value = self == .bytes ? bytes : bytes * 8
+        var index = 0
+        while value >= 999.5 && index < units.count - 1 { value /= base; index += 1 }
+        let number = index > 0 && value < 9.95 ? String(format: "%.1f", value) : String(format: "%.0f", value)
+        return (number, units[index])
+    }
 }
 
 /// How an input source widget shows the selected source: its language, such as `FR`, or the icon the

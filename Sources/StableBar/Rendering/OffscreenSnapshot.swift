@@ -64,16 +64,7 @@ enum OffscreenSnapshot {
             transaction.animation = nil
             transaction.disablesAnimations = true
         })
-        view.frame = NSRect(origin: .zero, size: size)
-        let window = NSWindow(contentRect: NSRect(x: -9000, y: -6000, width: size.width, height: size.height),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
-        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        window.isOpaque = false
-        window.backgroundColor = .clear
-        window.contentView = view
-        window.orderFrontRegardless()
+        let window = show(view, size: size, dark: dark)
         defer { window.orderOut(nil) }
         // Counted, not timed: the views get ready on the main actor, so whatever else holds it delays them as much.
         var checks = 0
@@ -121,6 +112,21 @@ enum OffscreenSnapshot {
             throw CommandFailure(message: "\(name): the image couldn't be encoded as PNG.")
         }
         return png
+    }
+
+    /// Opens `view`, `size` points large, in an offscreen window below the desktop icons.
+    static func show(_ view: NSView, size: NSSize, dark: Bool) -> NSWindow {
+        view.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: NSRect(x: -9000, y: -6000, width: size.width, height: size.height),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.contentView = view
+        window.orderFrontRegardless()
+        return window
     }
 
     private static func samePixels(_ image: NSBitmapImageRep, _ other: NSBitmapImageRep) -> Bool {

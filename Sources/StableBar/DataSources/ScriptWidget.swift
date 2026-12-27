@@ -319,7 +319,8 @@ final class ScriptWidget {
         }
         let change = type.changeNotifications.isEmpty ? nil
             : SourceChange(notifications: type.changeNotifications, center: type.changeCenter, event: type.name)
-        start(schedule: SourceSchedule(interval: provider.interval, continuous: type.continuous, change: change)) {
+        start(schedule: SourceSchedule(interval: provider.interval, continuous: type.continuous,
+                                       distinctSamplesOnly: type.isNative && type.continuous, change: change)) {
             type.makeSource(provider, variables)
         }
     }
@@ -470,7 +471,7 @@ final class ScriptWidget {
         let outputChanged = next != output
         let changed = outputChanged || error != nil
         if outputChanged { output = next }
-        if let value = next.value {
+        if let value = next.value, !schedule.distinctSamplesOnly || samples.last != value {
             let history = Array((samples + [value]).suffix(60))
             if history != samples { samples = history }
         }

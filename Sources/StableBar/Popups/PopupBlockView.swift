@@ -359,10 +359,11 @@ struct PopupBlockView: View {
                            temporaryField: context.temporaryFields?[name], fallback: fields[name],
                            style: style, appearance: appearance, foreground: foreground, alignment: alignment,
                            motion: context.motion)
-        case let .graph(height, source, lineWidth):
-            LiveSparkline(script: context.liveScript, source: source,
-                          fallback: source.flatMap { context.series[$0] } ?? context.samples,
-                          color: appearance.accent, lineWidth: lineWidth, height: height)
+        case let .graph(height, source, mirrorSource, lineWidth):
+            LiveSparkline(script: context.liveScript, source: source, mirrorSource: mirrorSource,
+                          fallback: source.flatMap { context.series[$0] } ?? (mirrorSource == nil ? context.samples : []),
+                          fallbackMirror: mirrorSource.flatMap { context.series[$0] } ?? [],
+                          accent: appearance.accent, foreground: foreground, lineWidth: lineWidth, height: height)
         case let .list(source, row, orientation):
             if orientation == .horizontal {
                 let entries = HStack(spacing: appearance.spacing) {
@@ -504,6 +505,9 @@ struct PopupBlockView: View {
             Equalizer(playing: source.map { fields[$0] == "true" || fields[$0] == "1" || context.values[$0] == 1 } ?? true, height: height)
         case let .battery(source):
             BatteryGlyph(level: context.values[source] ?? Double(fields[source] ?? "") ?? 0, fields: fields, iconSize: appearance.iconSize)
+        case .networkRates:
+            LiveNetworkRates(block: block, script: context.liveScript, temporaryFields: context.temporaryFields, fallback: fields,
+                             style: style.text, foreground: foreground, accent: appearance.accent, motion: context.motion)
         case let .inputSourceIcon(source):
             InputSourceIcon(path: fields[source] ?? "", size: appearance.iconSize)
         case .appIcon:
@@ -1011,24 +1015,85 @@ private struct OptionalBlockAnimation: ViewModifier {
 private struct LiveSparkline: View {
     let script: ScriptWidget?
     let source: String?
+    let mirrorSource: String?
     let fallback: [Double]
-    let color: Color
+    let fallbackMirror: [Double]
+    let accent: Color
+    let foreground: Color
     let lineWidth: Double
     let height: Double
     @Environment(\.measuringBarWidths) private var measuring
 
     var body: some View {
-        let samples: [Double] = if measuring {
-            []
-        } else if let script {
-            source.flatMap { script.series($0) } ?? script.samples
+        if let mirrorSource {
+            let lower: [Double] = if measuring {
+                []
+            } else if let script {
+                source.flatMap { script.series($0) } ?? []
+            } else {
+                fallback
+            }
+            let upper: [Double] = if measuring {
+                []
+            } else if let script {
+                script.series(mirrorSource) ?? []
+            } else {
+                fallbackMirror
+            }
+            MirroredSparkline(lowerSamples: lower, upperSamples: upper, accent: accent, foreground: foreground, lineWidth: lineWidth)
+                .frame(height: height)
         } else {
-            fallback
+            let samples: [Double] = if measuring {
+                []
+            } else if let script {
+                source.flatMap { script.series($0) } ?? script.samples
+            } else {
+                fallback
+            }
+            Sparkline(samples: samples)
+                .stroke(accent, lineWidth: lineWidth)
+                .frame(height: height)
+                .accessibilityLabel("History graph")
         }
-        Sparkline(samples: samples)
-            .stroke(color, lineWidth: lineWidth)
-            .frame(height: height)
-            .accessibilityLabel("History graph")
+    }
+}
+
+/// Leaf network rates block that observes only its formatted compact rate fields and connection state,
+/// and skips field reads while the bar measures widths.
+private struct LiveNetworkRates: View {
+    let block: PopupBlock
+    let script: ScriptWidget?
+    let temporaryFields: [String: String]?
+    let fallback: [String: String]
+    let style: WidgetStyle
+    let foreground: Color
+    let accent: Color
+    let motion: BlockMotion
+    @Environment(\.measuringBarWidths) private var measuring
+
+    private func field(_ name: String) -> String {
+        if let temporary = temporaryFields?[name] { return temporary }
+        if let script { return script.field(name) ?? "" }
+        return fallback[name] ?? ""
+    }
+
+    var body: some View {
+        if measuring {
+            NetworkRatesView(uploadValue: "", uploadUnit: "", downloadValue: "", downloadUnit: "", offline: false,
+                             style: style, foreground: foreground, accent: accent)
+        } else {
+            let offline = field("connection") == "offline"
+            let uploadValue = offline ? "" : field("uploadValue")
+            let uploadUnit = offline ? "" : field("uploadUnit")
+            let downloadValue = offline ? "" : field("downloadValue")
+            let downloadUnit = offline ? "" : field("downloadUnit")
+            ResolvedBlockMotion(motion: motion, block: block) { transition, animation in
+                NetworkRatesView(uploadValue: uploadValue, uploadUnit: uploadUnit,
+                                 downloadValue: downloadValue, downloadUnit: downloadUnit,
+                                 offline: offline, style: style, foreground: foreground, accent: accent,
+                                 transition: transition, animation: animation)
+            }
+        }
     }
 }
 

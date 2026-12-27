@@ -489,6 +489,26 @@ final class NativeMetrics: Sendable {
         var strainHistory: [String?] = []
         var network: [String: NetworkCounters] = [:]
         var networkTime: ContinuousClock.Instant?
+        var lastNetworkRates: [String: (download: Double, upload: Double)]?
+        var downloadHistory: [Double] = []
+        var uploadHistory: [Double] = []
+    }
+
+    /// Floor in bytes/second shared by the activity graph and idle dimming so background chatter stays quiet at rest.
+    static let networkIdleThreshold = 1024.0
+    /// Minimum interval between network counter snapshots; shorter gaps (e.g. a rapid path change or refresh) reuse the
+    /// previous rates instead of recording an artificial spike.
+    static let minimumNetworkSampleInterval = 0.5
+
+    /// Log-scaled throughput in `0...1` from 1 KiB/s to 128 MiB/s (~1 Gbps).
+    static func networkActivity(_ bytesPerSecond: Double) -> Double {
+        guard bytesPerSecond.isFinite, bytesPerSecond >= networkIdleThreshold else { return 0 }
+        return min(max(log2(bytesPerSecond / networkIdleThreshold) / 17, 0), 1)
+    }
+
+    /// Added in the order of the names, so the same rates always give the same totals.
+    private static func networkTotals(_ rates: [String: (download: Double, upload: Double)]) -> (download: Double, upload: Double) {
+        rates.sorted { $0.key < $1.key }.reduce((0, 0)) { ($0.0 + $1.value.download, $0.1 + $1.value.upload) }
     }
 
     private let state = OSAllocatedUnfairLock(initialState: State())
@@ -617,31 +637,53 @@ final class NativeMetrics: Sendable {
                 if name.hasPrefix("en") { current[name] = counters }
             }
         }
-        let snapshot = current
-        let now = ContinuousClock.now
-        let (previousNetwork, elapsed) = state.withLock { state -> ([String: NetworkCounters], Double?) in
-            let elapsed = state.networkTime.map { Double($0.duration(to: now).components.seconds) + Double($0.duration(to: now).components.attoseconds) / 1e18 }
-            let previous = state.network
-            state.network = snapshot
-            state.networkTime = now
-            return (previous, elapsed)
-        }
-        var download = 0.0
-        var upload = 0.0
-        var interfaces: [[String: String]] = []
-        for name in current.keys.sorted() {
-            var rates = (download: 0.0, upload: 0.0)
-            if let previous = previousNetwork[name], let elapsed, elapsed > 0 {
-                rates = current[name]!.rates(since: previous, elapsed: elapsed)
+        return networkRates(current: current, now: ContinuousClock.now, units: units)
+    }
+
+    func networkRates(current: [String: NetworkCounters], now: ContinuousClock.Instant, units: NetworkUnits = .bytes) -> ScriptOutput {
+        let (download, upload, interfaceRates, downloadHistory, uploadHistory) = state.withLock { state
+            -> (Double, Double, [String: (download: Double, upload: Double)], [Double], [Double]) in
+            if let previousTime = state.networkTime {
+                let duration = previousTime.duration(to: now)
+                let elapsed = Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
+                if elapsed < Self.minimumNetworkSampleInterval {
+                    // Only what's still connected counts, so the totals match the interfaces listed.
+                    let cached = (state.lastNetworkRates ?? [:]).filter { current[$0.key] != nil }
+                    let totals = Self.networkTotals(cached)
+                    return (totals.download, totals.upload, cached, state.downloadHistory, state.uploadHistory)
+                }
+                var perInterface: [String: (download: Double, upload: Double)] = [:]
+                for (name, counters) in current {
+                    perInterface[name] = state.network[name].map { counters.rates(since: $0, elapsed: elapsed) } ?? (download: 0.0, upload: 0.0)
+                }
+                let (download, upload) = Self.networkTotals(perInterface)
+                state.network = current
+                state.networkTime = now
+                state.lastNetworkRates = perInterface
+                state.downloadHistory = Array((state.downloadHistory + [Self.networkActivity(download)]).suffix(60))
+                state.uploadHistory = Array((state.uploadHistory + [Self.networkActivity(upload)]).suffix(60))
+                return (download, upload, perInterface, state.downloadHistory, state.uploadHistory)
             }
-            download += rates.download
-            upload += rates.upload
-            interfaces.append(["name": name, "download": String(Int(rates.download)), "upload": String(Int(rates.upload)),
-                               "downloadRate": units.rate(rates.download), "uploadRate": units.rate(rates.upload)])
+            // First read establishes a baseline only; skipping history avoids seeding the graph with a synthetic zero.
+            state.network = current
+            state.networkTime = now
+            return (0, 0, [:], state.downloadHistory, state.uploadHistory)
         }
+        let sortedNames = current.keys.sorted()
+        let interfaces = sortedNames.map { name in
+            let rates = interfaceRates[name] ?? (download: 0.0, upload: 0.0)
+            return ["name": name, "download": String(Int(rates.download)), "upload": String(Int(rates.upload)),
+                    "downloadRate": units.rate(rates.download), "uploadRate": units.rate(rates.upload)]
+        }
+        let compactDownload = units.compactRate(download)
+        let compactUpload = units.compactRate(upload)
         return ScriptOutput(text: "↓\(units.rate(download)) ↑\(units.rate(upload))", icon: "network",
-                            fields: ["interface": current.keys.sorted().joined(separator: ", "),
-                                     "downloadRate": units.rate(download), "uploadRate": units.rate(upload)], lists: ["interfaces": interfaces],
-                            values: ["download": download, "upload": upload])
+                            fields: ["interface": sortedNames.joined(separator: ", "),
+                                     "downloadRate": units.rate(download), "uploadRate": units.rate(upload),
+                                     "downloadValue": compactDownload.value, "downloadUnit": compactDownload.unit,
+                                     "uploadValue": compactUpload.value, "uploadUnit": compactUpload.unit],
+                            lists: ["interfaces": interfaces],
+                            values: ["download": download, "upload": upload],
+                            series: ["downloadActivity": downloadHistory, "uploadActivity": uploadHistory])
     }
 }

@@ -309,6 +309,16 @@ final class ThemeGallery {
             var theme = try loader.readPackage(at: current.directory, manifest: current.manifest,
                                                settings: store.configurationStore.themeSettings(for: current)).values
             let main = try store.configurationStore.editedMainDocument(replaying: store.configurationStore.customizationEdits)
+            // The pictures come along, at the same paths inside the new theme.
+            var pictures: [String: URL] = [:]
+            let folder = current.directory.standardizedFileURL.path + "/"
+            theme = try mappingPicturePaths(in: theme) { path in
+                guard path.hasPrefix(folder) else { throw WidgetPackageError.outsidePackage(path) }
+                try validatePackagePath(URL(filePath: path), inside: current.directory)
+                let file = String(path.dropFirst(folder.count))
+                pictures[file] = URL(filePath: path)
+                return file
+            }
             let edits = ThemeEdits(main: main, themeID: current.manifest.id)
             var themeEdits = try ThemeEdits.profile(for: current.manifest.id, in: main)?["configuration"]?
                 .decoded([String: ConfigurationValue].self) ?? [:]
@@ -349,6 +359,14 @@ final class ThemeGallery {
                                    "description": .string("Based on \(current.manifest.name).")])
                 .write(to: source.appending(path: "package.json"))
             try configurationData(saved.theme).write(to: source.appending(path: "config.json"))
+            try await BlockingWork.run { [pictures] in
+                for (file, url) in pictures {
+                    let copy = source.appending(path: file)
+                    try FileManager.default.createDirectory(at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    // The file itself, as a link could point at one that isn't copied.
+                    try FileManager.default.copyItem(at: url.resolvingSymlinksInPath(), to: copy)
+                }
+            }
             let installed = try await client.install(source, from: nil, origin: .saved)
             let choice = ThemeChoice(manifest: installed.manifest, directory: installed.directory, isBundled: false)
             choices.append(choice)

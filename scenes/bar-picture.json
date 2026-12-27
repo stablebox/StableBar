@@ -1,0 +1,28 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "bar": {
+      "height": 40,
+      "background": "#18203a",
+      "picture": {
+        "left": "pictures/hills-left.png",
+        "middle": "pictures/hills-middle.png",
+        "right": "pictures/hills-right.png",
+        "bank": "pictures/hills-bank.png"
+      }
+    },
+    "defaults": { "background": null, "shadowColor": null, "borderColor": null, "foreground": "#fadeb2" },
+    "widgets": [
+      { "id": "name", "type": "text", "text": "Hills", "position": "left" },
+      { "id": "next", "type": "text", "text": "Design review in 12 min", "position": "center" },
+      { "id": "battery", "type": "battery", "position": "right" },
+      { "id": "time", "type": "clock", "format": "HH:mm", "position": "right" }
+    ]
+  },
+  "outputs": {
+    "battery": { "text": "82%", "values": { "percent": 0.82 }, "fields": { "percent": "82", "state": "battery" } }
+  },
+  "appearances": ["dark"],
+  "draw": "bar",
+  "width": 1200
+}

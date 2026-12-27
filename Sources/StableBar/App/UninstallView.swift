@@ -208,7 +208,7 @@ private struct UninstallStepLabelStyle: LabelStyle {
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(warning ? SettingsPalette.warning : .secondary)
                 .frame(width: 14)
-            configuration.title
+            configuration.title.fixedSize(horizontal: false, vertical: true)
         }
     }
 }

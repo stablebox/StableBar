@@ -190,13 +190,70 @@ struct WidgetLayoutChoice: Equatable {
         }
         """#))
 
+    /// Mirrored activity sparkline beside the stacked compact rates.
+    static let networkSparklineAndStacked = Self(title: "Stacked with sparkline", layout: decoded(#"""
+        {
+          "type": "row",
+          "children": [
+            { "type": "graph", "height": 16, "source": "downloadActivity", "mirrorSource": "uploadActivity", "lineWidth": 1.2, "style": { "width": 34 } },
+            { "type": "networkRates" }
+          ]
+        }
+        """#))
+
+    /// Mirrored activity sparkline without numbers on the bar.
+    static let networkSparklineOnly = Self(title: "Sparkline only", layout: decoded(#"""
+        {
+          "type": "row",
+          "children": [
+            { "type": "graph", "height": 16, "source": "downloadActivity", "mirrorSource": "uploadActivity", "lineWidth": 1.2, "style": { "width": 42 } }
+          ]
+        }
+        """#))
+
+    /// Classic single-line network readout with its icon.
+    static let networkInline = Self(title: "Inline", layout: decoded(#"""
+        {
+          "type": "row",
+          "children": [
+            { "type": "symbol", "source": "icon" },
+            { "type": "field", "field": "text" }
+          ]
+        }
+        """#))
+
     static let clock = [Self(title: "One text", layout: .null), dateAndTimeApart]
     static let calendar = [Self(title: "Title and countdown", layout: .null), countdownAndJoin]
+    static let network = [Self(title: "Stacked", layout: .null), networkSparklineAndStacked, networkSparklineOnly, networkInline]
+
+    /// The `layout` that shows this choice in place of `earlier`. Editing merges a new layout into the old one, so this
+    /// clears what only `earlier` sets, such as a `transition`, which a row refuses. Its `style` stays.
+    func layout(replacing earlier: ConfigurationValue?) -> ConfigurationValue {
+        guard case let .object(properties) = layout, case let .object(old)? = earlier else { return layout }
+        let cleared = old.keys.filter { $0 != "style" && properties[$0] == nil }.map { ($0, ConfigurationValue.null) }
+        return .object(properties.merging(cleared) { $1 })
+    }
+
+    /// `layout` without the properties an edit cleared.
+    static func withoutCleared(_ layout: ConfigurationValue) -> ConfigurationValue {
+        guard case let .object(properties) = layout else { return layout }
+        return .object(properties.filter { $0.value != .null })
+    }
 
     /// The choice a loaded widget's `layout` shows, or nil for a custom one. Loading replaces token references, so each
-    /// choice is compared with the same `tokens` in place.
+    /// choice is compared with the same `tokens` in place. Plain row presets keep matching when a top-level `style` is
+    /// present on the row.
     static func current(_ layout: ConfigurationValue?, in choices: [Self], tokens: [String: ConfigurationValue]) -> Self? {
-        choices.first { (try? substituteConfigurationReferences($0.layout, prefix: "@token.", values: tokens)) == layout ?? .null }
+        let candidate = withoutCleared(layout ?? .null)
+        return choices.first { choice in
+            guard let resolved = try? substituteConfigurationReferences(choice.layout, prefix: "@token.", values: tokens) else { return false }
+            if resolved == candidate { return true }
+            guard case let .object(choiceObj) = resolved, Set(choiceObj.keys) == ["type", "children"],
+                  choiceObj["type"] == .string("row"),
+                  case let .object(layoutObj) = candidate, layoutObj["type"] == .string("row"),
+                  Set(layoutObj.keys).isSubset(of: ["type", "children", "style"]) else { return false }
+            return layoutObj["children"] == choiceObj["children"]
+        }
     }
 
     private static func decoded(_ json: String) -> ConfigurationValue {

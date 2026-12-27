@@ -54,6 +54,15 @@ struct BarEditView: View {
                     ZStack(alignment: .topLeading) {
                         // Catches drags over a see-through bar too, which macOS otherwise passes to the windows below.
                         Color.black.opacity(0.01)
+                        if let picture = config.bar.picture {
+                            let width = proxy.size.width / scale
+                            BarPictureView(picture: picture,
+                                           layout: BarPictureLayout(width: width, notch: config.bar.layoutNotch(on: display), frames: units.filter { !$0.isSpacer }.map { unit in
+                                               let frame = layout.frames[unit.id]!
+                                               return (unit.position, frame.minX...frame.maxX)
+                                           }),
+                                           size: CGSize(width: width, height: height), animation: config.bar.animation.value)
+                        }
                         ForEach(WidgetPosition.allCases, id: \.self) { position in
                             let span = layout.spans[position]!
                             let target = dragging && editing.insertion?.displayID == display.id && editing.insertion?.position == position

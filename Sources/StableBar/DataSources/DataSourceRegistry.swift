@@ -139,8 +139,13 @@ struct DataSourceRegistry: Sendable {
         return (sources + widgets + liveItems).filter { listed.insert($0).inserted }
     }
 
-    static let builtIn = DataSourceRegistry(types: [.command, .stream, .http, .battery, .bluetooth, .system, .network, .wifi, .disk, .audio,
-                                                    .inputSource, .microphone, .nowPlaying, .privacy, .calendar, .merge])
+    static var builtIn: DataSourceRegistry { standard(batteryHistory: nil) }
+
+    /// Built-in data sources, optionally sharing a persistent `batteryHistory` across runs of one bar.
+    static func standard(batteryHistory: BatteryHistory?) -> DataSourceRegistry {
+        DataSourceRegistry(types: [.command, .stream, .http, .battery(history: batteryHistory), .bluetooth, .system, .network, .wifi, .disk, .audio,
+                                   .inputSource, .microphone, .nowPlaying, .privacy, .calendar, .merge])
+    }
 }
 
 extension DataSourceType {
@@ -193,9 +198,14 @@ extension DataSourceType {
         }
     }
 
-    static let battery = DataSourceType(name: "battery", isNative: true, symbol: "battery.100percent", settings: [],
-                                        continuous: true, events: [.powerSourceChange]) { _, _ in
-        PushSource(monitor: PowerMonitor())
+    static let battery = battery()
+
+    static func battery(history: BatteryHistory? = nil) -> DataSourceType {
+        let shared = history ?? BatteryHistory()
+        return DataSourceType(name: "battery", isNative: true, symbol: "battery.100percent", settings: [],
+                              continuous: true, events: [.powerSourceChange]) { _, _ in
+            PushSource(monitor: PowerMonitor(history: shared))
+        }
     }
 
     /// A device's charge changes over hours, so two minutes is soon enough to see one connect or run low.

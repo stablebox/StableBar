@@ -477,6 +477,10 @@ final class ConfigurationEditor {
         changeLook(ConfigurationEdit(action: .set, id: id, properties: properties))
     }
 
+    func setDisplay(_ choice: WidgetLayoutChoice, for id: String) {
+        set(["layout": choice.layout(replacing: properties(for: id)["layout"])], for: id)
+    }
+
     func setProvider(_ properties: [String: ConfigurationValue], for widget: WidgetConfiguration) {
         let name = widget.providerName!
         let provider = store.configuration!.providers[name]!

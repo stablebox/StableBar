@@ -183,11 +183,14 @@ extension WidgetConfiguration {
                     PopupBlock(content: .field("countdown"), hideWhenEmpty: "countdown")
                 ]), style: WidgetStyle(spacing: 3))
             ]), keepsLineHeight: true)
+        case .provider where (providerType ?? providerName) == DataSourceType.network.name:
+            guard output != nil else { return nil }
+            return PopupBlock(content: .row([PopupBlock(content: .networkRates)]), keepsLineHeight: true)
         case .script, .provider:
             guard let output else { return nil }
             let type = providerType ?? providerName
             let graph = output.value == nil || type == "battery" ? nil
-                : PopupBlock(content: .graph(height: 16, source: nil, lineWidth: 1.2), style: WidgetStyle(width: 40))
+                : PopupBlock(content: .graph(height: 16, source: nil, mirrorSource: nil, lineWidth: 1.2), style: WidgetStyle(width: 40))
             let label = PopupBlock(content: .row([icon, text].compactMap { $0 }), keepsLineHeight: true)
             return PopupBlock(content: .row([graph, label].compactMap { $0 }))
         case .workspaces, .appMenu, .appleMenu, .stableBar, .spacer, .contextualHUD, .dropShelf, .dockedApp, .agents, .later:
@@ -239,9 +242,11 @@ extension WidgetConfiguration {
                     PopupBlock(content: .field("countdown"), hideWhenEmpty: "countdown")
                 ]), style: WidgetStyle(spacing: 3))
             ]), keepsLineHeight: true)
+        case .provider where type == DataSourceType.network.name:
+            return PopupBlock(content: .row([PopupBlock(content: .networkRates)]), keepsLineHeight: true)
         case .script, .provider:
             let graph = !script.hasValue || type == "battery" ? nil
-                : PopupBlock(content: .graph(height: 16, source: nil, lineWidth: 1.2), style: WidgetStyle(width: 40))
+                : PopupBlock(content: .graph(height: 16, source: nil, mirrorSource: nil, lineWidth: 1.2), style: WidgetStyle(width: 40))
             let label = PopupBlock(content: .row([icon, text].compactMap { $0 }), keepsLineHeight: true)
             return PopupBlock(content: .row([graph, label].compactMap { $0 }))
         default:

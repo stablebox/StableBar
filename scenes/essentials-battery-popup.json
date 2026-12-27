@@ -1,0 +1,59 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "theme": { "id": "clear" },
+    "widgets": [
+      {
+        "id": "battery",
+        "type": "battery",
+        "position": "right",
+        "details": true
+      }
+    ]
+  },
+  "outputs": {
+    "battery": {
+      "text": "64%",
+      "icon": "battery.100percent.bolt",
+      "tooltip": "64%, charging, full in 0:38",
+      "value": 0.64,
+      "fields": {
+        "percent": "64",
+        "state": "charging",
+        "present": "true",
+        "health": "normal",
+        "timeRemaining": "38",
+        "batteryWatts": "+58.4 W",
+        "powerIn": "76.2 W",
+        "adapterWatts": "96 W",
+        "systemWatts": "17.8 W",
+        "capacity": "92",
+        "cycles": "389"
+      },
+      "values": {
+        "percent": 0.64,
+        "batteryWatts": 58.4,
+        "powerIn": 76.2,
+        "adapterWatts": 96,
+        "systemWatts": 17.8
+      },
+      "lists": {
+        "history": [
+          { "time": "1792575660", "percent": "86", "state": "charging", "watts": "34.0" },
+          { "time": "1792582860", "percent": "100", "state": "charged", "watts": "0.0" },
+          { "time": "1792593660", "percent": "100", "state": "charged", "watts": "0.0" },
+          { "time": "1792629660", "percent": "96", "state": "battery", "watts": "-11.2", "gap": "true" },
+          { "time": "1792640460", "percent": "68", "state": "battery", "watts": "-15.4" },
+          { "time": "1792647660", "percent": "46", "state": "charging", "watts": "19.4" },
+          { "time": "1792651260", "percent": "55", "state": "battery", "watts": "-15.8" },
+          { "time": "1792659360", "percent": "24", "state": "charging", "watts": "44.0" },
+          { "time": "1792662060", "percent": "64", "state": "charging", "watts": "58.4" }
+        ]
+      }
+    }
+  },
+  "appearances": ["dark"],
+  "draw": "popup",
+  "widget": "battery",
+  "height": 420
+}
