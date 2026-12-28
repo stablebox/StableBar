@@ -423,12 +423,13 @@ final class CommandPalette {
         let wasOpen = isOpen
         let previousScope = machine.scope
         let before = NSWorkspace.shared.isVoiceOverEnabled ? machine : nil
-        let selected = machine.selected?.id
+        let selected = machine.selected?.id, selectedFile = machine.selected?.file
         let asked = machine.reply != nil
         let effects = machine.handle(event)
         // An agent's answer the palette no longer shows isn't waited for.
         if asked, machine.reply == nil { answering?.cancel() }
-        if machine.selected?.id != selected, PaletteQuickLook.shared.isShown {
+        // Pinning a file the shelf made moves it, so the same row can show another file.
+        if machine.selected?.id != selected || machine.selected?.file != selectedFile, PaletteQuickLook.shared.isShown {
             if let file = machine.selected?.file {
                 PaletteQuickLook.shared.show(file)
             } else {
