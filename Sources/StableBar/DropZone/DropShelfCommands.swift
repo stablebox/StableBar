@@ -474,8 +474,9 @@ enum DropShelfCommands {
             do {
                 if try await shelf.paste() == 0 {
                     FeedbackToast.shared.show("Nothing new on clipboard", symbol: "doc.on.clipboard", tone: .neutral, bar: bar)
-                } else if opening {
-                    zone.openShelf()
+                } else if opening, !zone.openShelf() {
+                    // A drag or a drop keeps it closed, so nothing else shows that the paste worked.
+                    FeedbackToast.shared.show("Pasted to Shelf", symbol: "tray.and.arrow.down", tone: .positive, bar: bar)
                 }
             } catch {
                 warn("Paste failed", errorMessage(error), bar: bar)
