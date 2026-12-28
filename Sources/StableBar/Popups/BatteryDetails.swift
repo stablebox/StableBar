@@ -298,7 +298,7 @@ private struct BatteryHistorySection: View {
     }
 }
 
-private enum BatteryChartGeometry {
+enum BatteryChartGeometry {
     static let height: CGFloat = 88
     static let padTop: CGFloat = 8
     static let padBottom: CGFloat = 18
@@ -373,47 +373,24 @@ private struct BatteryChartCanvas: View, Equatable {
                 context.draw(text, at: CGPoint(x: x, y: tickY), anchor: anchor)
             }
 
-            // Segments clipped to `[start, now]` so a pre-24h anchor starts flush at the left edge.
-            if samples.count >= 2 {
-                for index in 0..<(samples.count - 1) {
-                    let a = samples[index], b = samples[index + 1]
-                    guard b.timestamp >= start, a.timestamp <= now else { continue }
-                    let p1: CGPoint
-                    if a.timestamp < start {
-                        let span = max(b.timestamp - a.timestamp, 1)
-                        let t = (start - a.timestamp) / span
-                        let interpolated = a.percent + (b.percent - a.percent) * t
-                        p1 = CGPoint(x: plot.minX, y: plot.minY + plot.height * CGFloat(1 - min(max(interpolated, 0), 1)))
-                    } else {
-                        p1 = BatteryChartGeometry.point(for: a, now: now, in: plot)
-                    }
-                    let p2 = BatteryChartGeometry.point(for: b, now: now, in: plot)
-                    let isUnrecordedGap = b.gap && (b.timestamp - a.timestamp) >= BatteryChartGeometry.dashedGapThreshold
-
-                    if isUnrecordedGap {
-                        var dashed = Path()
-                        dashed.move(to: p1)
-                        dashed.addLine(to: p2)
-                        context.stroke(dashed, with: .color(foreground.opacity(0.45)),
-                                       style: StrokeStyle(lineWidth: 1.25, lineCap: .round, dash: [2.5, 3]))
-                    } else {
-                        // Samples mark when a state starts, so the interval [a, b] belongs to `a.state`.
-                        let color = BatteryChartGeometry.color(for: a.state, accent: accent, warning: warning)
-                        let fillOpacity: Double = a.state == .battery ? 0.11 : 0.16
-                        var area = Path()
-                        area.move(to: p1)
-                        area.addLine(to: p2)
-                        area.addLine(to: CGPoint(x: p2.x, y: plot.maxY))
-                        area.addLine(to: CGPoint(x: p1.x, y: plot.maxY))
-                        area.closeSubpath()
-                        context.fill(area, with: .color(color.opacity(fillOpacity)))
-
-                        var stroke = Path()
-                        stroke.move(to: p1)
-                        stroke.addLine(to: p2)
-                        context.stroke(stroke, with: .color(color), style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                    }
-                }
+            let curve = BatteryChartCurve(samples: samples, now: now, in: plot)
+            for pause in curve.pauses {
+                var dashed = Path()
+                dashed.move(to: pause.start)
+                dashed.addLine(to: pause.end)
+                context.stroke(dashed, with: .color(foreground.opacity(0.45)),
+                               style: StrokeStyle(lineWidth: 1.25, lineCap: .round, dash: [2.5, 3]))
+            }
+            for stretch in curve.stretches {
+                let line = BatteryChartCurve.line(through: stretch)
+                let area = BatteryChartCurve.area(under: line, of: stretch, to: plot.maxY)
+                context.fill(area, with: BatteryChartCurve.shading(of: stretch) { state in
+                    BatteryChartGeometry.color(for: state, accent: accent, warning: warning)
+                        .opacity(state == .battery ? 0.11 : 0.16)
+                })
+                context.stroke(line, with: BatteryChartCurve.shading(of: stretch) { state in
+                    BatteryChartGeometry.color(for: state, accent: accent, warning: warning)
+                }, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
             }
 
             // Live indicator dot at the newest point.
