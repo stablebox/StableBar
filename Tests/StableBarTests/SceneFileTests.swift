@@ -420,6 +420,8 @@ func sceneRejectsEmptyOrRepeatedAppearances(appearances: String) throws {
     #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "dropZone", "dropZone": {"hover": "shelf", "processing": "copy"}}"#) }
     let made = try scene(#"{"configuration": {}, "draw": "shelf", "dropZone": {"items": [{"file": "a", "badge": "-44%", "detail": "b"}, {"file": "c"}]}}"#)
     #expect(made.dropZone?.items == [.file("a", badge: "-44%", detail: "b"), .file("c")])
+    #expect(try scene(#"{"configuration": {}, "draw": "shelf", "dropZone": {"items": [{"text": "a"}, {"text": "b"}], "shown": 1}}"#).dropZone?.shown == 1)
+    #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "shelf", "dropZone": {"items": [{"text": "a"}], "shown": 1}}"#) }
     for item in [#""file": "a", "text": "b""#, #""link": "https://example.com/a", "badge": "b""#, #""text": "a", "detail": "b""#, #""badge": "b""#] {
         #expect(throws: (any Error).self) { try scene(#"{"configuration": {}, "draw": "shelf", "dropZone": {"items": [{"# + item + "}]}}") }
     }

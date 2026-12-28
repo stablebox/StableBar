@@ -273,6 +273,29 @@ private let link = ShelfItem(.link(URL(string: "https://example.com/?utm_source=
     }
 }
 
+@MainActor @Test func maskingTheShelfTakesItOutOfTheOpenPalette() throws {
+    try withShelf { shelf, folder in
+        let name = "stablebar-palette-mask-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        let store = BarStore(configurationURL: folder.appending(path: "config.json"))
+        let palette = CommandPalette(defaults: defaults), app = CommandPalette.shared
+        palette.store = store
+        CommandPalette.shared = palette
+        defer {
+            CommandPalette.shared = app
+            store.stop()
+            defaults.removePersistentDomain(forName: name)
+        }
+        palette.showSample([PaletteCommand(id: "menu:a", title: "Shelf Life", kind: .menu)], query: "shelf")
+        shelf.add([ShelfItem(.text("secret"))])
+        #expect(Set(palette.machine.results.map(\.command.title)).isSuperset(of: ["Open Shelf", "secret"]))
+        DropZone.shared.maskShelf(true)
+        #expect(palette.isOpen && palette.machine.query == "shelf")
+        #expect(!palette.machine.results.contains { $0.command.kind == .shelf || PaletteSources.shelfCommandIDs.contains($0.command.id) })
+        #expect(!palette.machine.commands.contains { $0.kind == .shelf })
+    }
+}
+
 @Test func shelfRowsAreFoundByTypingAndNeverKept() {
     var row = PaletteCommand(id: "shelf:1", title: "Quarterly report.pdf", kind: .shelf, keywords: ["drop zone shelf"])
     row.listedBeforeTyping = .never

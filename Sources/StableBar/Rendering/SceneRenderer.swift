@@ -955,15 +955,17 @@ enum SceneRenderer {
         // Filled before the zone exists, so its watch on the shelf never shows the tab's panel.
         DropShelfActionRunner.shared = DropShelfActionRunner()
         DropShelfStore.shared = DropShelfStore()
-        // The shelf puts the last item it's given on top.
-        DropShelfStore.shared.add(sample.items.reversed().map { item in
+        let items = sample.items.map { item in
             switch item {
             case let .file(name, badge, detail):
                 ShelfItem(.file(URL(filePath: "/Users/Shared").appending(path: name)), badge: badge, detail: detail)
             case let .link(link): ShelfItem(.link(link))
             case let .text(text): ShelfItem(.text(text))
             }
-        })
+        }
+        // The shelf puts the last item it's given on top.
+        DropShelfStore.shared.add(items.reversed())
+        DropShelfActionRunner.shared.shownItem = sample.shown.map { .init(items[$0].id) }
         DropZone.shared = DropZone()
         // A 1512 by 982 point screen with a 32 point bar on top, or at the bottom for a bottom tab, and a notch under its camera.
         let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)

@@ -538,6 +538,8 @@ struct SceneFile: Decodable {
         var processing: String?
         /// The shelf's items, newest first.
         var items: [Item] = []
+        /// The place in `items` of the one the command palette showed on the shelf.
+        var shown: Int?
         var tab = DropShelfEdgeTabPlacement.Style.topAttached
         /// How far a drag from another app is from the bar, in points, for a `bar` scene, which draws the bar swelling toward it.
         var approach: Double?
@@ -879,7 +881,7 @@ extension SceneFile.Palette.Action: Decodable {
 }
 
 extension SceneFile.DropZone: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case payload, hover, processing, items, tab, approach }
+    enum CodingKeys: String, CodingKey, CaseIterable { case payload, hover, processing, items, shown, tab, approach }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
@@ -892,6 +894,10 @@ extension SceneFile.DropZone: Decodable {
                                                    debugDescription: "A drag is either over a slot or dropped on it: give hover or processing.")
         }
         items = try values.decodeIfPresent([Item].self, forKey: .items) ?? []
+        shown = try values.decodeIfPresent(Int.self, forKey: .shown)
+        if let shown, !items.indices.contains(shown) {
+            throw DecodingError.dataCorruptedError(forKey: .shown, in: values, debugDescription: "The shelf has no item \(shown), counted from 0.")
+        }
         if let name = try values.decodeIfPresent(String.self, forKey: .tab) {
             let styles: [String: DropShelfEdgeTabPlacement.Style] = ["underNotch": .underNotch, "topAttached": .topAttached,
                                                                      "bottomAttached": .bottomAttached, "floating": .floating]

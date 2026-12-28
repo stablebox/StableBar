@@ -180,6 +180,7 @@
             }
           }
         },
+        "shown": { "description": "For `shelf`: the item the command palette showed, which the shelf marks and scrolls to, by its place in items, counted from 0.", "type": "integer", "minimum": 0 },
         "tab": { "description": "How the shelf's tab meets the bar, for `shelfTab`; `topAttached` by default.", "enum": ["underNotch", "topAttached", "bottomAttached", "floating"] },
         "approach": { "description": "For `bar`, and alone: how far a drag from another app is from the bar, in points, which draws the bar swelling toward it under its middle.", "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 150 }
       }
