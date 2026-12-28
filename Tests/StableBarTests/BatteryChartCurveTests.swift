@@ -47,6 +47,15 @@ struct BatteryChartCurveTests {
         }
     }
 
+    @Test func aSpikeWithinMinutesIsKept() throws {
+        // The first and last readings are nearly above each other, so the spike lies past the end of the line between them.
+        for (first, spike, last) in [(60.0, 68.0, 20.0), (28, 20, 68)] {
+            let points = try #require(curve([sample(hoursAgo: 0.06, percent: first), sample(hoursAgo: 0.03, percent: spike),
+                                             sample(hoursAgo: 0, percent: last)]).stretches.first).map(\.point)
+            #expect(BatteryChartCurve.simplified(points[...]) == points, "\(first)% to \(spike)% to \(last)%")
+        }
+    }
+
     @Test func theLineStartsAndEndsOnItsReadingsAndStaysBetweenThem() throws {
         let stretch = try #require(curve([sample(hoursAgo: 8, percent: 80), sample(hoursAgo: 4, percent: 20, state: .charging),
                                           sample(hoursAgo: 0, percent: 90, state: .charging)]).stretches.first)

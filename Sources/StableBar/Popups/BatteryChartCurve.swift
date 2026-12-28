@@ -91,12 +91,14 @@ struct BatteryChartCurve {
     static func simplified(_ points: ArraySlice<CGPoint>) -> [CGPoint] {
         guard points.count > 2, let first = points.first, let last = points.last else { return Array(points) }
         let dx = last.x - first.x, dy = last.y - first.y
-        let length = hypot(dx, dy)
+        let squaredLength = dx * dx + dy * dy
         var farthest = points.startIndex
         var distance: CGFloat = 0
         for index in points.indices.dropFirst().dropLast() {
             let x = points[index].x - first.x, y = points[index].y - first.y
-            let away = length > 0 ? abs(dx * y - dy * x) / length : hypot(x, y)
+            // Measured to the line between the ends, not past them: a steep line would otherwise swallow a spike beyond an end.
+            let along = squaredLength > 0 ? min(max((x * dx + y * dy) / squaredLength, 0), 1) : 0
+            let away = hypot(x - dx * along, y - dy * along)
             if away > distance { (farthest, distance) = (index, away) }
         }
         guard distance > tolerance else { return [first, last] }
