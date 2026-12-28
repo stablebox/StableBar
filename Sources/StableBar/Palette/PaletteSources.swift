@@ -238,8 +238,18 @@ enum PaletteSources {
     /// `entries` with the clipboard history's commands swapped for `current`, since they change while the palette is
     /// open: where they're listed, or after the rest when they aren't, such as after the history was turned off and on.
     static func replacingClipboardCommands(in entries: [PaletteEntry], with current: [PaletteEntry]) -> [PaletteEntry] {
-        let index = entries.firstIndex { clipboardCommandIDs.contains($0.command.id) }
-        var kept = entries.filter { !clipboardCommandIDs.contains($0.command.id) }
+        replacing(in: entries, with: current) { clipboardCommandIDs.contains($0.id) }
+    }
+
+    /// `entries` with the shelf's commands and items swapped for `current`, as `replacingClipboardCommands` does.
+    static func replacingShelf(in entries: [PaletteEntry], with current: [PaletteEntry]) -> [PaletteEntry] {
+        replacing(in: entries, with: current) { $0.kind == .shelf || shelfCommandIDs.contains($0.id) }
+    }
+
+    private static func replacing(in entries: [PaletteEntry], with current: [PaletteEntry],
+                                  where isOld: (PaletteCommand) -> Bool) -> [PaletteEntry] {
+        let index = entries.firstIndex { isOld($0.command) }
+        var kept = entries.filter { !isOld($0.command) }
         kept.insert(contentsOf: current, at: min(index ?? kept.count, kept.count))
         return kept
     }
@@ -320,19 +330,97 @@ enum PaletteSources {
         return entries
     }
 
-    private static func shelf() -> [PaletteEntry] {
-        let shelf = DropShelfStore.shared
-        guard !shelf.isMasked, !shelf.items.isEmpty else { return [] }
-        return [
-            PaletteEntry(command: PaletteCommand(id: "stablebar:shelf", title: "Open Shelf", kind: .stableBar, subtitle: "\(shelf.items.count) items",
-                                                 symbol: "tray.full", keywords: ["drop zone", "files"])) {
-                if !DropZone.shared.isShelfOpen { DropZone.shared.toggleShelf(anchor: nil) }
+    /// The ids of the shelf's own commands, which `shelf` lists with its items.
+    static let shelfCommandIDs: Set = ["stablebar:shelf", "stablebar:pasteToShelf", "stablebar:clearShelf"]
+
+    /// Opening the shelf, pasting onto it and clearing it, then each item on it; nothing while it's masked, or while
+    /// nobody uses it.
+    static func shelf() -> [PaletteEntry] {
+        let shelf = DropShelfStore.shared, items = shelf.items
+        guard !shelf.isMasked, DropZone.shared.offersShelf else { return [] }
+        var entries = [
+            PaletteEntry(command: PaletteCommand(id: "stablebar:shelf", title: "Open Shelf", kind: .stableBar,
+                                                 subtitle: items.isEmpty ? "Empty" : "\(items.count) \(items.count == 1 ? "item" : "items")",
+                                                 symbol: items.isEmpty ? "tray" : "tray.full", keywords: ["drop zone", "files"])) {
+                openShelf(for: "Open Shelf")
             },
-            PaletteEntry(command: PaletteCommand(id: "stablebar:clearShelf", title: "Clear Shelf", kind: .stableBar, symbol: "tray")) {
-                DropZone.shared.clearShelf()
-                FeedbackToast.shared.show("Shelf cleared", symbol: "tray", tone: .neutral)
+            PaletteEntry(command: PaletteCommand(id: "stablebar:pasteToShelf", title: "Paste to Shelf", kind: .stableBar,
+                                                 symbol: "tray.and.arrow.down", keywords: ["clipboard", "drop zone"])) {
+                DropShelfCommands.paste(opening: true)
             },
         ]
+        guard !items.isEmpty else { return entries }
+        entries.append(PaletteEntry(command: PaletteCommand(id: "stablebar:clearShelf", title: "Clear Shelf", kind: .stableBar, symbol: "tray")) {
+            DropZone.shared.clearShelf()
+            FeedbackToast.shared.show("Shelf cleared", symbol: "tray", tone: .neutral)
+        })
+        return entries + items.map(shelfItem)
+    }
+
+    /// An item on the shelf: Return opens a file or link and copies text, and ⌘K shows it on the shelf, where the rest
+    /// of what it offers is.
+    private static func shelfItem(_ item: ShelfItem) -> PaletteEntry {
+        let title = item.textValue.map { ClipboardPreview.title($0) } ?? item.title
+        let status = DropShelfActionRunner.shared.runningItems[item.id]
+        let note = status ?? item.subtitle(fileInfo: item.fileURL.flatMap { DropShelfMetadataCache.shared.info(for: $0) })
+        // An exact "shelf" would match better than the title of Open Shelf and list every item above it.
+        var command = PaletteCommand(id: "shelf:\(item.id)", title: title, kind: .shelf,
+                                     subtitle: [item.isPinned ? "Pinned" : nil, item.badge, note].compactMap(\.self).joined(separator: " · "),
+                                     symbol: item.linkURL != nil ? "link" : item.textValue != nil ? "text.alignleft" : nil,
+                                     keywords: ["drop zone shelf"], appIcon: item.fileURL?.path)
+        command.verb = item.textValue == nil ? "Open" : "Copy"
+        command.listedBeforeTyping = .never
+        // Return copies text, so ⌘K doesn't say it again.
+        command.actions = DropShelfCommands.paletteCommands(for: item)
+            .filter { item.textValue == nil || $0.id != DropShelfCommands.ID.copy }
+            .map {
+                PaletteCommand.Action(id: $0.id, title: $0.title, symbol: $0.symbol, shortcut: shelfShortcuts[$0.id],
+                                      keepsOpen: $0.group == .keep || $0.id == DropShelfCommands.ID.quickLook)
+            }
+        return PaletteEntry(command: command, perform: { performOnShelf($0, on: item.id, title: title) }) {
+            // As it is now: pinning a file the shelf made moves it. Not through its commands, which are only canceling
+            // while an action runs on it.
+            let item = DropShelfStore.shared.items.first { $0.id == item.id } ?? item
+            if let url = item.fileURL { return PaletteFileSearch.open(url) }
+            if let link = item.linkURL { NSWorkspace.shared.open(link) } else { copyFromShelf(item, title: title) }
+        }
+    }
+
+    private static let shelfShortcuts = [DropShelfCommands.ID.reveal: "⌘↩", DropShelfCommands.ID.quickLook: "⌘Y",
+                                         DropShelfCommands.ID.copyPath: "⇧⌘C", DropShelfCommands.ID.pin: "⇧⌘P",
+                                         DropShelfCommands.ID.remove: "⌃X"]
+
+    private static func copyFromShelf(_ item: ShelfItem, title: String) {
+        DropShelfStore.shared.copy(item)
+        FeedbackToast.shared.show("Copied \(title)", symbol: "doc.on.clipboard", tone: .neutral)
+    }
+
+    /// Opens the shelf, or says on screen why `title` can't, and whether it's open.
+    @discardableResult
+    private static func openShelf(for title: String) -> Bool {
+        let isOpen = DropZone.shared.openShelf()
+        if !isOpen { PaletteSystemCommands.warn(title, "The drop zone is busy with a drop. Try again when it’s done.") }
+        return isOpen
+    }
+
+    /// Runs `action` on the item `id`, both looked up again, since the shelf may have changed after the palette listed
+    /// it. The shelf opens at the item first for a command that shows its progress there.
+    private static func performOnShelf(_ action: String, on id: UUID, title: String) {
+        let shelf = DropShelfStore.shared
+        guard !shelf.isMasked, let item = shelf.items.first(where: { $0.id == id }),
+              let command = DropShelfCommands.paletteCommands(for: item).first(where: { $0.id == action }) else {
+            return PaletteSystemCommands.warn(title, "The shelf changed, so that isn’t available now.")
+        }
+        switch action {
+        case DropShelfCommands.ID.quickLook: return PaletteQuickLook.shared.toggle(CommandPalette.shared.machine.selected?.file)
+        case DropShelfCommands.ID.copy: return copyFromShelf(item, title: title)
+        default: break
+        }
+        if command.needsShelf {
+            guard openShelf(for: command.title) else { return }
+            DropShelfActionRunner.shared.shownItem = .init(id)
+        }
+        command.run()
     }
 
     /// For each app with exactly one of `windows` that's also `running`, by bundle ID, that window: the app's row

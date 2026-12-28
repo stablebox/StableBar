@@ -19,6 +19,8 @@ struct ShelfItem: Identifiable, Equatable, Sendable {
     var detail: String?
     /// Original file a transformed shelf file came from, so "Save Beside Original" knows where to put it.
     var sourceURL: URL?
+    /// Read once, since the shelf and the command palette ask on the main thread and the file may be on a slow volume.
+    let isDirectory: Bool
 
     init(_ content: Content, id: UUID = UUID(), isPinned: Bool = false, badge: String? = nil,
          detail: String? = nil, sourceURL: URL? = nil) {
@@ -28,6 +30,11 @@ struct ShelfItem: Identifiable, Equatable, Sendable {
         self.badge = badge
         self.detail = detail
         self.sourceURL = sourceURL
+        isDirectory = if case let .file(url) = content {
+            (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        } else {
+            false
+        }
     }
 
     var fileURL: URL? {
@@ -43,11 +50,6 @@ struct ShelfItem: Identifiable, Equatable, Sendable {
     }
 
     var fileType: UTType? { fileURL.flatMap(DropPayload.type(of:)) }
-
-    var isDirectory: Bool {
-        guard let url = fileURL else { return false }
-        return (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-    }
 
     var isImage: Bool { !isDirectory && fileType?.conforms(to: .image) == true }
     var isPDF: Bool { !isDirectory && fileType?.conforms(to: .pdf) == true }
@@ -70,6 +72,23 @@ struct ShelfItem: Identifiable, Equatable, Sendable {
         case let .file(url): url.lastPathComponent
         case let .link(url): url.host() ?? url.absoluteString
         case let .text(text): text.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .newlines).first ?? text
+        }
+    }
+
+    /// What's said under the title: what an action noted, the file's size and the like, the link's address or the text's
+    /// length.
+    func subtitle(fileInfo: DropShelfFileInfo?) -> String? {
+        if let detail, !detail.isEmpty { return detail }
+        if let info = fileInfo?.subtitle, !info.isEmpty { return info }
+        switch content {
+        case let .file(url):
+            let ext = url.pathExtension.uppercased()
+            return ext.isEmpty ? nil : ext
+        case let .link(url):
+            return url.absoluteString
+        case let .text(text):
+            let chars = text.count
+            return chars == 1 ? "1 character" : "\(chars) characters"
         }
     }
 }
@@ -431,6 +450,7 @@ final class DropShelfStore {
             if replacement.id != previous.id { insertionOrder.removeValue(forKey: previous.id) }
         }
         items[index] = replacement
+        onItemsChange?(true)
         if previous.content != replacement.content {
             deleteOwnFile(of: previous)
         }
@@ -484,6 +504,7 @@ final class DropShelfStore {
             let unpinnedStart = items.firstIndex(where: { !$0.isPinned }) ?? items.count
             items.insert(item, at: unpinnedStart)
         }
+        onItemsChange?(true)
         savePersistedPinned()
     }
 
@@ -784,6 +805,7 @@ final class DropShelfStore {
             let current = items[index]
             items[index] = ShelfItem(.file(destination), id: current.id, isPinned: current.isPinned,
                                      badge: current.badge, detail: current.detail, sourceURL: current.sourceURL)
+            onItemsChange?(true)
             if current.isPinned { savePersistedPinned() }
             return true
         }

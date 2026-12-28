@@ -18,15 +18,30 @@ final class DropShelfActionRunner {
         }
     }
 
-    private(set) var runningItems: [UUID: String] = [:]
+    /// An item the command palette showed on the shelf. Showing the same one again makes another, so it scrolls again.
+    struct ShownItem: Equatable {
+        let id: UUID
+        private let request = UUID()
+
+        init(_ id: UUID) { self.id = id }
+    }
+
+    private(set) var runningItems: [UUID: String] = [:] {
+        didSet { if runningItems != oldValue { CommandPalette.shared.reloadShelf() } }
+    }
     private(set) var batchStatus: String?
     var selectedIDs: Set<UUID> = []
     var isSelecting = false
     var prompt: InlinePrompt? {
         didSet {
+            if prompt == nil { promptInput = "" }
             DropZone.shared.setShelfAcceptsKeyboard(prompt != nil)
         }
     }
+    /// What's typed in the prompt's field.
+    var promptInput = ""
+    /// Marked until the pointer reaches it or the shelf closes.
+    var shownItem: ShownItem?
     var dropTargeted = false
 
     private struct PendingBatch {
@@ -57,7 +72,14 @@ final class DropShelfActionRunner {
         selectedIDs = []
         isSelecting = false
         prompt = nil
+        shownItem = nil
         dropTargeted = false
+    }
+
+    /// Shows `prompt` under its item, with `input` in its field.
+    func ask(_ prompt: InlinePrompt, input: String = "") {
+        promptInput = input
+        self.prompt = prompt
     }
 
     func pruneSelection(keeping validIDs: Set<UUID>) {
@@ -403,7 +425,7 @@ struct DropShelfView: View {
     private var metadata: DropShelfMetadataCache { .shared }
     @State private var hoveredID: UUID?
     @State private var copiedID: UUID?
-    @State private var promptInput = ""
+    @FocusState private var promptFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.offscreenSnapshot) private var offscreen
 
@@ -433,22 +455,27 @@ struct DropShelfView: View {
             if shelf.items.isEmpty {
                 emptyState
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(shelf.items) { item in
-                            VStack(spacing: 4) {
-                                row(item)
-                                if let prompt = runner.prompt, prompt.itemID == item.id {
-                                    inlinePromptView(prompt, for: item)
-                                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        LazyVStack(spacing: 4) {
+                            ForEach(shelf.items) { item in
+                                VStack(spacing: 4) {
+                                    row(item)
+                                    if let prompt = runner.prompt, prompt.itemID == item.id {
+                                        inlinePromptView(prompt, for: item)
+                                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                                    }
                                 }
+                                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                             }
-                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                         }
+                        .padding(8)
                     }
-                    .padding(8)
+                    .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.22), value: shelf.items)
+                    .onChange(of: runner.shownItem, initial: true) { _, shown in
+                        if let shown { scroll.scrollTo(shown.id) }
+                    }
                 }
-                .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.22), value: shelf.items)
             }
             if showsFooter {
                 Divider().opacity(0.45)
@@ -488,7 +515,7 @@ struct DropShelfView: View {
             }
             Spacer()
             headerIconButton(symbol: "doc.on.clipboard", help: "Paste from clipboard") {
-                pasteClipboard()
+                DropShelfCommands.paste()
             }
             if shelf.items.count >= 2 {
                 headerIconButton(symbol: runner.isSelecting ? "checklist.checked" : "checklist",
@@ -587,7 +614,7 @@ struct DropShelfView: View {
                 .foregroundStyle(runner.dropTargeted ? .primary : .secondary)
                 .multilineTextAlignment(.center)
             Button {
-                pasteClipboard()
+                DropShelfCommands.paste()
             } label: {
                 Label("Paste from Clipboard", systemImage: "doc.on.clipboard")
                     .font(.system(size: 11.5, weight: .medium))
@@ -615,7 +642,8 @@ struct DropShelfView: View {
     // MARK: Row
 
     private func row(_ item: ShelfItem) -> some View {
-        let hovered = hoveredID == item.id
+        let shown = runner.shownItem?.id == item.id
+        let hovered = shown || hoveredID == item.id
         let copied = copiedID == item.id
         let selected = runner.selectedIDs.contains(item.id)
         let status = runner.runningItems[item.id]
@@ -662,7 +690,7 @@ struct DropShelfView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
-                } else if let subtitle = subtitle(for: item, fileInfo: fileInfo) {
+                } else if let subtitle = item.subtitle(fileInfo: fileInfo) {
                     Text(subtitle)
                         .font(.system(size: 10.5))
                         .foregroundStyle(.secondary)
@@ -696,8 +724,8 @@ struct DropShelfView: View {
                 .help("Cancel")
             } else {
                 HStack(spacing: 5) {
-                    if hovered, let quick = primaryQuickAction(for: item) {
-                        Button(action: quick.action) {
+                    if hovered, let quick = DropShelfCommands.primary(for: item) {
+                        Button(action: quick.run) {
                             Image(systemName: quick.symbol)
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundStyle(Color.accentColor)
@@ -709,7 +737,7 @@ struct DropShelfView: View {
                     }
 
                     Menu {
-                        itemActionMenu(for: item)
+                        menu(DropShelfCommands.commands(for: item)) { run($0, for: item) }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                             .font(.system(size: 13))
@@ -753,22 +781,22 @@ struct DropShelfView: View {
         .frame(height: DropShelfPanel.rowHeight)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(selected ? Color.accentColor.opacity(0.14) : (hovered ? Color.primary.opacity(0.07) : .clear))
+                .fill(selected || shown ? Color.accentColor.opacity(0.14) : (hovered ? Color.primary.opacity(0.07) : .clear))
         )
         .overlay(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .pixelBorder(selected ? Color.accentColor.opacity(0.45) : .clear)
+                .pixelBorder(selected || shown ? Color.accentColor.opacity(0.45) : .clear)
         )
         .contentShape(Rectangle())
-        .onHover { isOver in hoveredID = isOver ? item.id : (hoveredID == item.id ? nil : hoveredID) }
+        .onHover { isOver in
+            hoveredID = isOver ? item.id : (hoveredID == item.id ? nil : hoveredID)
+            if isOver, shown { runner.shownItem = nil }
+        }
         .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.15), value: hovered)
         .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.15), value: selected)
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.15), value: shown)
         .contextMenu {
-            if status != nil {
-                Button("Cancel Action") { runner.cancel(itemID: item.id) }
-            } else {
-                itemActionMenu(for: item)
-            }
+            menu(DropShelfCommands.commands(for: item)) { run($0, for: item) }
         }
         .onChange(of: item.fileURL, initial: true) { _, url in
             if !offscreen, let url {
@@ -861,33 +889,21 @@ struct DropShelfView: View {
             .fixedSize()
     }
 
-    private func subtitle(for item: ShelfItem, fileInfo: DropShelfFileInfo?) -> String? {
-        if let detail = item.detail, !detail.isEmpty { return detail }
-        if let info = fileInfo?.subtitle, !info.isEmpty { return info }
-        switch item.content {
-        case let .file(url):
-            let ext = url.pathExtension.uppercased()
-            return ext.isEmpty ? nil : ext
-        case let .link(url):
-            return url.absoluteString
-        case let .text(text):
-            let chars = text.count
-            return chars == 1 ? "1 character" : "\(chars) characters"
-        }
-    }
-
     // MARK: Inline prompt (Rename / Lock PDF)
 
     private func inlinePromptView(_ prompt: DropShelfActionRunner.InlinePrompt, for item: ShelfItem) -> some View {
         let isPassword: Bool = if case .lockPDF = prompt { true } else { false }
+        let input = Binding { runner.promptInput } set: { runner.promptInput = $0 }
         return HStack(spacing: 6) {
             Group {
                 if isPassword {
-                    SecureField("PDF password…", text: $promptInput)
+                    SecureField("PDF password…", text: input)
                 } else {
-                    TextField("File name…", text: $promptInput)
+                    TextField("File name…", text: input)
                 }
             }
+            .focused($promptFocused)
+            .onAppear { promptFocused = true }
             .textFieldStyle(.roundedBorder)
             .controlSize(.small)
             .onSubmit { submitPrompt(prompt, for: item) }
@@ -897,11 +913,10 @@ struct DropShelfView: View {
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
-            .disabled(promptInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(runner.promptInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
             Button {
                 runner.prompt = nil
-                promptInput = ""
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 10.5, weight: .semibold))
@@ -916,9 +931,8 @@ struct DropShelfView: View {
     }
 
     private func submitPrompt(_ prompt: DropShelfActionRunner.InlinePrompt, for item: ShelfItem) {
-        let value = promptInput
+        let value = runner.promptInput
         runner.prompt = nil
-        promptInput = ""
         guard let url = item.fileURL else { return }
         switch prompt {
         case .lockPDF:
@@ -940,9 +954,7 @@ struct DropShelfView: View {
 
     private var footerBar: some View {
         let items = activeBatchItems
-        let fileURLs = items.compactMap(\.fileURL)
-        let imageURLs = shelf.orderedByAddition(items.filter(\.isImage)).compactMap(\.fileURL)
-        let pdfURLs = shelf.orderedByAddition(items.filter(\.isPDF)).compactMap(\.fileURL)
+        let commands = DropShelfCommands.commands(forAll: items)
         let dragLabel = runner.selectedIDs.isEmpty
             ? "Drag All (\(items.count))"
             : "Drag \(items.count) Selected"
@@ -964,31 +976,27 @@ struct DropShelfView: View {
                     handleDragCompleted(dragged)
                 }
                 Spacer(minLength: 4)
-                if !fileURLs.isEmpty {
-                    footerActionButton(title: "Zip", symbol: "doc.zipper") {
-                        let folder = shelf.folder
-                        runner.runBatch(status: "Zipping \(fileURLs.count) items…", files: fileURLs) { files in
-                            try await DropShelfActions.zipFiles(files.resolved(), into: folder)
-                        }
-                    }
+                if let zip = commands.first(where: { $0.id == DropShelfCommands.ID.zip }) {
+                    footerActionButton(title: "Zip", symbol: zip.symbol, action: zip.run)
                 }
-                if pdfURLs.count >= 2 {
-                    footerActionButton(title: "Merge", symbol: "doc.on.doc") {
-                        let folder = shelf.folder
-                        runner.runBatch(status: "Merging \(pdfURLs.count) PDFs…", files: pdfURLs) { files in
-                            try await DropShelfActions.mergePDFs(files: files.resolved(), into: folder)
-                        }
-                    }
-                } else if imageURLs.count >= 2 {
-                    footerActionButton(title: "PDF", symbol: "doc.richtext") {
-                        let folder = shelf.folder
-                        runner.runBatch(status: "Creating PDF…", files: imageURLs) { files in
-                            try await DropShelfActions.imagesToPDF(files: files.resolved(), into: folder)
-                        }
-                    }
+                if let merge = commands.first(where: { $0.id == DropShelfCommands.ID.mergePDFs }) {
+                    footerActionButton(title: "Merge", symbol: merge.symbol, action: merge.run)
+                } else if let combine = commands.first(where: { $0.id == DropShelfCommands.ID.imagesToPDF }) {
+                    footerActionButton(title: "PDF", symbol: combine.symbol, action: combine.run)
                 }
                 Menu {
-                    batchActionMenu(items: items, fileURLs: fileURLs, imageURLs: imageURLs, pdfURLs: pdfURLs)
+                    menu(commands) { $0.run() }
+                    if !runner.selectedIDs.isEmpty {
+                        Divider()
+                        Button(role: .destructive) {
+                            let ids = runner.selectedIDs
+                            runner.selectedIDs = []
+                            runner.isSelecting = false
+                            withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2)) {
+                                shelf.remove(ids, allowUndo: true)
+                            }
+                        } label: { Label("Remove \(runner.selectedIDs.count) Selected", systemImage: "trash") }
+                    }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .font(.system(size: 13.5))
@@ -1019,576 +1027,53 @@ struct DropShelfView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: Primary hover action
+    // MARK: Menus
 
-    private func primaryQuickAction(for item: ShelfItem) -> (symbol: String, title: String, action: () -> Void)? {
-        let folder = shelf.folder
-        if item.isImage, let url = item.fileURL {
-            return ("wand.and.stars", "Remove Background", {
-                runner.run(itemID: item.id, status: "Removing background…") {
-                    try await DropShelfActions.removeBackground(file: url, into: folder)
-                }
-            })
-        }
-        if item.isPDF, let url = item.fileURL {
-            let quality = zone.configuration.shelf.pdfQuality
-            return ("arrow.down.right.and.arrow.up.left", "Reduce PDF Size (\(quality.displayName))", {
-                runner.run(itemID: item.id, status: "Reducing PDF size…") {
-                    try await DropShelfActions.reducePDFSize(file: url, quality: quality, into: folder)
-                }
-            })
-        }
-        if item.isVideo, let url = item.fileURL {
-            let preset = zone.configuration.shelf.videoPreset
-            return ("film", "Compress Video (\(preset.displayName))", {
-                runner.run(itemID: item.id, status: "Compressing video…") {
-                    try await DropShelfActions.compressVideo(file: url, preset: preset, into: folder)
-                }
-            })
-        }
-        if item.isZip, let url = item.fileURL {
-            return ("archivebox", "Unzip", {
-                runner.run(itemID: item.id, status: "Extracting archive…") {
-                    try await DropShelfActions.unzipFile(url, into: folder)
-                }
-            })
-        }
-        if let link = item.linkURL {
-            return ("sparkles", "Clean Link", {
-                cleanLink(item, url: link)
-            })
-        }
-        if let text = item.textValue {
-            return ("doc.text", "Save as .txt", {
-                runner.run(itemID: item.id, status: "Saving text…") {
-                    try await DropShelfActions.saveTextAsFile(text, title: item.title, extension: "txt", into: folder)
-                }
-            })
-        }
-        return nil
-    }
-
-    // MARK: Item action menu
-
+    /// `commands` as a menu's items, with a divider between groups and each submenu where its first command is.
     @ViewBuilder
-    private func itemActionMenu(for item: ShelfItem) -> some View {
-        let folder = shelf.folder
-
-        if item.isImage, let url = item.fileURL {
-            Button {
-                runner.run(itemID: item.id, status: "Removing background…") {
-                    try await DropShelfActions.removeBackground(file: url, into: folder)
-                }
-            } label: { Label("Remove Background", systemImage: "wand.and.stars") }
-
-            Button {
-                runner.run(itemID: item.id, status: "Extracting text…", copyTextResult: true) {
-                    try await DropShelfActions.extractText(from: url)
-                }
-            } label: { Label("Extract Text (OCR)", systemImage: "text.viewfinder") }
-
-            Menu {
-                ForEach(DropImageSettings.Format.allCases.filter(DropImageConverter.canWrite), id: \.self) { format in
-                    Button("Convert to \(format.displayName)") {
-                        runner.run(itemID: item.id, status: "Saving as \(format.displayName)…") {
-                            try await DropShelfActions.convertImage(file: url, format: format,
-                                                                    quality: zone.configuration.image.quality, into: folder)
+    private func menu(_ commands: [DropShelfCommand], run: @escaping (DropShelfCommand) -> Void) -> some View {
+        ForEach(Array(commands.enumerated()), id: \.element.id) { index, command in
+            let previous = index > 0 ? commands[index - 1] : nil
+            if let previous, previous.group != command.group { Divider() }
+            if let submenu = command.submenu {
+                if previous?.submenu != submenu {
+                    Menu {
+                        ForEach(commands.filter { $0.submenu == submenu }) { command in
+                            if command.startsSection { Divider() }
+                            Button(command.menuTitle ?? command.title) { run(command) }
                         }
-                    }
+                    } label: { Label(submenu.title, systemImage: submenu.symbol) }
                 }
-                Divider()
-                ForEach([1920, 1080], id: \.self) { px in
-                    Button("Resize to \(px) px") {
-                        let format = zone.configuration.image.format
-                        runner.run(itemID: item.id, status: "Resizing to \(px) px…") {
-                            try await DropShelfActions.convertImage(file: url, format: format,
-                                                                    quality: zone.configuration.image.quality, maxSize: px, into: folder)
-                        }
-                    }
+            } else {
+                Button(role: command.isDestructive ? .destructive : nil) { run(command) } label: {
+                    Label(command.title, systemImage: command.symbol)
                 }
-                Button("Resize 50%") {
-                    let format = zone.configuration.image.format
-                    runner.run(itemID: item.id, status: "Resizing 50%…") {
-                        try await DropShelfActions.convertImage(file: url, format: format,
-                                                                quality: zone.configuration.image.quality, scale: 0.5, into: folder)
-                    }
-                }
-            } label: { Label("Convert & Resize", systemImage: "photo.badge.arrow.down") }
-
-            Button {
-                runner.run(itemID: item.id, status: "Stripping metadata…") {
-                    try await DropShelfActions.stripImageMetadata(file: url, into: folder)
-                }
-            } label: { Label("Strip Metadata (EXIF/GPS)", systemImage: "eye.slash") }
-
-            Button {
-                runner.run(itemID: item.id, status: "Rotating image…") {
-                    try await DropShelfActions.rotateImage(file: url, clockwise: true, into: folder)
-                }
-            } label: { Label("Rotate 90° Right", systemImage: "rotate.right") }
-
-            Button {
-                runner.run(itemID: item.id, status: "Creating PDF…") {
-                    try await DropShelfActions.imagesToPDF(files: [url], into: folder)
-                }
-            } label: { Label("Save as PDF", systemImage: "doc.richtext") }
-
-            Button {
-                runner.run(itemID: item.id, status: "Scanning QR code…", copyTextResult: true) {
-                    try await DropShelfActions.scanBarcodes(file: url)
-                }
-            } label: { Label("Scan QR / Barcode", systemImage: "qrcode.viewfinder") }
-
-            Divider()
-        } else if item.isPDF, let url = item.fileURL {
-            Menu {
-                ForEach(DropShelfSettings.PDFQuality.allCases, id: \.self) { quality in
-                    Button("\(quality.displayName) (\(Int(quality.dpi)) DPI)") {
-                        runner.run(itemID: item.id, status: "Reducing PDF size…") {
-                            try await DropShelfActions.reducePDFSize(file: url, quality: quality, into: folder)
-                        }
-                    }
-                }
-            } label: { Label("Reduce PDF Size", systemImage: "arrow.down.right.and.arrow.up.left") }
-
-            Button {
-                runner.run(itemID: item.id, status: "Extracting text…", copyTextResult: true) {
-                    try await DropShelfActions.extractText(from: url)
-                }
-            } label: { Label("Extract Text (OCR)", systemImage: "text.viewfinder") }
-
-            Button {
-                runner.run(itemID: item.id, status: "Exporting pages…") {
-                    try await DropShelfActions.exportPDFPagesAsImages(file: url, into: folder)
-                }
-            } label: { Label("Export Pages as PNG", systemImage: "photo.on.rectangle.angled") }
-
-            if metadata.info(for: url)?.pageCount != 1 {
-                Button {
-                    runner.run(itemID: item.id, status: "Splitting PDF…") {
-                        try await DropShelfActions.splitPDF(file: url, into: folder)
-                    }
-                } label: { Label("Split Pages", systemImage: "rectangle.split.2x1") }
             }
-
-            Button {
-                runner.run(itemID: item.id, status: "Rotating PDF…") {
-                    try await DropShelfActions.rotatePDF(file: url, clockwise: true, into: folder)
-                }
-            } label: { Label("Rotate 90° Right", systemImage: "rotate.right") }
-
-            Button {
-                runner.run(itemID: item.id, status: "Stripping metadata…") {
-                    try await DropShelfActions.stripPDFMetadata(file: url, into: folder)
-                }
-            } label: { Label("Strip Metadata", systemImage: "eye.slash") }
-
-            Button {
-                promptInput = ""
-                runner.prompt = .lockPDF(item.id)
-            } label: { Label("Lock with Password…", systemImage: "lock") }
-
-            Divider()
-        } else if item.isVideo, let url = item.fileURL {
-            Menu {
-                ForEach(DropShelfSettings.VideoPreset.allCases, id: \.self) { preset in
-                    Button("Compress (\(preset.displayName))") {
-                        runner.run(itemID: item.id, status: "Compressing video…") {
-                            try await DropShelfActions.compressVideo(file: url, preset: preset, into: folder)
-                        }
-                    }
-                }
-            } label: { Label("Compress Video", systemImage: "film") }
-
-            Button {
-                runner.run(itemID: item.id, status: "Creating GIF…") {
-                    try await DropShelfActions.videoToGIF(file: url, into: folder)
-                }
-            } label: { Label("Convert to GIF", systemImage: "photo.stack") }
-
-            Button {
-                runner.run(itemID: item.id, status: "Removing audio…") {
-                    try await DropShelfActions.stripAudio(file: url, into: folder)
-                }
-            } label: { Label("Mute (Strip Audio)", systemImage: "speaker.slash") }
-
-            Button {
-                runner.run(itemID: item.id, status: "Extracting audio…") {
-                    try await DropShelfActions.extractAudio(file: url, into: folder)
-                }
-            } label: { Label("Extract Audio (M4A)", systemImage: "waveform") }
-
-            Divider()
-        } else if item.isZip, let url = item.fileURL {
-            Button {
-                runner.run(itemID: item.id, status: "Extracting archive…") {
-                    try await DropShelfActions.unzipFile(url, into: folder)
-                }
-            } label: { Label("Unzip", systemImage: "archivebox") }
-
-            Divider()
-        } else if let link = item.linkURL {
-            Button {
-                cleanLink(item, url: link)
-            } label: { Label("Clean Tracking Parameters", systemImage: "sparkles") }
-
-            Button {
-                runner.run(itemID: item.id, status: "Generating QR…") {
-                    try await DropShelfActions.generateQRCode(for: link.absoluteString, label: item.title, into: folder)
-                }
-            } label: { Label("Generate QR Code", systemImage: "qrcode") }
-
-            Button {
-                let md = "[\(item.title)](\(link.absoluteString))"
-                let pasteboard = NSPasteboard.general
-                pasteboard.clearContents()
-                pasteboard.setString(md, forType: .string)
-                FeedbackToast.shared.show("Copied Markdown link", symbol: "doc.on.clipboard.fill", tone: .positive, bar: zone.shelfToastBar)
-            } label: { Label("Copy Markdown Link", systemImage: "link") }
-
-            Button {
-                NSWorkspace.shared.open(link)
-            } label: { Label("Open in Browser", systemImage: "safari") }
-
-            Divider()
-        } else if let text = item.textValue {
-            Button {
-                runner.run(itemID: item.id, status: "Saving .txt…") {
-                    try await DropShelfActions.saveTextAsFile(text, title: item.title, extension: "txt", into: folder)
-                }
-            } label: { Label("Save as .txt File", systemImage: "doc.text") }
-
-            Button {
-                runner.run(itemID: item.id, status: "Saving .md…") {
-                    try await DropShelfActions.saveTextAsFile(text, title: item.title, extension: "md", into: folder)
-                }
-            } label: { Label("Save as .md File", systemImage: "doc.richtext") }
-
-            Button {
-                runner.run(itemID: item.id, status: "Generating QR…") {
-                    try await DropShelfActions.generateQRCode(for: text, label: item.title, into: folder)
-                }
-            } label: { Label("Generate QR Code", systemImage: "qrcode") }
-
-            if DropShelfActions.isJSON(text) {
-                Button {
-                    formatJSONItem(item, text: text)
-                } label: { Label("Format JSON", systemImage: "curlybraces") }
-            }
-
-            Divider()
-        }
-
-        // Universal file actions
-        if let url = item.fileURL {
-            Button {
-                zone.toggleQuickLook(for: url)
-            } label: { Label("Quick Look", systemImage: "eye") }
-
-            if !item.isZip {
-                Button {
-                    runner.run(itemID: item.id, status: "Compressing…") {
-                        try await DropShelfActions.zipFiles([url], into: folder)
-                    }
-                } label: { Label("Compress (Zip)", systemImage: "doc.zipper") }
-            }
-
-            if item.canSaveBesideOriginal, let source = item.sourceURL {
-                Button {
-                    saveBesideOriginal(file: url, source: source)
-                } label: { Label("Save Beside Original", systemImage: "square.and.arrow.down") }
-            }
-
-            if shelf.isOwned(url) {
-                Button {
-                    promptInput = url.lastPathComponent
-                    runner.prompt = .rename(item.id)
-                } label: { Label("Rename…", systemImage: "pencil") }
-            }
-
-            Button {
-                NSWorkspace.shared.activateFileViewerSelecting([url])
-            } label: { Label("Reveal in Finder", systemImage: "folder") }
-
-            Button {
-                NSWorkspace.shared.open(url)
-            } label: { Label("Open", systemImage: "arrow.up.forward.app") }
-
-            Divider()
-        }
-
-        // Custom user scripts from dropZone.targets matching this item
-        let matchingScripts = customScripts(matching: [item])
-        if !matchingScripts.isEmpty {
-            ForEach(matchingScripts, id: \.id) { script in
-                Button {
-                    runCustomScript(script, items: [item], itemID: item.id)
-                } label: { Label(script.title, systemImage: script.symbol ?? "terminal") }
-            }
-            Divider()
-        }
-
-        // Share / Copy / Pin / Remove
-        Button {
-            zone.shareShelfItems([item])
-        } label: { Label("Share…", systemImage: "square.and.arrow.up") }
-
-        if item.fileURL != nil || item.linkURL != nil {
-            Button {
-                airDrop([item])
-            } label: { Label("AirDrop", systemImage: "dot.radiowaves.up.forward") }
-        }
-
-        Button {
-            copyItem(item)
-        } label: { Label(item.fileURL != nil ? "Copy File" : "Copy", systemImage: "doc.on.doc") }
-
-        if item.fileURL != nil {
-            Button {
-                shelf.copyPaths([item])
-                FeedbackToast.shared.show("Copied path", symbol: "doc.on.clipboard.fill", tone: .positive, bar: zone.shelfToastBar)
-            } label: { Label("Copy Path", systemImage: "link") }
-        }
-
-        Divider()
-
-        Button {
-            withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2)) {
-                shelf.togglePin(item.id)
-            }
-        } label: { Label(item.isPinned ? "Unpin" : "Pin to Top", systemImage: item.isPinned ? "pin.slash" : "pin") }
-
-        Button(role: .destructive) {
-            withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2)) {
-                shelf.remove(item.id, allowUndo: true)
-            }
-        } label: { Label("Remove", systemImage: "trash") }
-    }
-
-    // MARK: Batch action menu
-
-    @ViewBuilder
-    private func batchActionMenu(items: [ShelfItem], fileURLs: [URL], imageURLs: [URL], pdfURLs: [URL]) -> some View {
-        let folder = shelf.folder
-
-        if !fileURLs.isEmpty {
-            Button {
-                runner.runBatch(status: "Zipping \(fileURLs.count) items…", files: fileURLs) { files in
-                    try await DropShelfActions.zipFiles(files.resolved(), into: folder)
-                }
-            } label: { Label("Zip \(fileURLs.count) Files", systemImage: "doc.zipper") }
-        }
-
-        if pdfURLs.count >= 2 {
-            Button {
-                runner.runBatch(status: "Merging \(pdfURLs.count) PDFs…", files: pdfURLs) { files in
-                    try await DropShelfActions.mergePDFs(files: files.resolved(), into: folder)
-                }
-            } label: { Label("Merge \(pdfURLs.count) PDFs", systemImage: "doc.on.doc") }
-        }
-
-        if !pdfURLs.isEmpty {
-            Button {
-                let quality = zone.configuration.shelf.pdfQuality
-                runner.runBatch(status: "Reducing \(pdfURLs.count) PDF\(pdfURLs.count == 1 ? "" : "s")…", files: pdfURLs) { files in
-                    try await DropShelfActionRunner.collectPerFile(
-                        files,
-                        toastTitle: { "Reduced \($0) PDF\($0 == 1 ? "" : "s")" },
-                        keptTitle: { "\($0) PDF\($0 == 1 ? "" : "s") already compact" },
-                        toastSymbol: "arrow.down.right.and.arrow.up.left"
-                    ) { url in
-                        try await DropShelfActions.reducePDFSize(file: url, quality: quality, into: folder)
-                    }
-                }
-            } label: { Label("Reduce \(pdfURLs.count) PDF\(pdfURLs.count == 1 ? "" : "s")", systemImage: "arrow.down.right.and.arrow.up.left") }
-        }
-
-        if !imageURLs.isEmpty {
-            Button {
-                runner.runBatch(status: "Removing background (\(imageURLs.count))…", files: imageURLs) { files in
-                    try await DropShelfActionRunner.collectPerFile(
-                        files,
-                        toastTitle: { "Removed \($0) background\($0 == 1 ? "" : "s")" },
-                        toastSymbol: "wand.and.stars"
-                    ) { url in
-                        try await DropShelfActions.removeBackground(file: url, into: folder)
-                    }
-                }
-            } label: { Label("Remove Background (\(imageURLs.count) Images)", systemImage: "wand.and.stars") }
-
-            if imageURLs.count >= 2 {
-                Button {
-                    runner.runBatch(status: "Combining \(imageURLs.count) images…", files: imageURLs) { files in
-                        try await DropShelfActions.imagesToPDF(files: files.resolved(), into: folder)
-                    }
-                } label: { Label("Combine Images to PDF", systemImage: "doc.richtext") }
-            }
-
-            Button {
-                let settings = zone.configuration.image
-                runner.runBatch(status: "Optimizing \(imageURLs.count) images…", files: imageURLs) { files in
-                    try await DropShelfActionRunner.collectPerFile(
-                        files,
-                        toastTitle: { "Optimized \($0) image\($0 == 1 ? "" : "s")" },
-                        toastSymbol: "photo.badge.arrow.down"
-                    ) { url in
-                        try await DropShelfActions.convertImage(file: url, format: settings.format,
-                                                                quality: settings.quality, maxSize: settings.maxSize, into: folder)
-                    }
-                }
-            } label: { Label("Optimize \(imageURLs.count) Images (\(zone.configuration.image.format.displayName))", systemImage: "photo.badge.arrow.down") }
-        }
-
-        let scripts = customScripts(matching: items)
-        if !scripts.isEmpty {
-            Divider()
-            ForEach(scripts, id: \.id) { script in
-                Button {
-                    runCustomScript(script, items: items, itemID: nil)
-                } label: { Label(script.title, systemImage: script.symbol ?? "terminal") }
-            }
-        }
-
-        Divider()
-
-        Button {
-            zone.shareShelfItems(items)
-        } label: { Label("Share…", systemImage: "square.and.arrow.up") }
-
-        if !fileURLs.isEmpty || items.contains(where: { $0.linkURL != nil }) {
-            Button {
-                airDrop(items)
-            } label: { Label("AirDrop", systemImage: "dot.radiowaves.up.forward") }
-        }
-
-        Button {
-            shelf.copyPaths(items)
-            FeedbackToast.shared.show("Copied \(items.count) paths", symbol: "doc.on.clipboard.fill", tone: .positive, bar: zone.shelfToastBar)
-        } label: { Label("Copy Paths", systemImage: "doc.on.clipboard") }
-
-        if !runner.selectedIDs.isEmpty {
-            Divider()
-            Button(role: .destructive) {
-                let ids = runner.selectedIDs
-                runner.selectedIDs = []
-                runner.isSelecting = false
-                withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2)) {
-                    shelf.remove(ids, allowUndo: true)
-                }
-            } label: { Label("Remove \(runner.selectedIDs.count) Selected", systemImage: "trash") }
         }
     }
 
-    // MARK: Action helpers
-
-    private func pasteClipboard() {
-        let bar = zone.shelfToastBar
-        Task { @MainActor in
-            do {
-                let count = try await shelf.paste()
-                if count == 0 {
-                    FeedbackToast.shared.show("Nothing new on clipboard", symbol: "doc.on.clipboard", tone: .neutral, bar: bar)
-                }
-            } catch {
-                NSSound.beep()
-                FeedbackToast.shared.show("Paste failed", detail: errorMessage(error),
-                                          symbol: "exclamationmark.triangle.fill", tone: .warning, duration: 2.8, bar: bar)
-            }
+    /// Runs `command` on `item` with what the row shows of it: the check after a copy, and rows that glide.
+    private func run(_ command: DropShelfCommand, for item: ShelfItem) {
+        guard command.group == .keep else {
+            command.run()
+            if command.id == DropShelfCommands.ID.copy { showCopied(item) }
+            return
         }
+        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2)) { command.run() }
     }
 
     private func copyItem(_ item: ShelfItem) {
         shelf.copy(item)
+        showCopied(item)
+    }
+
+    private func showCopied(_ item: ShelfItem) {
         withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18)) { copiedID = item.id }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(1.2))
             if copiedID == item.id {
                 withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18)) { copiedID = nil }
             }
-        }
-    }
-
-    private func cleanLink(_ item: ShelfItem, url: URL) {
-        let cleaned = DropShelfActions.cleanLink(url)
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(cleaned.url.absoluteString, forType: .string)
-        if cleaned.removed > 0 {
-            let badge = "-\(cleaned.removed) tracking"
-            let updated = ShelfItem(.link(cleaned.url), id: item.id, isPinned: item.isPinned,
-                                    badge: badge, detail: cleaned.url.absoluteString)
-            shelf.replace(item.id, with: updated)
-            FeedbackToast.shared.show("Cleaned link", detail: "Removed \(cleaned.removed) tracking parameter\(cleaned.removed == 1 ? "" : "s")",
-                                      symbol: "sparkles", tone: .positive, bar: zone.shelfToastBar)
-        } else {
-            FeedbackToast.shared.show("Link already clean", detail: "Copied to clipboard",
-                                      symbol: "checkmark.circle.fill", tone: .positive, bar: zone.shelfToastBar)
-        }
-    }
-
-    private func formatJSONItem(_ item: ShelfItem, text: String) {
-        let bar = zone.shelfToastBar
-        do {
-            let formatted = try DropShelfActions.formatJSON(text)
-            let updated = ShelfItem(.text(formatted), id: item.id, isPinned: item.isPinned,
-                                    badge: "JSON", detail: "Formatted · copied")
-            shelf.replace(item.id, with: updated)
-            let pasteboard = NSPasteboard.general
-            pasteboard.clearContents()
-            pasteboard.setString(formatted, forType: .string)
-            FeedbackToast.shared.show("Formatted JSON", detail: "Copied to clipboard",
-                                      symbol: "curlybraces", tone: .positive, bar: bar)
-        } catch {
-            NSSound.beep()
-            FeedbackToast.shared.show("Invalid JSON", detail: errorMessage(error),
-                                      symbol: "exclamationmark.triangle.fill", tone: .warning, duration: 2.8, bar: bar)
-        }
-    }
-
-    private func saveBesideOriginal(file: URL, source: URL) {
-        let bar = zone.shelfToastBar
-        Task { @MainActor in
-            do {
-                let saved = try await DropShelfActions.saveBesideOriginal(file: file, source: source)
-                FeedbackToast.shared.show("Saved beside original", detail: saved.lastPathComponent,
-                                          symbol: "square.and.arrow.down", tone: .positive, bar: bar)
-            } catch {
-                NSSound.beep()
-                FeedbackToast.shared.show("Couldn't save", detail: errorMessage(error),
-                                          symbol: "exclamationmark.triangle.fill", tone: .warning, duration: 2.8, bar: bar)
-            }
-        }
-    }
-
-    private func airDrop(_ items: [ShelfItem]) {
-        let payload = Self.payload(for: items)
-        if DropPipes.airDrop(payload) {
-            FeedbackToast.shared.show("Opened AirDrop", symbol: "dot.radiowaves.up.forward", tone: .positive, bar: zone.shelfToastBar)
-        } else {
-            NSSound.beep()
-            FeedbackToast.shared.show("AirDrop unavailable", symbol: "exclamationmark.triangle.fill", tone: .warning, bar: zone.shelfToastBar)
-        }
-    }
-
-    private func customScripts(matching items: [ShelfItem]) -> [DropScript] {
-        let payload = Self.payload(for: items)
-        return zone.configuration.targets.compactMap { target -> DropScript? in
-            guard case let .script(script) = target, payload.accepts(target) else { return nil }
-            return script
-        }
-    }
-
-    private func runCustomScript(_ script: DropScript, items: [ShelfItem], itemID: UUID?) {
-        let payload = Self.payload(for: items).limited(to: script)
-        let work: @MainActor ([DropFileReference]) async throws -> ShelfActionOutput = { files in
-            try await DropPipes.runWhenDue(script, payload: payload, files: files, targets: zone.configuration.targets)
-            return ShelfActionOutput(toastTitle: "Ran \(script.title)", toastSymbol: script.symbol ?? "terminal.fill")
-        }
-        if let itemID {
-            let files = payload.files.map(DropFileReference.init)
-            runner.run(itemID: itemID, status: "Running \(script.title)…") { try await work(files) }
-        } else {
-            runner.runBatch(status: "Running \(script.title)…", files: payload.files, operation: work)
         }
     }
 

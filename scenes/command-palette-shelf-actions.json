@@ -1,0 +1,22 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": "../Resources/config.json",
+  "appearances": ["dark"],
+  "draw": "palette",
+  "palette": {
+    "query": "report",
+    "showsActions": true,
+    "commands": [
+      {"title": "Quarterly report.pdf", "kind": "shelf", "subtitle": "12 pages · 4.8 MB", "symbol": "doc.richtext", "actions": [
+        {"title": "Show on Shelf", "symbol": "tray.full"},
+        {"title": "Reduce PDF Size", "symbol": "arrow.down.right.and.arrow.up.left"},
+        {"title": "Quick Look", "symbol": "eye", "shortcut": "⌘Y"},
+        {"title": "Reveal in Finder", "symbol": "folder", "shortcut": "⌘↩"},
+        {"title": "Copy File", "symbol": "doc.on.doc"},
+        {"title": "Copy Path", "symbol": "link", "shortcut": "⇧⌘C"},
+        {"title": "Pin to Top", "symbol": "pin", "shortcut": "⇧⌘P"},
+        {"title": "Remove", "symbol": "trash", "shortcut": "⌃X"}
+      ]}
+    ]
+  }
+}

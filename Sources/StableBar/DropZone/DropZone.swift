@@ -205,6 +205,7 @@ final class DropZone {
         }
         DropShelfStore.shared.setMasked(masked)
         perform(machine.handle(.mask(masked)))
+        CommandPalette.shared.reloadShelf()
     }
 
     func clearShelf() { DropShelfStore.shared.clear(includePinned: true) }
@@ -253,6 +254,14 @@ final class DropZone {
         perform(machine.handle(.openShelf))
     }
 
+    /// Opens the shelf, unless it's open, under its widget or near the pointer. False when it can't, as while a drag or
+    /// a drop is under way.
+    @discardableResult
+    func openShelf() -> Bool {
+        if !isShelfOpen { toggleShelf(anchor: nil) }
+        return isShelfOpen
+    }
+
     func closeShelf() { perform(machine.handle(.closeShelf)) }
 
     var isShelfOpen: Bool { machine.mode == .shelfOpen }
@@ -277,6 +286,7 @@ final class DropZone {
         perform(effects)
         if machine.edgeTabOut, !effects.contains(.showEdgeTab) { syncEdgeTabs() }
         if machine.mode == .shelfOpen { resizeShelfIfNeeded() }
+        CommandPalette.shared.reloadShelf()
     }
 
     private func shelfAnchor(in window: NSWindow?) -> NSView? {
@@ -307,6 +317,11 @@ final class DropZone {
               let panel = store.barPanel(BarDisplay(screen: screen).id),
               panel.isVisible else { return nil }
         return panel
+    }
+
+    /// Whether the shelf is at hand: the drop zone is on, a Shelf widget is on the bar, or something waits on it.
+    var offersShelf: Bool {
+        configuration.enabled || !DropShelfStore.shared.items.isEmpty || !registeredShelfAnchors().isEmpty || hasShelfWidgetOnScreen(nil)
     }
 
     /// Whether the bar on `screen` shows a Shelf widget, judged as the bar judges it, with its display rules.
@@ -1047,6 +1062,7 @@ final class DropZone {
     private func hideShelf() {
         DropShelfQuickLookPanel.shared.hide()
         DropShelfActionRunner.shared.prompt = nil
+        DropShelfActionRunner.shared.shownItem = nil
         shelf?.acceptsKeyboard = false
         outsideClicks.forEach(NSEvent.removeMonitor)
         outsideClicks = []

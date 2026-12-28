@@ -94,13 +94,17 @@ final class PaletteFileSearch {
             case "quickLook": PaletteQuickLook.shared.toggle(url)
             default: ClipboardHistory.shared.put(path, pasting: false)
             }
-        }) {
-            NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration()) { _, error in
-                guard let error else { return }
-                let detail = error.localizedDescription
-                Task { @MainActor in
-                    FeedbackToast.shared.show("Couldn’t open \(name)", detail: detail, symbol: "exclamationmark.triangle.fill", tone: .warning)
-                }
+        }) { open(url) }
+    }
+
+    /// Opens a file or folder in its app, and says on screen why when it can't.
+    static func open(_ url: URL) {
+        let name = url.lastPathComponent
+        NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            guard let error else { return }
+            let detail = error.localizedDescription
+            Task { @MainActor in
+                FeedbackToast.shared.show("Couldn’t open \(name)", detail: detail, symbol: "exclamationmark.triangle.fill", tone: .warning)
             }
         }
     }

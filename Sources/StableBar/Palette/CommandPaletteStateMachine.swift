@@ -39,6 +39,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case suggestions
         case apps
         case commands
+        case shelf
         case files
         /// The commands that take the search itself.
         case fallbacks
@@ -49,6 +50,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
             case .suggestions: "Suggestions"
             case .apps: "Apps & Windows"
             case .commands: "Commands"
+            case .shelf: "Shelf"
             case .files: "Files"
             case .fallbacks: "Use With"
             }
@@ -317,9 +319,9 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     /// What ⌘K lists for `command`: its own actions, then, for one the person can keep, making it a favorite, giving it
     /// an alias or a hotkey, and taking it out of the suggestions.
     func actions(for command: PaletteCommand) -> [PaletteCommand.Action] {
-        // A window or an agent's session keeps its id only while it's open, so it can't be kept; nor can the clipboard
-        // history's rows, which favorites, aliases and hotkeys don't find.
-        guard scope == .everything, ![.clipboard, .answer, .emoji, .file, .window].contains(command.kind),
+        // A window or an agent's session keeps its id only while it's open, and something on the shelf while it's there,
+        // so they can't be kept; nor can the clipboard history's rows, which favorites, aliases and hotkeys don't find.
+        guard scope == .everything, ![.clipboard, .answer, .emoji, .file, .window, .shelf].contains(command.kind),
               command.kind != .agent || command.argument != nil, !command.id.hasPrefix(Self.fallbackPrefix) else {
             return command.actions
         }
@@ -341,6 +343,7 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
         case .app, .window, .dockedApp, .popup: .apps
         case .agent: command.argument == nil ? .apps : .commands
         case .file: .files
+        case .shelf: .shelf
         default: .commands
         }
     }
@@ -863,8 +866,8 @@ struct CommandPaletteStateMachine: StateMachine, Equatable {
     /// Ranks the command higher next time. A row offered for the search doesn't count, so a command run only that way
     /// isn't listed before typing.
     private mutating func remember(_ command: PaletteCommand) -> [Effect] {
-        // A window or an agent's session keeps its id only while it's open, so it isn't suggested later either.
-        guard ![.clipboard, .answer, .emoji, .window].contains(command.kind), command.kind != .agent || command.argument != nil,
+        // What keeps its id only while it's open or on the shelf isn't suggested later either.
+        guard ![.clipboard, .answer, .emoji, .window, .shelf].contains(command.kind), command.kind != .agent || command.argument != nil,
               !command.id.hasPrefix(Self.fallbackPrefix) else { return [] }
         recents = Array(([command.id] + recents.filter { $0 != command.id }).prefix(Self.recentLimit))
         return [.used(command.id)]

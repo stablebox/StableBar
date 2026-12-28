@@ -19,6 +19,8 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
         case emoji
         /// A coding agent's session, or a question for an agent.
         case agent
+        /// Something on the shelf.
+        case shelf
 
         /// Shown beside a command that has no symbol of its own.
         var symbol: String {
@@ -41,6 +43,7 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
             case .system: "gearshape"
             case .emoji: "face.smiling"
             case .agent: "sparkles"
+            case .shelf: "tray.full"
             }
         }
 
@@ -50,7 +53,7 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
             case .clipboard, .snippet, .emoji: "Paste"
             case .answer: "Copy"
             case .app, .window, .agent: "Switch"
-            case .popup, .dockedApp, .file: "Open"
+            case .popup, .dockedApp, .file, .shelf: "Open"
             default: "Run"
             }
         }
@@ -110,6 +113,15 @@ struct PaletteCommand: Identifiable, Equatable, Sendable {
     var actions: [Action] = []
 
     var action: String { verb ?? (isOn != nil ? "Toggle" : kind.action) }
+
+    /// The file or folder it stands for, which Quick Look shows.
+    var file: URL? {
+        switch kind {
+        case .file: PaletteFileSearch.url(of: self)
+        case .shelf: appIcon.map { URL(fileURLWithPath: $0) }
+        default: nil
+        }
+    }
 
     /// The emoji an `.emoji` command pastes, which its id ends with.
     var emoji: String { String(id.dropFirst("emoji:".count)) }

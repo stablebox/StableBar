@@ -14,7 +14,9 @@ Each app is listed once. With `dockedApps` on, a docked app is listed only as do
 
 With `apps` on, the palette also finds the apps that aren't running, in **/Applications**, **~/Applications**, **/System/Applications** and **/System/Library/CoreServices/Applications**, and one folder down, such as in **Utilities**, and Safari, which macOS keeps in a folder of its own. They're listed once you type, by the name Finder shows or by the app's other names, such as its English name, and choosing one opens it; when it can't open, a message says why. What you opened lately comes first before you type, whether it's running or not. An app added or removed shows the next time the palette opens, without restarting StableBar. Apps that run only in the background, such as helpers, aren't listed.
 
-StableBar's own commands open Settings, reload the configuration, edit the bar, hide or show the bar, open the shelf, the clipboard history or the [floating notes](#floating-notes), and quit StableBar; **Quit StableBar** is listed only once you type, so **Return** on an empty search never quits.
+StableBar's own commands open Settings, reload the configuration, edit the bar, hide or show the bar, open the shelf or paste onto it, open the clipboard history or the [floating notes](#floating-notes), and quit StableBar; **Quit StableBar** is listed only once you type, so **Return** on an empty search never quits.
+
+What's on the [shelf](drop-zone.md#shelf) is listed under **Shelf** once you type part of its name, or `shelf` for all of it: **Return** opens a file or a link and copies text, and **⌘K** lists a few [actions](#actions), with **Show on Shelf** for the rest. While the shelf is masked, such as during a screen share, the palette lists nothing of it.
 
 ```json
 { "commandPalette": { "enabled": true, "hotkey": "cmd+shift+space", "doublePress": "right cmd", "limit": 60,
@@ -56,12 +58,13 @@ Type a keyboard shortcut to find the command it runs: `⌘⇧K`, `cmd shift k`, 
 - A running app: **Show in Finder** (**⌘Return**), **Copy Path** (**⇧⌘C**), **Hide** (**⌘H**), **Quit** (**⌘Q**) and **Force Quit**, which quits it at once, losing unsaved changes. An app that isn't running has the first two.
 - A window: **Close Window** (**⌘W**) and **Minimize** (**⌘M**), which need **Accessibility** access.
 - A file: **Show in Finder** (**⌘Return**), **Quick Look** (**⌘Y**) and **Copy Path** (**⇧⌘C**).
+- An item on the [shelf](drop-zone.md#quick-actions-on-shelf-items): **Show on Shelf**, which opens the shelf at the item, where all its other quick actions are; the action its row there offers when you hover it, such as **Remove Background** or **Reduce PDF Size**, which opens the shelf to show its progress; **Quick Look** (**⌘Y**), **Reveal in Finder** (**⌘Return**), **Copy File**, **Copy Path** (**⇧⌘C**), **Pin to Top** (**⇧⌘P**) and **Remove** (**⌃X**). A link or text has those that fit it. While an action runs on the item, there's only **Show on Shelf** and **Cancel Action**.
 - A copy in the [clipboard history](#clipboard-history): **Paste as Plain Text**, **Copy**, **Pin** and **Delete**.
 - A snippet: **Copy**, which copies it filled in, without pasting it.
 - A [floating note](#floating-notes): **Copy** (**⇧⌘C**) and **Delete Note** (**⌃X**).
 - A saved window layout: **Delete Layout**.
 
-Every row but windows, agents' sessions, files, copies, answers, emoji and the rows under **Use “…” with** also has **Add to Favorites** (**⇧⌘F**), **Set Alias…** and **Set Hotkey…**, or **Remove from Favorites** (**⇧⌘F**), **Remove Alias “…”** and **Remove Hotkey** once they're set, and a command you've run, unless it's a favorite, has **Remove from Suggestions**, which forgets how often you ran it. These, Quick Look, and pinning or deleting a copy keep the palette open; the other actions close it first.
+Every row but windows, agents' sessions, files, items on the shelf, copies, answers, emoji and the rows under **Use “…” with** also has **Add to Favorites** (**⇧⌘F**), **Set Alias…** and **Set Hotkey…**, or **Remove from Favorites** (**⇧⌘F**), **Remove Alias “…”** and **Remove Hotkey** once they're set, and a command you've run, unless it's a favorite, has **Remove from Suggestions**, which forgets how often you ran it. These, Quick Look, pinning or deleting a copy, and pinning or removing an item on the shelf keep the palette open; the other actions close it first.
 
 ### Favorites, aliases and hotkeys
 

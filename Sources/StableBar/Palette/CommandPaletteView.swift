@@ -1168,6 +1168,7 @@ private struct PaletteRowView: View, Equatable {
         case .system: "macOS"
         case .emoji: "Emoji"
         case .agent: "Agent"
+        case .shelf: "Shelf"
         }
     }
 }

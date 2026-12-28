@@ -1,0 +1,15 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": "../Resources/config.json",
+  "appearances": ["dark"],
+  "draw": "palette",
+  "palette": {
+    "query": "photo",
+    "commands": [
+      {"title": "Photos", "kind": "app", "subtitle": "Open app", "symbol": "photo.on.rectangle"},
+      {"title": "Photo cutout.png", "kind": "shelf", "subtitle": "Pinned · No BG · From photo.png", "symbol": "photo"},
+      {"title": "Team photo.heic", "kind": "shelf", "subtitle": "4032 × 3024 · 2.1 MB", "symbol": "photo"},
+      {"title": "Ask Sam for the photo of the whiteboard", "kind": "shelf", "subtitle": "39 characters", "symbol": "text.alignleft"}
+    ]
+  }
+}

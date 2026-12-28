@@ -70,7 +70,7 @@ final class CommandPalette {
     @ObservationIgnored private var sources: [String: @MainActor () -> [PaletteEntry]] = [:]
     @ObservationIgnored private var panel: CommandPalettePanel?
     @ObservationIgnored private var loading: Task<Void, Never>?
-    /// The entries last listed, so the clipboard history's commands can change without reading the rest again.
+    /// The entries last listed, so what the clipboard history and the shelf list can change without reading the rest again.
     @ObservationIgnored private var published: [PaletteEntry] = []
     /// Last microphone mute state observed, so frame 0 skips synchronous CoreAudio IPC without flashing stale state.
     @ObservationIgnored private var lastMicrophoneMuted: Bool?
@@ -250,6 +250,13 @@ final class CommandPalette {
         publish(published, finished: !machine.isLoading)
     }
 
+    /// Lists what's on the shelf again while the palette is open, after it changed or was masked, such as when the screen
+    /// is shared, keeping the rest and the command selected.
+    func reloadShelf() {
+        guard isOpen, machine.scope == .everything else { return }
+        publish(published, finished: !machine.isLoading)
+    }
+
     /// Lists `commands` searched for `query` without opening the panel or running anything, for a scene drawn offscreen.
     func showSample(_ commands: [PaletteCommand], query: String, look: PaletteLook = PaletteLook(), clocks: Int = 0,
                     input: (id: String, text: String)? = nil, reply: String? = nil, showsActions: Bool = false,
@@ -422,8 +429,8 @@ final class CommandPalette {
         // An agent's answer the palette no longer shows isn't waited for.
         if asked, machine.reply == nil { answering?.cancel() }
         if machine.selected?.id != selected, PaletteQuickLook.shared.isShown {
-            if let file = machine.selected, file.kind == .file {
-                PaletteQuickLook.shared.show(PaletteFileSearch.url(of: file))
+            if let file = machine.selected?.file {
+                PaletteQuickLook.shared.show(file)
             } else {
                 PaletteQuickLook.shared.hide()
             }
@@ -878,11 +885,13 @@ final class CommandPalette {
     }
 
     private func publish(_ entries: [PaletteEntry], finished: Bool) {
-        // The history's commands as they are now, since a load still reading menus took them when it started; StableBar's
-        // own commands, which they belong to, list them, and none are left once those aren't listed.
+        // The history's and the shelf's commands as they are now, since a load still reading menus took them when it
+        // started; StableBar's own commands, which they belong to, list them, and none are left once those aren't listed.
         let lists = configuration.sources.contains(.stableBar) && store != nil
         let entries = machine.scope == .everything
-            ? PaletteSources.replacingClipboardCommands(in: entries, with: lists ? PaletteSources.clipboardCommands() : []) : entries
+            ? PaletteSources.replacingShelf(in: PaletteSources.replacingClipboardCommands(
+                in: entries, with: lists ? PaletteSources.clipboardCommands() : []), with: lists ? PaletteSources.shelf() : [])
+            : entries
         // Only everything is kept, which holds no copy: the clipboard scope's rows carry whole copies, which go when cleared.
         published = machine.scope == .everything ? entries : []
         var seen = Set<String>()

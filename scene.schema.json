@@ -200,7 +200,7 @@
             "required": ["title"],
             "properties": {
               "title": { "type": "string" },
-              "kind": { "description": "What the command is, which picks its icon and label; `menu` by default.", "enum": ["menu", "menuBarItem", "window", "app", "dockedApp", "toggle", "audio", "popup", "reflex", "stableBar", "clipboard", "file", "script", "snippet", "system", "emoji", "agent"] },
+              "kind": { "description": "What the command is, which picks its icon and label; `menu` by default.", "enum": ["menu", "menuBarItem", "window", "app", "dockedApp", "toggle", "audio", "popup", "reflex", "stableBar", "clipboard", "file", "script", "snippet", "system", "emoji", "agent", "shelf"] },
               "path": { "description": "The menus above a menu item, such as File and Export.", "type": "array", "items": { "type": "string" } },
               "subtitle": { "description": "Where it comes from or its state, such as the app.", "type": "string" },
               "shortcut": { "description": "Its key equivalent as a menu shows it, such as ⇧⌘E.", "type": "string" },
