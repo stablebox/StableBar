@@ -419,15 +419,20 @@ final class DropShelfHostView: NSView {
 
 /// The shelf's items: thumbnails, metadata, quick actions, multi-select, batch drag-out, paste, pin, and undo.
 struct DropShelfView: View {
-    private var shelf: DropShelfStore { .shared }
+    private let shelf: DropShelfStore
+    private let runner: DropShelfActionRunner
     private var zone: DropZone { .shared }
-    private var runner: DropShelfActionRunner { .shared }
     private var metadata: DropShelfMetadataCache { .shared }
     @State private var hoveredID: UUID?
     @State private var copiedID: UUID?
     @FocusState private var promptFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.offscreenSnapshot) private var offscreen
+
+    init(shelf: DropShelfStore = .shared, runner: DropShelfActionRunner = .shared) {
+        self.shelf = shelf
+        self.runner = runner
+    }
 
     private var activeBatchItems: [ShelfItem] {
         if !runner.selectedIDs.isEmpty {

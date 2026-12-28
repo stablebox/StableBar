@@ -164,14 +164,10 @@ private let link = ShelfItem(.link(URL(string: "https://example.com/?utm_source=
 }
 
 @MainActor @Test func showingAnItemOnTheShelfScrollsToIt() async throws {
-    let (zone, shelf, runner) = (DropZone.shared, DropShelfStore.shared, DropShelfActionRunner.shared)
-    defer { (DropZone.shared, DropShelfStore.shared, DropShelfActionRunner.shared) = (zone, shelf, runner) }
-    DropShelfActionRunner.shared = DropShelfActionRunner()
-    DropShelfStore.shared = DropShelfStore()
-    DropZone.shared = DropZone()
-    let items = (1...30).map { ShelfItem(.text("Note \($0)")) }
-    DropShelfStore.shared.add(items)
-    let host = NSHostingView(rootView: DropShelfView())
+    // Its own, not the shared ones: other tests run while this one waits.
+    let shelf = DropShelfStore(), runner = DropShelfActionRunner()
+    shelf.add((1...30).map { ShelfItem(.text("Note \($0)")) })
+    let host = NSHostingView(rootView: DropShelfView(shelf: shelf, runner: runner))
     host.frame = NSRect(origin: .zero, size: host.fittingSize)
     let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
@@ -189,10 +185,10 @@ private let link = ShelfItem(.link(URL(string: "https://example.com/?utm_source=
     }
     func offset() -> CGFloat? { scrollView()?.contentView.bounds.minY }
     try await awaitCondition { offset() != nil }
-    let start = try #require(offset()), last = try #require(DropShelfStore.shared.items.last?.id)
+    let start = try #require(offset()), last = try #require(shelf.items.last?.id)
     // The second time, after it was scrolled away, shows it again.
     for _ in 0..<2 {
-        DropShelfActionRunner.shared.shownItem = .init(last)
+        runner.shownItem = .init(last)
         try await awaitCondition { (offset() ?? start) > start + DropShelfPanel.rowHeight }
         let scroll = try #require(scrollView())
         scroll.contentView.scroll(to: NSPoint(x: 0, y: start))
