@@ -255,11 +255,11 @@ private func checkInterval(_ levels: MenuBarStripLevels) -> TimeInterval? {
     var settings = BarSettings()
     let screen = CGRect(x: 0, y: 0, width: 1728, height: 1117)
     func frame() -> CGRect { settings.frame(height: 40, on: screen, menuBar: 32, reservedDepth: 33) }
-    #expect(frame().maxY == 1117 - 33)
+    #expect(frame().maxY == 1084)
     settings.offset = 50
-    #expect(frame().maxY == 1117 - 50)
+    #expect(frame().maxY == 1067)
     settings.belowMenuBar = true
-    #expect(frame().maxY == 1117 - 82)
+    #expect(frame().maxY == 1035)
     settings.belowMenuBar = false
     settings.offset = 0
     settings.hideMenuBar = true
