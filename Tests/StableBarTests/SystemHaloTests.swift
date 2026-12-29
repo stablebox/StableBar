@@ -91,7 +91,8 @@ import Testing
     let provider = try ConfigurationValue.object(["type": .string("system")]).decoded(ProviderConfiguration.self)
     let first = try await BlockingWork.run { try metrics.system(provider) }
     let second = try await BlockingWork.run { try metrics.system(provider) }
-    #expect(second.series?["gpu"] == first.values?["gpu"].map { [$0, second.values!["gpu"]!] })
+    let readings = [first, second].compactMap { $0.values?["gpu"] }
+    #expect(second.series?["gpu"] == (second.values?["gpu"] == nil ? nil : readings))
 }
 
 @Test func systemHaloDisplayIsOfferedOnlyForSystemAndRoundTripsTexture() throws {
