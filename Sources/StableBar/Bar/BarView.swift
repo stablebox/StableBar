@@ -70,7 +70,8 @@ struct BarView: View {
                 let scale = CGFloat(config.bar.scale(for: display))
                 let barGeometry = config.barGeometry(for: display)
                 let notch = config.bar.layoutNotch(on: display)
-                let widgets = store.barEditing.widgets(on: display, sampleAppMenus: !sampleAppMenus.isEmpty)
+                let shown = store.barEditing.widgets(on: display, sampleAppMenus: !sampleAppMenus.isEmpty)
+                let widgets = preview ? shown : store.barEditing.arranged(shown, on: display.id)
                 let units = BarUnit.make(widgets: widgets + [store.update?.widget, store.packageLibrary.updateWidget].compactMap { $0 }, groups: config.groups)
                 PlacedUnits(store: store, display: display, nativeDecorations: nativeDecorations, preview: preview, config: config,
                             units: units, scale: scale, notch: notch, editWidths: editWidths, focusedWidget: $focusedWidget)
@@ -178,9 +179,15 @@ struct PlacedUnits: View {
                               minimumWidth: minimums[unit.id])
             }
             let moreWidth = measuredWidths[BarView.moreWidgetsUnit.id] ?? 0
-            let plan = AdaptiveBarPlanner(inset: config.bar.inset, spacing: config.bar.spacing,
-                                          notchSpacing: config.bar.notchSpacing, notch: notch, overflowWidth: moreWidth)
-                .plan(width: geometry.size.width / scale, items: items)
+            let planner = AdaptiveBarPlanner(inset: config.bar.inset, spacing: config.bar.spacing,
+                                             notchSpacing: config.bar.notchSpacing, notch: notch, overflowWidth: moreWidth)
+            let resting = planner.plan(width: geometry.size.width / scale, items: items)
+            let lifting = !preview && store.barEditing.isLifting
+            // A bar that doesn't show the moved widget has no place for it. The zones stay until a dropped one has settled.
+            let takesMove = lifting && units.contains { $0.widgets.contains { store.barEditing.isMoving($0.id, on: display.id) } }
+            let moveLayout = takesMove ? BarMoveLayout(units: units, items: items, resting: resting, planner: planner, width: geometry.size.width / scale,
+                                                       margin: config.bar.horizontalMargin, scale: scale) : nil
+            let plan = moveLayout?.plan ?? resting
             let visible = Set(units.filter { plan.placements[$0.id] != nil }.flatMap { $0.widgets.map(\.id) })
             ZStack(alignment: .topLeading) {
                 // In overlays, so a notch taller than the strip doesn't grow the stack and move the widgets.
@@ -204,6 +211,10 @@ struct PlacedUnits: View {
                         }
                     }
                     .allowsHitTesting(false)
+                if let moveLayout {
+                    BarMoveZones(store: store, display: display, config: config, zones: moveLayout.zones, height: geometry.size.height / scale)
+                        .transition(.opacity.animation(.easeOut(duration: 0.15)))
+                }
                 if let divider = config.bar.divider, divider.background != nil {
                     let width = divider.width ?? 1
                     ForEach(plan.dividers.keys.sorted(), id: \.self) { id in
@@ -229,8 +240,15 @@ struct PlacedUnits: View {
                             .environment(\.focusesWidgets, focusesWidgets)
                             .geometryGroup()
                             .frame(width: placement.width, height: geometry.size.height / scale, alignment: alignment)
+                            .background {
+                                if takesMove, store.barEditing.showsGap(for: unit, on: display.id) { BarDropGap(width: placement.width) }
+                            }
                             .transformAnchorPreference(key: BarAnchorPreference.self, value: .bounds) { anchors, bounds in
                                 anchors.viewports[unit.id] = bounds
+                            }
+                            // A line below the bar is drawn apart from its widget, so it doesn't lift with it.
+                            .transformPreference(BarAnchorPreference.self) { anchors in
+                                if lifting { anchors.underlines = anchors.underlines.filter { !store.barEditing.isLifted($0.value.widget, on: display.id) } }
                             }
                             .offset(x: placement.x)
                             .transition(visibilityTransition(unit.transition ?? config.bar.motion.transition, still: reduceMotion))
@@ -247,6 +265,8 @@ struct PlacedUnits: View {
             }
             .animation(reduceMotion ? nil : config.bar.animation.value, value: store.update?.version != nil)
             .animation(reduceMotion ? nil : config.bar.animation.value, value: plan.overflow.map(\.ids))
+            .animation(reduceMotion ? nil : .reorder, value: takesMove ? units.map { [$0.position.rawValue, $0.id] } : nil)
+            .onChange(of: moveLayout) { _, layout in store.barEditing.commandDrag.layouts[display.id] = layout }
             .onMoveCommand { direction in
                 focusedWidget = BarView.focusTarget(from: focusedWidget, moving: direction, units: units, placements: plan.placements)
             }

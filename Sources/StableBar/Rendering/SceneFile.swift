@@ -123,6 +123,8 @@ struct SceneFile: Decodable {
     var mixer: Mixer?
     /// The docked apps open and out, and a window dragged onto them.
     var dock: Dock?
+    /// A widget being moved on the bar with ⌘ held, for bar scenes.
+    var moving: Moving?
     /// The Quick toggles' panel, as on a Mac with these settings.
     var quickToggles: QuickToggles?
     /// The coding agents' sessions the Agents widget shows, in the order they started.
@@ -202,7 +204,7 @@ struct SceneFile: Decodable {
     var height: Double?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case configuration, packages, packageOrigins, storeIndex, outputs, errors, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, appMenus, menu, menuBarItems, mixer, dock, quickToggles, agents, later, palette, notes, dropZone, draw, widget, group, view, section, tab, package, sampleState, describing, pointedPart, writerPanel, store, uninstall,
+        case configuration, packages, packageOrigins, storeIndex, outputs, errors, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, appMenus, menu, menuBarItems, mixer, dock, moving, quickToggles, agents, later, palette, notes, dropZone, draw, widget, group, view, section, tab, package, sampleState, describing, pointedPart, writerPanel, store, uninstall,
              themeLink, barLink, untickedWidgets, xray, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, iCloudFiles, shareScreen, sharePreset, macOSMajorVersion, macOSMinorVersion, guideStep, appearances,
              accessibilityDisplay, wallpaper, width, height
     }
@@ -336,6 +338,22 @@ struct SceneFile: Decodable {
         var layout = StoreLayout.grid
         /// The item in front of the wall: a package, or an included widget by its ID in the widget catalog.
         var open: String?
+    }
+
+    /// The widget picked up, by ID, and the position it's held over, whose end it would land at. The image that follows
+    /// the pointer is AppKit's, so a scene leaves it out.
+    struct Moving: Equatable, Decodable {
+        var widget: String
+        var to: WidgetPosition
+
+        enum CodingKeys: String, CodingKey, CaseIterable { case widget, to }
+
+        init(from decoder: Decoder) throws {
+            try decoder.rejectUnknownKeys(CodingKeys.self)
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            widget = try values.decode(String.self, forKey: .widget)
+            to = try values.decode(WidgetPosition.self, forKey: .to)
+        }
     }
 
     /// The docked apps, by bundle ID, that are open, whose window is out or still coming out, and a window dragged
@@ -613,6 +631,10 @@ struct SceneFile: Decodable {
         palette = try values.decodeIfPresent(Palette.self, forKey: .palette)
         dropZone = try values.decodeIfPresent(DropZone.self, forKey: .dropZone)
         draw = try values.decode(Draw.self, forKey: .draw)
+        moving = try values.decodeIfPresent(Moving.self, forKey: .moving)
+        if moving != nil, draw != .bar {
+            throw DecodingError.dataCorruptedError(forKey: .moving, in: values, debugDescription: "moving belongs to a bar scene.")
+        }
         if palette != nil, draw != .palette {
             throw DecodingError.dataCorruptedError(forKey: .palette, in: values, debugDescription: "palette belongs to a palette scene.")
         }

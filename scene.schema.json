@@ -102,6 +102,16 @@
         }
       }
     },
+    "moving": {
+      "description": "With `bar`: a widget being moved on the bar with ⌘ held, and the position it's held over, whose end it would land at. The image that follows the pointer isn't drawn.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["widget", "to"],
+      "properties": {
+        "widget": { "type": "string", "description": "The widget's ID." },
+        "to": { "enum": ["left", "notchLeft", "center", "notchRight", "right"] }
+      }
+    },
     "mixer": {
       "description": "The Sound details' mixer, as on a Mac where these regular apps talk to CoreAudio, with System Audio Recording allowed.",
       "type": "object",

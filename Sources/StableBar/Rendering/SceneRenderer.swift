@@ -395,6 +395,12 @@ enum SceneRenderer {
         let macOSVersion = scene.macOSVersion
         switch scene.draw {
         case .bar:
+            if let moving = scene.moving {
+                guard store.barEditing.pickUp(moving.widget, on: display.id) != nil else {
+                    throw CommandFailure(message: "moving: The configuration has no widget \(moving.widget).")
+                }
+                store.barEditing.insertion = BarEditInsertion(displayID: display.id, position: moving.to, before: nil, index: 0, x: 0)
+            }
             let approach = scene.dropZone?.approach
             let height = CGFloat(scene.height ?? configuration.barGeometry(for: display).panelHeight + (approach == nil ? 0 : DropZoneBulgePanel.height))
             let view = if let id = scene.widget {

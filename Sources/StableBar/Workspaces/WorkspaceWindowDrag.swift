@@ -431,6 +431,7 @@ extension BarPanel: NSDraggingDestination {
     func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
 
     func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        if let drag = sender.draggingSource as? BarCommandDrag { return drag.updated(sender, over: self) }
         // Files, links and text from other apps go to the drop zone; StableBar's own drags stay with their views.
         if DropZone.takes(sender) { return DropZone.shared.barDragUpdated(sender, slot: dropSlot(at: sender.draggingLocation), bar: self) }
         let target = dropTarget(at: sender.draggingLocation)
@@ -440,6 +441,7 @@ extension BarPanel: NSDraggingDestination {
     }
 
     func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        if let drag = sender?.draggingSource as? BarCommandDrag { return drag.exited(self) }
         workspaceDropTarget?.draggingExited(sender)
         workspaceDropTarget = nil
         DropZone.shared.dragExited()
@@ -450,11 +452,13 @@ extension BarPanel: NSDraggingDestination {
     }
 
     func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        if let drag = sender.draggingSource as? BarCommandDrag { return drag.prepareDrop(sender, on: self) }
         if DropZone.takes(sender) { return dropSlot(at: sender.draggingLocation) != nil }
         return dropTarget(at: sender.draggingLocation)?.prepareForDragOperation(sender) ?? false
     }
 
     func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        if let drag = sender.draggingSource as? BarCommandDrag { return drag.performDrop(sender, on: self) }
         if DropZone.takes(sender) { return DropZone.shared.drop(sender, slot: dropSlot(at: sender.draggingLocation)) }
         workspaceDropTarget = nil
         return dropTarget(at: sender.draggingLocation)?.performDragOperation(sender) ?? false

@@ -23,20 +23,28 @@ struct BarUnitView: View {
     let display: Int
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.measuringBarWidths) private var measuring
+    @Environment(\.barPreview) private var preview
 
     var body: some View {
         if unit.isSpacer {
             Color.clear.frame(minWidth: unit.widgets[0].style.minWidth ?? 0,
                               idealWidth: unit.widgets[0].style.minWidth ?? 0, maxWidth: .infinity, minHeight: 1)
         } else {
+            // A pill that takes others can gain a moved widget while the rest of it stays.
+            let lifted = preview || measuring ? [] : Set(unit.widgets.map(\.id).filter { store.barEditing.isLifted($0, on: display) })
             BarUnitSurface(style: unit.style ?? WidgetStyle(), defaults: config.defaults, spacing: config.bar.spacing, glass: config.bar.glass) {
                 ForEach(unit.widgets) { widget in
                     WidgetView(widget: widget, defaults: config.defaults, popupDefaults: config.popupDefaults, store: store,
                                monitor: display, defaultAnimation: config.bar.animation, defaultTransition: config.bar.motion.transition)
                         .environment(\.barUnitID, unit.id)
                         .transition(visibilityTransition(widget.transition ?? config.bar.motion.transition, still: reduceMotion || measuring))
+                        .opacity(lifted.contains(widget.id) ? 0 : 1)
+                        // The image being carried takes the widget's place at once, both ways.
+                        .animation(nil, value: lifted)
                 }
             }
+            .opacity(lifted.count == unit.widgets.count ? 0 : 1)
+            .animation(nil, value: lifted)
         }
     }
 }

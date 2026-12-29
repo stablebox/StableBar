@@ -210,6 +210,8 @@ extension NSWindow.CollectionBehavior {
 class BarPanel: NSPanel, Observable {
     var flow: FlowTooltip?
     var barGeometry: BarGeometry?
+    var displayID: Int?
+    weak var barEditing: BarEditing?
     var hover: BarHover? {
         willSet { hover?.stop() }
     }
@@ -244,7 +246,7 @@ class BarPanel: NSPanel, Observable {
         // Left unset, macOS passes clicks through wherever the bar draws nothing. The whole strip takes them, as the menu bar
         // does, so those beside a widget can reach it.
         ignoresMouseEvents = false
-        registerForDraggedTypes([WorkspaceWindowDragSourceView.pasteboardType] + DropZone.pasteboardTypes)
+        registerForDraggedTypes([WorkspaceWindowDragSourceView.pasteboardType, WidgetDragSourceView.pasteboardType] + DropZone.pasteboardTypes)
     }
 
     var drawingFrame: CGRect {
@@ -271,7 +273,9 @@ class BarPanel: NSPanel, Observable {
     }
 
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown, event.keyCode == 53, focusesWidgets {
+        if barEditing?.commandDrag.keeps(event, in: self) == true {
+            return
+        } else if event.type == .keyDown, event.keyCode == 53, focusesWidgets {
             releaseKeyboard()
         } else if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
             let point = tilePoint(for: event.locationInWindow)
@@ -685,9 +689,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 panel.level = .floating
                 panel.collectionBehavior = behavior
                 panel.contentView = BarHostingView(rootView: BarView(store: store, display: display, nativeDecorations: true))
+                panel.barEditing = store.barEditing
                 panels[id] = panel
                 if let retired { replaced.append((retired, panel)) }
             }
+            // A display's number is its place in the list, which changes as others come and go.
+            panel.displayID = display.id
             let host = panel.contentView as! NSHostingView<BarView>
             host.sizingOptions = []
             let flows = bar.flows && !store.barEditing.isActive

@@ -4,14 +4,20 @@ import SwiftUI
 /// space past that side's end reach the bar's outermost tile.
 struct WidgetTile: NSViewRepresentable {
     let position: WidgetPosition
+    /// The widget the tile is, or nil for a tile that isn't one of the bar's widgets.
+    var widgetID: String?
 
     func makeNSView(context: Context) -> WidgetTileView { WidgetTileView() }
 
-    func updateNSView(_ view: WidgetTileView, context: Context) { view.position = position }
+    func updateNSView(_ view: WidgetTileView, context: Context) {
+        view.position = position
+        view.widgetID = widgetID
+    }
 }
 
 final class WidgetTileView: NSView {
     var position = WidgetPosition.left
+    var widgetID: String?
 }
 
 extension BarPanel {
@@ -30,6 +36,21 @@ extension BarPanel {
             return nil
         }
         return CGPoint(x: min(max(point.x, frame.minX + 1), frame.maxX - 1), y: frame.midY)
+    }
+
+    /// The widget a click at `point` goes to.
+    func widgetID(at point: CGPoint) -> String? {
+        guard let contentView else { return nil }
+        let point = tilePoint(for: point) ?? point
+        return tiles(in: contentView).first { $0.convert($0.bounds, to: nil).contains(point) }?.widgetID
+    }
+
+    /// The part of the bar the tiles of the widgets `ids` show in, in the window; null without any.
+    func tileFrame(of ids: Set<String>) -> CGRect {
+        guard let contentView else { return .null }
+        return tiles(in: contentView).filter { $0.widgetID.map(ids.contains) == true }
+            // A view that doesn't clip counts what's around it as visible too.
+            .reduce(.null) { $0.union($1.convert($1.visibleRect.intersection($1.bounds), to: nil)) }
     }
 
     private func tiles(in view: NSView) -> [WidgetTileView] {

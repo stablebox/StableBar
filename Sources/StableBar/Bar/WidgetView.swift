@@ -384,7 +384,7 @@ struct WidgetView: View {
         .background {
             if !measuring && store.barEditing.allowsWidgetActions {
                 PopupAnchor(view: popupAnchor, popup: store.popup, id: widget.id)
-                WidgetTile(position: widget.position)
+                WidgetTile(position: widget.position, widgetID: widget.id)
             }
         }
         .transformAnchorPreference(key: BarAnchorPreference.self, value: .bounds) { anchors, bounds in

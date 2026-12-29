@@ -63,7 +63,7 @@ Choose from nine included themes, get more from the Store, or save your own.
 
 <p><img src="docs/images/readme-edit.webp" width="100%" alt="The right side of the bar in Edit Bar in Place, with a minus button on each widget and plus buttons where new ones can go."></p>
 
-Right-click the bar and choose **Edit Bar in Place** to drag widgets between positions, add them with **+** or remove them with **−**. Changes save as you go, with undo.
+Right-click the bar and choose **Edit Bar in Place** to drag widgets between positions, add them with **+** or remove them with **−**. Changes save as you go, with undo. To move just one widget, hold ⌘ and drag it.
 
 [Themes](docs/themes.md) · [Editing your bar](docs/settings.md)
 

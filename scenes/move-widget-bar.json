@@ -1,0 +1,16 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "theme": { "id": "clear" },
+    "widgets": [
+      { "id": "apple", "type": "appleMenu", "position": "left" },
+      { "id": "title", "type": "text", "position": "left", "text": "StableBar" },
+      { "id": "weather", "type": "text", "position": "right", "text": "18° Sunny" },
+      { "id": "battery", "type": "text", "position": "right", "text": "82%" },
+      { "id": "clock", "type": "clock", "position": "right", "format": "EEE d MMM  HH:mm" }
+    ]
+  },
+  "moving": { "widget": "weather", "to": "center" },
+  "appearances": ["dark"],
+  "draw": "bar"
+}
