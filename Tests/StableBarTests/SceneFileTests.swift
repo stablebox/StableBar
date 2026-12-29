@@ -85,6 +85,22 @@ private func scene(_ json: String) throws -> SceneFile {
     }
 }
 
+@Test(arguments: ["off", "missing"]) @MainActor func aSceneMovesOnlyAWidgetItsBarShows(widget: String) async throws {
+    let decoded = try scene(#"""
+        {"configuration": {"widgets": [{"id": "off", "type": "text", "text": "Off", "position": "left", "enabled": false}]},
+         "draw": "bar", "moving": {"widget": "\#(widget)", "to": "left"}}
+        """#)
+    let work = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: work) }
+    let store = try SceneRenderer.store(for: decoded, at: repository.appending(path: "scenes/moving.json"), in: work,
+                                        themes: repository.appending(path: "Resources/themes"))
+    defer { store.stop() }
+    let image = work.appending(path: "moving.png")
+    let error = await #expect(throws: CommandFailure.self) { try await SceneRenderer.draw(decoded, store: store, appearance: .dark, to: image) }
+    #expect(error?.message == "moving: The bar shows no widget \(widget).")
+    #expect(!FileManager.default.fileExists(atPath: image.path))
+}
+
 @Test @MainActor func themeLinkScenesReceiveTheFixtureWithoutInstallingIt() async throws {
     let url = repository.appending(path: "scenes/settings-theme-link.json")
     let decoded = try SceneFile.read(url)

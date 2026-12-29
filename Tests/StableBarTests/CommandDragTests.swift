@@ -427,3 +427,45 @@ private let display = BarDisplay(id: 4_000_001, isBuiltIn: false, isMain: true, 
         #expect(store.configuration?.widgets.first { $0.id == "a" }?.position == position)
     }
 }
+
+/// A display's new bar can be in place before the one it replaces goes.
+@Test @MainActor func onlyTheBarThatSetALayoutClearsIt() async throws {
+    _ = NSApplication.shared
+    let fixture = try ThemeGalleryFixture(threeWidgets)
+    defer { fixture.close() }
+    let store = try fixture.store()
+    defer { store.stop() }
+    let drag = store.barEditing.commandDrag
+    let bar = DraggedBar(store, display: display)
+    defer { bar.panel.close() }
+    try await awaitCondition { bar.frame("a").width == 40 }
+    bar.pickUp("a")
+    try await awaitCondition { _ = bar.frame("a"); return drag.layouts[display.id] != nil }
+    let layout = try #require(drag.layouts[display.id]), new = UUID()
+    drag.setLayout(nil, on: display.id, from: UUID())
+    #expect(drag.layouts[display.id] == layout)
+    drag.setLayout(layout, on: display.id, from: new)
+    bar.panel.contentView = NSView()
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(drag.layouts[display.id] == layout, "The bar that went had been replaced")
+    drag.setLayout(nil, on: display.id, from: new)
+    #expect(drag.layouts.isEmpty)
+    drag.ended()
+}
+
+@Test @MainActor func aBarThatGoesDuringADragTakesNoMoreMoves() async throws {
+    _ = NSApplication.shared
+    let fixture = try ThemeGalleryFixture(threeWidgets)
+    defer { fixture.close() }
+    let store = try fixture.store()
+    defer { store.stop() }
+    let drag = store.barEditing.commandDrag
+    let bar = DraggedBar(store, display: display)
+    defer { bar.panel.close() }
+    try await awaitCondition { bar.frame("a").width == 40 }
+    bar.pickUp("a")
+    try await awaitCondition { _ = bar.frame("a"); return drag.layouts[display.id] != nil }
+    bar.panel.contentView = NSView()
+    try await awaitCondition { drag.layouts.isEmpty }
+    drag.ended()
+}

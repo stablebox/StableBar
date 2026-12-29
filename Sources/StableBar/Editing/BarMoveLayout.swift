@@ -30,7 +30,7 @@ struct BarMoveLayout: Equatable {
             return (items, roomy.plan(width: width, items: items))
         }.first { _, plan in
             items.allSatisfy { item in
-                guard let before = resting.placements[item.id], !item.isSpacer, item.minimumWidth == nil else { return true }
+                guard let before = resting.placements[item.id], !item.isSpacer else { return true }
                 return plan.placements[item.id].map { $0.width > min(before.width, item.width) - 0.5 } ?? false
             }
         }

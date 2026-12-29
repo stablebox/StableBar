@@ -396,8 +396,9 @@ enum SceneRenderer {
         switch scene.draw {
         case .bar:
             if let moving = scene.moving {
-                guard store.barEditing.pickUp(moving.widget, on: display.id) != nil else {
-                    throw CommandFailure(message: "moving: The configuration has no widget \(moving.widget).")
+                guard store.barEditing.widgets(on: display).contains(where: { $0.id == moving.widget }),
+                      store.barEditing.pickUp(moving.widget, on: display.id) != nil else {
+                    throw CommandFailure(message: "moving: The bar shows no widget \(moving.widget).")
                 }
                 store.barEditing.insertion = BarEditInsertion(displayID: display.id, position: moving.to, before: nil, index: 0, x: 0)
             }

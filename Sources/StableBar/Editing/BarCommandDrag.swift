@@ -13,8 +13,10 @@ final class BarCommandDrag: NSObject, NSDraggingSource {
     private weak var source: BarPanel?
     private var liftedImage: NSImage?
     private var aim = BarMoveAim()
-    /// The layouts of the bars that can take the moved widget, by display. Each bar sets its own, and clears it after.
-    var layouts: [Int: BarMoveLayout] = [:]
+    /// The layouts of the bars that can take the moved widget, by display.
+    private(set) var layouts: [Int: BarMoveLayout] = [:]
+    /// The view that set each of `layouts`.
+    private var layoutOwners: [Int: UUID] = [:]
     /// Puts an event at the front of the queue.
     var post: (NSEvent) -> Void = { NSApp.postEvent($0, atStart: true) }
     var beginSession: (NSView, NSDraggingItem, NSEvent, any NSDraggingSource) -> Void = { view, item, event, source in
@@ -115,6 +117,14 @@ final class BarCommandDrag: NSObject, NSDraggingSource {
     }
 
     // MARK: - The bar under the drag
+
+    /// Sets how `displayID`'s bar is laid out for the drag, or clears it with nil. Only the view that set a layout clears
+    /// it, since a bar's new view can appear before the one it replaces goes.
+    func setLayout(_ layout: BarMoveLayout?, on displayID: Int, from view: UUID) {
+        guard layout != nil || layoutOwners[displayID] == view else { return }
+        layouts[displayID] = layout
+        layoutOwners[displayID] = layout == nil ? nil : view
+    }
 
     func updated(_ sender: any NSDraggingInfo, over panel: BarPanel) -> NSDragOperation {
         guard let editing, let target = target(sender, on: panel) else {

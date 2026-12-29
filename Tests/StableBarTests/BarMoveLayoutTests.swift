@@ -9,13 +9,16 @@ private struct LaidOutBar {
     let notch: ClosedRange<CGFloat>?
     let moving: String
     var width: CGFloat = 1200
+    /// How narrow each App menus widget gets.
+    var minimums: [String: CGFloat] = [:]
 
     func layout(_ insertion: BarEditInsertion?) throws -> BarMoveLayout {
         let arranged = try insertion.map {
             try WidgetPlacement.arrangement(moving: moving, to: $0.position, before: $0.before, widgets: widgets)
         } ?? widgets
         let units = BarUnit.make(widgets: arranged, groups: [:])
-        let items = units.map { BarLayoutItem(id: $0.id, position: $0.position, width: widths[$0.widgets[0].id]!) }
+        let items = units.map { BarLayoutItem(id: $0.id, position: $0.position, width: widths[$0.widgets[0].id]!,
+                                                     minimumWidth: minimums[$0.widgets[0].id]) }
         let planner = AdaptiveBarPlanner(inset: 8, spacing: 8, notchSpacing: 16, notch: notch)
         return BarMoveLayout(units: units, items: items, resting: planner.plan(width: width, items: items), planner: planner, width: width,
                              margin: 0, scale: 1)
@@ -126,4 +129,17 @@ func zonesHideNoWidgetOnACrowdedBar(width: CGFloat, left: CGFloat, center: CGFlo
     #expect(layout.plan.overflow.isEmpty)
     #expect(layout.frames.count == 3)
     #expect(Set(layout.zones.keys) == Set(WidgetPosition.allCases))
+}
+
+/// App menus give up their last menus to widgets that need the room, but not to the zones.
+@Test(arguments: [(400, 400), (500, 500), (700, 536)] as [(CGFloat, CGFloat)])
+func zonesShrinkNoAppMenus(menus: CGFloat, resting: CGFloat) throws {
+    let bar = LaidOutBar(widgets: try widgets(["menus": "left", "b": "right"]), widths: ["menus": menus, "b": 100], notch: 560...640, moving: "b",
+                         minimums: ["menus": 200])
+    let layout = try bar.layout(nil)
+    #expect(layout.frames["menus"]?.width == resting)
+    #expect(Set(layout.zones.keys) == Set(WidgetPosition.allCases))
+    for (position, span) in layout.spans {
+        #expect(WidgetPlacement.position(at: (span.lowerBound + span.upperBound) / 2, in: layout.spans) == position)
+    }
 }

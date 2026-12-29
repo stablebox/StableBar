@@ -143,6 +143,8 @@ struct PlacedUnits: View {
     @State private var restingWidths: [String: CGFloat]
     /// Each unit with App menus measured with only the app name and », by unit ID.
     @State private var narrowestWidths: [String: CGFloat]
+    /// Tells this view from the one it replaces on the same display.
+    @State private var viewID = UUID()
     @FocusState.Binding var focusedWidget: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -266,7 +268,8 @@ struct PlacedUnits: View {
             .animation(reduceMotion ? nil : config.bar.animation.value, value: store.update?.version != nil)
             .animation(reduceMotion ? nil : config.bar.animation.value, value: plan.overflow.map(\.ids))
             .animation(reduceMotion ? nil : .reorder, value: takesMove ? units.map { [$0.position.rawValue, $0.id] } : nil)
-            .onChange(of: moveLayout) { _, layout in store.barEditing.commandDrag.layouts[display.id] = layout }
+            .onChange(of: moveLayout, initial: true) { _, layout in store.barEditing.commandDrag.setLayout(layout, on: display.id, from: viewID) }
+            .onDisappear { store.barEditing.commandDrag.setLayout(nil, on: display.id, from: viewID) }
             .onMoveCommand { direction in
                 focusedWidget = BarView.focusTarget(from: focusedWidget, moving: direction, units: units, placements: plan.placements)
             }
