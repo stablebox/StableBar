@@ -423,9 +423,10 @@ final class WidgetScripts {
         }
         let before = rest()
         do {
+            // As a list, the edit is written at once, so the row can say when the file can't be saved.
             try store.popup.stayingOpen {
-                try store.customizationHistory.change(ConfigurationEdit(action: .set, id: id,
-                                                                        properties: ["rowOrder": .array(next.map(\.configurationValue))]))
+                try store.customizationHistory.change([ConfigurationEdit(action: .set, id: id,
+                                                                         properties: ["rowOrder": .array(next.map(\.configurationValue))])])
             }
             if actionErrors[id] != nil { actionErrors[id] = nil }
         } catch {

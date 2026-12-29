@@ -101,9 +101,12 @@ final class MenuBarRowArrangement {
     }
 
     func press(at point: CGPoint) {
+        cancel()
         guard let position = tile(at: point) else { return }
         let tile = tiles[position]
-        // An icon still gliding is held where it is, not where it's going.
+        // An icon still gliding stops and is held where it is, not where it's going.
+        tile.x.jump(tile.x.value)
+        tile.y.jump(tile.y.value)
         grip = Grip(start: point, hold: CGSize(width: point.x - tile.x.value, height: point.y - tile.y.value),
                     speed: (PointerVelocity(clock: clock), PointerVelocity(clock: clock)),
                     slots: tiles.indices.map { slots(of: moving(position, to: $0))[$0] })
@@ -129,7 +132,12 @@ final class MenuBarRowArrangement {
     }
 
     func release() { send(.released) }
-    func cancel() { send(.cancelled) }
+
+    func cancel() {
+        guard heldTile != nil else { return }
+        send(.cancelled)
+        settle(tiles)
+    }
 
     /// Moves the icon at `position` before the one at `index`, as its commands do.
     func move(_ position: Int, before index: Int) {
@@ -155,6 +163,8 @@ final class MenuBarRowArrangement {
         for effect in drag.handle(event) {
             switch effect {
             case let .click(position):
+                // The press stopped an icon that was still gliding.
+                settle(tiles)
                 click(tiles[position])
             case let .lift(position):
                 front = tiles[position]

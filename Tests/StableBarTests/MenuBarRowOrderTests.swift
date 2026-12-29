@@ -59,6 +59,17 @@ private let a = item("a"), b = item("b"), c = item("c"), d = item("d")
     #expect(row.places(by: next) == [2, 0, 1])
 }
 
+@Test func anItemTitledLikeAnothersIdentifierKeepsItsOwnPlace() throws {
+    let one = item("two", app: "x", identifier: "one"), two = item("second", app: "x", identifier: "two")
+    let items = [one, two, c]
+    func keys(_ order: [MenuBarItemReference]) -> [String] { items.arranged(by: order).map(\.key) }
+    #expect(keys(menuBarRowOrder([], row: items, moving: 0, before: 3, among: items)) == [two.key, c.key, one.key])
+
+    let moved = menuBarItemsProperties(shown: [], hidden: [], moving: .item(two), to: .row, before: 0, among: items)["rowOrder"]
+    #expect(keys(try #require(moved).decoded([MenuBarItemReference].self)) == [two.key, one.key, c.key])
+    #expect(keys([reference("x", "second"), reference("c")]) == [two.key, c.key, one.key], "A title still names an item")
+}
+
 @Test func settingsPlacesItemsInTheRow() {
     let items = [a, b, c, d]
     let shown: [MenuBarItemsEntry] = [.item(reference("b")), .symbol]
@@ -204,9 +215,23 @@ private let a = item("a"), b = item("b"), c = item("c"), d = item("d")
     // Over the icon where it shows now, which is on top of the ones it passes and not yet at its place.
     let pointer = CGPoint(x: gliding.x + 5, y: 14)
     row.press(at: pointer)
+    clock.advance(0.05)
+    #expect(origins(row)["a"] == gliding, "It holds still under the pointer")
     row.drag(to: CGPoint(x: pointer.x + 10, y: 14))
     #expect(row.tiles.first { $0.isDragged }?.item.entry.title == "a")
     #expect(abs((origins(row)["a"]?.x ?? 0) - (gliding.x + 10)) < 0.001)
+}
+
+@Test(arguments: [true, false]) @MainActor func anIconCaughtMidGlideGoesOnWhenItIsntDragged(clicked: Bool) throws {
+    let (row, clock) = row([a, b, c, d])
+    row.move(0, before: 4)
+    clock.advance(0.05)
+    let gliding = try #require(origins(row)["a"])
+    row.press(at: CGPoint(x: gliding.x + 5, y: 14))
+    clock.advance(0.05)
+    if clicked { row.release() } else { row.cancel() }
+    clock.advance(2)
+    #expect(origins(row)["a"] == CGPoint(x: 84, y: 0))
 }
 
 @Test @MainActor func aPopupThatMovesAsItWidensLeavesTheIconUnderThePointer() throws {
@@ -430,6 +455,35 @@ private let a = item("a"), b = item("b"), c = item("c"), d = item("d")
         panel.contentView?.layoutSubtreeIfNeeded()
         return panel.frame.height > height
     }
+}
+
+@Test @MainActor func settingsSaysWhenAScreensOwnThemeBringsInAnotherOrder() throws {
+    let row = try RowPopup(#"""
+    {"screens":{"monitor":{"theme":{"id":"nord"}}},
+     "widgets":[{"id":"items","type":"menuBarItems","position":"right","rowOrder":[{"app":"com.example.b"}]}],
+     "profiles":[{"name":"Nord","when":{"theme":"nord"},
+                  "configuration":{"widgetOverrides":{"items":{"rowOrder":[{"app":"com.example.c"}]}}}}]}
+    """#)
+    defer { row.close() }
+    let editor = ConfigurationEditor(store: row.store), configuration = try #require(row.store.configuration)
+    let monitor = try #require(configuration.onScreen(.monitor).widgets.first)
+    #expect(monitor.menuBarRowOrder == [reference("c")])
+    #expect(editor.rowOrderWarning(for: monitor) == "Another setting, such as a profile, sets this row’s order here. Change it there.")
+    #expect(editor.rowOrderWarning(for: try #require(configuration.onScreen(.laptop).widgets.first)) == nil)
+}
+
+@Test @MainActor func aDropThatCantBeSavedSaysSoAndLeavesTheRowAsItWas() async throws {
+    let row = try RowPopup()
+    defer { row.close() }
+    let view = try await row.open()
+    let path = row.fixture.url.path
+    try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: path)
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path) }
+    try row.drag(view, from: 14, to: 70)
+    #expect(row.store.widgetScripts.actionErrors["items"] == "The configuration file is read-only. Allow writing to it and try again.")
+    #expect(row.arrangement?.items.map(\.entry.title) == ["a", "b", "c"])
+    #expect(row.order == [])
+    #expect(row.store.popup.isOpen)
 }
 
 @Test @MainActor func anItemPutInTheRowJoinsTheOrderThere() throws {

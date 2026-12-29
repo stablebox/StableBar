@@ -594,8 +594,8 @@ func menuBarItemsProperties(shown: [MenuBarItemsEntry], hidden: [MenuBarItemsEnt
     case .row:
         if var index, case let .item(moved) = entry {
             var row = items.filter { item in !(shown + hidden).references.contains { $0.matches(item) } }.arranged(by: rowOrder)
-            if case .item = source {
-                if let position = row.firstIndex(where: moved.matches) {
+            if case let .item(item) = source {
+                if let position = row.firstIndex(where: { $0.key == item.key }) {
                     nextOrder = menuBarRowOrder(rowOrder, row: row, moving: position, before: index, among: items)
                 }
             } else {

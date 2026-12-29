@@ -410,10 +410,14 @@ final class ConfigurationEditor {
         return [:]
     }
 
-    /// Why the row of a Menu bar items `widget` doesn't follow the order saved for it, if it doesn't.
+    /// Why the row of a Menu bar items `widget` doesn't follow the order saved for it, if it doesn't. `widget` is as its
+    /// screen shows it, whose own theme can bring in an order the shared bar doesn't have.
     func rowOrderWarning(for widget: WidgetConfiguration) -> String? {
-        let order = store.propertySources(path: "widgets.\(widget.id)", key: "rowOrder", widgetID: widget.id, values: properties(for: widget.id))
-        return order.isMasked ? store.widgetScripts.orderSetElsewhere(widget.menuBarRowOrder, for: widget.id) : nil
+        let sources = store.propertySources(path: "widgets.\(widget.id)", key: "rowOrder", widgetID: widget.id, values: properties(for: widget.id))
+        guard let saved = sources.saved.map({ $0.resolvedValue ?? $0.value }),
+              let order = saved == .null ? [] : try? saved.decoded([MenuBarItemReference].self),
+              order != widget.menuBarRowOrder else { return nil }
+        return store.widgetScripts.orderSetElsewhere(widget.menuBarRowOrder, for: widget.id)
     }
 
     func style(for id: String) -> [String: ConfigurationValue] {

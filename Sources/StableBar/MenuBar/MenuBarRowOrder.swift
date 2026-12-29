@@ -12,9 +12,11 @@ extension [MenuBarItem] {
 }
 
 private extension [MenuBarItemReference] {
-    /// The entry that places `item`: one that names it, or else one for all of its app's items.
+    /// The entry that places `item`: one with its identifier, then one with its title, which can be another item's
+    /// identifier, or else one for all of its app's items.
     func place(of item: MenuBarItem) -> Int? {
-        firstIndex { $0.item != nil && $0.matches(item) } ?? firstIndex { $0.matches(item) }
+        firstIndex { $0.item != nil && $0.item == item.identifier && $0.matches(item) }
+            ?? firstIndex { $0.item != nil && $0.matches(item) } ?? firstIndex { $0.matches(item) }
     }
 }
 
