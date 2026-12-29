@@ -59,6 +59,12 @@ import Testing
         store.barEditing.commandDrag.beginSession = { [weak self] _, item, _, _ in self?.carried = item }
     }
 
+    /// Gives the bar's display another number, as when a display before it is disconnected.
+    func renumber(_ store: BarStore, to display: BarDisplay) {
+        panel.displayID = display.id
+        host.rootView = BarView(store: store, display: display, nativeDecorations: true)
+    }
+
     func frame(_ id: String) -> CGRect {
         host.layoutSubtreeIfNeeded()
         return panel.tileFrame(of: [id])
@@ -467,5 +473,24 @@ private let display = BarDisplay(id: 4_000_001, isBuiltIn: false, isMain: true, 
     try await awaitCondition { _ = bar.frame("a"); return drag.layouts[display.id] != nil }
     bar.panel.contentView = NSView()
     try await awaitCondition { drag.layouts.isEmpty }
+    drag.ended()
+}
+
+@Test @MainActor func aBarStillTakesMovesOnceItsDisplaysNumberChanges() async throws {
+    _ = NSApplication.shared
+    let fixture = try ThemeGalleryFixture(threeWidgets)
+    defer { fixture.close() }
+    let store = try fixture.store()
+    defer { store.stop() }
+    let drag = store.barEditing.commandDrag
+    let bar = DraggedBar(store, display: display)
+    defer { bar.panel.close() }
+    try await awaitCondition { bar.frame("a").width == 40 }
+    bar.pickUp("a")
+    try await awaitCondition { _ = bar.frame("a"); return drag.layouts[display.id] != nil }
+    let renumbered = BarDisplay(id: display.id - 1, isBuiltIn: false, isMain: true, notch: nil)
+    bar.renumber(store, to: renumbered)
+    try await awaitCondition { _ = bar.frame("a"); return Set(drag.layouts.keys) == [renumbered.id] }
+    #expect(bar.panel.draggingUpdated(MoveDraggingInfo(drag, at: 500)) == .move)
     drag.ended()
 }

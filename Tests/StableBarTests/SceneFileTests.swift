@@ -101,6 +101,21 @@ private func scene(_ json: String) throws -> SceneFile {
     #expect(!FileManager.default.fileExists(atPath: image.path))
 }
 
+@Test @MainActor func aSceneMovesAppMenusThatShowItsSampleMenus() async throws {
+    let decoded = try scene(#"""
+        {"configuration": {"widgets": [{"id": "menus", "type": "appMenu", "position": "left"}]}, "appMenus": {"titles": ["File", "Edit"]},
+         "appearances": ["dark"], "draw": "bar", "moving": {"widget": "menus", "to": "right"}}
+        """#)
+    let work = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: work) }
+    let store = try SceneRenderer.store(for: decoded, at: repository.appending(path: "scenes/moving.json"), in: work,
+                                        themes: repository.appending(path: "Resources/themes"))
+    defer { store.stop() }
+    let image = work.appending(path: "moving.png")
+    try await SceneRenderer.draw(decoded, store: store, appearance: .dark, to: image)
+    #expect(FileManager.default.fileExists(atPath: image.path))
+}
+
 @Test @MainActor func themeLinkScenesReceiveTheFixtureWithoutInstallingIt() async throws {
     let url = repository.appending(path: "scenes/settings-theme-link.json")
     let decoded = try SceneFile.read(url)

@@ -269,6 +269,11 @@ struct PlacedUnits: View {
             .animation(reduceMotion ? nil : config.bar.animation.value, value: plan.overflow.map(\.ids))
             .animation(reduceMotion ? nil : .reorder, value: takesMove ? units.map { [$0.position.rawValue, $0.id] } : nil)
             .onChange(of: moveLayout, initial: true) { _, layout in store.barEditing.commandDrag.setLayout(layout, on: display.id, from: viewID) }
+            // A display's number changes as others come and go, and its bar keeps its view.
+            .onChange(of: display.id) { old, id in
+                store.barEditing.commandDrag.setLayout(nil, on: old, from: viewID)
+                store.barEditing.commandDrag.setLayout(moveLayout, on: id, from: viewID)
+            }
             .onDisappear { store.barEditing.commandDrag.setLayout(nil, on: display.id, from: viewID) }
             .onMoveCommand { direction in
                 focusedWidget = BarView.focusTarget(from: focusedWidget, moving: direction, units: units, placements: plan.placements)
