@@ -393,8 +393,8 @@ final class WidgetScripts {
 
     func move(_ source: MenuBarItemSource, to placement: MenuBarItemPlacement, before index: Int?, in widget: WidgetConfiguration) {
         guard let store, case let .menuBarItems(_, _, _, _, hidden, _, _) = widget.content else { return }
-        let properties = menuBarItemsProperties(shown: widget.shownMenuBarItems, hidden: hidden, moving: source, to: placement, before: index,
-                                                among: store.appMenu.menuBarItems)
+        let properties = menuBarItemsProperties(shown: widget.shownMenuBarItems, hidden: hidden, rowOrder: widget.menuBarRowOrder, moving: source,
+                                                to: placement, before: index, among: store.appMenu.menuBarItems)
         do {
             try store.customizationHistory.change(ConfigurationEdit(action: .set, id: widget.id, properties: properties))
             if actionErrors[widget.id] != nil { actionErrors[widget.id] = nil }
@@ -439,7 +439,8 @@ final class WidgetScripts {
         return (row.places(by: saved), saved == next ? nil : orderSetElsewhere(saved, for: id))
     }
 
-    private func orderSetElsewhere(_ order: [MenuBarItemReference], for id: String) -> String {
+    /// What to tell when `order` is in effect for the row of the widget with `id` instead of the one saved for it.
+    func orderSetElsewhere(_ order: [MenuBarItemReference], for id: String) -> String {
         // The origins are the shared bar's: a screen's own theme can bring in a profile they don't name.
         guard let store, let origin = store.origins["widgets.\(id).rowOrder"],
               store.configuration?.widgets.first(where: { $0.id == id })?.menuBarRowOrder == order

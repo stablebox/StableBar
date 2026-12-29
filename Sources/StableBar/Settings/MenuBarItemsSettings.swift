@@ -24,7 +24,8 @@ struct MenuBarItemsSettings: View {
                 .font(.caption).foregroundStyle(.secondary)
             tray("On the bar", hint: "In this order", placement: .bar, cells: bar, all: all)
             tray("In the row", hint: "Listed by the grid symbol, in \(widget.menuBarRowOrder.isEmpty ? "menu bar" : "this") order", placement: .row,
-                 cells: row, all: all, reset: widget.menuBarRowOrder.isEmpty ? nil : { editor.set(["rowOrder": .null], for: widget.id) })
+                 cells: row, all: all, reset: widget.menuBarRowOrder.isEmpty ? nil : { editor.set(["rowOrder": .null], for: widget.id) },
+                 warning: editor.rowOrderWarning(for: widget))
             tray("Hidden", hint: "Left out of the bar and the row", placement: .hidden, cells: hiddenCells, all: all)
         }
         .groupRow()
@@ -51,7 +52,7 @@ struct MenuBarItemsSettings: View {
     }
 
     private func tray(_ title: String, hint: String, placement: MenuBarItemPlacement, cells: [MenuBarItemSettingsCell],
-                      all: [MenuBarItemSettingsCell], reset: (() -> Void)? = nil) -> some View {
+                      all: [MenuBarItemSettingsCell], reset: (() -> Void)? = nil, warning: String? = nil) -> some View {
         let id = trayID(placement)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -85,6 +86,9 @@ struct MenuBarItemsSettings: View {
                 return drop(ids, all: all, to: placement, before: end)
             } isTargeted: { targeted in
                 if targeted { target = id } else if target == id { target = nil }
+            }
+            if let warning {
+                Text(warning).font(.caption).foregroundStyle(SettingsPalette.warning)
             }
         }
     }

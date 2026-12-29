@@ -423,11 +423,25 @@ private let a = item("a"), b = item("b"), c = item("c"), d = item("d")
     #expect(row.arrangement?.items.map(\.entry.title) == ["c", "a", "b"], "The row shows the order it opens with")
     #expect(row.arrangement?.warning == "\(warning) Change it there.")
     #expect(row.store.widgetScripts.actionErrors.isEmpty, "The warning goes with the popup")
+    let widget = try #require(row.store.configuration?.widgets.first)
+    #expect(ConfigurationEditor(store: row.store).rowOrderWarning(for: widget) == "\(warning) Change it there.", "Settings says so too")
     // The popup grows to show the warning under the row.
     try await awaitCondition {
         panel.contentView?.layoutSubtreeIfNeeded()
         return panel.frame.height > height
     }
+}
+
+@Test @MainActor func anItemPutInTheRowJoinsTheOrderThere() throws {
+    let row = try RowPopup(#"""
+    {"widgets":[{"id":"items","type":"menuBarItems","position":"right","hidden":[{"app":"com.example.a"}],
+                 "rowOrder":[{"app":"com.example.c"},{"app":"com.example.b"}]}]}
+    """#)
+    defer { row.close() }
+    let widget = try #require(row.store.configuration?.widgets.first)
+    #expect(ConfigurationEditor(store: row.store).rowOrderWarning(for: widget) == nil)
+    row.store.widgetScripts.move(.hidden(0), to: .row, before: 1, in: widget)
+    #expect(row.order == [reference("c"), reference("a"), reference("b")])
 }
 
 @Test @MainActor func anAppThatQuitsWhileItsRowIsOpenKeepsAPlaceForEachItem() async throws {

@@ -410,6 +410,12 @@ final class ConfigurationEditor {
         return [:]
     }
 
+    /// Why the row of a Menu bar items `widget` doesn't follow the order saved for it, if it doesn't.
+    func rowOrderWarning(for widget: WidgetConfiguration) -> String? {
+        let order = store.propertySources(path: "widgets.\(widget.id)", key: "rowOrder", widgetID: widget.id, values: properties(for: widget.id))
+        return order.isMasked ? store.widgetScripts.orderSetElsewhere(widget.menuBarRowOrder, for: widget.id) : nil
+    }
+
     func style(for id: String) -> [String: ConfigurationValue] {
         guard let configuration = store.configuration,
               let widget = configuration.widgets.first(where: { $0.id == id }) else { return [:] }
