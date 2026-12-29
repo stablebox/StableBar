@@ -173,7 +173,7 @@ final class AudioMonitor: ChangeMonitor, @unchecked Sendable {
             if AudioObjectHasProperty(device, &address) {
                 var value: Float32 = 0
                 var size = UInt32(MemoryLayout<Float32>.size)
-                if AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr {
+                if AudioObjectGetPropertyData(device, &address, 0, nil, &size, &value) == noErr, value.isFinite {
                     volumes.append(value)
                     if channel == 0 { break }
                 }
