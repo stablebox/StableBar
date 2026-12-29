@@ -18,6 +18,13 @@ struct WidgetTile: NSViewRepresentable {
 final class WidgetTileView: NSView {
     var position = WidgetPosition.left
     var widgetID: String?
+
+    /// The part of the tile that shows, in the window. A widget squeezed on a crowded bar scrolls, so the rest of it can
+    /// lie under its neighbors.
+    var shownFrame: CGRect {
+        // A view that doesn't clip counts what's around it as visible too.
+        convert(visibleRect.intersection(bounds), to: nil)
+    }
 }
 
 extension BarPanel {
@@ -42,15 +49,14 @@ extension BarPanel {
     func widgetID(at point: CGPoint) -> String? {
         guard let contentView else { return nil }
         let point = tilePoint(for: point) ?? point
-        return tiles(in: contentView).first { $0.convert($0.bounds, to: nil).contains(point) }?.widgetID
+        return tiles(in: contentView).first { $0.shownFrame.contains(point) }?.widgetID
     }
 
     /// The part of the bar the tiles of the widgets `ids` show in, in the window; null without any.
     func tileFrame(of ids: Set<String>) -> CGRect {
         guard let contentView else { return .null }
         return tiles(in: contentView).filter { $0.widgetID.map(ids.contains) == true }
-            // A view that doesn't clip counts what's around it as visible too.
-            .reduce(.null) { $0.union($1.convert($1.visibleRect.intersection($1.bounds), to: nil)) }
+            .reduce(.null) { $0.union($1.shownFrame) }
     }
 
     private func tiles(in view: NSView) -> [WidgetTileView] {

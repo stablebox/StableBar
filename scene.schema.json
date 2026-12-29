@@ -7,6 +7,7 @@
   "required": ["configuration", "draw"],
   "if": { "required": ["dropZone"], "properties": { "dropZone": { "required": ["approach"] } } },
   "then": { "properties": { "draw": { "const": "bar" } }, "not": { "required": ["widget"] } },
+  "dependencies": { "moving": { "properties": { "draw": { "const": "bar" } } } },
   "properties": {
     "$schema": { "type": "string" },
     "configuration": {

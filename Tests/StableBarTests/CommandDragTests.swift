@@ -224,6 +224,27 @@ private let display = BarDisplay(id: 4_000_001, isBuiltIn: false, isMain: true, 
     #expect(bar.posted.isEmpty && bar.carried == nil)
 }
 
+/// "a" is squeezed on the crowded bar, so its hidden end lies under "b".
+@Test @MainActor func aPressOnAWidgetIsntTakenForTheHiddenEndOfASqueezedOne() async throws {
+    _ = NSApplication.shared
+    let fixture = try ThemeGalleryFixture(#"""
+    {"widgets":[{"id":"a","type":"text","text":"A","position":"left","overflow":"never","style":{"width":400,"height":20}},
+                {"id":"b","type":"text","text":"B","position":"left","overflow":"never","style":{"width":60,"height":20}}]}
+    """#)
+    defer { fixture.close() }
+    let store = try fixture.store()
+    defer { store.stop() }
+    let bar = DraggedBar(store, display: display, width: 240)
+    defer { bar.panel.close() }
+    try await awaitCondition { (1..<400).contains(bar.frame("a").width) && bar.frame("b").width > 0 && bar.frame("a").maxX <= bar.frame("b").minX }
+    let a = bar.frame("a"), b = bar.frame("b")
+    #expect(bar.panel.widgetID(at: CGPoint(x: b.midX, y: b.midY)) == "b")
+    #expect(bar.panel.widgetID(at: CGPoint(x: a.midX, y: a.midY)) == "a")
+    bar.pickUp("b")
+    #expect(store.barEditing.isLifted("b", on: display.id) && !store.barEditing.isLifted("a", on: display.id))
+    store.barEditing.commandDrag.ended()
+}
+
 @Test @MainActor func widgetsStayPutWhileEditingOrSettingUp() async throws {
     _ = NSApplication.shared
     let fixture = try ThemeGalleryFixture(threeWidgets)

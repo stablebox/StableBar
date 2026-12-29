@@ -158,6 +158,7 @@ func sceneRejectsUnsupportedMacOSVersions(version: Int) throws {
     (#"{"configuration": {}, "draw": "setup", "desktopShortcuts": [1, 1]}"#, "desktopShortcuts"),
     (#"{"configuration": "config.json", "packages": ["clock"], "draw": "bar"}"#, "packages"),
     (#"{"configuration": {}, "draw": "settings", "section": "theme", "package": "clock"}"#, "package"),
+    (#"{"configuration": {}, "draw": "editBar", "moving": {"widget": "clock", "to": "left"}}"#, "moving"),
     (#"{"configuration": {}, "draw": "bar", "group": "status"}"#, "group"),
     (#"{"configuration": {}, "draw": "settings", "widget": "clock", "group": "status"}"#, "group"),
     (#"{"configuration": {}, "draw": "settings", "section": "bar", "tab": "look", "group": "status"}"#, "group"),
