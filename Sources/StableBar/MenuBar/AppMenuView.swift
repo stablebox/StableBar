@@ -1,6 +1,9 @@
 import SwiftUI
 
 extension AppMenuView {
+    /// The space on each side of a title, as in the macOS menu bar.
+    static let titlePadding: CGFloat = 10
+
     /// How many menus, from the app's name on, fit in `available` points, leaving room for the overflow button when
     /// some don't. The app's name always stays.
     static func visibleCount(widths: [CGFloat], available: CGFloat, overflowWidth: CGFloat) -> Int {
@@ -148,7 +151,7 @@ extension AppMenuView {
                         Text(item.title).fontWeight(index == 0 ? .bold : nil)
                     }
                 }
-                .padding(.horizontal, isAppleMenu ? 0 : 7)
+                .padding(.horizontal, isAppleMenu ? 0 : Self.titlePadding)
                 .padding(padding)
                 .fixedSize()
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { titleWidths["\(index):\(item.title)"] = $0 }
@@ -228,7 +231,7 @@ private struct AppMenuTitle: View {
                 }
             }
             .foregroundStyle(foreground)
-            .padding(.horizontal, isAppleMenu ? 0 : 7)
+            .padding(.horizontal, isAppleMenu ? 0 : AppMenuView.titlePadding)
             .padding(padding)
             .frame(height: appearance.height)
             .background {
