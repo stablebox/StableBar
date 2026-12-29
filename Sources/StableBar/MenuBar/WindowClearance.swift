@@ -9,6 +9,7 @@ struct WindowClearanceDisplay: Equatable {
     let barFrame: CGRect
     let position: BarPosition
     var autoHides = false
+    private(set) var reservedDepth: Double?
 
     init(frame: CGRect, visibleFrame: CGRect, configuration: Configuration, display: BarDisplay, desktopTop: CGFloat,
          reservedDepth: Double? = nil) {
@@ -18,6 +19,7 @@ struct WindowClearanceDisplay: Equatable {
                   barFrame: bar.frame(height: geometry.panelHeight, on: frame, menuBar: menuBarHeight(frame: frame, visibleFrame: visibleFrame),
                                       reservedDepth: reservedDepth),
                   position: bar.position, desktopTop: desktopTop)
+        self.reservedDepth = reservedDepth
     }
 
     init(frame: CGRect, visibleFrame: CGRect, barFrame: CGRect, position: BarPosition, desktopTop: CGFloat) {
@@ -179,10 +181,13 @@ final class WindowClearance: NSObject {
     @ObservationIgnored lazy var checkManagerGap: @MainActor (_ configuration: Configuration) async -> ManagerGap? = { [weak self] configuration in
         guard let self, AXIsProcessTrusted(), let manager = [WorkspaceSource.aerospace, .yabai, .omniwm].first(where: \.isRunning) else { return nil }
         let screens = NSScreen.screens
-        let displays = screens.map {
-            var display = WindowClearanceDisplay(frame: $0.frame, visibleFrame: $0.visibleFrame, configuration: configuration,
-                                                 display: BarDisplay(screen: $0), desktopTop: screens[0].frame.maxY)
-            display.autoHides = self.displays.contains { $0.frame == display.frame && $0.autoHides }
+        let displays = screens.map { screen in
+            let top = screens[0].frame.maxY
+            let frame = CGRect(x: screen.frame.minX, y: top - screen.frame.maxY, width: screen.frame.width, height: screen.frame.height)
+            let current = self.displays.first { $0.frame == frame }
+            var display = WindowClearanceDisplay(frame: screen.frame, visibleFrame: screen.visibleFrame, configuration: configuration,
+                                                 display: BarDisplay(screen: screen), desktopTop: top, reservedDepth: current?.reservedDepth)
+            display.autoHides = current?.autoHides ?? false
             return display
         }
         guard displays.contains(where: { !$0.autoHides }) else { return nil }

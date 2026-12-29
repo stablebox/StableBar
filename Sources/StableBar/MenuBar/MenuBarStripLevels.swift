@@ -78,7 +78,8 @@ struct MenuBarStripLevels: StateMachine {
                 places[$0] == .underMenuBar && state.menuDepths[$0] != nil && !state.slidingMenuBars.contains($0)
             }
             unattendedSince = resting.reduce(into: [:]) { times, id in
-                if reservedDepths[id] != nil || (state.pointerAtTop != id && state.pointerOnMenuBar != id) {
+                let elapsed = now - (unattendedSince[id] ?? now)
+                if elapsed >= Self.shownTime || (state.pointerAtTop != id && state.pointerOnMenuBar != id) {
                     times[id] = unattendedSince[id] ?? now
                 }
             }

@@ -213,6 +213,7 @@ class BarPanel: NSPanel, Observable {
     var hover: BarHover? {
         willSet { hover?.stop() }
     }
+    var reservedMenuDepth: Double?
     var isEditingBar = false {
         didSet {
             guard oldValue, !isEditingBar, isKeyWindow else { return }
@@ -723,11 +724,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 panel.hover = nil
                 frame = bar.frame(height: geometry.inputHeight, on: screen.frame, menuBar: screen.menuBarHeight, reservedDepth: reservedDepth)
             }
+            let movedForMenu = panel.reservedMenuDepth != reservedDepth && panel.isVisible && !autoHide && panel.frame != frame
+            panel.reservedMenuDepth = reservedDepth
+            let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             // Always through the animator: a frame set directly loses to a glide still under way.
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = wasEditing && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? bar.animation.duration : 0
+                context.duration = (wasEditing || movedForMenu) && !reduceMotion ? bar.animation.duration : 0
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 panel.animator().setFrame(frame, display: true)
+            }
+            if movedForMenu && reduceMotion {
+                panel.alphaValue = 0.75
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.12
+                    panel.animator().alphaValue = 1
+                }
             }
             let fadesIn = returning.contains(id) && panel.hover == nil
             // Melt's sheet comes with the bar, or fades in as another theme's strip fades out. The edit bar draws one of its own.

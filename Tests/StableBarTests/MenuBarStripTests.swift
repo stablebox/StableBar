@@ -290,3 +290,12 @@ private func checkInterval(_ levels: MenuBarStripLevels) -> TimeInterval? {
     _ = raisesBar([menuBar(at: 0)], &levels, at: 13)
     #expect(levels.reservedDepths.isEmpty)
 }
+
+@Test func menuBarStripKeepsAnElapsedReservationWhenTheNextPollFindsThePointerBack() {
+    var levels = MenuBarStripLevels()
+    let shown = [menuBar(at: 0), bar]
+    _ = raisesBar(shown, &levels)
+    _ = raisesBar(shown, &levels, at: 9)
+    _ = raisesBar(shown, &levels, pointer: onBand, at: 11)
+    #expect(levels.reservedDepths == [1: 39])
+}
