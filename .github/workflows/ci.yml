@@ -67,9 +67,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          passed=$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA/check-runs?check_name=Test" \
-            --jq '[.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success")] | length')
-          if (( passed > 0 )); then
+          if ! passed=$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA/check-runs?check_name=Test" \
+            --jq '[.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success")] | length'); then
+            echo "::warning::Couldn't look up the merge queue's tests, so Test runs them again."
+          elif (( passed > 0 )); then
             echo "tested=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/checkout@v7
