@@ -210,7 +210,9 @@ extension NSWindow.CollectionBehavior {
 class BarPanel: NSPanel, Observable {
     var flow: FlowTooltip?
     var barGeometry: BarGeometry?
-    var displayID: Int?
+    var displayID: Int? {
+        didSet { if displayID != oldValue { barEditing?.commandDrag.displayChanged(of: self) } }
+    }
     weak var barEditing: BarEditing?
     var hover: BarHover? {
         willSet { hover?.stop() }

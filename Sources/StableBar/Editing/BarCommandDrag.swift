@@ -126,6 +126,19 @@ final class BarCommandDrag: NSObject, NSDraggingSource {
         layoutOwners[displayID] = layout == nil ? nil : view
     }
 
+    /// A display's number is its place in the list, so it can change during a drag as others come and go.
+    func displayChanged(of panel: BarPanel) {
+        guard payload != nil, let editing else { return }
+        if panel === source {
+            editing.pickedUpOn = panel.displayID
+        } else if panel.displayID == editing.pickedUpOn {
+            // The widget's own bar is gone, or gets its new number next.
+            editing.pickedUpOn = nil
+        }
+        // AppKit updates a drag even while the pointer rests, which sets it again by the new numbers.
+        editing.insertion = nil
+    }
+
     func updated(_ sender: any NSDraggingInfo, over panel: BarPanel) -> NSDragOperation {
         guard let editing, let target = target(sender, on: panel) else {
             exited(panel)

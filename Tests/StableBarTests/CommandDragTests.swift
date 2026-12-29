@@ -488,9 +488,18 @@ private let display = BarDisplay(id: 4_000_001, isBuiltIn: false, isMain: true, 
     try await awaitCondition { bar.frame("a").width == 40 }
     bar.pickUp("a")
     try await awaitCondition { _ = bar.frame("a"); return drag.layouts[display.id] != nil }
+    #expect(bar.panel.draggingUpdated(MoveDraggingInfo(drag, at: 500)) == .move)
+    #expect(store.barEditing.insertion?.displayID == display.id)
     let renumbered = BarDisplay(id: display.id - 1, isBuiltIn: false, isMain: true, notch: nil)
     bar.renumber(store, to: renumbered)
+    #expect(store.barEditing.isLifted("a", on: renumbered.id) && !store.barEditing.isLifted("a", on: display.id))
+    #expect(store.barEditing.insertion == nil, "It names a display by its old number")
     try await awaitCondition { _ = bar.frame("a"); return Set(drag.layouts.keys) == [renumbered.id] }
     #expect(bar.panel.draggingUpdated(MoveDraggingInfo(drag, at: 500)) == .move)
+    #expect(store.barEditing.insertion?.displayID == renumbered.id)
+    let other = DraggedBar(store, display: display)
+    defer { other.panel.close() }
+    other.panel.displayID = renumbered.id
+    #expect(!store.barEditing.isLifted("a", on: renumbered.id), "The number is another bar's now")
     drag.ended()
 }

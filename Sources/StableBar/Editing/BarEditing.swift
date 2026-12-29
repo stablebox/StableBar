@@ -47,7 +47,7 @@ final class BarEditing {
     @ObservationIgnored private(set) var editTask: Task<Void, Never>?
     @ObservationIgnored private(set) lazy var commandDrag = BarCommandDrag(editing: self)
     /// The display whose bar the widget being moved without edit mode came from.
-    private var pickedUpOn: Int?
+    var pickedUpOn: Int?
     /// Says why a widget moved without edit mode went back; edit mode shows its errors on its bar.
     @ObservationIgnored var showMoveFailure: (String) -> Void = { reason in
         // Not from the task that saves the move: a modal alert in it would hold up every other task on the main actor.
