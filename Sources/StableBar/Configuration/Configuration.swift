@@ -520,7 +520,8 @@ enum WidgetContent: Equatable, Sendable {
     case appleMenu(click: AppleMenuClick)
     case controlCenter
     case stableBar
-    case menuBarItems(openOnHover: Bool, rightClickInMenuBar: Bool, itemDisplay: MenuBarItemDisplay, shown: [MenuBarItemsEntry], hidden: [MenuBarItemsEntry], columns: Int?)
+    case menuBarItems(openOnHover: Bool, rightClickInMenuBar: Bool, itemDisplay: MenuBarItemDisplay, shown: [MenuBarItemsEntry], hidden: [MenuBarItemsEntry], columns: Int?,
+                      rowOrder: [MenuBarItemReference] = [])
     case quickToggles(tiles: [QuickTile])
     case clock(format: String)
     case text(String)
@@ -600,7 +601,7 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
     enum CodingKeys: String, CodingKey, CaseIterable {
         case id, role, position, type, icon, tooltip, onClick, open, menu, popup, popupName, style, format, text, command, interval
         case display, layout, hoverLayout, overlay, animation, workspace, events, environment, timeout, actions, enabled, provider, group, autoGroup, priority, overflow, rules, transition
-        case expandOnHover, displayMode, openOnHover, rightClickInMenuBar, itemDisplay, shown, hidden, columns, tiles, details, hideWhenIdle, timeZone, weekNumbers, click, background, popupBackground, tooltipBackground
+        case expandOnHover, displayMode, openOnHover, rightClickInMenuBar, itemDisplay, shown, hidden, columns, rowOrder, tiles, details, hideWhenIdle, timeZone, weekNumbers, click, background, popupBackground, tooltipBackground
         case dock, apps
     }
 
@@ -690,7 +691,8 @@ struct WidgetConfiguration: Decodable, Identifiable, Sendable {
                                     itemDisplay: try values.decodeIfPresent(MenuBarItemDisplay.self, forKey: .itemDisplay) ?? .icon,
                                     shown: try values.decodeIfPresent([MenuBarItemsEntry].self, forKey: .shown) ?? [],
                                     hidden: try values.decodeIfPresent([MenuBarItemsEntry].self, forKey: .hidden) ?? [],
-                                    columns: columns)
+                                    columns: columns,
+                                    rowOrder: try values.decodeIfPresent([MenuBarItemReference].self, forKey: .rowOrder) ?? [])
         case "quickToggles":
             let tiles = try values.decodeIfPresent([QuickTile].self, forKey: .tiles) ?? QuickTile.standard
             if Set(tiles).count != tiles.count {
@@ -749,13 +751,19 @@ extension WidgetConfiguration {
     }
 
     var shownMenuBarItems: [MenuBarItemsEntry] {
-        guard case let .menuBarItems(_, _, _, shown, hidden, _) = content else { return [] }
+        guard case let .menuBarItems(_, _, _, shown, hidden, _, _) = content else { return [] }
         return shown.contains(.symbol) || hidden.contains(.symbol) ? shown : shown + [.symbol]
+    }
+
+    /// The order of the items in the widget's row; those it doesn't name follow in menu bar order.
+    var menuBarRowOrder: [MenuBarItemReference] {
+        guard case let .menuBarItems(_, _, _, _, _, _, rowOrder) = content else { return [] }
+        return rowOrder
     }
 
     /// How the widget's menu bar items draw, on the bar and in its row, unless they set their own `display`.
     var menuBarItemDisplay: MenuBarItemDisplay {
-        guard case let .menuBarItems(_, _, itemDisplay, _, _, _) = content else { return .icon }
+        guard case let .menuBarItems(_, _, itemDisplay, _, _, _, _) = content else { return .icon }
         return itemDisplay
     }
 

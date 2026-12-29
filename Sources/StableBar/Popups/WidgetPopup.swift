@@ -145,6 +145,8 @@ final class WidgetPopup {
     private var pointerInPopup = false
     private var editingControls = false
     private(set) var pinned = false
+    /// Set while the open popup changes the configuration itself, as `stayingOpen` says.
+    private(set) var staysOpen = false
     private var closesAfterClick = false
     /// The app menu the open popup shows.
     private var menu: OpenAppMenu?
@@ -285,6 +287,14 @@ final class WidgetPopup {
             } catch { return }
             self?.close()
         }
+    }
+
+    /// Runs `change`, which changes the configuration, without closing the open popup as other changes do: the popup made
+    /// the change and already shows it.
+    func stayingOpen(_ change: () throws -> Void) rethrows {
+        staysOpen = true
+        defer { staysOpen = false }
+        try change()
     }
 
     private func keepOpen() {
@@ -527,9 +537,9 @@ final class WidgetPopup {
             self.menu = menu
             store.appMenu.tracking.open(menu, under: anchor) { [weak self] in self?.close() }
         }
-        if case let .menuBarItems(items, _, mirror?) = popup.layout.content {
+        if case let .menuBarItems(row, mirror?) = popup.layout.content {
             self.mirror = mirror
-            mirror.row = Set(items.map(\.key))
+            mirror.row = Set(row.items.map(\.key))
         }
         let backgrounds = flow == nil ? self.backgrounds : PopupBackgrounds()
         if flow != nil { backgrounds.hidden = true }
@@ -1007,6 +1017,21 @@ final class WidgetPopup {
         let frame = NSRect(x: panel.frame.minX, y: y, width: panel.frame.width, height: height + inset * 2)
         for window in [panel, shadow].compactMap({ $0 }) { window.setFrame(frame, display: true) }
         panel.invalidateShadow()
+    }
+
+    /// Makes the open popup at least `width` wide, moving it only to stay on its screen, and says how far right it moved.
+    /// It doesn't get narrower while it's open, so it holds still under the pointer.
+    func widen(to width: CGFloat) -> CGFloat {
+        guard let panel, let shown, let screen = panel.screen, width > panel.frame.width - shown.inset * 2 + 0.5 else { return 0 }
+        let size = min(width, screen.visibleFrame.width - shown.inset * 2 - 16)
+        let left = panel.frame.minX + shown.inset
+        let x = bar?.flow?.fit(left, width: size) ?? min(left, screen.visibleFrame.maxX - size - 8)
+        let frame = NSRect(x: x - shown.inset, y: panel.frame.minY, width: size + shown.inset * 2, height: panel.frame.height)
+        let moved = frame.minX - panel.frame.minX
+        for window in [panel, shadowWindow].compactMap({ $0 }) { window.setFrame(frame, display: true) }
+        panel.invalidateShadow()
+        bar?.flow?.widen(panel, to: frame)
+        return moved
     }
 
     /// Follows a spring-driven height change inside `panel`: grows the window once upfront for `extraReach`, lets the

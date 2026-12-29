@@ -587,7 +587,7 @@ struct BarInspector: View {
                     }
                 }
                 iconGroup(widget)
-            case let .menuBarItems(_, _, itemDisplay, _, hidden, columns):
+            case let .menuBarItems(_, _, itemDisplay, _, hidden, columns, _):
                 SettingsGroup("Menu bar items") {
                     SettingRow(title: "Show items", hint: "As in the menu bar needs macOS 27 and Screen Recording; until then, their icons") {
                         SettingsSegments(selection: Binding(get: { itemDisplay }, set: { display in
@@ -829,7 +829,7 @@ struct BarInspector: View {
                     }))
                     .toggleStyle(.switch).labelsHidden().controlSize(.small)
                 }
-            } else if case let .menuBarItems(openOnHover, _, _, _, _, _) = widget.content {
+            } else if case let .menuBarItems(openOnHover, _, _, _, _, _, _) = widget.content {
                 SettingRow(title: "Open on hover", hint: "When off, a click opens the list") {
                     Toggle("Open on hover", isOn: Binding(get: { openOnHover }, set: {
                         editor.set(["openOnHover": .bool($0)], for: widget.id)
@@ -837,7 +837,7 @@ struct BarInspector: View {
                     .toggleStyle(.switch).labelsHidden().controlSize(.small)
                 }
             }
-            if case let .menuBarItems(_, rightClickInMenuBar, _, _, _, _) = widget.content {
+            if case let .menuBarItems(_, rightClickInMenuBar, _, _, _, _, _) = widget.content {
                 SettingRow(title: "Right-click items as in the menu bar",
                            hint: "Needs macOS 27 or later. When off, a right-click opens the item") {
                     Toggle("Right-click items as in the menu bar", isOn: Binding(get: { rightClickInMenuBar }, set: {

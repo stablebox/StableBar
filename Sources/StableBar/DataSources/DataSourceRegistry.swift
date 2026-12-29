@@ -77,7 +77,7 @@ extension WidgetContent {
     }
 
     var showsLiveMenuBarItems: Bool {
-        guard case let .menuBarItems(_, _, itemDisplay, shown, _, _) = self else { return false }
+        guard case let .menuBarItems(_, _, itemDisplay, shown, _, _, _) = self else { return false }
         return itemDisplay == .live || shown.references.contains { $0.display == .live }
     }
 }

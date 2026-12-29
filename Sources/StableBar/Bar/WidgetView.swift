@@ -148,7 +148,7 @@ struct WidgetView: View {
         } else if widget.content == .stableBar, !hasOwnClick {
             let click = { if store.barEditing.allowsWidgetActions { store.onWindowRequest?(.customize) } }
             pressable(Button(action: click) { tile }.buttonStyle(.plain), click: click)
-        } else if case let .menuBarItems(_, _, _, _, hidden, columns) = widget.content, !widget.drawsMenuBarItems {
+        } else if case let .menuBarItems(_, _, _, _, hidden, columns, _) = widget.content, !widget.drawsMenuBarItems {
             let click = { toggleMenuBarItems(leavingOut: hidden.references, columns: columns, anchor: clickAnchor) }
             pressable(Button(action: click) { tile }.buttonStyle(.plain), click: click, popupOpen: isOpen)
         } else if case .appMenu = widget.content {
@@ -233,7 +233,7 @@ struct WidgetView: View {
                 store.popup.open(popup, widget: widget, defaults: popupDefaults.popupStyle(over: defaults),
                                  store: store, anchor: popupAnchor, onHover: true)
             }
-        } else if case let .menuBarItems(openOnHover: true, _, _, _, hidden, columns) = widget.content, !widget.drawsMenuBarItems,
+        } else if case let .menuBarItems(openOnHover: true, _, _, _, hidden, columns, _) = widget.content, !widget.drawsMenuBarItems,
                   widgetPopup(widget, store: store) == nil, widget.onClick == nil, widget.open == nil {
             hoverMenuBarItems(inside, leavingOut: hidden.references, columns: columns, anchor: popupAnchor)
         } else if !inlineHoverControls, widget.hoverLayout != nil || (isSound && store.widgetScripts.scripts[widget.id]?.value("volume") != nil) {
@@ -429,17 +429,21 @@ struct WidgetView: View {
         }
     }
 
+    private func rowOrder() -> [MenuBarItemReference] { store.widgetScripts.rowOrder(of: widget.id, on: screenKind) ?? [] }
+
     private func toggleMenuBarItems(leavingOut references: [MenuBarItemReference], columns: Int?, anchor: NSView) {
         guard store.barEditing.allowsWidgetActions, !store.popup.toggleIfOpen(widget.id, anchor: anchor) else { return }
         Task {
-            guard let popup = await store.appMenu.menuBarItemsPopup(leavingOut: references, columns: columns, display: widget.menuBarItemDisplay) else { return }
+            guard let popup = await store.appMenu.menuBarItemsPopup(leavingOut: references, order: rowOrder, columns: columns,
+                                                                    display: widget.menuBarItemDisplay) else { return }
             store.popup.toggle(popup, widget: widget, defaults: popupDefaults.popupStyle(over: defaults), store: store, anchor: anchor)
         }
     }
 
     private func hoverMenuBarItems(_ inside: Bool, leavingOut references: [MenuBarItemReference], columns: Int?, anchor: NSView) {
         store.popup.hover(inside, store: store, anchor: anchor) {
-            guard let popup = await store.appMenu.menuBarItemsPopup(leavingOut: references, columns: columns, display: widget.menuBarItemDisplay, requestingAccess: false), !Task.isCancelled else { return }
+            guard let popup = await store.appMenu.menuBarItemsPopup(leavingOut: references, order: rowOrder, columns: columns,
+                                                                    display: widget.menuBarItemDisplay, requestingAccess: false), !Task.isCancelled else { return }
             store.popup.open(popup, widget: widget, defaults: popupDefaults.popupStyle(over: defaults),
                              store: store, anchor: anchor, onHover: true)
         }
@@ -560,7 +564,7 @@ struct WidgetView: View {
                         .foregroundStyle(appearance.foreground)
                 }
             }
-        case let .menuBarItems(openOnHover, rightClickInMenuBar, _, _, hidden, columns) where widget.drawsMenuBarItems:
+        case let .menuBarItems(openOnHover, rightClickInMenuBar, _, _, hidden, columns, _) where widget.drawsMenuBarItems:
             let leftOut = widget.shownMenuBarItems.references + hidden.references
             MenuBarItemsView(widget: widget, store: store, display: monitor, defaults: popupDefaults.popupStyle(over: defaults),
                              rightClickInMenuBar: rightClickInMenuBar,

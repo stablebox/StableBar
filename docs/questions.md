@@ -52,7 +52,7 @@ Scripts that control other apps ask for their own Automation access when they ru
 
 The **Menu bar items** widget, a grid symbol, lists them. Rest the pointer on it, or click it, to see every item in the macOS menu bar as a row of icons, then click one to open its menu. It needs Accessibility access. If your bar doesn't have it, add **Menu bar items** with **Add widget** in **Settings → Layout & widgets**.
 
-To keep an item you use often on the bar itself, right-click its icon in the row and choose **Show on Bar**; **Hide** takes an item out of the row. In **Settings → Layout & widgets**, the widget's **Content** tab arranges them all, and **As in the menu bar** there makes an item on the bar show what it shows in the menu bar, such as your next meeting, instead of its app's icon. See [Menu bar items](widgets.md#menu-bar-items).
+To keep an item you use often on the bar itself, right-click its icon in the row and choose **Show on Bar**; **Hide** takes an item out of the row. To rearrange the row, hold ⌘ and drag its icons. In **Settings → Layout & widgets**, the widget's **Content** tab arranges them all, and **As in the menu bar** there makes an item on the bar show what it shows in the menu bar, such as your next meeting, instead of its app's icon. See [Menu bar items](widgets.md#menu-bar-items).
 
 ## How do I show my workspaces on the bar?
 

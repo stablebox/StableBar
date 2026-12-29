@@ -392,7 +392,7 @@ final class WidgetScripts {
     }
 
     func move(_ source: MenuBarItemSource, to placement: MenuBarItemPlacement, before index: Int?, in widget: WidgetConfiguration) {
-        guard let store, case let .menuBarItems(_, _, _, _, hidden, _) = widget.content else { return }
+        guard let store, case let .menuBarItems(_, _, _, _, hidden, _, _) = widget.content else { return }
         let properties = menuBarItemsProperties(shown: widget.shownMenuBarItems, hidden: hidden, moving: source, to: placement, before: index,
                                                 among: store.appMenu.menuBarItems)
         do {
@@ -401,6 +401,52 @@ final class WidgetScripts {
         } catch {
             actionErrors[widget.id] = errorMessage(error)
         }
+    }
+
+    /// The order in effect for the row of the widget with `id`, on `kind` of screen.
+    func rowOrder(of id: String, on kind: ScreenKind) -> [MenuBarItemReference]? {
+        store?.configuration?.onScreen(kind).widgets.first { $0.id == id }?.menuBarRowOrder
+    }
+
+    /// Moves the item at `position` in the open `row` of the widget with `id` before the one at `index`, and gives the
+    /// places in `row` its items now come from, with what to tell when that isn't the order just made. The row stays open,
+    /// to take the next drag.
+    func rearrange(_ row: [MenuBarItem], moving position: Int, before index: Int, inWidget id: String,
+                   on kind: ScreenKind) -> (places: [Int], warning: String?) {
+        guard let store, let order = rowOrder(of: id, on: kind) else { return (Array(row.indices), nil) }
+        // An app that quit since the row opened still has its items in it.
+        let items = row + store.appMenu.menuBarItems.filter { item in !row.contains { $0.key == item.key } }
+        let next = menuBarRowOrder(order, row: row, moving: position, before: index, among: items)
+        func rest() -> [[String: ConfigurationValue]] {
+            ([store.effectiveDocument] + ScreenKind.allCases.compactMap { store.screenDocuments[$0.rawValue] })
+                .map { $0.withoutRowOrder(ofWidget: id) }
+        }
+        let before = rest()
+        do {
+            try store.popup.stayingOpen {
+                try store.customizationHistory.change(ConfigurationEdit(action: .set, id: id,
+                                                                        properties: ["rowOrder": .array(next.map(\.configurationValue))]))
+            }
+            if actionErrors[id] != nil { actionErrors[id] = nil }
+        } catch {
+            actionErrors[id] = errorMessage(error)
+            return (Array(row.indices), nil)
+        }
+        // Saving also brings in what changed in the file since the bar last read it, which the popup doesn't show.
+        if rest() != before { store.popup.close() }
+        // A profile or an override can set the order over the one just saved.
+        let saved = rowOrder(of: id, on: kind) ?? next
+        return (row.places(by: saved), saved == next ? nil : orderSetElsewhere(saved, for: id))
+    }
+
+    private func orderSetElsewhere(_ order: [MenuBarItemReference], for id: String) -> String {
+        // The origins are the shared bar's: a screen's own theme can bring in a profile they don't name.
+        guard let store, let origin = store.origins["widgets.\(id).rowOrder"],
+              store.configuration?.widgets.first(where: { $0.id == id })?.menuBarRowOrder == order
+        else { return "Another setting, such as a profile, sets this row’s order here. Change it there." }
+        let file = URL(filePath: origin.file).lastPathComponent
+        let source = origin.profile.map { "The profile “\($0)” in \(file)" } ?? "Another setting in \(file)"
+        return "\(source) sets this row’s order. Change it there."
     }
 
     /// Selects the keyboard input source with `id`, or without one, the next, for a click on `widget`.

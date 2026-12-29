@@ -92,6 +92,12 @@ final class FlowTooltip {
         }
     }
 
+    /// Stretches the tongue to the sides of `frame`, which `panel`'s popup grows to.
+    func widen(_ panel: PopupPanel, to frame: NSRect) {
+        guard let open = popups.last, open.panel === panel, !open.leaving else { return }
+        motion.widen(from: frame.minX + open.inset - stripOrigin.x, to: frame.maxX - open.inset - stripOrigin.x)
+    }
+
     /// Hangs the tongue under `box`, on screen, where `panel`, a workspace preview's window, draws its card, and clips the
     /// window to the tongue.
     func hold(card box: CGRect, in panel: NSPanel, cornerRadius: CGFloat, anchor: NSView) {
@@ -335,6 +341,11 @@ final class FlowMotion {
         guard !live else { return depth.shift(by: height - depth.target) }
         depth.role = .liquidLead
         depth.to(height)
+    }
+
+    func widen(from left: CGFloat, to right: CGFloat) {
+        self.left.to(left)
+        self.right.to(right)
     }
 
     func retract() {

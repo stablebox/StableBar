@@ -80,13 +80,13 @@ struct PopupView: View {
                             store.appMenu.openSubmenu(element, beside: row, style: style) { submenu in
                                 PopupView(popup: submenu, style: style, store: store, widget: widget).environment(\.screenKind, screenKind)
                             }
-                        }, pressMenuItem: { entry in
+                        }, pressMenuItem: { [store] entry in
                             store.popup.close()
                             store.appMenu.press(entry, modifiers: NSEvent.modifierFlags)
                         }, rightClickMenuBarItem: { entry in
                             store.popup.close()
                             store.appMenu.rightClick(entry, modifiers: NSEvent.modifierFlags)
-                        }, openMenuBarItem: { [screenKind] element, anchor in
+                        }, openMenuBarItem: { [screenKind, store, widget] element, anchor in
                             guard let element else { return store.innerPopup.close() }
                             let look = store.configuration!.onScreen(screenKind)
                             store.innerPopup.toggle(store.appMenu.popup(forMenuBarItem: element), widget: widget,
@@ -100,6 +100,10 @@ struct PopupView: View {
                         }, menuBarItemAnchor: store.barPresentation.presentations[widget.id]?.innerPopupAnchor, placeMenuBarItem: { item, placement in
                             store.popup.close()
                             store.widgetScripts.move(.item(item), to: placement, before: nil, in: widget)
+                        }, rearrangeMenuBarItems: { [screenKind, store, widget] row, position, index in
+                            store.widgetScripts.rearrange(row, moving: position, before: index, inWidget: widget.id, on: screenKind)
+                        }, widenMenuBarRow: { [store] width in
+                            store.popup.widen(to: width + MenuBarItemsRow.padding * 2)
                         }, states: states, update: store.update,
                            path: pointedWidget == widget.id && view == nil ? BlockPath(root: .popup) : nil) { action, environment in
                             if environment.isEmpty ? popup.dismissOnAction : popup.dismisses(afterControl: action) { store.popup.close() }

@@ -314,20 +314,21 @@ final class AppMenu: NSObject {
         return true
     }
 
-    /// The row of menu bar items, or nil without Accessibility access, which it asks for if `requestingAccess`.
-    func menuBarItemsPopup(leavingOut references: [MenuBarItemReference], columns: Int? = nil, display: MenuBarItemDisplay,
-                           requestingAccess: Bool = true) async -> PopupConfiguration? {
+    /// The row of menu bar items, or nil without Accessibility access, which it asks for if `requestingAccess`. It asks for
+    /// the `order` once it has read the items, since that can change meanwhile.
+    func menuBarItemsPopup(leavingOut references: [MenuBarItemReference], order: () -> [MenuBarItemReference], columns: Int? = nil,
+                           display: MenuBarItemDisplay, requestingAccess: Bool = true) async -> PopupConfiguration? {
         guard await readMenuBarItems(requestingAccess: requestingAccess) else { return nil }
-        let items = menuBarItems.filter { item in !references.contains { $0.matches(item) } }
+        let items = menuBarItems.filter { item in !references.contains { $0.matches(item) } }.arranged(by: order())
         return Self.menuBarItemsPopup(items, columns: columns, mirror: display == .live ? mirror : nil)
     }
 
     /// With a `mirror`, the row shows its copies, each as wide as in the menu bar.
     static func menuBarItemsPopup(_ items: [MenuBarItem], columns: Int? = nil, mirror: MenuBarItemMirror? = nil) -> PopupConfiguration {
-        let widths = items.map { mirror == nil ? MenuBarItemsRow.itemSize : $0.width }
+        let row = MenuBarRowArrangement(items, columns: columns, live: mirror != nil)
         return PopupConfiguration(style: WidgetStyle(paddingHorizontal: MenuBarItemsRow.padding, paddingVertical: MenuBarItemsRow.padding,
-                                                     spacing: 0, width: MenuBarItemsRow.popupWidth(itemWidths: widths, columns: columns)),
-                                  layout: PopupBlock(content: .menuBarItems(items, columns: columns, mirror: mirror)))
+                                                     spacing: 0, width: MenuBarItemsRow.popupWidth(itemWidths: row.tiles.map(\.width), columns: columns)),
+                                  layout: PopupBlock(content: .menuBarItems(row, mirror: mirror)))
     }
 
     /// Presses a menu's entry, or clicks an item in the macOS menu bar with `modifiers` held.
@@ -566,17 +567,20 @@ enum MenuBarItemSource {
     }
 }
 
-func menuBarItemsProperties(shown: [MenuBarItemsEntry], hidden: [MenuBarItemsEntry], moving source: MenuBarItemSource,
-                            to placement: MenuBarItemPlacement, before index: Int?, among items: [MenuBarItem]) -> [String: ConfigurationValue] {
+/// The properties of a `menuBarItems` widget that change as `source` moves to `placement`, before the entry at `index`
+/// there. In the row, `index` counts the items it lists, and nil leaves the row's order alone.
+func menuBarItemsProperties(shown: [MenuBarItemsEntry], hidden: [MenuBarItemsEntry], rowOrder: [MenuBarItemReference] = [],
+                            moving source: MenuBarItemSource, to placement: MenuBarItemPlacement, before index: Int?,
+                            among items: [MenuBarItem]) -> [String: ConfigurationValue] {
     guard placement != source.placement || index != nil else { return [:] }
     var nextShown = shown
     var nextHidden = hidden
+    var nextOrder = rowOrder
     var index = index
     let entry: MenuBarItemsEntry
     switch source {
     case let .item(item):
-        let several = items.filter { $0.bundleID == item.bundleID && $0.appName == item.appName }.count > 1
-        entry = .item(MenuBarItemReference(app: item.bundleID ?? item.appName, item: several ? item.identifier ?? item.entry.title : nil))
+        entry = .item(MenuBarItemReference(item, among: items))
     case let .shown(position):
         entry = nextShown.remove(at: position)
         if placement == .bar, let before = index, before > position { index = before - 1 }
@@ -587,9 +591,26 @@ func menuBarItemsProperties(shown: [MenuBarItemsEntry], hidden: [MenuBarItemsEnt
     switch placement {
     case .bar: nextShown.insert(entry, at: index ?? nextShown.count)
     case .hidden: nextHidden.insert(entry, at: index ?? nextHidden.count)
-    case .row: break
+    case .row:
+        if var index, case let .item(moved) = entry {
+            var row = items.filter { item in !(shown + hidden).references.contains { $0.matches(item) } }.arranged(by: rowOrder)
+            if case .item = source {
+                if let position = row.firstIndex(where: moved.matches) {
+                    nextOrder = menuBarRowOrder(rowOrder, row: row, moving: position, before: index, among: items)
+                }
+            } else {
+                // An entry from the bar or the hidden items can name several of an app's items.
+                for item in items.filter(moved.matches) {
+                    row.append(item)
+                    nextOrder = menuBarRowOrder(nextOrder, row: row, moving: row.count - 1, before: index, among: items)
+                    row.insert(row.removeLast(), at: index)
+                    index += 1
+                }
+            }
+        }
     }
     var properties: [String: ConfigurationValue] = [:]
+    if nextOrder != rowOrder { properties["rowOrder"] = .array(nextOrder.map(\.configurationValue)) }
     if nextShown != shown { properties["shown"] = .array(nextShown.map(\.configurationValue)) }
     if nextHidden != hidden { properties["hidden"] = .array(nextHidden.map(\.configurationValue)) }
     return properties

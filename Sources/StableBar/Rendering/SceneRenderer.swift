@@ -421,9 +421,9 @@ enum SceneRenderer {
             }
             var samplePopup: PopupConfiguration?
             if scene.menu == nil, scene.menuBarItems != nil,
-               case let .menuBarItems(_, _, _, _, hidden, columns) = widget.content {
+               case let .menuBarItems(_, _, _, _, hidden, columns, rowOrder) = widget.content {
                 let leftOut = (widget.drawsMenuBarItems ? widget.shownMenuBarItems.references : []) + hidden.references
-                let filtered = store.appMenu.menuBarItems.filter { item in !leftOut.contains { $0.matches(item) } }
+                let filtered = store.appMenu.menuBarItems.filter { item in !leftOut.contains { $0.matches(item) } }.arranged(by: rowOrder)
                 samplePopup = AppMenu.menuBarItemsPopup(filtered, columns: columns)
             }
             guard let popup = scene.menu.map({ AppMenu.popup($0.map(menuEntry)) }) ?? widgetPopup(widget, store: store) ?? samplePopup else {

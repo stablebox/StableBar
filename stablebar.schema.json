@@ -1992,7 +1992,17 @@
               "type": "null"
             }
           ],
-          "description": "Wrap a menuBarItems widget's row onto a new line after this many items, in menu bar order. Omit or null for one line."
+          "description": "Wrap a menuBarItems widget's row onto a new line after this many items, in the row's order. Omit or null for one line."
+        },
+        "rowOrder": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/definitions/menuBarItem"
+          },
+          "description": "The order of the items in a menuBarItems widget's row, as dragging them with Command held sets it. Items it doesn't name follow in menu bar order. Omit or null for menu bar order."
         },
         "tiles": {
           "type": [
