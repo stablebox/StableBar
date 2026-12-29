@@ -607,14 +607,15 @@ final class NativeMetrics: Sendable {
         return fresh
     }
 
-    /// Matches `DiskMetrics`: purgeable space counts as used, as in Disk Utility and `df`.
+    /// Matches `DiskMetrics`: purgeable space counts as available, as in System Settings and Finder.
     private static func startupDiskUsage() -> Double? {
         var stats = Darwin.statfs()
         guard statfs("/", &stats) == 0, stats.f_blocks > 0 else { return nil }
         let blockSize = Double(stats.f_bsize)
         let total = Double(stats.f_blocks) * blockSize
         guard total > 0 else { return nil }
-        let available = min(max(Double(stats.f_bavail) * blockSize, 0), total)
+        let important = Double(SystemVolumes.availableForImportantUsage(at: URL(filePath: "/")))
+        let available = min(max(Double(stats.f_bavail) * blockSize, important), total)
         return (total - available) / total
     }
 

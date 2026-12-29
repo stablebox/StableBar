@@ -74,13 +74,19 @@ func diskStateIsStrictlyAboveItsThreshold(available: Int64, state: String) {
     #expect(row?["percent"] == "100" && row?["free"] == diskSize(0) && row?["total"] == diskSize(200_000_000))
 }
 
-/// Disk Utility and `df` count purgeable space as used; the tolerance covers writes between the two reads.
-@Test func startupDiskFreeSpaceMatchesWhatStatfsReports() throws {
-    let startup = try SystemVolumes().read().startup
-    var stats = statfs()
-    #expect(statfs("/", &stats) == 0)
-    let free = Int64(stats.f_bavail) * Int64(stats.f_bsize)
-    #expect(abs(startup.available - free) < startup.total / 100, "\(startup.available) against statfs \(free)")
+/// System Settings counts purgeable space as available; the tolerance covers writes between the reads.
+@Test func startupDiskFreeSpaceIncludesPurgeableSpace() async throws {
+    SystemVolumes.invalidateCache()
+    let provider = try ConfigurationValue.object(["type": .string("system")]).decoded(ProviderConfiguration.self)
+    let (read, refreshed, system) = try await BlockingWork.run {
+        (try SystemVolumes().read().startup, try SystemVolumes().read().startup, try NativeMetrics().system(provider))
+    }
+    let values = try URL(filePath: "/").resourceValues(forKeys: [.volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey])
+    let free = max(Int64(values.volumeAvailableCapacity ?? 0), values.volumeAvailableCapacityForImportantUsage ?? 0)
+    #expect(abs(read.available - free) < read.total / 100, "\(read.available) against \(free)")
+    #expect(abs(refreshed.available - free) < read.total / 100, "\(refreshed.available) against \(free)")
+    let used = try #require(system.values?["disk"])
+    #expect(abs(used - Double(read.total - free) / Double(read.total)) < 0.01)
 }
 
 @Test func diskDisplayOffersMeterAndValueButNoGraph() throws {

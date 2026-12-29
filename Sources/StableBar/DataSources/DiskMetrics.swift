@@ -9,7 +9,7 @@ struct DiskVolume: Equatable, Sendable {
     var name: String
     var path: String
     var format: String
-    /// Bytes; used space is `total - available`. Purgeable space counts as used, as in Disk Utility and `df`.
+    /// Bytes; used space is `total - available`. Purgeable space counts as available, as in System Settings and Finder.
     var total: Int64
     var available: Int64
     var isLocal: Bool
@@ -73,8 +73,8 @@ protocol VolumeReading: Sendable {
 
 /// The startup disk and the volumes Finder shows, from Foundation's volume resource values.
 /// Static volume metadata (name, format, drive, ejectability) is cached across polls while the
-/// mount table is unchanged, so periodic capacity reads use a single `getfsstat` syscall instead
-/// of creating DiskArbitration sessions and querying IOKit on every tick.
+/// mount table is unchanged, so periodic capacity reads skip
+/// creating DiskArbitration sessions and querying IOKit on every tick.
 struct SystemVolumes: VolumeReading {
     private struct MountSignature: Equatable, Hashable, Sendable {
         var path: String
@@ -163,6 +163,11 @@ struct SystemVolumes: VolumeReading {
         return DiskVolumes(startup: startup, others: others)
     }
 
+    /// The space macOS can free for the user's files, purgeable space included; 0 on volumes that don't report it.
+    static func availableForImportantUsage(at url: URL) -> Int64 {
+        (try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0
+    }
+
     /// Reads fresh total and available capacity for a cached volume via `statfs`, since `getfsstat(MNT_NOWAIT)`
     /// can return stale figures until a blocking `statfs` refreshes the kernel's cached counts.
     private static func updatingCapacity(_ volume: DiskVolume) -> DiskVolume? {
@@ -170,7 +175,7 @@ struct SystemVolumes: VolumeReading {
         guard statfs(volume.path, &st) == 0 else { return nil }
         let blockSize = Int64(st.f_bsize)
         let total = Int64(st.f_blocks) * blockSize
-        let available = Int64(st.f_bavail) * blockSize
+        let available = max(Int64(st.f_bavail) * blockSize, availableForImportantUsage(at: URL(filePath: volume.path)))
         var updated = volume
         updated.total = total
         updated.available = min(max(available, 0), total)
@@ -203,7 +208,7 @@ struct SystemVolumes: VolumeReading {
     private func volume(at url: URL, session: DASession?) throws -> DiskVolume? {
         let values = try url.resourceValues(forKeys: Set(Self.keys))
         guard let total = values.volumeTotalCapacity.map(Int64.init) else { return nil }
-        let available = values.volumeAvailableCapacity.map(Int64.init) ?? 0
+        let available = max(values.volumeAvailableCapacity.map(Int64.init) ?? 0, Self.availableForImportantUsage(at: url))
         let isLocal = values.volumeIsLocal ?? true
         let ejectable = values.volumeIsInternal != true || values.volumeIsEjectable == true
             || values.volumeIsRemovable == true || !isLocal
