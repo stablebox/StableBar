@@ -14,6 +14,7 @@ struct MenuBarStripState: Equatable {
     static let revealBand: CGFloat = 5
 
     private(set) var strips: Set<CGDirectDisplayID> = []
+    private(set) var menuDepths: [CGDirectDisplayID: Double] = [:]
     private(set) var shownMenuBars: Set<CGDirectDisplayID> = []
     /// Displays whose menu bar is sliding in or out, partly above the display's top edge.
     private(set) var slidingMenuBars: Set<CGDirectDisplayID> = []
@@ -38,6 +39,9 @@ struct MenuBarStripState: Equatable {
                 let barSized = bounds.height < display.height / 4
                 if layer == menuBarLevel, barSized, bounds.maxY > display.minY + 1 {
                     shownMenuBars.insert(id)
+                    if window[kCGWindowOwnerName as String] as? String == "Window Server" {
+                        menuDepths[id] = Double(bounds.maxY - display.minY)
+                    }
                     if bounds.minY < display.minY - 1 {
                         slidingMenuBars.insert(id)
                     } else if let pointer, bounds.contains(pointer), !Self.nearsTop(pointer, of: display) {
@@ -60,6 +64,7 @@ struct MenuBarStripState: Equatable {
         let boundsKey = Unmanaged.passUnretained(kCGWindowBounds).toOpaque()
         let ownerKey = Unmanaged.passUnretained(kCGWindowOwnerName).toOpaque()
         let menuBarAgent = "MenuBarAgent" as CFString
+        let windowServer = "Window Server" as CFString
         if let rawWindows {
             let count = CFArrayGetCount(rawWindows)
             for index in 0..<count {
@@ -78,6 +83,10 @@ struct MenuBarStripState: Equatable {
                     let barSized = bounds.height < display.height / 4
                     if layer == menuBarLevel, barSized, bounds.maxY > display.minY + 1 {
                         shownMenuBars.insert(id)
+                        if let rawOwner = CFDictionaryGetValue(dict, ownerKey),
+                           CFEqual(Unmanaged<CFTypeRef>.fromOpaque(rawOwner).takeUnretainedValue(), windowServer) {
+                            menuDepths[id] = Double(bounds.maxY - display.minY)
+                        }
                         if bounds.minY < display.minY - 1 {
                             slidingMenuBars.insert(id)
                         } else if let pointer, bounds.contains(pointer), !Self.nearsTop(pointer, of: display) {
@@ -122,6 +131,8 @@ final class MenuBarStrip: NSResponder {
     /// Displays with a notch, where macOS 27 puts the strip.
     private var notched: Set<CGDirectDisplayID> = []
     private var levels = MenuBarStripLevels()
+    private(set) var reservedDepths: [CGDirectDisplayID: Double] = [:]
+    var onReservationChange: (() -> Void)?
     private var timer: Timer?
     private var interval: TimeInterval?
     private var lastRead: TimeInterval = 0
@@ -183,6 +194,11 @@ final class MenuBarStrip: NSResponder {
                         let level: NSWindow.Level = aboveStrip ? .aboveMenuBarStrip : .floating
                         if let panel = self.panels[id], panel.level != level { panel.level = level }
                     }
+                }
+                let depths = self.levels.reservedDepths.filter { self.notched.contains($0.key) }
+                if depths != self.reservedDepths {
+                    self.reservedDepths = depths
+                    self.onReservationChange?()
                 }
                 self.schedule()
             }

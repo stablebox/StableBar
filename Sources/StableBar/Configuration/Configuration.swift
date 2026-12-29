@@ -964,8 +964,10 @@ struct BarSettings: Decodable, Sendable {
     }
 
     /// The bar's frame, `height` points tall, on a display whose frame is `screen` in AppKit's coordinates.
-    func frame(height: Double, on screen: CGRect, menuBar: Double) -> CGRect {
-        let y = position == .bottom ? screen.minY + offset : screen.maxY - top(menuBar: menuBar) - height
+    func frame(height: Double, on screen: CGRect, menuBar: Double, reservedDepth: Double? = nil) -> CGRect {
+        var inset = top(menuBar: menuBar)
+        if let reservedDepth, !belowMenuBar, !hideMenuBar { inset = max(inset, reservedDepth) }
+        let y = position == .bottom ? screen.minY + offset : screen.maxY - inset - height
         return CGRect(x: screen.minX, y: y, width: screen.width, height: height)
     }
 

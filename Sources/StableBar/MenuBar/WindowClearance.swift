@@ -10,11 +10,13 @@ struct WindowClearanceDisplay: Equatable {
     let position: BarPosition
     var autoHides = false
 
-    init(frame: CGRect, visibleFrame: CGRect, configuration: Configuration, display: BarDisplay, desktopTop: CGFloat) {
+    init(frame: CGRect, visibleFrame: CGRect, configuration: Configuration, display: BarDisplay, desktopTop: CGFloat,
+         reservedDepth: Double? = nil) {
         let geometry = configuration.barGeometry(for: display)
         let bar = configuration.onScreen(ScreenKind(display)).bar
         self.init(frame: frame, visibleFrame: visibleFrame,
-                  barFrame: bar.frame(height: geometry.panelHeight, on: frame, menuBar: menuBarHeight(frame: frame, visibleFrame: visibleFrame)),
+                  barFrame: bar.frame(height: geometry.panelHeight, on: frame, menuBar: menuBarHeight(frame: frame, visibleFrame: visibleFrame),
+                                      reservedDepth: reservedDepth),
                   position: bar.position, desktopTop: desktopTop)
     }
 
