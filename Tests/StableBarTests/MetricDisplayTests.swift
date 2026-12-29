@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import StableBar
 
-@Test(arguments: ["percent", "volume", "cpu", "memory", "disk"])
+@Test(arguments: ["percent", "volume", "cpu", "memory", "gpu", "disk"])
 func labeledMetricColumnsRoundTripAndKeepTheExistingDefaults(source: String) throws {
     let choices = WidgetMetricDisplay.choices(for: source)
     let meter = try #require(choices.firstIndex(of: .meter))
@@ -19,7 +19,7 @@ func labeledMetricColumnsRoundTripAndKeepTheExistingDefaults(source: String) thr
     guard case let .row(header) = children[0].content, case let .text(label) = header[0].content else {
         Issue.record("Expected a label and value header"); return
     }
-    #expect(label == ["percent": "BAT", "volume": "VOL", "cpu": "CPU", "memory": "MEM", "disk": "DISK"][source])
+    #expect(label == ["percent": "BAT", "volume": "VOL", "cpu": "CPU", "memory": "MEM", "gpu": "GPU", "disk": "DISK"][source])
     #expect(header[0].role == .key)
     #expect(header[1].alignment == .trailing)
     #expect(header[1].style.minWidth == 37)
@@ -37,7 +37,7 @@ func labeledMetricColumnsRoundTripAndKeepTheExistingDefaults(source: String) thr
         let layout = try #require(WidgetMetricDisplay.labelValueMeter.layout(for: metrics.sources))
         #expect(WidgetSystemMetrics.current(layout) == metrics)
         #expect(WidgetMetricDisplay.current(layout, sources: metrics.sources) == .labelValueMeter)
-        if metrics.sources.count == 2 {
+        if metrics.sources.count > 1 {
             let block = try layout.decoded(PopupBlock.self)
             guard case let .row(top) = block.content else { Issue.record("Expected a row"); continue }
             #expect(top.first?.style.spacing == 14)

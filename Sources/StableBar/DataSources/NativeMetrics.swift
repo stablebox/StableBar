@@ -485,6 +485,7 @@ final class NativeMetrics: Sendable {
         var cpu: CPUTicks?
         var cpuHistory: [Double] = []
         var memoryHistory: [Double] = []
+        var gpuHistory: [Double] = []
         var disk: Double?
         var diskReadAt: ContinuousClock.Instant?
         var strain: String?
@@ -580,6 +581,10 @@ final class NativeMetrics: Sendable {
         if let gpu = gpuUsage() {
             output.fields!["gpu"] = String(Int((gpu * 100).rounded()))
             output.values!["gpu"] = gpu
+            output.series!["gpu"] = state.withLock { state in
+                state.gpuHistory = Array((state.gpuHistory + [gpu]).suffix(60))
+                return state.gpuHistory
+            }
         }
         if let disk = cachedStartupDiskUsage() {
             output.fields!["disk"] = String(Int((disk * 100).rounded()))

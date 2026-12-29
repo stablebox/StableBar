@@ -48,12 +48,13 @@ struct PartStates: Equatable, Sendable {
     var symbols: [String: String] = [:]
 
     /// A System monitor's text, icon and value show its CPU use. Its display choices draw memory as
-    /// a `memorychip` symbol, which reads no data.
+    /// a `memorychip` symbol and GPU as a `cube.transparent` one, which read no data. GPU has no warning.
     static func system(cpu: String?, memory: String?) -> PartStates {
         PartStates(states: ["cpu": cpu, "memory": memory].compactMapValues { $0 },
                    keys: Dictionary(uniqueKeysWithValues: ["cpu", "cpuUser", "cpuSystem", "text", "icon", "value"].map { ($0, "cpu") }
-                       + ["memory", "memoryUsed", "memoryCompressed", "memoryTotal", "swap", "pressure"].map { ($0, "memory") }),
-                   symbols: ["cpu": "cpu", "memorychip": "memory"])
+                       + ["memory", "memoryUsed", "memoryCompressed", "memoryTotal", "swap", "pressure"].map { ($0, "memory") }
+                       + [("gpu", "gpu")]),
+                   symbols: ["cpu": "cpu", "memorychip": "memory", "cube.transparent": "gpu"])
     }
 
     /// The metrics whose data `block` and the blocks inside it show.

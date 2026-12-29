@@ -262,8 +262,8 @@ struct WidgetLayoutChoice: Equatable {
 }
 
 /// How a battery, sound, system or disk widget shows its values. `sources` names them: `percent` for
-/// battery, whose icon is its battery block, `volume` for sound, `cpu`, `memory` or both, in
-/// order, for system, and `disk` for disk.
+/// battery, whose icon is its battery block, `volume` for sound, `cpu`, `memory` and `gpu`, in
+/// the order shown, for system, and `disk` for disk.
 enum WidgetMetricDisplay: String, CaseIterable {
     case standard, changes, icon, value, meter, labelValueMeter, ring, graph, halo, custom
 
@@ -290,7 +290,7 @@ enum WidgetMetricDisplay: String, CaseIterable {
         switch source {
         case "percent": [.icon] + allCases.filter { $0 != .changes && $0 != .icon && $0 != .halo }
         case "volume": [.changes] + allCases.filter { $0 != .changes && $0 != .halo }
-        case "cpu", "memory": [.graph] + allCases.filter { $0 != .changes && $0 != .graph }
+        case "cpu", "memory", "gpu": [.graph] + allCases.filter { $0 != .changes && $0 != .graph }
         case "disk": allCases.filter { $0 != .changes && $0 != .graph && $0 != .halo }
         default: allCases.filter { $0 != .changes && $0 != .halo }
         }
@@ -341,11 +341,12 @@ enum WidgetMetricDisplay: String, CaseIterable {
     }
 
     private func blocks(for source: String) -> [ConfigurationValue] {
-        let icon: ConfigurationValue = switch source {
-        case "percent": .object(["type": .string("battery")])
-        case "memory": .object(["type": .string("symbol"), "name": .string("memorychip")])
-        default: .object(["type": .string("symbol"), "source": .string("icon")])
+        var symbol: [String: ConfigurationValue] = switch source {
+        case "memory": ["type": .string("symbol"), "name": .string("memorychip")]
+        case "gpu": ["type": .string("symbol"), "name": .string("cube.transparent")]
+        default: ["type": .string("symbol"), "source": .string("icon")]
         }
+        let icon: ConfigurationValue = source == "percent" ? .object(["type": .string("battery")]) : .object(symbol)
         let text = Self.valueBlock(for: source)
         switch self {
         case .icon: return [icon]
@@ -356,12 +357,10 @@ enum WidgetMetricDisplay: String, CaseIterable {
         case .graph:
             var graph: [String: ConfigurationValue] = ["type": .string("graph"), "height": .number(16), "style": .object(["width": .number(40)])]
             // A graph without a source draws the history of the provider's `value`, which is CPU for system.
-            if source == "memory" { graph["source"] = .string(source) }
+            if source == "memory" || source == "gpu" { graph["source"] = .string(source) }
             return [.object(graph), icon, text]
         case .ring:
             // A ring holds a symbol: battery's battery block doesn't fit inside one.
-            var symbol: [String: ConfigurationValue] = source == "memory" ? ["type": .string("symbol"), "name": .string("memorychip")]
-                : ["type": .string("symbol"), "source": .string("icon")]
             symbol["style"] = .object(["iconSize": .number(8.5)])
             return [.object(["type": .string("ring"), "source": .string(source), "lineWidth": .number(2), "role": .string("meter"),
                              "style": .object(["iconSize": .number(18)]), "children": .array([.object(symbol)])]), text]
@@ -370,9 +369,9 @@ enum WidgetMetricDisplay: String, CaseIterable {
     }
 
     private static func valueBlock(for source: String) -> ConfigurationValue {
-        source == "memory"
+        source == "memory" || source == "gpu"
             ? .object(["type": .string("row"), "style": .object(["spacing": .number(0)]), "children": .array([
-                .object(["type": .string("field"), "field": .string("memory")]), .object(["type": .string("text"), "text": .string("%")])
+                .object(["type": .string("field"), "field": .string(source)]), .object(["type": .string("text"), "text": .string("%")])
             ])])
             : .object(["type": .string("field"), "field": .string("text")])
     }
@@ -380,7 +379,7 @@ enum WidgetMetricDisplay: String, CaseIterable {
     /// A label and value over a meter. The widths are minimums: 100% fits 37 points in Built-in's and Fern's fonts, and a
     /// theme with a larger or bolder font, such as Catppuccin's 13 pt medium, widens the column instead of cutting it.
     private func metricColumn(for source: String) -> ConfigurationValue {
-        let label = ["percent": "BAT", "volume": "VOL", "cpu": "CPU", "memory": "MEM", "disk": "DISK"][source] ?? source.uppercased()
+        let label = ["percent": "BAT", "volume": "VOL", "cpu": "CPU", "memory": "MEM", "gpu": "GPU", "disk": "DISK"][source] ?? source.uppercased()
         var value = Self.valueBlock(for: source)
         if case var .object(properties) = value {
             var style: [String: ConfigurationValue] = [:]
@@ -414,14 +413,17 @@ enum WidgetMetricDisplay: String, CaseIterable {
 
 /// What a System monitor widget shows, in order.
 enum WidgetSystemMetrics: CaseIterable {
-    case cpu, memory, cpuAndMemory, memoryAndCPU
+    case cpu, memory, gpu, cpuAndMemory, memoryAndCPU, cpuAndGPU, cpuMemoryAndGPU
 
     var title: String {
         switch self {
         case .cpu: "CPU"
         case .memory: "Memory"
+        case .gpu: "GPU"
         case .cpuAndMemory: "CPU and memory"
         case .memoryAndCPU: "Memory and CPU"
+        case .cpuAndGPU: "CPU and GPU"
+        case .cpuMemoryAndGPU: "CPU, memory and GPU"
         }
     }
 
@@ -429,8 +431,11 @@ enum WidgetSystemMetrics: CaseIterable {
         switch self {
         case .cpu: ["cpu"]
         case .memory: ["memory"]
+        case .gpu: ["gpu"]
         case .cpuAndMemory: ["cpu", "memory"]
         case .memoryAndCPU: ["memory", "cpu"]
+        case .cpuAndGPU: ["cpu", "gpu"]
+        case .cpuMemoryAndGPU: ["cpu", "memory", "gpu"]
         }
     }
 

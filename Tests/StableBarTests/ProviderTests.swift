@@ -763,8 +763,8 @@ private func provider(_ command: String, type: String = "stream", interval: Doub
     #expect(hot.scoped(to: parts[1]).data == "warning")
 }
 
-@Test func theCPUAndMemoryDisplayChoicesWarnEachMetricApart() throws {
-    for sources in [["cpu", "memory"], ["memory", "cpu"]] {
+@Test func theSystemDisplayChoicesWarnEachMetricApart() throws {
+    for sources in [["cpu", "memory"], ["memory", "cpu"], ["cpu", "memory", "gpu"]] {
         for display in [WidgetMetricDisplay.standard, .icon, .value, .meter, .graph] {
             let configuration = try ConfigurationValue.object([
                 "providers": .object(["system": .object(["type": .string("system")])]),
@@ -775,13 +775,14 @@ private func provider(_ command: String, type: String = "stream", interval: Doub
             guard case let .row(blocks)? = widget.layout?.content else { Issue.record("Expected a row for \(display)"); continue }
             for (cpu, memory) in [(0.95, 0.5), (0.5, 0.95)] {
                 let output = ScriptOutput(text: "\(Int(cpu * 100))%", icon: "cpu", fields: ["pressure": "normal", "thermal": "nominal"],
-                                          values: ["cpu": cpu, "memory": memory])
+                                          values: ["cpu": cpu, "memory": memory, "gpu": 0.95])
                 let states = widgetDataStates(output, widget: widget, providers: configuration.providers)
                 #expect(states.widget == nil, "\(display) \(sources)")
-                // Each metric has as many blocks as the other, the first metric's first, its symbol included.
-                let expected = sources.map { ($0 == "cpu" ? cpu : memory) > 0.9 ? "warning" : nil }
+                // Each metric has as many blocks as the others, in order, its symbol included. GPU never warns.
+                let values = ["cpu": cpu, "memory": memory]
+                let expected = sources.map { (values[$0] ?? 0) > 0.9 ? "warning" : nil }
                 let scoped = blocks.map { StyleStates(data: states.widget, parts: states.parts).scoped(to: $0).data }
-                #expect(scoped == Array(repeating: expected[0], count: blocks.count / 2) + Array(repeating: expected[1], count: blocks.count / 2),
+                #expect(scoped == expected.flatMap { Array(repeating: $0, count: blocks.count / sources.count) },
                         "\(display) \(sources) cpu \(cpu)")
             }
         }

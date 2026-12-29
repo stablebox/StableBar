@@ -376,13 +376,14 @@ struct BarInspector: View {
             let metrics = type == "system" ? WidgetSystemMetrics.current(layout) : nil
             let sources = metrics?.sources ?? [source]
             let current = WidgetMetricDisplay.current(layout, sources: sources)
+            let reportsGPU = store.widgetScripts.scripts[widget.id]?.value("gpu") != nil
             SettingsGroup("Display") {
                 if let metrics, current != .custom, current != .halo {
                     SettingRow(title: "Shows") {
                         Picker("Shows", selection: Binding(get: { metrics }, set: { metrics in
                             editor.set(["layout": current.layout(for: metrics.sources)!], for: widget.id)
                         })) {
-                            ForEach(WidgetSystemMetrics.allCases, id: \.self) { metrics in
+                            ForEach(WidgetSystemMetrics.allCases.filter { reportsGPU || $0 == metrics || !$0.sources.contains("gpu") }, id: \.self) { metrics in
                                 Text(metrics.title).tag(metrics)
                             }
                         }
