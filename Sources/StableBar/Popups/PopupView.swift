@@ -162,6 +162,7 @@ struct PopupView: View {
         }
         .modifier(PopupBackground(style: presentationStyle, glass: store.configuration?.bar(on: screenKind).glass ?? GlassSettings(),
                                   backgrounds: backgrounds ?? store.popup.backgrounds))
+        .environment(\.trackpadSettings, store.configuration?.trackpad ?? TrackpadConfiguration())
         .tint(appearance.accent)
         .focusEffectDisabled()
         .accessibilityIdentifier("\(widget.id)-popup")

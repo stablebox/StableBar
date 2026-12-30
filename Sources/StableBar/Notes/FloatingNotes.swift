@@ -42,6 +42,7 @@ final class FloatingNotes {
     }
     func delete(_ id: String) { send(.delete(id, at: .now)) }
     func edit(_ text: String) { send(.edit(text)) }
+    func step(_ delta: Int) { send(.step(delta)) }
 
     /// Calls `done` once the changes typed and the saves under way are saved; false when nothing waits, and `done`
     /// isn't called.

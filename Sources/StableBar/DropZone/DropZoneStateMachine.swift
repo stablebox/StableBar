@@ -56,6 +56,9 @@ struct DropZoneStateMachine: StateMachine, Equatable {
         case dragApproached(distance: Double)
         /// The drag ended, or left the bar's reach or its ends.
         case dragWentAway
+        /// Two fingers on the trackpad pull the bar out, from 0 to 1, whether or not the overlay shows during a drag.
+        case pulled(Double)
+        case pullEnded
     }
 
     enum Effect: Equatable {
@@ -70,7 +73,7 @@ struct DropZoneStateMachine: StateMachine, Equatable {
         case hideShelf
         case showEdgeTab
         case hideEdgeTab
-        /// Swells the bar toward an approaching drag, from 0 at the edge of its reach to 1 at the bar.
+        /// Swells the bar toward an approaching drag, from 0 at the edge of its reach to 1 at the bar, or with a pull.
         case bulge(Double)
         case flattenBulge
     }
@@ -106,8 +109,8 @@ struct DropZoneStateMachine: StateMachine, Equatable {
     mutating func handle(_ event: Event) -> [Effect] {
         var effects = transition(event)
         syncEdgeTab(&effects)
-        // Only an idle zone swells: once the drag arms it, or it's off, masked or showing the shelf, the bulge goes.
-        if bulging, !(showsOverlay && mode == .idle) {
+        // Only an idle zone swells: once the drag arms it, or it's masked or showing the shelf, the bulge goes.
+        if bulging, mode != .idle {
             bulging = false
             effects.insert(.flattenBulge, at: 0)
         }
@@ -118,7 +121,8 @@ struct DropZoneStateMachine: StateMachine, Equatable {
         switch event {
         case let .configure(overlay):
             showsOverlay = overlay
-            guard !overlay, overlayOut else { return [] }
+            guard !overlay else { return [] }
+            guard overlayOut else { return flattenBulge() }
             overlayOut = false
             return [.hideOverlay]
         case let .shelfItemsChanged(hasItems):
@@ -244,8 +248,12 @@ struct DropZoneStateMachine: StateMachine, Equatable {
             guard showsOverlay, mode == .idle, distance > 0, distance < Self.approachReach else { return flattenBulge() }
             bulging = true
             return [.bulge(1 - distance / Self.approachReach)]
-        case .dragWentAway:
+        case .dragWentAway, .pullEnded:
             return flattenBulge()
+        case let .pulled(progress):
+            guard mode == .idle else { return [] }
+            bulging = true
+            return [.bulge(progress)]
         }
     }
 

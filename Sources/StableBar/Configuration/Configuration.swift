@@ -1042,6 +1042,7 @@ struct Configuration: Decodable, Sendable {
     let autopilot: AutopilotConfiguration
     let agents: AgentsConfiguration
     let later: LaterConfiguration
+    let trackpad: TrackpadConfiguration
     /// Events that enabled widgets, and the providers they show, subscribe to.
     let subscribedEvents: Set<String>
     /// The providers to run: those enabled widgets show, with the inputs of a merge among them, and,
@@ -1055,7 +1056,7 @@ struct Configuration: Decodable, Sendable {
     enum CodingKeys: String, CodingKey, CaseIterable {
         case workspaceSource, modeAliases, bar, defaults, popupDefaults, groupDefaults, roles, workspaceDefaults, widgets, screens, popups, templates
         case widgetOverrides, environment, providers, groups, themeMembers, audio, commandPalette, contextualHUD, dropZone
-        case autopilot, agents, later
+        case autopilot, agents, later, trackpad
     }
 
     init(from decoder: Decoder) throws {
@@ -1125,6 +1126,7 @@ struct Configuration: Decodable, Sendable {
         autopilot = try values.decodeIfPresent(AutopilotConfiguration.self, forKey: .autopilot) ?? AutopilotConfiguration()
         agents = try values.decodeIfPresent(AgentsConfiguration.self, forKey: .agents) ?? AgentsConfiguration()
         later = try values.decodeIfPresent(LaterConfiguration.self, forKey: .later) ?? LaterConfiguration()
+        trackpad = try values.decodeIfPresent(TrackpadConfiguration.self, forKey: .trackpad) ?? TrackpadConfiguration()
         popups = try values.decodeIfPresent([String: PopupConfiguration].self, forKey: .popups) ?? [:]
         var providers = try values.decodeIfPresent([String: ProviderConfiguration].self, forKey: .providers) ?? [:]
         for (name, provider) in providers.sorted(by: { $0.key < $1.key }) {

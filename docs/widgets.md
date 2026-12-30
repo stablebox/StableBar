@@ -512,6 +512,41 @@ Add `actions` to any widget for additional controls:
 
 These commands receive `SENDER=mouse.clicked`, `mouse.scrolled`, `mouse.entered` or `mouse.exited`. Scroll direction follows the signed native vertical delta. Only configured mouse actions intercept input; an unconfigured right click opens the bar's management menu. Actions run in order per widget, while other widgets remain independent. Successful actions refresh the same script instance with `SENDER=action`. A failed action marks its widget with a red badge, with the error in its tooltip, until that widget's next action succeeds. Quitting cancels running and queued actions.
 
+## Trackpad gestures
+
+Built-in widgets and empty bar space also respond directly to a Force Touch trackpad (and mouse wheels where applicable), with haptic ticks, sounds when `bar.sounds` is on, and live readouts drawn in the bar's own tooltip:
+
+- **Sound:** scroll vertically with two fingers for system volume, which opens the hover volume slider at once and moves it, or hold **⌥** to scrub the frontmost app's volume through the mixer with a sticky detent at 100% before crossing into Boost (up to 300%). Force Click mutes or unmutes immediately without opening the popup. Custom `actions.scrollUp` / `scrollDown` commands keep precedence.
+- **Quick toggles:** scroll vertically with two fingers to adjust the brightness of the display under the pointer (built-in, DDC/CI external, and software dimming with a sticky detent at hardware 0%), or hold **⌥** for Night Shift warmth.
+- **Sliders:** slide two fingers left or right on a slider, in a popup or in hover controls, to move the one under the pointer.
+- **Later:** while a timer runs, scroll vertically with two fingers to give it more or less time. Hold **⇧** for steps of a minute, or **⌥** for steps of an hour.
+- **Docked apps:** pull two fingers away from the bar on an app's icon to slide its window out, and push toward the bar to tuck it away. Swipe sideways to switch between the station's apps.
+- **Workspaces:** swipe horizontally with two fingers over the widget to step between that display's workspaces across every supported backend.
+- **Popup widgets:** Force Click to **Peek** a widget's popup while you hold, then release to close it or slide the pointer onto the popup card before releasing to keep it open.
+- **Open popups:** push two fingers toward the bar, on the popup or on the bar, and lift them to tuck it back in. The harder you push, the more the popup resists; stop short and it springs back. Over a list that scrolls, the fingers scroll it instead, and sideways on a slider they move the slider. A mouse wheel never closes a popup from inside it. Swipe left or right with three fingers to move on to the next widget's popup, which needs **Swipe between pages** set to three fingers in **System Settings → Trackpad → More Gestures**: otherwise macOS keeps that swipe for itself.
+- **Clock details:** swipe sideways with two fingers over the calendar to change the month, and pinch to come back to today.
+- **Battery details:** pinch the charge history to zoom in, down to one hour, and swipe sideways to move through the day. **Reset** shows the 24 hours again.
+- **Empty bar space:** pull two fingers away from the bar or notch, or from a widget that has nothing to scroll, to swell its tongue and lift them to open the Shelf (when active), Quick toggles or the Command palette, and push them back toward the bar to close what's open. A mouse wheel does both once it has turned as far; Force Click empty space to enter **Edit Bar in Place**.
+- **Shelf:** twist two fingers over an image or PDF row to rotate it live in 90° steps, Force Click a file row or thumbnail, or spread two fingers on it, for Quick Look, swipe a row right to pin or unpin it or left to remove it, and push two fingers, or turn the mouse wheel, toward the bar, on the shelf or on empty bar space, to close or tuck it.
+- **Floating Notes:** swipe sideways with two fingers over the title or the row of keys to switch notes.
+
+Configure toggles, empty-bar pull/scroll/Force Click actions and scroll sensitivity in **Settings → Hover & motion → Trackpad gestures**, or under the top-level `trackpad` key:
+
+```json
+{
+  "trackpad": {
+    "enabled": true,
+    "widgetScroll": true,
+    "forceClick": true,
+    "shelfRotate": true,
+    "barPull": "auto",
+    "emptyBarScroll": "none",
+    "emptyBarForceClick": "editBar",
+    "sensitivity": 0.75
+  }
+}
+```
+
 ## Keyboard and VoiceOver
 
 VoiceOver reads each widget by the name **Settings → Layout & widgets** gives it, then what the widget shows: its text, or the latest value of a graph shown without text, as a percentage. It reads the widget's tooltip as a hint. A widget whose click opens a popup, like each menu title of App menus and the Apple menu, reads as a button that is collapsed or expanded, as its popup is closed or open. Workspaces, App menus and Menu bar items drawn on the bar keep their own button for each workspace, menu and item.

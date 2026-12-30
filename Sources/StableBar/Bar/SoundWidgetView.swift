@@ -71,53 +71,16 @@ struct VolumeSlider: View {
     @State private var level: Double?
     @State private var dragging = false
     @Environment(\.screenKind) private var screenKind
-
-    private static let slider = PopupBlock(content: .slider(title: "Volume", source: "volume", minimum: 0, maximum: 1,
-                                                          step: 0.01, endStop: nil, action: .set(.volume)))
+    @Environment(ControlsScrub.self) private var scrub: ControlsScrub?
 
     var body: some View {
         if let volume = store.widgetScripts.scripts[widget.id]?.value("volume") {
-            let shown = level ?? volume
-            let appearance = WidgetAppearance(style.inherited, defaults: WidgetStyle())
-            let roles = store.configuration?.look(on: screenKind).roles ?? [:]
-            HStack(spacing: appearance.spacing) {
-                if Self.slider.automaticallyFillsSlider(roles: roles) {
-                    PopupBlockView(block: Self.slider, inheritedStyle: style.inherited, fields: [:],
-                                   context: BlockContext(values: ["volume": shown], roles: roles,
-                                                         inlineControlHeight: inline ? style.inherited.inlineControlHeight : nil,
-                                                         tooltipLineHeight: inline ? nil : style.inherited.lineHeight,
-                                                         continuousSliders: true, fillsWidth: false, open: { _ in },
-                                                         states: style.states, tracksHover: style.tracksHover,
-                                                         runAction: { _, values in
-                                                             if let value = values["VALUE"].flatMap(Double.init) { set(value) }
-                                                         }))
-                        .frame(width: width)
-                        // The HStack's own preference below replaces the slider's, so pass the drag on through it.
-                        .onPreferenceChange(ControlEditingPreference.self) { editing in
-                            dragging = editing
-                            if !editing { level = nil }
-                        }
-                } else {
-                    // A line of text tall, so opening the slider doesn't make the widget taller.
-                    Text(" ").hidden().frame(width: width).overlay {
-                        Slider(value: Binding(get: { shown }, set: { set($0) }), in: 0...1) { editing in
-                            dragging = editing
-                            if !editing { level = nil }
-                        }
-                        .tint(appearance.accent)
-                        .accessibilityLabel("Volume")
-                    }
-                }
-                // As wide as 100% at any volume, so dragging doesn't move the bar.
-                ZStack(alignment: .trailing) {
-                    Text("100%").hidden()
-                    Text("\(Int((shown * 100).rounded()))%")
-                }
-                .monospacedDigit()
-                .accessibilityHidden(true)
+            let shown = level ?? scrub?.level ?? volume
+            LevelSlider(title: "Volume", level: shown, readout: "\(Int((shown * 100).rounded()))%", style: style,
+                        roles: store.configuration?.look(on: screenKind).roles ?? [:], width: width, inline: inline, onChange: set) { editing in
+                dragging = editing
+                if !editing { level = nil }
             }
-            .font(appearance.font)
-            .foregroundStyle(appearance.foreground)
             // Keyboard and VoiceOver changes set the volume without a drag, so only a drag keeps its value over the source's.
             .onChange(of: volume) { if !dragging { level = nil } }
             .preference(key: ControlEditingPreference.self, value: dragging)
@@ -131,6 +94,102 @@ struct VolumeSlider: View {
             if store.widgetScripts.actionErrors[widget.id] != nil { store.widgetScripts.actionErrors[widget.id] = nil }
         } catch {
             store.widgetScripts.actionErrors[widget.id] = error.localizedDescription
+        }
+    }
+}
+
+/// A slider from 0 to 1 beside a widget or in a tooltip under it, drawn as the theme draws popup sliders, with its readout
+/// after it.
+struct LevelSlider: View {
+    let title: String
+    let level: Double
+    let readout: String
+    /// As wide as this at any level, so dragging doesn't move the bar.
+    var widestReadout = "100%"
+    /// Where a stop that catches the slider is marked.
+    var detent: Double?
+    let style: LayoutStyle
+    let roles: [String: WidgetStyle]
+    let width: CGFloat
+    var inline = false
+    var onChange: (Double) -> Void = { _ in }
+    var onEditing: (Bool) -> Void = { _ in }
+    @Environment(ControlsScrub.self) private var scrub: ControlsScrub?
+
+    var body: some View {
+        let appearance = WidgetAppearance(style.inherited, defaults: WidgetStyle())
+        let block = PopupBlock(content: .slider(title: title, source: "level", minimum: 0, maximum: 1, step: 0.01, endStop: nil,
+                                                action: .set(.volume)))
+        HStack(spacing: appearance.spacing) {
+            Group {
+                if block.automaticallyFillsSlider(roles: roles) {
+                    PopupBlockView(block: block, inheritedStyle: style.inherited, fields: [:],
+                                   context: BlockContext(values: ["level": level], roles: roles,
+                                                         inlineControlHeight: inline ? style.inherited.inlineControlHeight : nil,
+                                                         tooltipLineHeight: inline ? nil : style.inherited.lineHeight,
+                                                         continuousSliders: true, fillsWidth: false, open: { _ in },
+                                                         states: style.states, tracksHover: style.tracksHover,
+                                                         runAction: { _, values in values["VALUE"].flatMap(Double.init).map(onChange) }))
+                        .frame(width: width)
+                        // The caller's own preference replaces the slider's, so pass the drag on.
+                        .onPreferenceChange(ControlEditingPreference.self, perform: onEditing)
+                } else {
+                    // A line of text tall, so opening the slider doesn't make the widget taller.
+                    Text(" ").hidden().frame(width: width).overlay {
+                        Slider(value: Binding(get: { level }, set: onChange), in: 0...1, onEditingChanged: onEditing)
+                            .tint(appearance.accent)
+                            .accessibilityLabel(title)
+                            .modifier(SliderTrackpadScrub(rest: level * width, width: width) { x in
+                                onEditing(true)
+                                onChange(min(max(x / width, 0), 1))
+                            } release: { onEditing(false) })
+                    }
+                }
+            }
+            .overlay {
+                if let detent { SliderNotch(at: detent, level: level, color: level > detent ? appearance.accentText : appearance.foreground) }
+            }
+            .modifier(ControlsScrubStretch(scrub: scrub))
+            ZStack(alignment: .trailing) {
+                Text(widestReadout).hidden()
+                Text(readout)
+            }
+            .monospacedDigit()
+            .accessibilityHidden(true)
+        }
+        .font(appearance.font)
+        .foregroundStyle(appearance.foreground)
+    }
+}
+
+/// Marks a stop that catches a slider, thicker while it holds it.
+private struct SliderNotch: View {
+    let at: Double
+    let level: Double
+    let color: Color
+
+    var body: some View {
+        GeometryReader { geometry in
+            let held = abs(level - at) < 0.005
+            // The fill of a filled slider starts as wide as the slider is tall.
+            let cap = min(geometry.size.height, geometry.size.width / 2)
+            Capsule().fill(color.opacity(held ? 0.7 : 0.35))
+                .frame(width: held ? 2 : 1, height: geometry.size.height * 0.6)
+                .position(x: cap + at * (geometry.size.width - cap), y: geometry.size.height / 2)
+                .animation(.snappy(duration: 0.15), value: held)
+        }
+    }
+}
+
+/// Stretches a slider while two fingers push past its end.
+private struct ControlsScrubStretch: ViewModifier {
+    let scrub: ControlsScrub?
+
+    func body(content: Content) -> some View {
+        let stretch = scrub?.stretch.value ?? 0
+        content.visualEffect { view, geometry in
+            let scale = FilledSliderTrack.stretchScale(stretch, width: geometry.size.width)
+            return view.scaleEffect(x: scale.x, y: scale.y, anchor: stretch < 0 ? .trailing : .leading)
         }
     }
 }

@@ -283,14 +283,12 @@ struct EndStopSlider: View {
             }
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             .onChange(of: track.center(of: shown), initial: true) { _, rest in model.place(rest) }
+            .modifier(SliderTrackpadScrub(rest: track.center(of: shown), width: track.width) { drag(to: $0, on: track) }
+                release: { finish(track) })
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .updating($dragging) { _, active, _ in active = true }
-                .onChanged { drag in
-                    let stop = track.stop(at: drag.location.x, from: shown)
-                    model.drag(track: track, x: drag.location.x, from: shown, to: stop)
-                    move(to: stop)
-                }
+                .onChanged { drag(to: $0.location.x, on: track) }
                 .onEnded { _ in finish(track) })
         }
         .frame(minWidth: metrics.knob.width * 3 + EndStopSliderTrack.notch, maxWidth: .infinity)
@@ -338,6 +336,12 @@ struct EndStopSlider: View {
     private func number(_ stop: EndStopSliderTrack.Stop) -> String {
         if case let .value(value) = stop { return min(max(value, minimum), maximum).formatted() }
         return endStop.label
+    }
+
+    private func drag(to x: Double, on track: EndStopSliderTrack) {
+        let stop = track.stop(at: x, from: shown)
+        model.drag(track: track, x: x, from: shown, to: stop)
+        move(to: stop)
     }
 
     private func move(to stop: EndStopSliderTrack.Stop) {

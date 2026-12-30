@@ -92,6 +92,17 @@ final class FlowTooltip {
         }
     }
 
+    /// Moves the tongue's end with `panel` as fingers push it into the strip.
+    func follow(_ panel: PopupPanel) {
+        guard let open = popups.last, open.panel === panel, !open.leaving else { return }
+        motion.resize(depth(of: panel, inset: open.inset), live: true)
+    }
+
+    /// Knocks the tongue sideways, from where it springs back.
+    func bump(_ direction: Int) {
+        for side in [motion.left, motion.right] { side.kick(Double(direction) * 240) }
+    }
+
     /// Hangs the tongue under `box`, on screen, where `panel`, a workspace preview's window, draws its card, and clips the
     /// window to the tongue.
     func hold(card box: CGRect, in panel: NSPanel, cornerRadius: CGFloat, anchor: NSView) {

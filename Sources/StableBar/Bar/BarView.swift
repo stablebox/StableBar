@@ -97,6 +97,7 @@ struct BarView: View {
         .environment(\.colorScheme, scheme)
         .environment(\.backdrop, bar?.textFollowsBackground == true ? ((menuBar ?? scheme) == .dark ? 0x000000ff : 0xffffffff) : nil)
         .environment(\.screenKind, ScreenKind(display))
+        .environment(\.trackpadSettings, store.configuration?.trackpad ?? TrackpadConfiguration())
         .environment(\.sampleAppMenus, sampleAppMenus)
         .transformEnvironment(\.barPreview) { if preview { $0 = true } }
         .focusEffectDisabled(!store.barEditing.isActive)
@@ -457,6 +458,7 @@ private struct MoreWidgetsButton: View {
                 }
                 .environment(\.moreWidgetsAnchor, anchor)
                 .environment(\.screenKind, ScreenKind(display))
+                .environment(\.trackpadSettings, config.trackpad)
             }
         } label: {
             BarUnitView(unit: BarView.moreWidgetsUnit, config: config, store: store, display: display.id)

@@ -237,10 +237,7 @@ struct WidgetView: View {
                   widgetPopup(widget, store: store) == nil, widget.onClick == nil, widget.open == nil {
             hoverMenuBarItems(inside, leavingOut: hidden.references, columns: columns, anchor: popupAnchor)
         } else if !inlineHoverControls, widget.hoverLayout != nil || (isSound && store.widgetScripts.scripts[widget.id]?.value("volume") != nil) {
-            store.popup.hover(inside, store: store, anchor: popupAnchor) {
-                store.popup.showControls(widget: widget, defaults: popupDefaults.popupStyle(over: defaults), store: store,
-                                         anchor: popupAnchor) { style in hoverControls(style) }
-            }
+            store.popup.hover(inside, store: store, anchor: popupAnchor) { showHoverControls() }
         } else if widget.hoverLayout == nil, let tooltip, !tooltip.isEmpty {
             store.popup.hover(inside, store: store, anchor: popupAnchor) {
                 store.popup.showTooltip(tooltip, widget: widget, defaults: popupDefaults.popupStyle(over: defaults),
@@ -381,6 +378,9 @@ struct WidgetView: View {
                 }
             }
         }
+        .modifier(WidgetTrackpadModifier(widget: widget, monitor: monitor, defaults: defaults, popupDefaults: popupDefaults,
+                                         store: store, anchor: clickAnchor,
+                                         active: !measuring && store.barEditing.allowsWidgetActions, showHoverControls: showHoverControls))
         .background {
             if !measuring && store.barEditing.allowsWidgetActions {
                 PopupAnchor(view: popupAnchor, popup: store.popup, id: widget.id)
@@ -622,6 +622,11 @@ struct WidgetView: View {
         } else {
             content(.distantPast)
         }
+    }
+
+    private func showHoverControls() {
+        store.popup.showControls(widget: widget, defaults: popupDefaults.popupStyle(over: defaults), store: store,
+                                 anchor: popupAnchor) { style in hoverControls(style) }
     }
 
     private func hoverControls(_ style: WidgetStyle) -> some View {

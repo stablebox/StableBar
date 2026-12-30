@@ -316,8 +316,17 @@ enum DropShelfActions {
                                  toastSymbol: "eye.slash")
     }
 
-    /// Rotates an image 90° clockwise or counter-clockwise and writes it into `folder`.
+    /// Rotates an image by a multiple of 90° clockwise (`quarterTurns`: 1 = 90° CW, 2 = 180°, 3 = 90° CCW) and writes
+    /// it into `folder`.
     static func rotateImage(file: URL, clockwise: Bool = true, into folder: URL) async throws -> ShelfActionOutput {
+        try await rotateImage(file: file, quarterTurns: clockwise ? 1 : 3, into: folder)
+    }
+
+    static func rotateImage(file: URL, quarterTurns: Int, into folder: URL) async throws -> ShelfActionOutput {
+        let turns = ((quarterTurns % 4) + 4) % 4
+        guard turns != 0 else {
+            throw CommandFailure(message: "Rotation must be a non-zero multiple of 90°.")
+        }
         let format = preferredWritableFormat(for: file)
         let output = try await BlockingWork.run {
             guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else {
@@ -331,8 +340,9 @@ enum DropShelfActions {
             guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
                 throw CommandFailure(message: "Couldn't decode \(file.lastPathComponent).")
             }
-            let newWidth = cgImage.height
-            let newHeight = cgImage.width
+            let swapsAxes = turns == 1 || turns == 3
+            let newWidth = swapsAxes ? cgImage.height : cgImage.width
+            let newHeight = swapsAxes ? cgImage.width : cgImage.height
             // Always render into sRGB RGBA so grayscale, CMYK, and indexed-color sources never fail CGContext init.
             let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
             guard let ctx = CGContext(data: nil, width: newWidth, height: newHeight, bitsPerComponent: 8, bytesPerRow: 0,
@@ -340,7 +350,12 @@ enum DropShelfActions {
                 throw CommandFailure(message: "Couldn't allocate canvas to rotate image.")
             }
             ctx.translateBy(x: CGFloat(newWidth) / 2, y: CGFloat(newHeight) / 2)
-            ctx.rotate(by: clockwise ? -.pi / 2 : .pi / 2)
+            let radians: CGFloat = switch turns {
+            case 1: -.pi / 2
+            case 2: .pi
+            default: .pi / 2
+            }
+            ctx.rotate(by: radians)
             ctx.draw(cgImage, in: CGRect(x: -CGFloat(cgImage.width) / 2, y: -CGFloat(cgImage.height) / 2,
                                          width: CGFloat(cgImage.width), height: CGFloat(cgImage.height)))
             guard let rotated = ctx.makeImage() else {
@@ -358,9 +373,10 @@ enum DropShelfActions {
             }
         }
         let item = ShelfItem(.file(output), badge: "Rotated", detail: fileSize(of: output).map(formatBytes), sourceURL: file)
+        let title = turns == 1 ? "Rotated image" : (turns == 2 ? "Rotated image 180°" : "Rotated image -90°")
         return ShelfActionOutput(items: [item], ownedFiles: [output.standardizedFileURL],
-                                 toastTitle: "Rotated image", toastDetail: output.lastPathComponent,
-                                 toastSymbol: clockwise ? "rotate.right" : "rotate.left")
+                                 toastTitle: title, toastDetail: output.lastPathComponent,
+                                 toastSymbol: turns == 3 ? "rotate.left" : "rotate.right")
     }
 
     /// Combines one or more image files into a single PDF document.
@@ -766,12 +782,20 @@ enum DropShelfActions {
     }
 
     static func rotatePDF(file: URL, clockwise: Bool = true, into folder: URL) async throws -> ShelfActionOutput {
+        try await rotatePDF(file: file, quarterTurns: clockwise ? 1 : 3, into: folder)
+    }
+
+    static func rotatePDF(file: URL, quarterTurns: Int, into folder: URL) async throws -> ShelfActionOutput {
+        let turns = ((quarterTurns % 4) + 4) % 4
+        guard turns != 0 else {
+            throw CommandFailure(message: "Rotation must be a non-zero multiple of 90°.")
+        }
         let output = try await BlockingWork.run {
             guard let doc = PDFDocument(url: file) else {
                 throw CommandFailure(message: "\(file.lastPathComponent) isn't a readable PDF.")
             }
             if doc.isLocked { throw CommandFailure(message: "\(file.lastPathComponent) is password-protected.") }
-            let delta = clockwise ? 90 : 270
+            let delta = turns * 90
             for index in 0..<doc.pageCount {
                 if let page = doc.page(at: index) {
                     page.rotation = (page.rotation + delta) % 360
@@ -783,9 +807,10 @@ enum DropShelfActions {
             }
         }
         let item = ShelfItem(.file(output), badge: "Rotated", detail: fileSize(of: output).map(formatBytes), sourceURL: file)
+        let title = turns == 1 ? "Rotated PDF" : (turns == 2 ? "Rotated PDF 180°" : "Rotated PDF -90°")
         return ShelfActionOutput(items: [item], ownedFiles: [output.standardizedFileURL],
-                                 toastTitle: "Rotated PDF", toastDetail: output.lastPathComponent,
-                                 toastSymbol: clockwise ? "rotate.right" : "rotate.left")
+                                 toastTitle: title, toastDetail: output.lastPathComponent,
+                                 toastSymbol: turns == 3 ? "rotate.left" : "rotate.right")
     }
 
     static func stripPDFMetadata(file: URL, into folder: URL) async throws -> ShelfActionOutput {

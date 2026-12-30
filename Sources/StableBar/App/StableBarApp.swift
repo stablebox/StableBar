@@ -214,6 +214,7 @@ class BarPanel: NSPanel, Observable {
         didSet { if displayID != oldValue { barEditing?.commandDrag.displayChanged(of: self) } }
     }
     weak var barEditing: BarEditing?
+    lazy var trackpad = BarTrackpadController(panel: self)
     var hover: BarHover? {
         willSet { hover?.stop() }
     }
@@ -276,17 +277,36 @@ class BarPanel: NSPanel, Observable {
 
     override func sendEvent(_ event: NSEvent) {
         if barEditing?.commandDrag.keeps(event, in: self) == true {
+            trackpad.cancel()
             return
         } else if event.type == .keyDown, event.keyCode == 53, focusesWidgets {
             releaseKeyboard()
         } else if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(event.type) {
+            if event.type == .leftMouseDown { _ = trackpad.handlePointerEvent(event) }
             let point = tilePoint(for: event.locationInWindow)
             pressOffset = point.map { CGSize(width: $0.x - event.locationInWindow.x, height: $0.y - event.locationInWindow.y) } ?? .zero
             super.sendEvent(point.map(event.moved(to:)) ?? event)
+        } else if event.type == .swipe {
+            trackpad.handleSwipe(event)
+        } else if event.type == .pressure {
+            _ = trackpad.handlePointerEvent(event)
+            super.sendEvent(event)
         } else if [.leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .leftMouseUp, .rightMouseUp, .otherMouseUp]
-                    .contains(event.type), pressOffset != .zero {
-            let location = event.locationInWindow
-            super.sendEvent(event.moved(to: CGPoint(x: location.x + pressOffset.width, y: location.y + pressOffset.height)))
+                    .contains(event.type) {
+            if event.type == .leftMouseDragged {
+                _ = trackpad.handlePointerEvent(event)
+            } else if event.type == .leftMouseUp, trackpad.handlePointerEvent(event) {
+                pressOffset = .zero
+                // Release pressed SwiftUI button visuals without firing the button's normal click action.
+                super.sendEvent(event.moved(to: CGPoint(x: -10_000, y: -10_000)))
+                return
+            }
+            if pressOffset != .zero {
+                let location = event.locationInWindow
+                super.sendEvent(event.moved(to: CGPoint(x: location.x + pressOffset.width, y: location.y + pressOffset.height)))
+            } else {
+                super.sendEvent(event)
+            }
         } else {
             super.sendEvent(event)
         }
@@ -355,6 +375,7 @@ class BarPanel: NSPanel, Observable {
     }
 
     override func close() {
+        trackpad.cancel()
         hover = nil
         setDecorations(nil)
         if WorkspacePreviews.shown?.bar === self { WorkspacePreviews.shown!.removed() }
@@ -651,6 +672,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for (id, panel) in panels where hidden || !ids.contains(id) || aside.contains(id) {
             panels.removeValue(forKey: id)
             panel.hover = nil
+            panel.trackpad.cancel()
             if hidden || !ids.contains(id) { panel.close() } else { panel.orderOut(nil); asideBars[id] = panel }
             gone.append(panel)
         }
@@ -692,6 +714,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 panel.collectionBehavior = behavior
                 panel.contentView = BarHostingView(rootView: BarView(store: store, display: display, nativeDecorations: true))
                 panel.barEditing = store.barEditing
+                panel.trackpad.store = store
                 panels[id] = panel
                 if let retired { replaced.append((retired, panel)) }
             }

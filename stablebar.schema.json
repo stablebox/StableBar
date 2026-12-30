@@ -327,6 +327,9 @@
     "later": {
       "$ref": "#/definitions/later"
     },
+    "trackpad": {
+      "$ref": "#/definitions/trackpad"
+    },
     "tokens": {
       "type": "object",
       "description": "Values referenced as \"@token.name\"."
@@ -3775,6 +3778,71 @@
         "appleIntelligence": {
           "$ref": "#/definitions/boolean",
           "description": "Whether Apple's on-device model reads what you type. Needs macOS 26 and Apple Intelligence; nothing leaves the Mac. On when omitted."
+        }
+      }
+    },
+    "trackpad": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Trackpad gestures on the bar, widgets and Shelf: direct scrubbing, Force Touch, Shelf rotation, empty-bar pull and scroll actions, and scroll sensitivity.",
+      "properties": {
+        "enabled": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether built-in trackpad gestures on the bar and Shelf are active. On when omitted."
+        },
+        "widgetScroll": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether two-finger scrolling scrubs Sound volume (Option for app boost), Quick toggles display brightness (Option for Night Shift) and Workspaces. On when omitted."
+        },
+        "forceClick": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether Force Touch deep press mutes Sound, peeks widget popups and opens Quick Look in the Shelf. On when omitted."
+        },
+        "shelfRotate": {
+          "$ref": "#/definitions/boolean",
+          "description": "Whether twisting two fingers over an image or PDF in the Shelf rotates it in 90° steps. On when omitted."
+        },
+        "barPull": {
+          "anyOf": [
+            {
+              "enum": ["auto", "shelf", "quickToggles", "commandPalette", "none"]
+            },
+            { "$ref": "#/definitions/reference" },
+            { "type": "null" }
+          ],
+          "description": "What pulling two fingers away from empty bar space or the notch opens. auto when omitted."
+        },
+        "emptyBarScroll": {
+          "anyOf": [
+            {
+              "enum": ["none", "brightness", "volume", "workspaces"]
+            },
+            { "$ref": "#/definitions/reference" },
+            { "type": "null" }
+          ],
+          "description": "Optional action for two-finger scrolling over empty bar space: none, brightness, volume or workspaces. none when omitted."
+        },
+        "emptyBarForceClick": {
+          "anyOf": [
+            {
+              "enum": ["editBar", "commandPalette", "shelf", "none"]
+            },
+            { "$ref": "#/definitions/reference" },
+            { "type": "null" }
+          ],
+          "description": "What Force Clicking empty bar space does: editBar, commandPalette, shelf or none. editBar when omitted."
+        },
+        "sensitivity": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 2
+            },
+            { "$ref": "#/definitions/reference" },
+            { "type": "null" }
+          ],
+          "description": "Scroll sensitivity multiplier from 0.5 to 2.0. 0.75 when omitted."
         }
       }
     },

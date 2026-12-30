@@ -79,7 +79,20 @@ extension NSEvent {
 /// The bar's view. SwiftUI hovers what a move's location is over, so a move beside a widget goes into its tile, as a click
 /// there does. The window hands a move it didn't get from macOS to no tracking area, so the view moves them instead.
 class BarHostingView<Content: View>: NSHostingView<Content> {
+    required init(rootView: Content) {
+        super.init(rootView: rootView)
+        // Suppress macOS Look Up on Force Click so stage-2 pressure events reach `BarTrackpadController`.
+        pressureConfiguration = NSPressureConfiguration(pressureBehavior: .primaryDeepClick)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("BarHostingView is created programmatically.") }
+
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: (window as? BarPanel)?.tilePoint(for: event.locationInWindow).map(event.moved(to:)) ?? event)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        (window as? BarPanel)?.trackpad.handleFallbackScroll(event)
     }
 }

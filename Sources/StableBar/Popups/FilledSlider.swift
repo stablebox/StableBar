@@ -173,7 +173,7 @@ final class FilledSliderModel {
         return track.drawn(width(cap: track.cap)).stretch
     }
 
-    func place(_ rest: Double) { motion.place(rest) }
+    func place(_ rest: Double, follows: Bool = false) { motion.place(rest, follows: follows) }
 
     func drag(x: Double, target: Double, transition: Bool) {
         if press.target != 1 { press.to(1) }
@@ -276,6 +276,7 @@ struct FilledSlider: View {
     /// The motion of the block the slider is drawn in, which stretches with it.
     @Environment(FilledSliderModel.self) private var boxModel: FilledSliderModel?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(ControlsScrub.self) private var scrub: ControlsScrub?
 
     private var model: FilledSliderModel { boxModel ?? ownModel }
 
@@ -348,32 +349,13 @@ struct FilledSlider: View {
             }
             .frame(width: geometry.size.width, height: height, alignment: .topLeading)
             .onChange(of: track, initial: true) { _, track in model.track = track }
-            .onChange(of: track.fillWidth(for: shown), initial: true) { _, rest in model.place(rest) }
+            .onChange(of: track.fillWidth(for: shown), initial: true) { _, rest in model.place(rest, follows: scrub?.level != nil) }
+            .modifier(SliderTrackpadScrub(rest: track.fillWidth(for: shown) - track.cap / 2, width: track.width) { drag(to: $0, on: track) }
+                release: { finish(track) })
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0)
                 .updating($dragging) { _, active, _ in active = true }
-                .onChanged { drag in
-                    let pointer = track.stop(at: drag.location.x, from: shown)
-                    let stop = detained(pointer)
-                    let previous = shown
-                    let crossing = (stop == .end) != (previous == .end)
-                    let pressed = held(stop) || crossing ? nil : track.press(at: drag.location.x, from: stop, travel: model.travel)
-                    // The fill follows the pointer, past an end too, unless a detent or the end stop holds it.
-                    let stretch = held(stop) ? 0 : track.overreach(at: drag.location.x) * model.travel
-                    let target = pressed?.fill ?? track.fillWidth(for: stop) + stretch
-                    if crossing {
-                        model.breakThrough(toEnd: stop == .end)
-                    } else {
-                        model.press(notch: pressed?.bend ?? 0, fill: target)
-                    }
-                    model.drag(x: drag.location.x, target: target, transition: held(stop) != held(previous) || crossing)
-                    move(to: stop)
-                    if held(stop), case let .value(value) = pointer, let detent, abs(value - detent.value) > 1e-9 {
-                        reach = value
-                    } else {
-                        reach = nil
-                    }
-                }
+                .onChanged { drag(to: $0.location.x, on: track) }
                 .onEnded { _ in finish(track) })
         }
         // An ideal width rather than a minimum, which would clamp an explicit narrower width before the track sees it.
@@ -416,6 +398,29 @@ struct FilledSlider: View {
         case .end: endStop?.label ?? ""
         // A value set between steps, such as a boost, is spoken as it is, as the caller shows it.
         case let .value(value): spokenValue?(value) ?? steps.stepped(value).formatted()
+        }
+    }
+
+    private func drag(to x: Double, on track: FilledSliderTrack) {
+        let pointer = track.stop(at: x, from: shown)
+        let stop = detained(pointer)
+        let previous = shown
+        let crossing = (stop == .end) != (previous == .end)
+        let pressed = held(stop) || crossing ? nil : track.press(at: x, from: stop, travel: model.travel)
+        // The fill follows the pointer, past an end too, unless a detent or the end stop holds it.
+        let stretch = held(stop) ? 0 : track.overreach(at: x) * model.travel
+        let target = pressed?.fill ?? track.fillWidth(for: stop) + stretch
+        if crossing {
+            model.breakThrough(toEnd: stop == .end)
+        } else {
+            model.press(notch: pressed?.bend ?? 0, fill: target)
+        }
+        model.drag(x: x, target: target, transition: held(stop) != held(previous) || crossing)
+        move(to: stop)
+        if held(stop), case let .value(value) = pointer, let detent, abs(value - detent.value) > 1e-9 {
+            reach = value
+        } else {
+            reach = nil
         }
     }
 

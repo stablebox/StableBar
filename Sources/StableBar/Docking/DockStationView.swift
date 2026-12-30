@@ -34,7 +34,7 @@ struct DockStationView: View {
                 emptyPrompt(dragging: dragging, hovered: hovered, metrics: metrics)
             } else {
                 ForEach(apps, id: \.app) { settings in
-                    DockStationTile(station: widget, settings: settings, appearance: appearance, metrics: metrics, display: display,
+                    DockStationTile(station: widget, apps: apps, settings: settings, appearance: appearance, metrics: metrics, display: display,
                                     store: store, hover: hover)
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.72).combined(with: .opacity))
                 }
@@ -116,6 +116,7 @@ struct DockStationView: View {
 /// station.
 private struct DockStationTile: View {
     let station: WidgetConfiguration
+    let apps: [DockedAppSettings]
     let settings: DockedAppSettings
     let appearance: WidgetAppearance
     let metrics: DockStationMetrics
@@ -124,6 +125,7 @@ private struct DockStationTile: View {
     let hover: (Bool, String, NSView) -> Void
     @State private var anchor = NSView()
     @State private var hovered = false
+    @State private var trackpadController = DockStationTrackpadController()
     /// Resets however the drag ends, unlike `onEnded`, which a cancelled drag skips.
     @GestureState private var dragging = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -131,6 +133,7 @@ private struct DockStationTile: View {
     @Environment(\.measuringBarWidths) private var measuring
     @Environment(\.offscreenSnapshot) private var offscreen
     @Environment(\.screenKind) private var screenKind
+    @Environment(\.trackpadSettings) private var trackpadSettings
 
     private var docked: DockedApps { .shared }
     private var entry: String { DockedApps.entryID(station: station.id, app: settings.app) }
@@ -202,6 +205,24 @@ private struct DockStationTile: View {
         }
         .background {
             if !preview && !measuring { RegisteredView(view: anchor, identifier: entry) { DockedApps.shared.register(anchor: $0, for: entry) } }
+        }
+        // SwiftUI's own shapes come before a view in the background.
+        .overlay {
+            if !preview && !measuring && store.barEditing.allowsWidgetActions && trackpadSettings.enabled && trackpadSettings.widgetScroll {
+                TrackpadScrollCapture(
+                    accepts: { trackpadController.accepts($0, hasSiblings: apps.count >= 2) },
+                    onScroll: { event in
+                        trackpadController.handle(
+                            event,
+                            stationID: station.id,
+                            apps: apps,
+                            currentEntry: entry,
+                            anchor: anchor,
+                            sensitivity: trackpadSettings.sensitivity
+                        )
+                    }
+                )
+            }
         }
         .contentShape(Rectangle())
         .highPriorityGesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)

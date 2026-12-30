@@ -499,7 +499,8 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
         "timeOfDay": TimeCondition.CodingKeys.allCases,
         "autopilot": AutopilotConfiguration.CodingKeys.allCases,
         "reflex": AutopilotReflex.CodingKeys.allCases, "reflexTriggers": AutopilotTriggers.CodingKeys.allCases,
-        "reflexActions": AutopilotActions.CodingKeys.allCases, "agents": AgentsConfiguration.CodingKeys.allCases, "later": LaterConfiguration.CodingKeys.allCases
+        "reflexActions": AutopilotActions.CodingKeys.allCases, "agents": AgentsConfiguration.CodingKeys.allCases, "later": LaterConfiguration.CodingKeys.allCases,
+        "trackpad": TrackpadConfiguration.CodingKeys.allCases
     ]
     for (name, keys) in decoders {
         #expect(try schemaProperties(definitions[name]) == Set(keys.map(\.stringValue) + (name == "widget" ? ["template"] : [])), "\(name)")

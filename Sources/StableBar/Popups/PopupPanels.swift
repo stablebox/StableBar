@@ -13,6 +13,9 @@ final class PopupPanel: NSPanel {
     var screenKind: ScreenKind?
     /// What resizes a pinnable popup from its edges.
     var resizeEdges: PopupResizeEdges?
+    /// What pushes a popup under its widget back into the bar, and swipes on to the next widget's.
+    var trackpad: PopupTrackpadController?
+    private let gestures = CardTrackpadGestures()
     /// Leaves the keyboard with the app in front, even when clicked, as a native menu does. For another app's menus: the
     /// app can drop a command that arrives while none of its windows has the keyboard, as VS Code does.
     var leavesKeyboard = false
@@ -40,6 +43,11 @@ final class PopupPanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .scrollWheel {
+            return gestures.handle(event, in: self, push: trackpad?.push(of: self)) { super.sendEvent($0) }
+        }
+        if event.type == .swipe, let trackpad { return trackpad.handleSwipe(event) }
+        if gestures.takes(event, in: self) { return }
         if event.type == .keyDown, event.keyCode == 53, let onEscape {
             if navigation.cancel?() == true { return }
             if navigation.view == nil { onEscape() } else { navigation.view = nil }
