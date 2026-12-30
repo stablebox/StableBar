@@ -63,7 +63,7 @@ struct WidgetView: View {
     let defaultTransition: WidgetTransition
     @State private var hovered = false
     @State private var hold = HoverHold()
-    @State private var popupAnchor = NSView()
+    @State private var popupAnchor = PopupAnchorView()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast

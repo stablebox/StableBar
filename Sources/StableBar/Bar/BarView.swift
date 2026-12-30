@@ -447,7 +447,7 @@ private struct MoreWidgetsButton: View {
     let store: BarStore
     let display: BarDisplay
     let id: String
-    @State private var anchor = NSView()
+    @State private var anchor = PopupAnchorView()
 
     var body: some View {
         Button {
