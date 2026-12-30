@@ -1247,6 +1247,7 @@ final class WidgetPopup {
         let x = bar?.flow?.fit(left, width: size) ?? min(left, screen.visibleFrame.maxX - size - 8)
         let frame = NSRect(x: x - shown.inset, y: panel.frame.minY, width: size + shown.inset * 2, height: panel.frame.height)
         let moved = frame.minX - panel.frame.minX
+        source -= moved
         for window in [panel, shadowWindow].compactMap({ $0 }) { window.setFrame(frame, display: true) }
         panel.invalidateShadow()
         bar?.flow?.widen(panel, to: frame)
