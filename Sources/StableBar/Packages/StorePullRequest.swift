@@ -171,7 +171,7 @@ import SwiftUI
         StableBar\(AppVersion.release.map { " \($0)" } ?? "") read the package and drew the picture above from its sample. \
         \(isOnBar ? "This version is on my bar." : "This version isn't on my bar yet.") I haven't run `scripts/check-package.sh`.
 
-        Written by \(version.request.writer ?? "an AI assistant") through StableBar's Describe a widget.
+        Written by \(version.request.writer ?? "an AI assistant") through StableBar's Generate a widget.
         """
     }
 
