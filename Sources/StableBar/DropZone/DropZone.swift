@@ -54,7 +54,7 @@ final class DropZone {
     @ObservationIgnored private var bulgeEdge: CGRect?
     /// The look the bulge is drawn in, which a script can change during a drag.
     @ObservationIgnored private var bulgeLook: DropZoneLook?
-    /// The bar a drag from another app is nearing.
+    /// The bar a drag from another app is nearing, or a trackpad pull is on.
     @ObservationIgnored private var approach: Approach?
     @ObservationIgnored private let screenshotWatcher = DropShelfScreenshotWatcher()
     @ObservationIgnored private var isShowingShelfSharePicker = false
@@ -260,6 +260,33 @@ final class DropZone {
     func openShelf() -> Bool {
         if !isShelfOpen { toggleShelf(anchor: nil) }
         return isShelfOpen
+    }
+
+    /// Whether a 2-finger trackpad pull from the bar should target the Shelf.
+    var canPullDownShelf: Bool {
+        !DropShelfStore.shared.isMasked
+            && (configuration.enabled || !DropShelfStore.shared.items.isEmpty || !registeredShelfAnchors().isEmpty)
+    }
+
+    /// Swells the bar under a 2-finger trackpad pull at `point` on screen.
+    func showTrackpadPullBulge(progress: Double, at point: CGPoint) {
+        guard let approach = approach(to: point) else { return }
+        self.approach = approach
+        send(.pulled(progress))
+    }
+
+    /// Retracts a trackpad pull bulge when the pull cancels or commits.
+    func flattenTrackpadPullBulge() { send(.pullEnded) }
+
+    /// Opens the shelf aligned with a 2-finger pull at screen coordinate `x` on `bar`.
+    func openShelfFromPull(at x: CGFloat, on bar: BarPanel) {
+        guard machine.mode == .idle else { return }
+        self.bar = bar
+        lastDropX = x
+        opensAtEdgeTab = false
+        edgeTabOrigin = nil
+        requestedShelfAnchor = nil
+        perform(machine.handle(.openShelf))
     }
 
     func closeShelf() { perform(machine.handle(.closeShelf)) }

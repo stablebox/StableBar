@@ -141,6 +141,10 @@ struct GeneralSettingsView: View {
                        hint: "Controls in popups click as a slider catches on a step and thunk as they hit an end, where a trackpad ticks.")
         }
         .searchTarget(SettingsSearchResult.animation.id)
+        SettingsGroup("Trackpad gestures") {
+            TrackpadSettings(editor: editor)
+        }
+        .searchTarget(SettingsSearchResult.trackpad.id)
     }
 
     private var workspaces: some View {

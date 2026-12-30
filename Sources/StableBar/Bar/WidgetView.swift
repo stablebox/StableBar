@@ -381,6 +381,9 @@ struct WidgetView: View {
                 }
             }
         }
+        .modifier(WidgetTrackpadModifier(widget: widget, monitor: monitor, defaults: defaults, popupDefaults: popupDefaults,
+                                         store: store, anchor: clickAnchor,
+                                         active: !measuring && store.barEditing.allowsWidgetActions))
         .background {
             if !measuring && store.barEditing.allowsWidgetActions {
                 PopupAnchor(view: popupAnchor, popup: store.popup, id: widget.id)

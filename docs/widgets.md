@@ -512,6 +512,34 @@ Add `actions` to any widget for additional controls:
 
 These commands receive `SENDER=mouse.clicked`, `mouse.scrolled`, `mouse.entered` or `mouse.exited`. Scroll direction follows the signed native vertical delta. Only configured mouse actions intercept input; an unconfigured right click opens the bar's management menu. Actions run in order per widget, while other widgets remain independent. Successful actions refresh the same script instance with `SENDER=action`. A failed action marks its widget with a red badge, with the error in its tooltip, until that widget's next action succeeds. Quitting cancels running and queued actions.
 
+## Trackpad gestures
+
+Built-in widgets and empty bar space also respond directly to a Force Touch trackpad (and mouse wheels where applicable), with haptic ticks, sounds when `bar.sounds` is on, and live readouts drawn in the bar's own tooltip:
+
+- **Sound:** scroll vertically with two fingers for system volume, or hold **⌥** to scrub the frontmost app's volume through the mixer with a sticky detent at 100% before crossing into Boost (up to 300%). Force Click mutes or unmutes immediately without opening the popup. Custom `actions.scrollUp` / `scrollDown` commands keep precedence.
+- **Quick toggles:** scroll vertically with two fingers to adjust the brightness of the display under the pointer (built-in, DDC/CI external, and software dimming with a sticky detent at hardware 0%), or hold **⌥** for Night Shift warmth.
+- **Workspaces:** swipe horizontally with two fingers over the widget to step between that display's workspaces across every supported backend.
+- **Popup widgets:** Force Click to **Peek** a widget's popup while you hold, then release to close it or slide the pointer onto the popup card before releasing to keep it open.
+- **Empty bar space:** pull two fingers away from the bar or notch to swell its tongue and open the Shelf (when active), Quick toggles or the Command palette; Force Click empty space to enter **Edit Bar in Place**.
+- **Shelf:** twist two fingers over an image or PDF row to rotate it live in 90° steps, Force Click a file row or thumbnail for Quick Look, and push two fingers toward the bar edge on the header to close or tuck the shelf.
+
+Configure toggles, empty-bar pull/scroll/Force Click actions and scroll sensitivity in **Settings → Hover & motion → Trackpad gestures**, or under the top-level `trackpad` key:
+
+```json
+{
+  "trackpad": {
+    "enabled": true,
+    "widgetScroll": true,
+    "forceClick": true,
+    "shelfRotate": true,
+    "barPull": "auto",
+    "emptyBarScroll": "none",
+    "emptyBarForceClick": "editBar",
+    "sensitivity": 1.0
+  }
+}
+```
+
 ## Keyboard and VoiceOver
 
 VoiceOver reads each widget by the name **Settings → Layout & widgets** gives it, then what the widget shows: its text, or the latest value of a graph shown without text, as a percentage. It reads the widget's tooltip as a hint. A widget whose click opens a popup, like each menu title of App menus and the Apple menu, reads as a button that is collapsed or expanded, as its popup is closed or open. Workspaces, App menus and Menu bar items drawn on the bar keep their own button for each workspace, menu and item.

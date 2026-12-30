@@ -146,6 +146,9 @@ final class WidgetPopup {
     private var editingControls = false
     private(set) var pinned = false
     private var closesAfterClick = false
+    /// What the open tooltip shows while the trackpad scrubs its widget, and what closes it once that stops.
+    private var scrub: TrackpadScrub?
+    private var scrubTask: Task<Void, Never>?
     /// The app menu the open popup shows.
     private var menu: OpenAppMenu?
     /// Copies the items of the row the popup shows, while it's open.
@@ -228,12 +231,13 @@ final class WidgetPopup {
                     // A wait that ran out while the main thread was busy resumes after a later cancel.
                     try Task.checkCancellation()
                 } catch { return }
-                guard store.barEditing.allowsWidgetActions, anchor.window != nil else { return }
+                guard store.barEditing.allowsWidgetActions, anchor.window?.screen != nil else { return }
                 await show()
             }
         } else if hoveredAnchor === anchor {
-            if self.anchor === anchor, !panel!.ignoresMouseEvents {
-                let frame = anchor.window!.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+            // SwiftUI can end the hover of a bar it takes down after the anchor has left the window.
+            if self.anchor === anchor, !panel!.ignoresMouseEvents, let window = anchor.window {
+                let frame = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
                 hoverOrigin = NSPoint(x: mouseLocation().x, y: panel!.opensUpward ? frame.minY : frame.maxY)
             }
             hoveredAnchor = nil
@@ -294,6 +298,34 @@ final class WidgetPopup {
             panel.makeKey()
             panel.makeFirstResponder(nil)
         }
+    }
+
+    /// Opens an unpinned preview popup for a Force Touch peek, unless this widget's popup is already pinned open.
+    func beginPeek(_ popup: PopupConfiguration, widget: WidgetConfiguration, defaults: WidgetStyle,
+                   store: BarStore, anchor: NSView) {
+        guard store.barEditing.allowsWidgetActions else { return }
+        if self.anchor === anchor && widgetID == widget.id && pinned { return }
+        hoverTask?.cancel()
+        open(popup, widget: widget, defaults: defaults, store: store, anchor: anchor, onHover: true, userInitiated: true)
+    }
+
+    /// Whether the pointer is inside the open popup's card (used to promote a Force Touch peek to a pop). A tooltip, which
+    /// has no widget ID, never pops, and the window's margin for a shadow can reach over the widget.
+    func isPointerInsideOpenPopup() -> Bool {
+        guard widgetID != nil, let panel, let shown else { return false }
+        return panel.frame.insetBy(dx: shown.inset, dy: shown.inset).contains(mouseLocation())
+    }
+
+    /// Promotes an active Force Touch peek into a pinned popup.
+    func popPeek() {
+        guard panel != nil else { return }
+        keepOpen()
+    }
+
+    /// Closes an unpinned Force Touch peek opened from `anchor`.
+    func endPeek(anchor: NSView) {
+        guard self.anchor === anchor, !pinned else { return }
+        close()
     }
 
     /// The open popup or tooltip, when the next one on the same bar `window` morphs out of it. Its windows are taken
@@ -366,6 +398,67 @@ final class WidgetPopup {
         // A click that makes a window key never reaches a SwiftUI drag, so a slider here would need a second click, as
         // one on the bar, which never takes the keyboard, doesn't.
         panel!.leavesKeyboard = true
+    }
+
+    /// Shows what scrubbing a widget with the trackpad sets in the tooltip under it, which the next readings update in
+    /// place. A popup opened by a click stays, and the widget's own popup shows the value already. `coasting`, once the
+    /// fingers have let go, opens no tooltip: the pointer may be on another widget by then.
+    func showScrub(_ reading: TrackpadScrubReading, value: Double, overdrag: Double, coasting: Bool, widget: WidgetConfiguration,
+                   defaults: WidgetStyle, store: BarStore, anchor: NSView) {
+        if let scrub, self.anchor === anchor {
+            // The pointer can slide off the widget mid-gesture, which would close the tooltip as leaving it does.
+            if hoveredAnchor == nil { hoverTask?.cancel() }
+            scrub.show(reading, value: value, overdrag: overdrag)
+        } else {
+            guard !coasting, !pinned, widgetID == nil || self.anchor !== anchor, let screen = anchor.window?.screen else { return }
+            let scrub = TrackpadScrub(reading, value: value, clock: springClock)
+            let mode = store.barPresentation.modePresentation(on: ScreenKind(BarDisplay(screen: screen)))
+            openTooltip(id: widget.id, style: widget.tooltipStyle, defaults: defaults, store: store, anchor: anchor, ignoresMouseEvents: true) { style in
+                TrackpadScrubView(scrub: scrub, style: style, warning: popupStateAccents(style, mode: mode)["warning"] ?? .orange)
+            }
+            panel?.leavesKeyboard = true
+            self.scrub = scrub
+        }
+        // Fingers that rest on the trackpad, or push against a detent, send no readings.
+        closeScrub(after: .seconds(3))
+    }
+
+    /// Shows what scrubbing empty bar space sets in StableBar's native tooltip under `anchor`.
+    func showBarScrub(_ reading: TrackpadScrubReading, value: Double, overdrag: Double, coasting: Bool,
+                      store: BarStore, anchor: NSView) {
+        if let scrub, self.anchor === anchor {
+            if hoveredAnchor == nil { hoverTask?.cancel() }
+            scrub.show(reading, value: value, overdrag: overdrag)
+        } else {
+            guard !coasting, !pinned, let screen = anchor.window?.screen, let configuration = store.configuration else { return }
+            let kind = ScreenKind(BarDisplay(screen: screen))
+            let look = configuration.onScreen(kind)
+            let defaults = look.popupDefaults.popupStyle(over: look.defaults)
+            let scrub = TrackpadScrub(reading, value: value, clock: springClock)
+            let mode = store.barPresentation.modePresentation(on: kind)
+            openTooltip(id: "trackpad-scrub", style: WidgetStyle(), defaults: defaults, store: store, anchor: anchor, ignoresMouseEvents: true) { style in
+                TrackpadScrubView(scrub: scrub, style: style, warning: popupStateAccents(style, mode: mode)["warning"] ?? .orange)
+            }
+            panel?.leavesKeyboard = true
+            self.scrub = scrub
+        }
+        closeScrub(after: .seconds(3))
+    }
+
+    /// Leaves the scrub tooltip up long enough to read once the fingers let go.
+    func endScrub() {
+        if scrub != nil { closeScrub(after: .milliseconds(900)) }
+    }
+
+    private func closeScrub(after duration: Duration) {
+        scrubTask?.cancel()
+        scrubTask = Task { [weak self] in
+            do {
+                try await self?.clock.sleep(for: duration)
+                try Task.checkCancellation()
+            } catch { return }
+            self?.close()
+        }
     }
 
     /// Shows the widget's `row`, an app's menu titles, in a tray under it. `sidePadding` is the widget's own, so the
@@ -491,8 +584,7 @@ final class WidgetPopup {
             return
         }
         // A menu bar item's cell can still take a click after its anchor has left the window (#827).
-        guard let window = anchor.window else { return }
-        let screen = window.screen!
+        guard let window = anchor.window, let screen = window.screen else { return }
         let bar = store.configuration!.bar(on: ScreenKind(BarDisplay(screen: screen)))
         springClock.motion = bar.motion
         let animation = popup.animation ?? bar.motion.popupAnimation
@@ -845,6 +937,8 @@ final class WidgetPopup {
     private func stopWatching() {
         hoverTask?.cancel()
         hoverTask = nil
+        scrubTask?.cancel()
+        scrub = nil
         hoveredAnchor = nil
         hoverOrigin = nil
         pointerInPopup = false

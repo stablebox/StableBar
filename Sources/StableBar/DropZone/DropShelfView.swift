@@ -425,6 +425,8 @@ struct DropShelfView: View {
     private var metadata: DropShelfMetadataCache { .shared }
     @State private var hoveredID: UUID?
     @State private var copiedID: UUID?
+    @State private var rotationPreview: ShelfRotationPreview?
+    @State private var headerDismiss = ShelfHeaderDismissController()
     @FocusState private var promptFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.offscreenSnapshot) private var offscreen
@@ -553,6 +555,14 @@ struct DropShelfView: View {
         }
         .padding(.horizontal, 12)
         .frame(height: 42)
+        .overlay {
+            if zone.store?.configuration?.trackpad.enabled ?? true {
+                TrackpadScrollCapture(
+                    accepts: { headerDismiss.accepts($0) },
+                    onScroll: { headerDismiss.handle($0, atBottom: zone.shelfAtBottom) { zone.closeShelf() } }
+                )
+            }
+        }
     }
 
     private func headerIconButton(symbol: String, active: Bool = false, help: String, action: @escaping () -> Void) -> some View {
@@ -669,13 +679,21 @@ struct DropShelfView: View {
                 .buttonStyle(.plain)
             }
 
+            let trackpad = zone.store?.configuration?.trackpad ?? TrackpadConfiguration()
+            let allowForceQuickLook = trackpad.enabled && trackpad.forceClick
+            let activeRotation = rotationPreview?.itemID == item.id ? rotationPreview : nil
             thumbnail(for: item, fileInfo: fileInfo)
-                .onTapGesture {
-                    if let url = item.fileURL {
-                        zone.toggleQuickLook(for: url)
+                .rotationEffect(.degrees(activeRotation.map { reduceMotion ? Double($0.snappedDegrees) : $0.displayDegrees } ?? 0))
+                .scaleEffect(activeRotation != nil && !reduceMotion ? 1.08 : 1)
+                .animation(reduceMotion ? nil : .interactiveSpring(response: 0.16, dampingFraction: 0.78), value: activeRotation)
+                .overlay {
+                    ShelfThumbnailClickOverlay(enabled: item.fileURL != nil, allowForceClick: allowForceQuickLook) {
+                        if let url = item.fileURL {
+                            zone.toggleQuickLook(for: url)
+                        }
                     }
                 }
-                .help(item.fileURL != nil ? "Quick Look" : item.title)
+                .help(item.fileURL != nil ? (allowForceQuickLook ? "Quick Look (or Force Click)" : "Quick Look") : item.title)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
@@ -683,7 +701,9 @@ struct DropShelfView: View {
                         .font(.system(size: 12.5, weight: .medium))
                         .lineLimit(1)
                         .truncationMode(item.textValue != nil ? .tail : .middle)
-                    if let badge = item.badge {
+                    if let activeRotation {
+                        badgePill(activeRotation.snappedDegrees == 0 ? "0°" : "\(activeRotation.snappedDegrees)°")
+                    } else if let badge = item.badge {
                         badgePill(badge)
                     }
                 }
@@ -712,7 +732,9 @@ struct DropShelfView: View {
                             runner.toggleSelection(item.id)
                         }
                     }
-                }) { dragged in
+                }, onForceClick: allowForceQuickLook ? item.fileURL.map { url in
+                    { zone.toggleQuickLook(for: url) }
+                } : nil) { dragged in
                     handleDragCompleted(dragged)
                 }
             }
@@ -792,6 +814,32 @@ struct DropShelfView: View {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .pixelBorder(selected || shown ? Color.accentColor.opacity(0.45) : .clear)
         )
+        .overlay {
+            let trackpad = zone.store?.configuration?.trackpad ?? TrackpadConfiguration()
+            if trackpad.enabled && trackpad.shelfRotate, status == nil, let url = item.fileURL, item.isImage || item.isPDF {
+                ShelfRotateCapture(
+                    itemID: item.id,
+                    onPreview: { rotationPreview = $0 },
+                    onCommit: { turns in
+                        let folder = shelf.folder
+                        let isPDF = item.isPDF
+                        let angleLabel = turns == 1 ? "90°" : (turns == 2 ? "180°" : "-90°")
+                        runner.run(itemID: item.id, status: "Rotating \(isPDF ? "PDF" : "image") \(angleLabel)…") {
+                            if isPDF {
+                                try await DropShelfActions.rotatePDF(file: url, quarterTurns: turns, into: folder)
+                            } else {
+                                try await DropShelfActions.rotateImage(file: url, quarterTurns: turns, into: folder)
+                            }
+                        }
+                    },
+                    onReset: {
+                        if rotationPreview?.itemID == item.id {
+                            rotationPreview = nil
+                        }
+                    }
+                )
+            }
+        }
         .contentShape(Rectangle())
         .onHover { isOver in
             hoveredID = isOver ? item.id : (hoveredID == item.id ? nil : hoveredID)
@@ -1154,6 +1202,7 @@ private struct ShelfMultiDragPill: View {
 private struct ShelfNativeDragSource: NSViewRepresentable {
     let items: [ShelfItem]
     var onTap: (() -> Void)? = nil
+    var onForceClick: (() -> Void)? = nil
     let onCompleted: ([ShelfItem]) -> Void
 
     func makeNSView(context: Context) -> ShelfDragNSView {
@@ -1163,6 +1212,7 @@ private struct ShelfNativeDragSource: NSViewRepresentable {
     func updateNSView(_ view: ShelfDragNSView, context: Context) {
         view.items = items
         view.onTap = onTap
+        view.onForceClick = onForceClick
         view.onCompleted = onCompleted
     }
 }
@@ -1170,12 +1220,24 @@ private struct ShelfNativeDragSource: NSViewRepresentable {
 final class ShelfDragNSView: NSView, NSDraggingSource {
     var items: [ShelfItem] = []
     var onTap: (() -> Void)?
+    var onForceClick: (() -> Void)?
     var onCompleted: (([ShelfItem]) -> Void)?
     private var mouseDownEvent: NSEvent?
     private var draggedItems: [ShelfItem] = []
+    private var pressureMachine = TrackpadPressureStateMachine()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        pressureConfiguration = NSPressureConfiguration(pressureBehavior: .primaryDeepClick)
+    }
+
+    required init?(coder: NSCoder) { nil }
 
     override func mouseDown(with event: NSEvent) {
         mouseDownEvent = event
+        if onForceClick != nil {
+            _ = pressureMachine.handle(.mouseDown(.deepClick))
+        }
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -1190,6 +1252,7 @@ final class ShelfDragNSView: NSView, NSDraggingSource {
         let delta = hypot(event.locationInWindow.x - start.locationInWindow.x,
                           event.locationInWindow.y - start.locationInWindow.y)
         guard delta >= 3 else { return }
+        _ = pressureMachine.handle(.dragged)
         mouseDownEvent = nil
         draggedItems = items
         let localPoint = convert(event.locationInWindow, from: nil)
@@ -1216,10 +1279,23 @@ final class ShelfDragNSView: NSView, NSDraggingSource {
         beginDraggingSession(with: draggingItems, event: start, source: self)
     }
 
+    override func pressureChange(with event: NSEvent) {
+        guard onForceClick != nil else { return super.pressureChange(with: event) }
+        let effects = pressureMachine.handle(.pressure(stage: event.stage, pressure: Double(event.pressure)))
+        for effect in effects where effect == .triggerDeepClick {
+            mouseDownEvent = nil
+            Haptic.pop()
+            onForceClick?()
+        }
+    }
+
     override func mouseUp(with event: NSEvent) {
+        let effects = pressureMachine.handle(.mouseUp(pointerInsidePeek: false))
         if mouseDownEvent != nil {
             mouseDownEvent = nil
-            onTap?()
+            if !effects.contains(.swallowClick) {
+                onTap?()
+            }
         }
     }
 

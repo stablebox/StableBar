@@ -3,7 +3,7 @@ import Foundation
 enum SettingsSearchResult: String, CaseIterable, Identifiable {
     case login, barVisibility, menuBar, windows, hover, commandPalette, contextualHUD, describeWidget, dropZone, autopilot, agents, sound, workspaces, assistants, access, configuration, commandLine, updates, help, feedback, support, uninstall
     case barSize, barLook, barPlacement, screenSetups, everyWidget, everyGroup, clockFormat, later, widgetContent, widgetStyle, widgetBehavior, addWidget
-    case theme, colors, glass, popups, animation, roles, workspaceStyle, modeAliases
+    case theme, colors, glass, popups, animation, trackpad, roles, workspaceStyle, modeAliases
     case profiles, library, store, packageUpdates, packageSources, status
 
     var id: String { rawValue }
@@ -60,6 +60,7 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
         case .glass: ("Liquid Glass", .appearance, "Bar style", "transparency see-through blur glass tint")
         case .popups: ("Popup colors and spacing", .appearance, "All popups", "popover background border shadow weight padding spacing gap margin offset px pt")
         case .animation: ("Animation", .motion, "Animation", "motion smooth subtle snappy bouncy speed spring response damping transition fade unfold slide zoom popup morph sounds click haptic")
+        case .trackpad: ("Trackpad gestures", .motion, "Trackpad gestures", "trackpad gestures scroll scrub force touch deep click peek pop rotate shelf pull notch brightness volume boost workspaces sensitivity empty bar")
         case .roles: ("Presentation roles", .appearance, "Advanced", "role time status style")
         case .workspaceStyle: ("Workspace look", .appearance, "All widgets", "defaults indicator empty focused")
         case .modeAliases: ("AeroSpace mode names", .appearance, "Advanced", "mode aliases mapping")

@@ -38,7 +38,7 @@ Only targets that can handle what you're dragging appear—for example, with the
 
 Dropping on **Shelf** (or running a built-in drop target) opens the shelf directly where you dropped. You can also drop files, images, links or text straight onto the open shelf, or press the clipboard button in the header to paste what's on the clipboard.
 
-Each item shows a live thumbnail (with a checkerboard behind transparent cutouts) and metadata such as file size, dimensions, PDF page count, or video duration. Click a file's thumbnail to toggle **Quick Look** beside the shelf without leaving your current app.
+Each item shows a live thumbnail (with a checkerboard behind transparent cutouts) and metadata such as file size, dimensions, PDF page count, or video duration. Click or Force Click a file's thumbnail or row to toggle **Quick Look** beside the shelf without leaving your current app. On a trackpad, twist two fingers over an image or PDF row to rotate it live in 90° steps (releasing commits the rotated copy), and push two fingers toward the bar edge over the shelf header to tuck or close it. Pulling two fingers away from empty bar space or the notch also swells the bar's tongue and opens the shelf (configurable under **Settings → Hover & motion → Trackpad gestures**).
 
 ### Quick actions on shelf items
 
