@@ -3781,7 +3781,7 @@
     "agents": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The Agents widget: the shortcut that opens its popup, its sounds, whether its popup opens by itself, how the popup lists sessions, and when finished ones leave. Coding agents report to it through hooks that Settings › Labs › Coding agents connects.",
+      "description": "The Agents widget: the shortcut that opens its popup, its sounds, whether its popup opens by itself, how the popup lists sessions, and when finished ones leave. Coding agents report to it through hooks that Settings › Coding agents connects.",
       "properties": {
         "hotkey": {
           "$ref": "#/definitions/string",

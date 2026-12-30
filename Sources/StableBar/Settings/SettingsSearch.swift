@@ -19,18 +19,18 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
         case .menuBar: ("Native menu bar auto-hide and reveal delay", .position, "Native menu bar", "macOS automatically hide show hover throttle wait seconds milliseconds accessibility always invisible")
         case .windows: ("Keep windows clear of the bar", .position, "Windows and notifications", "windows notifications overlap clearance accessibility")
         case .hover: ("Hover delay and controls", .motion, "Hover", "tooltip wait milliseconds popup inline slider volume")
-        case .commandPalette: ("Command palette", .labs, "Command palette",
-                               "labs experimental fuzzy search menus commands shortcut hotkey double press keyboard launcher turn on off sources files suggestions favorites last search web google")
+        case .commandPalette: ("Command palette", .commandPalette, "",
+                               "fuzzy search menus commands shortcut hotkey double press keyboard launcher turn on off sources files suggestions favorites last search web google")
         case .contextualHUD: ("Contextual HUD strips", .labs, "Contextual HUD",
                               "labs experimental hud widget strip buttons call browser editor app in front settle delay")
-        case .describeWidget: ("Describe a widget", .labs, "Describe a widget",
-                               "labs experimental ai claude code codex chatgpt antigravity gemini model build create make write own custom widget words script generate your widgets")
-        case .dropZone: ("Drop zone and shelf", .labs, "Drop zone",
-                         "labs experimental drag drop files images shelf airdrop share convert jpeg png webp heic exif metadata pdf video compress zip ocr screenshot pinned")
+        case .describeWidget: ("Generate a widget", .describeWidget, "",
+                               "describe ai claude code codex chatgpt antigravity gemini model build create make write own custom widget words script generate your widgets")
+        case .dropZone: ("Drop zone and shelf", .dropZone, "",
+                         "drag drop files images shelf airdrop share convert jpeg png webp heic exif metadata pdf video compress zip ocr screenshot pinned")
         case .autopilot: ("Autopilot reflexes", .labs, "Autopilot",
                           "labs experimental reflex automation call meeting zoom presets screen share shield presentation battery desk external display portable")
-        case .agents: ("Coding agents", .labs, "Coding agents",
-                       "labs experimental claude code codex ai agent session hook approve deny permission request worktree open popup")
+        case .agents: ("Coding agents", .agents, "",
+                       "claude code codex ai agent session hook approve deny permission request worktree open popup")
         case .sound: ("Sound ducking", .labs, "Sound", "labs experimental audio duck music lower call microphone volume mixer")
         case .workspaces: ("Workspace manager", .workspaces, "", "aerospace yabai omniwm rift kiwidesk spaces mission control desktops source rescan reconnect connection")
         case .assistants: ("AI assistants", .assistants, "", "ai claude code codex chatgpt antigravity gemini sign in login account connect install model thinking default")

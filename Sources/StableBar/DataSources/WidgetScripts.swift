@@ -120,7 +120,7 @@ final class WidgetScripts {
         }
     }
 
-    /// The package that what gets `environment` belongs to, when it was described in Labs.
+    /// The package that what gets `environment` belongs to, when it was described in Settings.
     private func describedPackage(_ environment: [String: String]) -> URL? {
         environment["PACKAGE_DIR"].map { URL(filePath: $0) }.flatMap { isDescribedWidget($0) ? $0 : nil }
     }

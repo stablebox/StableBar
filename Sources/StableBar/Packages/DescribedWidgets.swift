@@ -1,7 +1,7 @@
 import AppKit
 import Observation
 
-/// The widgets described in Labs › Describe a widget: each is a local package that the chosen `WidgetWriter` wrote, with a
+/// The widgets described in Settings › Generate a widget: each is a local package that the chosen `WidgetWriter` wrote, with a
 /// version for every change asked for. Installing one runs nothing; adding it to the bar does.
 @MainActor @Observable
 final class DescribedWidgets {
@@ -227,7 +227,7 @@ final class DescribedWidgets {
                 if request.changing == nil { description = "" }
                 send(.installed(version))
                 if let ready = ready(version.id), NSApp?.isActive == false {
-                    FeedbackToast.shared.show("“\(ready.manifest.name)” is ready", detail: "See it in Settings → Labs", duration: 4)
+                    FeedbackToast.shared.show("“\(ready.manifest.name)” is ready", detail: "See it in Settings → Generate a widget", duration: 4)
                 }
             }
         } catch {
@@ -332,7 +332,7 @@ final class DescribedWidgets {
     }
 }
 
-/// Whether the package in `directory` was described in Labs.
+/// Whether the package in `directory` was described in Settings.
 func isDescribedWidget(_ directory: URL) -> Bool {
     FileManager.default.fileExists(atPath: directory.appending(path: DescribedWidgetRequest.fileName).path)
 }

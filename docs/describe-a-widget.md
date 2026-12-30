@@ -1,6 +1,6 @@
-# Describe a widget
+# Generate a widget
 
-**Settings → Labs → Describe a widget** builds a widget from plain words. Type what it should show, such as "The next train from Zürich HB to Bern, and the next five when I click it", and choose **Build widget**. **Ideas for this Mac** fill the field with something to start from. It's an experimental feature.
+**Settings → Generate a widget** builds a widget from plain words. Type what it should show, such as "The next train from Zürich HB to Bern, and the next five when I click it", and choose **Generate**. **Ideas for this Mac** fill the field with something to start from.
 
 ## Who writes it
 
@@ -96,7 +96,7 @@ The share button at the top of a widget's page puts the version you're looking a
 
 The file holds the widget's package: its layout, sample values and script. Those can name what you did, such as a place or a server, so read the script before you send it to someone you don't know. Your saved tokens, the settings you chose and what you typed stay on your Mac.
 
-Opening the file shows the widget in **Describe a widget**, with its script open to read. Nothing in it runs until **Add to bar**, and the [same limits](#how-often-it-refreshes) hold. A widget whose ID you already have isn't opened, since it would get the tokens saved for yours: delete that one first. It needs a StableBar that has **Describe a widget**.
+Opening the file shows the widget in **Generate a widget**, with its script open to read. Nothing in it runs until **Add to bar**, and the [same limits](#how-often-it-refreshes) hold. A widget whose ID you already have isn't opened, since it would get the tokens saved for yours: delete that one first. It needs a StableBar that has **Describe a widget**.
 
 ## Offer it in the Store
 
@@ -117,4 +117,4 @@ The Store takes scripts for `bash`, which it can check for mistakes. A widget wi
 - **Remove from bar** keeps the widget with its versions, settings and saved tokens. **Add to bar** puts it back.
 - **Delete…** asks first, then deletes every version, its settings, its saved tokens and the files its script keeps in [`STABLEBAR_STATE_DIR`](create-a-widget.md#keep-state-on-this-mac), which is a folder of its own for each of these widgets. It can't be undone. A script that saves files elsewhere leaves them there.
 
-Each widget is an ordinary [package](packages.md) in `packages/<id>/<version>` beside your configuration, with an ID that starts with `my-`. It's also in the Store under **Installed**, marked **Described by you**. **Uninstall…** there keeps its settings and saved tokens; **Delete…** in Labs doesn't.
+Each widget is an ordinary [package](packages.md) in `packages/<id>/<version>` beside your configuration, with an ID that starts with `my-`. It's also in the Store under **Installed**, marked **Described by you**. **Uninstall…** there keeps its settings and saved tokens; **Delete…** in **Generate a widget** doesn't.

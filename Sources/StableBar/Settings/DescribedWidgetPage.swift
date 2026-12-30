@@ -60,7 +60,7 @@ struct DescribedWidgetPage: View {
         let motion: Animation = reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25)
         VStack(spacing: 0) {
             SettingsPageHeader(shown?.manifest.name ?? described.building.name ?? "New widget",
-                               parent: (LabsFeature.describeWidget.title, { editor.describedPage = nil })) {
+                               parent: (CustomizationSection.describeWidget.rawValue, { editor.describedPage = nil })) {
                 if let shown { actions(for: shown).animation(motion, value: active?.manifest.version) }
             }
             Divider()

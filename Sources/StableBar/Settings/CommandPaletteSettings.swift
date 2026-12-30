@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Labs › Command palette: whether the palette is on, its shortcut, the modifier pressed twice that opens it, where it
+/// Settings › Command palette: whether the palette is on, its shortcut, the modifier pressed twice that opens it, where it
 /// searches, what it lists before you type, its web search and its clipboard history.
 struct CommandPaletteSettings: View {
     typealias Target = ShortcutRecorderStateMachine.Target

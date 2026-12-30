@@ -488,12 +488,9 @@ enum SceneRenderer {
                 case .autopilot:
                     editor.section = .labs
                     editor.labsFeature = .autopilot
-                case .commandPalette:
-                    editor.section = .labs
-                    editor.labsFeature = .commandPalette
+                case .commandPalette: editor.section = .commandPalette
                 case .describeWidget:
-                    editor.section = .labs
-                    editor.labsFeature = .describeWidget
+                    editor.section = .describeWidget
                     editor.describedPage = scene.package.map(DescribedPage.widget) ?? (scene.describing == nil ? nil : .new)
                 case .bar: editor.section = .widgets
                 case .theme: editor.section = .appearance
@@ -574,7 +571,7 @@ enum SceneRenderer {
                     // Crashes marks what it shows as seen once it has read the reports.
                     && (!waitsForCrashes || (!store.crashReports.reports.isEmpty && store.crashReports.unseen.isEmpty))
                     && (!waitsForQuits || !store.crashReports.quits.isEmpty)
-                    && (editor.labsFeature != .describeWidget || library.described.widgets.count == Set(library.installed.map(\.id)).count
+                    && (editor.section != .describeWidget || library.described.widgets.count == Set(library.installed.map(\.id)).count
                         && (scene.package != nil || library.previews.count == library.described.widgets.count))
                     // The Store selects an included widget once it has loaded.
                     && (scene.package.map { id in
