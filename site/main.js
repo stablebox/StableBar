@@ -1234,6 +1234,14 @@ ctx.addEventListener("keydown", e => {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(k + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus(); }
 });
 
+const agents = document.getElementById("fig-agents");
+document.getElementById("approve").addEventListener("click", () => {
+  // the popup shrinks but its picture doesn't, so the sections below stay where measureMarks() found them
+  agents.style.minHeight = `${agents.offsetHeight}px`;
+  agents.dataset.status = "working";
+  document.getElementById("agent-status").textContent = "Working";
+});
+
 /* From the Edit section: the bar above turns into its own editor, right where you are */
 tryEdit.addEventListener("click", e => {
   e.stopPropagation();

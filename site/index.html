@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>StableBar: a native, customizable menu bar for macOS</title>
-<meta name="description" content="A free, open-source menu bar and status bar for macOS, and an alternative to SketchyBar. Themes, widgets, popups and AeroSpace, yabai, OmniWM, Rift or KiwiDesk workspaces.">
+<meta name="description" content="A free, open-source menu bar for macOS and an alternative to SketchyBar. Approve coding agents, mix app volumes, drop files, search everything and add widgets.">
 <link rel="canonical" href="https://stablebar.app/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="StableBar">
 <meta property="og:url" content="https://stablebar.app/">
-<meta property="og:title" content="StableBar: a native, customizable menu bar for macOS">
-<meta property="og:description" content="Themes, widgets and popups, set up in the app or in plain JSON. Free and open source.">
+<meta property="og:title" content="StableBar: a Mac menu bar that does more than tell the time">
+<meta property="og:description" content="Approve your coding agents, mix each app’s volume, drop files on the bar and describe the widget you’re missing. Free and open source.">
 <meta property="og:image" content="https://stablebar.app/images/social-card-lighthouse.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -21,7 +21,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "StableBar",
-  "description": "A native, configurable menu bar for macOS. Themes, widgets and popups, set up in the app or in plain JSON.",
+  "description": "A native, configurable menu bar for macOS. Approve coding agents, mix each app’s volume, drop files, search everything and describe your own widgets, set up in the app or in plain JSON.",
   "url": "https://stablebar.app/",
   "image": "https://stablebar.app/images/social-card-lighthouse.png",
   "applicationCategory": "UtilitiesApplication",
@@ -130,6 +130,13 @@ try {
   <symbol id="i-pill" viewBox="0 0 16 16"><g transform="rotate(-40 8 8)"><rect x="1.6" y="5.6" width="12.8" height="4.8" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M8 5.6v4.8" stroke="currentColor" stroke-width="1.2"/></g></symbol>
   <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M5.3 7V5a2.7 2.7 0 0 1 5.4 0v2" fill="none" stroke="currentColor" stroke-width="1.2"/></symbol>
   <symbol id="i-tool" viewBox="0 0 16 16"><path d="M9.8 2.4a3.4 3.4 0 0 0-3.6 4.5L2.4 10.7a1.4 1.4 0 0 0 2 2l3.8-3.8a3.4 3.4 0 0 0 4.5-3.6l-2 2-1.8-.3-.3-1.8z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+
+  <symbol id="i-train" viewBox="0 0 16 16"><rect x="3" y="1.8" width="10" height="9.8" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3 7.2h10M5.4 11.8 4 14.2M10.6 11.8l1.4 2.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="5.8" cy="9.4" r=".8" fill="currentColor"/><circle cx="10.2" cy="9.4" r=".8" fill="currentColor"/></symbol>
+  <symbol id="i-tray" viewBox="0 0 16 16"><path d="M8 1.8v5.4M5.6 5 8 7.4 10.4 5M1.8 9.4h3.4l1 1.8h3.6l1-1.8h3.4v2.8a1.6 1.6 0 0 1-1.6 1.6H3.4a1.6 1.6 0 0 1-1.6-1.6z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-photo" viewBox="0 0 16 16"><rect x="1.8" y="3" width="12.4" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="5.4" cy="6.4" r="1.1" fill="currentColor"/><path d="m2.4 11.8 3.4-3 2 1.8 2.6-2.6 3.4 3.2" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-airdrop" viewBox="0 0 16 16"><path d="M4.6 13A6.2 6.2 0 1 1 11.4 13M6 10.6a3.4 3.4 0 1 1 4 0" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/><circle cx="8" cy="7.9" r="1.2" fill="currentColor"/></symbol>
+  <symbol id="i-replay" viewBox="0 0 16 16"><path d="M3.2 5.4A5.8 5.8 0 1 1 2.2 8.6M2.8 2.2v3.4h3.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="m10.4 10.4 3.4 3.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
 
   <symbol id="p-check" viewBox="0 0 12 12"><path d="m2 6.4 2.6 2.6L10 3.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 
@@ -320,8 +327,8 @@ try {
 <main id="main">
   <section class="hero" id="hero" data-state="hero" data-dusk="0" aria-labelledby="h-hero">
     <div class="note hero-note" data-ink>
-      <h1 id="h-hero"><span class="lumen">A</span> <span class="lumen">native,</span> <span class="lumen">configurable</span> <span class="lumen">menu</span> <span class="lumen">bar</span> <span class="lumen">for</span> <span class="lumen">macOS.</span></h1>
-      <p class="lede">Themes, widgets and popups, set up in the app or in plain JSON.</p>
+      <h1 id="h-hero"><span class="lumen">A</span> <span class="lumen">menu</span> <span class="lumen">bar</span> <span class="lumen">that</span> <span class="lumen">does</span> <span class="lumen">more</span> <span class="lumen">than</span> <span class="lumen">tell</span> <span class="lumen">the</span> <span class="lumen">time.</span></h1>
+      <p class="lede">Approve your coding agents, mix each app’s volume, drop files on it, and describe the widget you’re missing. One native app for macOS.</p>
       <div class="get">
         <a class="cta" data-ink="pill" href="https://github.com/stablebox/StableBar/releases/download/v0.26.0/StableBar.dmg"><svg aria-hidden="true"><use href="#i-apple"/></svg>Download for Mac <span class="ver">v0.26.0</span></a>
         <p class="req">macOS 14 or later on Apple silicon.<br>Free and open source, MIT License.</p>
@@ -344,11 +351,88 @@ try {
     </div>
   </section>
 
+  <section class="sec agents" id="agents" data-state="widgets" data-dusk="0.06" aria-labelledby="h-agents">
+    <div class="note" data-ink>
+      <h2 id="h-agents">Your coding agents, on the bar.</h2>
+      <p>See which session is working, which is done and which needs you. Approve or deny what Claude Code, Codex and OpenCode want to run without going back to the terminal.</p>
+      <div class="fig-agents screen" id="fig-agents" data-theme="built-in" data-status="waiting" role="group" aria-label="The Agents widget on the bar, with its popup open">
+        <div class="on-bar">
+          <div class="w"><i class="mark"></i>api<svg class="mark"><use href="#i-check-c"/></svg>docs</div>
+          <div class="w"><svg style="width:19px"><use href="#i-bat"/></svg>82%</div>
+          <div class="w num clock" data-format="time">09:41</div>
+        </div>
+        <div class="agents-pop">
+          <div class="ask">
+            <div>
+              <p class="who"><i class="mark"></i><b>api</b><span>fix/timeouts</span><span>Claude Code</span></p>
+              <p class="what"><b>Bash</b>Run the upload retry tests</p>
+              <pre tabindex="0" aria-label="The command">swift test --filter UploadRetryTests</pre>
+              <p class="do"><span>Deny…</span><span>Terminal</span><button type="button" id="approve">Approve</button></p>
+            </div>
+          </div>
+          <p class="who"><i class="mark"></i><b>api</b><span>fix/timeouts</span><span role="status" id="agent-status">Waiting for you</span></p>
+          <p class="task">Retry the upload when S3 times out</p>
+          <p class="who"><svg class="mark"><use href="#i-check-c"/></svg><b>docs</b><span>main</span><span>Done</span></p>
+          <p class="task">Fixed 14 typos and two broken links.</p>
+        </div>
+      </div>
+      <p>Click a session to open its tab in tmux, Terminal, iTerm2, Ghostty or WezTerm, or its thread in T3&nbsp;Code. The bar also follows Cursor, Gemini CLI, Antigravity, Copilot’s CLI, Factory Droid and Windsurf, which ask in their own window. Connect yours in <strong>Settings → Labs</strong>.</p>
+      <p class="links"><a href="https://github.com/stablebox/StableBar/blob/main/docs/agents.md">Coding agents in the guide</a></p>
+      <div class="describe">
+        <h3>Or ask one for a widget.</h3>
+        <p>Type what it should show, and your own Claude Code, Codex or Antigravity builds it. Any chat app works too, by copy and paste. StableBar needs no API key, and shows you the widget and its script before you add it.</p>
+        <div class="script">
+          <div class="code">
+            <div class="fn"><span>Describe a widget</span></div>
+            <p class="wish">The next train from Zürich HB to Bern, and the next five when I click it</p>
+          </div>
+          <div class="result screen" data-theme="built-in" role="group" aria-label="The train widget on the bar"><div class="w new"><svg><use href="#i-train"/></svg>Bern · in 8 min</div><div class="w"><svg style="width:19px"><use href="#i-bat"/></svg>82%</div><div class="w num clock" data-format="time">09:41</div></div>
+        </div>
+        <p class="links"><a href="https://github.com/stablebox/StableBar/blob/main/docs/describe-a-widget.md">Describe a widget in the guide</a></p>
+      </div>
+      <p class="cap">The sheep asks before it pushes. Good sheep.</p>
+    </div>
+  </section>
+
+  <section class="sec replaces" id="replaces" data-state="replaces" data-dusk="0.12" aria-labelledby="h-replaces">
+    <div class="note squared" data-ink>
+      <h2 id="h-replaces">One bar instead of ten little apps.</h2>
+      <p>They share one theme, one Settings window and one place on your screen. Most wait in <strong>Settings → Labs</strong> until you turn them on.</p>
+      <div class="pics">
+        <div>
+          <div class="pic screen" data-theme="built-in" aria-hidden="true"><div class="pic-card"><p><img class="ai" src="images/apps/chromium.webp" alt="" width="18" height="18" loading="lazy" decoding="async">Chromium</p><p class="boost">150%</p></div></div>
+          <h3><a href="https://github.com/stablebox/StableBar/blob/main/docs/widgets.md#sound-boost-leveling-ducking-and-rewind">Sound mixer</a></h3>
+          <p>Every app gets its own output and its own volume, up to 300%. It can keep a call’s last 30 seconds too, so you can hear what you missed.</p>
+        </div>
+        <div>
+          <div class="pic screen drop" data-theme="built-in" aria-hidden="true"><p><span><svg><use href="#i-tray"/></svg>Shelf</span><span class="on"><svg><use href="#i-photo"/></svg>Save JPEG</span><span><svg><use href="#i-sparkles"/></svg>Remove BG</span><span><svg><use href="#i-airdrop"/></svg>AirDrop</span></p></div>
+          <h3><a href="https://github.com/stablebox/StableBar/blob/main/docs/drop-zone.md">Drop zone</a></h3>
+          <p>Drag a file to the bar and it swells to meet you. Keep the file on the shelf, shrink a PDF, or save a photo without its location.</p>
+        </div>
+        <div>
+          <div class="pic screen" data-theme="built-in" aria-hidden="true"><p class="w hud"><i></i>On Air<svg><use href="#i-mic-off"/></svg>Mute<svg><use href="#i-replay"/></svg>Replay</p></div>
+          <h3><a href="https://github.com/stablebox/StableBar/blob/main/docs/autopilot.md">Autopilot</a></h3>
+          <p>A call starts, and it pauses your music, keeps the Mac awake and hides the desktop’s icons. The call ends, and it all goes back.</p>
+        </div>
+        <div>
+          <div class="pic screen" data-theme="built-in" aria-hidden="true"><div class="pic-card"><p><svg><use href="#i-search"/></svg>20% off 80</p><p class="answer">64</p></div></div>
+          <h3><a href="https://github.com/stablebox/StableBar/blob/main/docs/command-palette.md">Command palette</a></h3>
+          <p>Menus, apps, windows and files from the keyboard, with sums as you type, your snippets and your clipboard history.</p>
+        </div>
+      </div>
+      <p>The <a href="https://github.com/stablebox/StableBar/blob/main/docs/command-palette.md#contextual-hud">contextual HUD</a> follows the app in front: the branch and its CI in an editor, a clean link and Picture in Picture in a browser, a camera mirror before a call.</p>
+      <p class="key-t" id="crossed-t">Crossed off the list:</p>
+      <ul class="crossed" aria-labelledby="crossed-t"><li>volume mixer</li><li>file shelf</li><li>launcher</li><li>clipboard manager</li><li>text expander</li><li>keep-awake switch</li><li>screen dimmer</li><li>system monitor</li><li>menu bar tidier</li><li>timer</li></ul>
+      <p class="links"><a href="https://github.com/stablebox/StableBar/blob/main/docs/widgets.md">Built-in widgets in the guide</a></p>
+      <p class="cap">Ten fewer icons. More room for the sheep.</p>
+    </div>
+  </section>
+
   <section class="sec edit" id="edit" data-state="edit" data-dusk="0.18" aria-labelledby="h-edit">
     <div class="note taped" data-ink>
       <i class="tape2" aria-hidden="true"></i>
       <h2 id="h-edit">Edit the bar where it is.</h2>
-      <p>Drag widgets between positions, take one off with −, and add one with + right where it should go. Changes save as you go, with Undo.</p>
+      <p>Drag widgets between positions, take one off with −, and add one with + right where it should go. Changes save as you go, with Undo. To move just one, hold <strong>⌘</strong> and drag it.</p>
       <figure class="fig-edit screen" data-theme="built-in" role="img" aria-label="The bar while you edit it: a tray for each position, a minus on every widget, and a plus where one can be added. An arrow drags the calendar widget to the center.">
         <span class="trays">
           <span class="tray"><span class="tile"><span class="w apple"><svg style="width:13px;height:15px;fill:currentColor"><use href="#i-apple"/></svg></span><span class="minus"></span></span><span class="tile"><span class="w ws"><span class="wsi on">1</span><span class="wsi">2</span><span class="wsi">3</span></span><span class="minus"></span></span><span class="add"><svg><use href="#i-plus"/></svg></span></span>
@@ -367,7 +451,7 @@ try {
   <section class="sec themes" id="themes" data-state="themes" data-dusk="0.4" aria-labelledby="h-themes">
     <div class="note line-note" data-ink>
       <h2 id="h-themes">Themes</h2>
-      <p>Nine themes come built in (Melt, Melt Edge, Clear, Glass, Tonal, Slim, Dot, Gloss and Sticker), and more live in the Store, including the seven below. Cycle through them on your own bar with <strong>Try&nbsp;Themes…</strong>, or use <strong>Save&nbsp;as&nbsp;Theme…</strong> to turn your own look into one.</p>
+      <p>Nine themes come built in (Melt, Melt Edge, Clear, Glass, Tonal, Slim, Dot, Gloss and Sticker), and more live in the Store, including the seven below. Cycle through them on your own bar with <strong>Try&nbsp;Themes…</strong>, or use <strong>Save&nbsp;as&nbsp;Theme…</strong> to turn your own look into one. On macOS 26 and later, Melt’s popups flow out of the bar as one sheet of Liquid Glass.</p>
       <div class="line" role="group" aria-label="Theme for the bar at the top">
         <button class="tag" type="button" data-theme-pick="built-in" aria-pressed="true"><span class="shot ws-fill" data-theme="built-in" aria-hidden="true"><span class="mini"><span class="strip"></span><span class="g"><span class="t ws"><span class="wsi on">1</span><span class="wsi">2</span><span class="wsi">3</span></span><span class="t">Finder</span></span><span class="g"><span class="t"><svg style="width:17px;height:14px"><use href="#i-bat"/></svg>82%</span><span class="t num">9:41</span></span></span></span><span class="nm">Classic</span></button>
         <button class="tag" type="button" data-theme-pick="catppuccin" aria-pressed="false"><span class="shot ws-fill" data-theme="catppuccin" aria-hidden="true"><span class="mini"><span class="strip"></span><span class="g"><span class="t ws"><span class="wsi on">1</span><span class="wsi">2</span><span class="wsi">3</span></span><span class="t">Finder</span></span><span class="g"><span class="t"><svg style="width:17px;height:14px"><use href="#i-bat"/></svg>82%</span><span class="t num">9:41</span></span></span></span><span class="nm">Catppuccin</span></button>
@@ -377,7 +461,7 @@ try {
         <button class="tag" type="button" data-theme-pick="notch" aria-pressed="false"><span class="shot ws-text" data-theme="notch" aria-hidden="true"><span class="mini"><span class="strip"></span><span class="g"><span class="t ws"><span class="wsi on">1</span><span class="wsi">2</span><span class="wsi">3</span></span><span class="t">Finder</span></span><span class="g"><span class="t"><svg style="width:17px;height:14px"><use href="#i-bat"/></svg>82%</span><span class="t num">9:41</span></span></span></span><span class="nm">Notch</span></button>
         <button class="tag" type="button" data-theme-pick="phosphor" aria-pressed="false"><span class="shot ws-fill" data-theme="phosphor" aria-hidden="true"><span class="mini"><span class="strip"></span><span class="g"><span class="t ws"><span class="wsi on">1</span><span class="wsi">2</span><span class="wsi">3</span></span><span class="t">Finder</span></span><span class="g"><span class="t"><svg style="width:17px;height:14px"><use href="#i-bat"/></svg>82%</span><span class="t num">9:41</span></span></span></span><span class="nm">Phosphor</span></button>
       </div>
-      <p>Pick one here and the bar at the top changes with it.</p>
+      <p>Pick one here and the bar at the top changes with it. On your Mac, <strong>Share&nbsp;My&nbsp;Bar…</strong> turns your look and your built-in and Store widgets into a link that anyone with StableBar can try.</p>
       <p class="links"><a href="https://github.com/stablebox/StableBar/blob/main/docs/themes.md">Themes in the guide</a><a href="https://github.com/stablebox/stablebar-packages">More themes in the Store</a><a href="create-theme.html">Make your own theme</a></p>
       <p class="cap">Same lighthouse, different pyjamas.</p>
     </div>
@@ -425,7 +509,7 @@ printf '{"text":"%s","icon":"internaldrive"}' "$used"</pre>
     <div class="note postcard" data-ink>
       <div class="pc-msg">
         <h2 id="h-tiling">Tiling, natively.</h2>
-        <p>Workspaces come straight from AeroSpace, yabai, OmniWM, Rift or KiwiDesk, with app icons or one item per window, and update in place instead of recreating windows. Without a tiling manager, the bar shows macOS Spaces.</p>
+        <p>Workspaces come straight from AeroSpace, yabai, OmniWM, Rift or KiwiDesk, with app icons or one item per window, and update in place instead of recreating windows. Turn on previews to see a workspace’s windows before you go there. Without a tiling manager, the bar shows macOS Spaces.</p>
       </div>
       <div class="pc-addr" aria-hidden="true">
         <span class="stamp"><img src="images/logo.svg" width="40" height="48" alt="" loading="lazy" decoding="async"></span>
