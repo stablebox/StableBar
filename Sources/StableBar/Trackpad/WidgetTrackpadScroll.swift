@@ -176,7 +176,7 @@ final class SoundTrackpadScrubber {
                 if abs(choice.volume - setting.volume) > 0.0005 { mixer.setVolume(choice.volume, of: target.id) }
                 if abs(choice.boost - setting.boost) > 0.0005 { mixer.setBoost(choice.boost, of: target.id) }
                 let percent = Int((choice.volume * choice.boost * 100).rounded())
-                let reading = TrackpadScrubReading(icon: .app(target.icon), readout: "\(percent)%", detent: MixerSliderScale.unity)
+                let reading = TrackpadScrubReading(icon: .app(target.icon), readout: "\(percent)%", widestReadout: "300%", detent: MixerSliderScale.unity)
                 let coasting = event.trackpadMomentumPhase != .none
                 if let widget, let defaults {
                     store.popup.showScrub(reading, value: value, overdrag: overdrag, coasting: coasting,
@@ -424,7 +424,8 @@ final class LaterTrackpadScrubber {
     private var timerID: LaterItem.ID?
     private var timer: LaterItem? {
         let later = Later.shared
-        guard let item = later.items.first(where: { $0.id == timerID }) ?? later.shown, item.kind == .timer, !item.rang, item.due != nil else { return nil }
+        guard let item = timerID == nil ? later.shown : later.items.first(where: { $0.id == timerID }),
+              item.kind == .timer, !item.rang, item.due != nil else { return nil }
         return item
     }
 
@@ -489,10 +490,11 @@ final class LaterTrackpadScrubber {
 /// - Horizontal swipe across a multi-app station switches between docked apps.
 @MainActor
 final class DockStationTrackpadController {
+    private static let baseArmDistance = 20.0
     private static let basePullDistance = 34.0
     private static let baseSwitchDistance = 44.0
-    private var pullMachine = TrackpadPullStateMachine(configuration: .init(deadzone: 4, armDistance: 20, commitDistance: basePullDistance))
-    private var pushMachine = TrackpadPullStateMachine(configuration: .init(deadzone: 4, armDistance: 20, commitDistance: basePullDistance))
+    private var pullMachine = TrackpadPullStateMachine()
+    private var pushMachine = TrackpadPullStateMachine()
     private var switchMachine = SteppedScrollMachine(configuration: .init(axis: .horizontal,
                                                                           stepDistance: baseSwitchDistance,
                                                                           ignoreMomentum: true,
@@ -523,6 +525,8 @@ final class DockStationTrackpadController {
         let clamped = min(max(sensitivity, TrackpadConfiguration.sensitivityRange.lowerBound),
                           TrackpadConfiguration.sensitivityRange.upperBound)
         switchMachine.configuration.stepDistance = Self.baseSwitchDistance / clamped
+        pullMachine.configuration = .init(deadzone: 4, armDistance: Self.baseArmDistance / clamped, commitDistance: Self.basePullDistance / clamped)
+        pushMachine.configuration = pullMachine.configuration
 
         let phase = event.trackpadScrollPhase
         let momentum = event.trackpadMomentumPhase
@@ -723,6 +727,7 @@ struct WidgetTrackpadModifier: ViewModifier {
         let scale: CGFloat = reduceMotion ? 1 : CGFloat(1 - 0.055 * pressureCompression)
         content
             .scaleEffect(scale)
+            .opacity(reduceMotion ? 1 - 0.3 * pressureCompression : 1)
             .animation(reduceMotion ? nil : .interactiveSpring(response: 0.14, dampingFraction: 0.8), value: pressureCompression)
             .overlay {
                 if active, trackpad.enabled, trackpad.widgetScroll {

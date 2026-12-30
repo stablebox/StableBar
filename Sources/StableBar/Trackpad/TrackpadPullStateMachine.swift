@@ -59,6 +59,7 @@ struct TrackpadPullStateMachine: StateMachine, Equatable, Sendable {
             }
 
         case let .wheel(pullDelta):
+            guard pullDelta != 0 else { return [] }
             var distance = 0.0
             switch mode {
             case .idle: break

@@ -79,6 +79,7 @@ struct FloatingNotesView: View {
                 return abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) * 1.2
             },
             onScroll: { event in
+                noteStepper.configuration.stepDistance = 44 / palette.store!.configuration!.trackpad.sensitivity
                 let effects = noteStepper.handle(.scroll(
                     deltaX: event.trackpadWorkspaceHorizontalDelta,
                     deltaY: event.trackpadPhysicalUpDelta,

@@ -842,7 +842,8 @@ struct DropShelfView: View {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .pixelBorder(selected || shown ? Color.accentColor.opacity(0.45) : .clear)
         )
-        .overlay {
+        // Only the Shelf's window hands events to these, so a mouse's wheel or a list that scrolls never moves a row.
+        .background {
             let trackpad = zone.store?.configuration?.trackpad ?? TrackpadConfiguration()
             if trackpad.enabled && trackpad.shelfRotate, status == nil, let url = item.fileURL, item.isImage || item.isPDF {
                 ShelfRotateCapture(

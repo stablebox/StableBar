@@ -46,6 +46,7 @@ private struct PinnedPopup {
     let animation: WidgetAnimation
     let transition: PopupTransition
     let source: CGFloat
+    let gap: CGFloat
     let morphPopups: Bool
     let onClose: (command: String, widget: WidgetConfiguration)?
     /// The card's frame, without the window's margin for a shadow, which a popup from Melt's sheet lacks.
@@ -1089,7 +1090,7 @@ final class WidgetPopup {
         pinnedPopups[id] = PinnedPopup(panel: panel, shadow: shadowWindow, anchor: anchor, store: store!,
                                        home: NSPoint(x: panel.frame.minX, y: panel.opensUpward ? panel.frame.minY : panel.frame.maxY),
                                        homeScreen: panel.screen!.visibleFrame,
-                                       shown: shown!, animation: animation!, transition: transition, source: source, morphPopups: morphPopups,
+                                       shown: shown!, animation: animation!, transition: transition, source: source, gap: gap, morphPopups: morphPopups,
                                        onClose: onClose)
         onClose = nil
         panel.resizeEdges?.resizable = .all
@@ -1136,6 +1137,7 @@ final class WidgetPopup {
         animation = popup.animation
         transition = popup.transition
         source = popup.source
+        gap = popup.gap
         morphPopups = popup.morphPopups
         onClose = popup.onClose
         pinned = true

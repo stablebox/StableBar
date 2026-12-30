@@ -78,8 +78,8 @@ final class BarTrackpadController {
         let trackpad = store.configuration?.trackpad ?? TrackpadConfiguration()
         guard trackpad.enabled else { return cancelPull() }
 
-        // Optional scroll action on empty bar space runs before pull-down.
-        if trackpad.emptyBarScroll != .none, panel.widgetID(at: event.locationInWindow) == nil {
+        // Optional scroll action on empty bar space runs before pull-down, and leaves what's open to the push that closes it.
+        if trackpad.emptyBarScroll != .none, openCard(store) == nil, panel.widgetID(at: event.locationInWindow) == nil {
             if handleEmptyBarScroll(event, action: trackpad.emptyBarScroll, sensitivity: trackpad.sensitivity,
                                     on: panel, store: store, screen: screen) {
                 cancelPull()

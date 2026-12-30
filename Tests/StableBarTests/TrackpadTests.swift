@@ -535,6 +535,8 @@ import Testing
 /// A wheel has no end to commit on: it opens as soon as it has turned far enough, once, until it has been still.
 @Test func pullMachineOpensOnceForAWheelTurnedFarEnough() {
     var machine = TrackpadPullStateMachine()
+    // Turned sideways, it pulls nothing.
+    #expect(machine.handle(.wheel(pullDelta: 0)).isEmpty && machine.mode == .idle)
     #expect(machine.handle(.wheel(pullDelta: 10)).isEmpty)
     #expect(machine.handle(.wheel(pullDelta: 57)) == [.updateProgress(0.5)])
     #expect(machine.handle(.wheel(pullDelta: -200)) == [.updateProgress(0)])
@@ -667,16 +669,18 @@ private func trackpadScroll(down: Double, across: Double = 0, phase: CGScrollPha
     try await awaitCondition { later.isOn }
     let pasta = later.items.first { $0.id == "pasta" }
 
-    let shared = Later.shared
-    Later.shared = later
     let scrubber = LaterTrackpadScrubber()
     var left: [Double] = []
-    for phase in [CGScrollPhase.began, .changed] {
-        scrubber.handle(try trackpadScroll(down: -160, phase: phase), widget: try fixture.widget("sound"), defaults: fixture.configuration.defaults,
-                        store: fixture.store, anchor: try fixture.anchor("sound"))
-        left.append(later.items.first { $0.id == "tea" }!.due!.timeIntervalSince(now))
+    do {
+        let shared = Later.shared
+        defer { Later.shared = shared }
+        Later.shared = later
+        for phase in [CGScrollPhase.began, .changed] {
+            scrubber.handle(try trackpadScroll(down: -160, phase: phase), widget: try fixture.widget("sound"), defaults: fixture.configuration.defaults,
+                            store: fixture.store, anchor: try fixture.anchor("sound"))
+            left.append(later.items.first { $0.id == "tea" }!.due!.timeIntervalSince(now))
+        }
     }
-    Later.shared = shared
     #expect(left[0] > 1000)
     #expect(left[1] > left[0] + 1000)
     #expect(later.items.first { $0.id == "pasta" } == pasta)
