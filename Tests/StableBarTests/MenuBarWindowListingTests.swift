@@ -9,43 +9,53 @@ private let start = Date(timeIntervalSinceReferenceDate: 0)
 
 @Test func theFirstRefreshListsTheWindowsThenCapturesTheOneHoldingTheItem() {
     var listing = MenuBarWindowListing()
-    #expect(listing.handle(.refresh(point: item, current: [:], at: start)) == [.list])
+    #expect(listing.handle(.refresh(points: [item], current: [:], at: start)) == [.list])
     #expect(listing.handle(.listed([.init(id: 1, frame: builtIn), .init(id: 2, frame: builtIn.offsetBy(dx: 1512, dy: 0))]))
             == [.capture([1])])
-    #expect(listing.handle(.refresh(point: item, current: [1: builtIn], at: start)) == [.capture([1])])
+    #expect(listing.handle(.refresh(points: [item], current: [1: builtIn], at: start)) == [.capture([1])])
 }
 
 @Test func aWindowResizedSinceItWasListedIsListedAgainBeforeItsCaptured() {
     var listing = MenuBarWindowListing()
-    _ = listing.handle(.refresh(point: item, current: [:], at: start))
+    _ = listing.handle(.refresh(points: [item], current: [:], at: start))
     // Listed on an ultrawide display, which then went away.
     _ = listing.handle(.listed([.init(id: 1, frame: CGRect(x: 0, y: 0, width: 3440, height: 30))]))
     let later = start.addingTimeInterval(MenuBarWindowListing.listingInterval)
-    #expect(listing.handle(.refresh(point: item, current: [1: builtIn], at: later)) == [.list])
+    #expect(listing.handle(.refresh(points: [item], current: [1: builtIn], at: later)) == [.list])
     #expect(listing.handle(.listed([.init(id: 1, frame: builtIn)])) == [.capture([1])])
 }
 
 @Test func aStaleWindowIsNotCapturedWhileListingWaits() {
     var listing = MenuBarWindowListing()
-    _ = listing.handle(.refresh(point: item, current: [:], at: start))
+    _ = listing.handle(.refresh(points: [item], current: [:], at: start))
     _ = listing.handle(.listed([.init(id: 1, frame: CGRect(x: 0, y: 0, width: 3440, height: 30))]))
-    #expect(listing.handle(.refresh(point: item, current: [1: builtIn], at: start.addingTimeInterval(1))) == [])
+    #expect(listing.handle(.refresh(points: [item], current: [1: builtIn], at: start.addingTimeInterval(1))) == [])
 }
 
 @Test func aWindowThatCantBeCapturedIsListedAgain() {
     var listing = MenuBarWindowListing()
-    _ = listing.handle(.refresh(point: item, current: [:], at: start))
+    _ = listing.handle(.refresh(points: [item], current: [:], at: start))
     _ = listing.handle(.listed([.init(id: 1, frame: builtIn)]))
     #expect(listing.handle(.captureFailed) == [])
     let later = start.addingTimeInterval(MenuBarWindowListing.listingInterval)
-    #expect(listing.handle(.refresh(point: item, current: [1: builtIn], at: later)) == [.list])
+    #expect(listing.handle(.refresh(points: [item], current: [1: builtIn], at: later)) == [.list])
 }
 
 @Test func aResizedWindowIsListedAgainEvenWhenAnUnchangedOneAlsoHoldsTheItem() {
     var listing = MenuBarWindowListing()
-    _ = listing.handle(.refresh(point: item, current: [:], at: start))
+    _ = listing.handle(.refresh(points: [item], current: [:], at: start))
     _ = listing.handle(.listed([.init(id: 1, frame: builtIn), .init(id: 2, frame: CGRect(x: 0, y: 0, width: 3440, height: 30))]))
     let later = start.addingTimeInterval(MenuBarWindowListing.listingInterval)
-    #expect(listing.handle(.refresh(point: item, current: [1: builtIn, 2: builtIn], at: later)) == [.list])
-    #expect(listing.handle(.refresh(point: item, current: [1: builtIn, 2: builtIn], at: later.addingTimeInterval(1))) == [.capture([1])])
+    #expect(listing.handle(.refresh(points: [item], current: [1: builtIn, 2: builtIn], at: later)) == [.list])
+    #expect(listing.handle(.refresh(points: [item], current: [1: builtIn, 2: builtIn], at: later.addingTimeInterval(1))) == [.capture([1])])
+}
+
+@Test func aDisplayChangeCanLeaveItemsOnTwoDifferentBars() {
+    var listing = MenuBarWindowListing()
+    let other = builtIn.offsetBy(dx: 0, dy: 982)
+    let points = [item, CGPoint(x: 1000, y: 998)]
+    _ = listing.handle(.refresh(points: points, current: [:], at: start))
+    #expect(listing.handle(.listed([.init(id: 1, frame: builtIn), .init(id: 2, frame: other)])) == [.capture([1, 2])])
+    #expect(listing.handle(.refresh(points: points, current: [2: other], at: start)) == [.capture([2])])
+    #expect(listing.handle(.refresh(points: points, current: [2: other], at: start.addingTimeInterval(12))) == [.list])
 }

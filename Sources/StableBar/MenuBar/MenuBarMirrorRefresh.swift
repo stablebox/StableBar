@@ -1,3 +1,5 @@
+import Foundation
+
 /// When the menu bar mirror copies its live items, and whether a finished copy still shows. One copy runs at a time,
 /// and a copy started for items that changed before it finished is dropped.
 struct MenuBarMirrorRefresh: StateMachine {
@@ -23,6 +25,7 @@ struct MenuBarMirrorRefresh: StateMachine {
         /// Copies the items, then sends `copied`.
         case copy
         case publish
+        case retry
     }
 
     private(set) var mode = Mode.off
@@ -46,9 +49,20 @@ struct MenuBarMirrorRefresh: StateMachine {
             return [.publish]
         case let (.copied, .discarding(live)):
             mode = live ? .waiting : .off
-            return []
+            return live ? [.retry] : []
         default:
             return []
         }
+    }
+}
+
+/// A miss must never extend the lifetime of stale text or keep a removed item.
+struct MenuBarMirrorHistory {
+    private var lastSuccess: [String: TimeInterval] = [:]
+
+    mutating func update(requested: Set<String>, received: Set<String>, at now: TimeInterval) -> Set<String> {
+        lastSuccess = lastSuccess.filter { requested.contains($0.key) && now - $0.value < 5 }
+        for key in received { lastSuccess[key] = now }
+        return Set(lastSuccess.keys)
     }
 }

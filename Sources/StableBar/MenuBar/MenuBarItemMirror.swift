@@ -4,11 +4,11 @@ import Observation
 @preconcurrency import ScreenCaptureKit
 
 /// Copies of menu bar items as macOS draws them, for the items a bar shows live. MenuBarAgent draws the whole
-/// menu bar in one window per display from macOS 27 on, also while the menu bar is hidden, so one capture of that
-/// window holds every item. Before macOS 27 there is no such window, and live items keep their icons.
+/// menu bar in one window per display from macOS 27 on, also while the menu bar is hidden, so one capture normally
+/// holds every item. During a focus change, frames can belong to different displays in the same refresh.
 @MainActor @Observable
 final class MenuBarItemMirror {
-    /// The latest copies, by `MenuBarItem.key`. The row's stay while it's closed, so it opens with them.
+    /// The latest copies, by `MenuBarItem.key`.
     private(set) var images: [String: MenuBarItemImage] = [:]
     @ObservationIgnored var references: [MenuBarItemReference] = [] {
         didSet { if references != oldValue { itemsChanged() } }
@@ -23,12 +23,15 @@ final class MenuBarItemMirror {
     @ObservationIgnored private var refresh = MenuBarMirrorRefresh()
     @ObservationIgnored private var windows: [CGWindowID: SCWindow] = [:]
     @ObservationIgnored private var listing = MenuBarWindowListing()
+    @ObservationIgnored private var history = MenuBarMirrorHistory()
+    @ObservationIgnored var requestRead: () -> Void = {}
+    @ObservationIgnored private var retryPending = false
 
     init(readAttribute: @escaping @Sendable (String, AXUIElement) -> CFTypeRef?) {
         self.readAttribute = readAttribute
     }
 
-    private func itemsChanged() {
+    func itemsChanged() {
         perform(refresh.handle(.itemsChanged(live: !references.isEmpty || !row.isEmpty)))
     }
 
@@ -45,6 +48,9 @@ final class MenuBarItemMirror {
                 RunLoop.main.add(timer, forMode: .common)
                 due()
             case .stopTimer:
+                retryPending = false
+                history = MenuBarMirrorHistory()
+                if !images.isEmpty { images = [:] }
                 timer?.invalidate()
                 timer = nil
             case .copy:
@@ -54,9 +60,21 @@ final class MenuBarItemMirror {
                     let images = await copies(of: targets)
                     perform(refresh.handle(.copied), copied: Dictionary(targets.map { ($0.key, images[$0.key]) }) { first, _ in first })
                 }
+            case .retry:
+                due()
             case .publish:
-                let next = copied.reduce(into: images) { $0[$1.key] = $1.value }
+                let now = ProcessInfo.processInfo.systemUptime
+                let fresh = copied.compactMapValues { $0 }
+                let missed = fresh.count < copied.count
+                let allowed = !missed || CGPreflightScreenCaptureAccess()
+                let retained = history.update(requested: allowed ? Set(copied.keys) : [], received: Set(fresh.keys), at: now)
+                var next = images.filter { retained.contains($0.key) }
+                next.merge(fresh) { _, new in new }
                 if next != images { images = next }
+                // One extra AX read per gap. A permanently folded item must not
+                // start an additional polling loop.
+                if missed && !retryPending && allowed { requestRead() }
+                retryPending = missed
             }
         }
     }
@@ -82,29 +100,36 @@ final class MenuBarItemMirror {
         // macOS doesn't draw the items it folds behind the overflow button; they keep their icons.
         let collapsed = collapsedMenuBarItems(frames, in: folded)
         let drawn = frames.filter { !collapsed.contains($0.key) }
-        guard let frame = drawn.values.first else { return [:] }
-        let point = CGPoint(x: frame.midX, y: frame.midY)
+        guard !drawn.isEmpty else { return [:] }
+        let points = drawn.values.map { CGPoint(x: $0.midX, y: $0.midY) }
+        var result: [String: MenuBarItemImage] = [:]
         let windowIDs = listing.windows.map(\.id)
         let current = (try? await BlockingWork.run { currentWindowFrames(windowIDs) }) ?? [:]
         // Live items changed meanwhile get no more captures. A listing, once asked for, still runs: asking started
         // its wait for the next one.
         guard refresh.copiesCurrentItems else { return [:] }
-        var effects = listing.handle(.refresh(point: point, current: current, at: Date()))
+        var effects = listing.handle(.refresh(points: points, current: current, at: Date()))
         while !effects.isEmpty {
             switch effects.removeFirst() {
             case .list:
                 effects += listing.handle(.listed(await listWindows()))
             case .capture(let ids):
+                var failed = false
                 for window in ids.compactMap({ windows[$0] }) where refresh.copiesCurrentItems {
-                    guard let images = await capture(drawn, in: window) else {
-                        effects += listing.handle(.captureFailed)
-                        break
+                    let pending = drawn.filter { key, rect in
+                        result[key] == nil && window.frame.contains(CGPoint(x: rect.midX, y: rect.midY))
                     }
-                    if !images.isEmpty { return images }
+                    guard !pending.isEmpty else { continue }
+                    guard let images = await capture(pending, in: window) else {
+                        failed = true
+                        continue
+                    }
+                    result.merge(images) { original, _ in original }
                 }
+                if failed && result.count < drawn.count { effects += listing.handle(.captureFailed) }
             }
         }
-        return [:]
+        return result
     }
 
     private func listWindows() async -> [MenuBarWindowListing.Window] {

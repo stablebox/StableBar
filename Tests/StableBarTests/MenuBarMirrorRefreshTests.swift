@@ -31,7 +31,7 @@ import Testing
     #expect(refresh.handle(.due(displayAwake: true)) == [])
 }
 
-@Test func itemsTurnedOffAndOnDuringACopyWaitForTheNextOne() {
+@Test func itemsTurnedOffAndOnRetryAfterTheCurrentCopy() {
     var refresh = MenuBarMirrorRefresh()
     _ = refresh.handle(.itemsChanged(live: true))
     _ = refresh.handle(.due(displayAwake: true))
@@ -40,7 +40,7 @@ import Testing
     // The old copy still runs, so the new items don't start a second one beside it.
     #expect(refresh.handle(.due(displayAwake: true)) == [])
     #expect(!refresh.copiesCurrentItems)
-    #expect(refresh.handle(.copied) == [])
+    #expect(refresh.handle(.copied) == [.retry])
     #expect(refresh.handle(.due(displayAwake: true)) == [.copy])
     #expect(refresh.handle(.copied) == [.publish])
 }
@@ -50,6 +50,14 @@ import Testing
     _ = refresh.handle(.itemsChanged(live: true))
     _ = refresh.handle(.due(displayAwake: true))
     #expect(refresh.handle(.itemsChanged(live: true)) == [.startTimer])
-    #expect(refresh.handle(.copied) == [])
+    #expect(refresh.handle(.copied) == [.retry])
     #expect(refresh.handle(.due(displayAwake: true)) == [.copy])
+}
+
+@Test func missedFramesExpireIndependentlyAndRemovedItemsDisappearImmediately() {
+    var history = MenuBarMirrorHistory()
+    let items: Set<String> = ["clock", "speed", "removed"]
+    _ = history.update(requested: items, received: items, at: 0)
+    #expect(history.update(requested: ["clock", "speed"], received: ["clock"], at: 2) == ["clock", "speed"])
+    #expect(history.update(requested: ["clock", "speed"], received: [], at: 5) == ["clock"])
 }

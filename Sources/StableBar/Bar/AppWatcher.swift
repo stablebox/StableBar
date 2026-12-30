@@ -72,6 +72,7 @@ final class AppWatcher: NSObject {
         activeApp = front
         guard !returning else { return send(.returned(moving: DockedApps.shared.isMoving)) }
         if let screen = NSScreen.main { activeDisplayID = BarDisplay(screen: screen).id }
+        if NSScreen.screens.count > 1 { store.appMenu.refreshLiveItems() }
         store.popup.close()
         send(.activated(activeApp?.localizedName ?? "Desktop", moving: DockedApps.shared.isMoving))
     }
