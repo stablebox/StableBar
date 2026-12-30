@@ -25,6 +25,8 @@ struct TrackpadCardStateMachine: StateMachine, Equatable, Sendable {
         /// Sends the window the event the gesture began with, which was held back.
         case replayStart
         case moveControl, scrollWindow, moveCard
+        /// The fingers take hold of the card, toward or away from the bar, whichever way their next point strays.
+        case grabCard
     }
 
     private(set) var mode = Mode.idle
@@ -45,7 +47,7 @@ struct TrackpadCardStateMachine: StateMachine, Equatable, Sendable {
             let vertical = abs(along) > abs(across)
             if vertical, !scrolls {
                 mode = .card
-                return [.moveCard]
+                return [.grabCard, .moveCard]
             }
             guard vertical || !onControl else { return [] }
             mode = .window

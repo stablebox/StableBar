@@ -43,8 +43,7 @@ struct ClockCalendar: View {
     @State private var monthStepper = SteppedScrollMachine(configuration: .init(axis: .horizontal, stepDistance: 44,
                                                                                 ignoreMomentum: true,
                                                                                 allowDiscreteVerticalFallback: false))
-    @State private var pinchAccumulator = 0.0
-    @State private var pinchTriggered = false
+    @State private var pinch = TrackpadPinchStateMachine(threshold: 0.16)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.fixedDate) private var fixedDate
     @Environment(\.trackpadSettings) private var trackpadSettings
@@ -123,7 +122,7 @@ struct ClockCalendar: View {
                         }
                     }
                 }
-                .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: offset)
+                .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.22), value: offset)
                 Divider().overlay(appearance.foreground.opacity(0.12))
                 HStack(spacing: 12) {
                     Button("Today") { swipeDirection = 0; offset = 0 }.disabled(offset == 0)
@@ -193,19 +192,7 @@ struct ClockCalendar: View {
     }
 
     private func handleCalendarPinch(_ magnification: Double, phase: TrackpadScrollPhase) {
-        if phase == .began {
-            pinchAccumulator = 0
-            pinchTriggered = false
-        }
-        if phase == .ended || phase == .cancelled {
-            pinchAccumulator = 0
-            pinchTriggered = false
-            return
-        }
-        guard !pinchTriggered, offset != 0 else { return }
-        pinchAccumulator += magnification
-        if abs(pinchAccumulator) >= 0.16 {
-            pinchTriggered = true
+        for effect in pinch.handle(.changed(magnification: magnification, phase: phase)) where effect == .spread || effect == .close {
             swipeDirection = 0
             offset = 0
             Haptic.pop()

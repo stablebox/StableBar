@@ -16,6 +16,11 @@ final class TrackpadPushBack {
         if case let .pulling(distance, .vertical, _) = machine.mode { distance > 0 } else { false }
     }
 
+    /// Holds the push to the way toward the bar, which the fingers have already taken.
+    func grab() {
+        _ = machine.handle(.grabbed)
+    }
+
     func handle(_ event: NSEvent, push: CardTrackpadGestures.Push) {
         self.push = push
         machine.configuration = .init(sensitivity: push.sensitivity)

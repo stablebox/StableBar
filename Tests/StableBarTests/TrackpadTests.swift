@@ -556,7 +556,7 @@ import Testing
     }
     // A slide along a slider that starts with a point upward stays the slider's.
     #expect(effects(onControl: true, scrolls: false, [(0, 1), (3, 1), (9, 1), (2, 6)]) == [.moveControl, .moveControl])
-    #expect(effects(onControl: true, scrolls: false, [(0, 3), (0, 9), (9, 0)]) == [.moveCard, .moveCard])
+    #expect(effects(onControl: true, scrolls: false, [(0, 3), (0, 9), (9, 0)]) == [.grabCard, .moveCard, .moveCard])
     #expect(effects(onControl: true, scrolls: true, [(0, 9), (9, 0)]) == [.replayStart, .scrollWindow, .scrollWindow])
     #expect(effects(onControl: false, scrolls: true, [(0, 9)]) == [.scrollWindow, .scrollWindow])
     #expect(effects(onControl: false, scrolls: false, [(9, 0)]) == [.replayStart, .scrollWindow])
@@ -573,6 +573,52 @@ import Testing
     for _ in 0..<4 { gestures.handle(try trackpadScroll(down: -40, phase: nil), in: window, push: push) { _ in scrolled += 1 } }
     #expect(closed == takesWheel)
     #expect(scrolled == (takesWheel ? 0 : 4))
+}
+
+/// The point that settles whose the gesture is can itself stray sideways.
+@Test @MainActor func aPushGoesOnWhenItsFirstPointsStraySideways() throws {
+    let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    var closed = false
+    let push = CardTrackpadGestures.Push(barAtBottom: false, sensitivity: 1, carry: { _ in }, close: { closed = true })
+    let gestures = CardTrackpadGestures()
+    let points: [(down: Double, across: Double, phase: CGScrollPhase)] = [
+        (0, 0, .began), (-3, 0, .changed), (-1, 2, .changed), (-80, 0, .changed), (-80, 0, .changed), (0, 0, .ended),
+    ]
+    for point in points {
+        gestures.handle(try trackpadScroll(down: point.down, across: point.across, phase: point.phase), in: window, push: push) { _ in }
+    }
+    #expect(closed)
+}
+
+/// Pinning keeps the popup where it hangs, even while a push that didn't close it still springs back.
+@Test @MainActor func aPushedCardGoesBackAtOnceWhenReset() {
+    let window = NSWindow(contentRect: CGRect(x: 100, y: 100, width: 100, height: 100), styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView!.wantsLayer = true
+    defer { window.close() }
+    let clock = SpringClock(manual: true)
+    let cardPush = CardPush(clock: clock)
+    let home = window.frame
+    cardPush.carry(.init(windows: [window], frame: window.contentView!.bounds, source: 50, room: 20, barAtBottom: false), to: 1)
+    clock.advance(0.5)
+    #expect(window.frame != home)
+    cardPush.letGo()
+    cardPush.reset()
+    #expect(window.frame == home)
+    #expect(window.alphaValue == 1)
+}
+
+@Test func aPinchCountsOnceUntilTheFingersLift() {
+    var machine = TrackpadPinchStateMachine(threshold: 0.5)
+    #expect(machine.handle(.changed(magnification: 0.25, phase: .began)) == [.preview(0.25)])
+    #expect(machine.handle(.changed(magnification: 0.25, phase: .changed)) == [.preview(0.5), .spread])
+    #expect(machine.handle(.changed(magnification: 0.5, phase: .changed)) == [.preview(1)])
+    #expect(machine.handle(.changed(magnification: 0, phase: .ended)) == [.reset])
+    #expect(machine.handle(.changed(magnification: -0.5, phase: .began)) == [.preview(-0.5), .close])
+    #expect(machine.handle(.changed(magnification: 0, phase: .cancelled)) == [.reset])
+    #expect(machine.mode == .idle)
 }
 
 /// However a pull ends, the bulge it drew goes back into the bar, once. A pull needs no drop zone, so its overlay is off.

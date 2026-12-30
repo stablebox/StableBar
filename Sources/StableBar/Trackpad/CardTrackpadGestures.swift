@@ -52,6 +52,7 @@ final class CardTrackpadGestures {
             case .replayStart: scroll(start!)
             case .moveControl: control!.onScroll(event)
             case .scrollWindow: scroll(event)
+            case .grabCard: if push != nil { pushBack.grab() }
             case .moveCard: if let push { pushBack.handle(event, push: push) }
             }
         }

@@ -19,7 +19,8 @@ final class PopupTrackpadController {
 
     func push(of panel: PopupPanel) -> CardTrackpadGestures.Push? {
         guard let popup, let settings else { return nil }
-        return .init(barAtBottom: panel.opensUpward, sensitivity: settings.sensitivity, carry: popup.push, close: popup.close)
+        return .init(barAtBottom: panel.opensUpward, sensitivity: settings.sensitivity,
+                     carry: { [weak popup] in popup?.push($0) }, close: { [weak popup] in popup?.close() })
     }
 
     func handleSwipe(_ event: NSEvent) {

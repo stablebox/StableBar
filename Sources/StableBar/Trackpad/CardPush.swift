@@ -48,10 +48,23 @@ final class CardPush {
         push.to(0)
     }
 
-    /// Knocks `card` sideways, from where it springs back: there's nothing further that way.
+    /// Knocks `card` sideways, from where it springs back, or dims it for a moment with Reduce Motion on: there's nothing
+    /// further that way.
     func bump(_ card: Card, direction: Int) {
         self.card = card
-        sway.kick(Double(direction) * 240)
+        if clock.feel.reduced {
+            push.role = .snap
+            push.kick(50)
+        } else {
+            sway.kick(Double(direction) * 240)
+        }
+    }
+
+    /// Puts the card back at once.
+    func reset() {
+        push.jump(0)
+        sway.jump(0)
+        card = nil
     }
 
     /// Leaves the card as it is, to close from there.

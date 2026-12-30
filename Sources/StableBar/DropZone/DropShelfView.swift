@@ -712,6 +712,7 @@ struct DropShelfView: View {
             thumbnail(for: item, fileInfo: fileInfo)
                 .rotationEffect(.degrees(activeRotation.map { reduceMotion ? Double($0.snappedDegrees) : $0.displayDegrees } ?? 0))
                 .scaleEffect(thumbScale)
+                .opacity(reduceMotion && activePinch != nil ? 0.7 : 1)
                 .animation(reduceMotion ? nil : .interactiveSpring(response: 0.16, dampingFraction: 0.78), value: activeRotation)
                 .animation(reduceMotion ? nil : .interactiveSpring(response: 0.14, dampingFraction: 0.8), value: activePinch)
                 .overlay {

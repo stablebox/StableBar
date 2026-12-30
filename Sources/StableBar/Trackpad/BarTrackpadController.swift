@@ -132,7 +132,9 @@ final class BarTrackpadController {
     /// What hangs open from the bar, which pushing two fingers back toward the bar closes.
     private func openCard(_ store: BarStore) -> (carry: (Double?) -> Void, close: () -> Void)? {
         if DropZone.shared.isShelfOpen { return (DropZone.shared.pushShelf, DropZone.shared.closeShelf) }
-        if store.popup.closesByPush { return (store.popup.push, store.popup.close) }
+        if store.popup.closesByPush {
+            return ({ [weak popup = store.popup] in popup?.push($0) }, { [weak popup = store.popup] in popup?.close() })
+        }
         if CommandPalette.shared.isOpen { return ({ _ in }, CommandPalette.shared.close) }
         return nil
     }
@@ -320,7 +322,7 @@ final class BarTrackpadController {
     private func currentPullTarget(action: TrackpadConfiguration.PullAction, on panel: BarPanel, store: BarStore, screen: NSScreen) -> PullTarget? {
         let display = BarDisplay(screen: screen)
         let quickTogglesID = store.barEditing.widgets(on: display).first {
-            if case .quickToggles = $0.content { true } else { false }
+            if case .quickToggles = $0.content { widgetPopup($0, store: store) != nil } else { false }
         }?.id
         return Self.resolvePullTarget(
             action: action,

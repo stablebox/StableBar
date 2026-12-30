@@ -16,12 +16,14 @@ struct SliderTrackpadScrub: ViewModifier {
     @State private var x: Double?
     @State private var axis = TrackpadScrubAxis()
     @Environment(\.trackpadSettings) private var settings
+    @Environment(\.isEnabled) private var isEnabled
     @Environment(ControlsScrub.self) private var scrub: ControlsScrub?
 
     func body(content: Content) -> some View {
         content.background {
-            if settings.enabled, settings.widgetScroll {
-                TrackpadScrollCapture(accepts: { scrub != nil || abs($0.scrollingDeltaX) > abs($0.scrollingDeltaY) }) { event in
+            if settings.enabled, settings.widgetScroll, isEnabled {
+                // The fingers lift without moving, which still has to let go of the slider.
+                TrackpadScrollCapture(accepts: { x != nil || scrub != nil || abs($0.scrollingDeltaX) > abs($0.scrollingDeltaY) }) { event in
                     switch event.phase {
                     case .changed:
                         let moved = scrub != nil ? axis.travel(of: event) : event.trackpadPhysicalRightDelta

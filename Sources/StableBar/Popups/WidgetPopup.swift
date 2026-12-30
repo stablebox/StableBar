@@ -359,7 +359,7 @@ final class WidgetPopup {
         guard step != 0, let panel, morph == nil else { return }
         if morphToAdjacentWidget(step: step) { return }
         Haptic.thunk(springClock)
-        if let flow = bar?.flow, flow.holds(panel) {
+        if !springClock.feel.reduced, let flow = bar?.flow, flow.holds(panel) {
             flow.bump(step)
         } else {
             cardPush.bump(card(of: panel), direction: step)
@@ -558,7 +558,9 @@ final class WidgetPopup {
     /// Leaves the scrub tooltip up long enough to read once the fingers let go.
     func endScrub() {
         controlsScrub.end()
-        if scrub != nil { closeScrub(after: .milliseconds(900)) }
+        guard let scrub else { return }
+        scrub.controls.stretch.to(0)
+        closeScrub(after: .milliseconds(900))
     }
 
     private func closeScrub(after duration: Duration) {
@@ -1078,6 +1080,7 @@ final class WidgetPopup {
         let id = widgetID!
         let panel = panel!
         finishMorph()
+        cardPush.reset()
         if let flow = bar?.flow, flow.holds(panel) {
             flow.detach(panel)
             panel.hasShadow = true

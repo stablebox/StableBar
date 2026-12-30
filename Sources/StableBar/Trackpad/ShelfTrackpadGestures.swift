@@ -24,9 +24,7 @@ struct ShelfRowSwipeState: Equatable {
 /// Captures 2-finger pinch-out (open Quick Look) and pinch-in (close Quick Look) on a Shelf file row.
 @MainActor
 final class ShelfPinchQuickLookController {
-    private static let threshold = 0.14
-    private var accumulated = 0.0
-    private var triggered = false
+    private var machine = TrackpadPinchStateMachine(threshold: 0.14)
 
     func handle(
         _ magnification: Double,
@@ -36,28 +34,19 @@ final class ShelfPinchQuickLookController {
         onOpen: () -> Void,
         onClose: () -> Void
     ) {
-        if phase == .began {
-            accumulated = 0
-            triggered = false
-        }
-        if phase == .ended || phase == .cancelled {
-            accumulated = 0
-            triggered = false
-            onPreview(nil)
-            return
-        }
-        accumulated += magnification
-        let clampedScale = min(max(1 + accumulated * 0.7, 0.88), 1.24)
-        onPreview(ShelfPinchPreview(itemID: itemID, scale: clampedScale))
-        guard !triggered else { return }
-        if accumulated >= Self.threshold {
-            triggered = true
-            Haptic.pop()
-            onOpen()
-        } else if accumulated <= -Self.threshold {
-            triggered = true
-            Haptic.detent()
-            onClose()
+        for effect in machine.handle(.changed(magnification: magnification, phase: phase)) {
+            switch effect {
+            case let .preview(total):
+                onPreview(ShelfPinchPreview(itemID: itemID, scale: min(max(1 + total * 0.7, 0.88), 1.24)))
+            case .spread:
+                Haptic.pop()
+                onOpen()
+            case .close:
+                Haptic.detent()
+                onClose()
+            case .reset:
+                onPreview(nil)
+            }
         }
     }
 }

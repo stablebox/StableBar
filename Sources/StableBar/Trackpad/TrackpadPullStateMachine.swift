@@ -27,6 +27,8 @@ struct TrackpadPullStateMachine: StateMachine, Equatable, Sendable {
                     momentum: TrackpadScrollPhase)
         /// A mouse's wheel turned, which never says that it stopped: `cancel` does, once it's been still for a moment.
         case wheel(pullDelta: Double)
+        /// The fingers are known to pull rather than swipe sideways.
+        case grabbed
         case cancel
     }
 
@@ -57,6 +59,10 @@ struct TrackpadPullStateMachine: StateMachine, Equatable, Sendable {
                 mode = .idle
                 return [.retract]
             }
+
+        case .grabbed:
+            mode = .pulling(distance: 0, axis: .vertical, armed: false)
+            return []
 
         case let .wheel(pullDelta):
             guard pullDelta != 0 else { return [] }

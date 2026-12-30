@@ -50,6 +50,7 @@ final class SoundTrackpadScrubber {
     private func stop(_ store: BarStore?) {
         let effects = systemMachine.handle(.cancel) + appMachine.handle(.cancel)
         activeSystemVolume = nil
+        readsSystemVolume = false
         activeAppTarget = nil
         activeAppPosition = nil
         if !effects.isEmpty { store?.popup.endScrub() }
@@ -67,12 +68,16 @@ final class SoundTrackpadScrubber {
         let script = audioWidgetID.flatMap { store.widgetScripts.scripts[$0] }
         guard let current = activeSystemVolume ?? script?.value("volume") else {
             // No widget reads the volume, so the scroll starts once it's known.
-            guard event.isScrolling, !readsSystemVolume else { return }
+            guard event.isScrolling else { return readsSystemVolume = false }
+            guard !readsSystemVolume else { return }
             readsSystemVolume = true
             Task {
-                activeSystemVolume = try? await BlockingWork.run { try AudioMonitor().read().values?["volume"] }
+                let volume = try? await BlockingWork.run { try AudioMonitor().read().values?["volume"] }
+                // The gesture can end before the volume is known.
+                guard readsSystemVolume else { return }
                 readsSystemVolume = false
-                guard activeSystemVolume != nil else {
+                activeSystemVolume = volume
+                guard volume != nil else {
                     FeedbackToast.shared.show("This output has no volume control", symbol: "speaker.slash", tone: .neutral, bar: anchor.window)
                     return
                 }
@@ -97,7 +102,7 @@ final class SoundTrackpadScrubber {
                 Haptic.thunk()
             case let .update(value, overdrag):
                 activeSystemVolume = value
-                write(volumeWrites.handle(.set(value)), for: widget, store: store)
+                write(volumeWrites.handle(.set(value)), for: widget, store: store, bar: anchor.window)
                 let coasting = event.trackpadMomentumPhase != .none
                 if let openHover {
                     store.popup.scrubControls(to: value, overdrag: overdrag, coasting: coasting, anchor: anchor, open: openHover)
@@ -118,7 +123,7 @@ final class SoundTrackpadScrubber {
         }
     }
 
-    private func write(_ effects: [LatestWrite<Double>.Effect], for widget: WidgetConfiguration?, store: BarStore) {
+    private func write(_ effects: [LatestWrite<Double>.Effect], for widget: WidgetConfiguration?, store: BarStore, bar: NSWindow?) {
         for case let .write(volume) in effects {
             Task {
                 var failure: String?
@@ -127,10 +132,12 @@ final class SoundTrackpadScrubber {
                 } catch {
                     failure = error.localizedDescription
                 }
-                if let widget, store.widgetScripts.actionErrors[widget.id] != failure {
-                    store.widgetScripts.actionErrors[widget.id] = failure
+                if let widget {
+                    if store.widgetScripts.actionErrors[widget.id] != failure { store.widgetScripts.actionErrors[widget.id] = failure }
+                } else if let failure {
+                    FeedbackToast.shared.show("Couldn’t change the volume", detail: failure, symbol: "speaker.slash", tone: .warning, bar: bar)
                 }
-                write(volumeWrites.handle(.finished), for: widget, store: store)
+                write(volumeWrites.handle(.finished), for: widget, store: store, bar: bar)
             }
         }
     }
@@ -319,8 +326,7 @@ final class QuickTogglesTrackpadScrubber {
         activeBrightness = nil
 
         let toggles = QuickToggles.shared
-        if toggles.nightShiftStrength == nil { toggles.prepareForPopup() }
-        let current = activeWarmth ?? toggles.nightShiftStrength ?? 0.5
+        let current = activeWarmth ?? PrivateAPI.nightShiftStrength() ?? 0.5
         let effects = warmthMachine.handle(.scroll(
             deltaX: Double(event.scrollingDeltaX),
             deltaY: event.trackpadPhysicalUpDelta,
@@ -337,8 +343,12 @@ final class QuickTogglesTrackpadScrubber {
             case .endStopThunk:
                 Haptic.thunk()
             case let .update(value, overdrag):
-                activeWarmth = value
                 toggles.setNightShiftStrength(value)
+                if toggles.nightShiftStrength != value, let error = toggles.error {
+                    FeedbackToast.shared.show(error, symbol: "thermometer.sun.fill", tone: .warning, bar: anchor.window)
+                    continue
+                }
+                activeWarmth = value
                 let percent = Int((value * 100).rounded())
                 let reading = TrackpadScrubReading(icon: .symbol("thermometer.sun.fill"), readout: "\(percent)%")
                 let coasting = event.trackpadMomentumPhase != .none
