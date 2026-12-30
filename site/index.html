@@ -68,6 +68,9 @@ try {
 </script>
 <script src="scene.js" defer></script>
 <script src="springs.js" defer></script>
+<script src="film/story.js" defer></script>
+<script src="film/stage.js" defer></script>
+<script src="film/cinema.js" defer></script>
 <script src="main.js" defer></script>
 </head>
 <body>
@@ -341,6 +344,19 @@ try {
         <button type="button" data-play><svg aria-hidden="true"><use href="#k-ball"/></svg>Play ball</button>
       </div>
       <p class="key-or"><span class="mouse">Or click the hill or the sea.</span><span class="touch">Or tap the hill or the sea.</span></p>
+    </div>
+  </section>
+
+  <section class="film" id="film" data-state="film" data-dusk="0.06" aria-labelledby="h-film">
+    <!-- the sheet, the flock and the keeper come from film/; the film loads when it's played -->
+    <div class="film-track"><div class="film-stage">
+      <a class="cta film-get" data-ink="pill" href="https://github.com/stablebox/StableBar/releases/download/v0.26.0/StableBar.dmg" hidden><svg aria-hidden="true"><use href="#i-apple"/></svg>Download for Mac</a>
+    </div></div>
+    <div class="note" data-ink>
+      <h2 id="h-film">Stably Ever After</h2>
+      <p>A bedtime story, read by the lighthouse keeper. The bar in it is the real one.</p>
+      <p>The shelf and the command palette are off until you turn them on in Settings, coding agents show up once you connect them, and your own AI assistant writes the widgets you wish for. AI usage is a free widget from the <a href="#store">Store</a>; its numbers here are made up. The lullaby is Brahms’s.</p>
+      <p class="links"><a href="film/stably-ever-after.mp4">Watch it on its own</a></p>
     </div>
   </section>
 

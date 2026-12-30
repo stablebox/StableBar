@@ -1,0 +1,196 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+
+const site = new URL("../../site/", import.meta.url);
+const read = path => readFileSync(new URL(path, site), "utf8");
+const window = {};
+runInNewContext(read("film/story.js"), { window });
+const Story = window.StableStory;
+// (what the page's code makes comes from another realm, so it's compared as plain data)
+const plain = value => JSON.parse(JSON.stringify(value));
+const every = (step, run) => { for (let t = 0; t <= Story.LENGTH; t += step) run(Math.round(t * 1000) / 1000); };
+
+test("captionsFollowOneAnother", () => {
+  let end = 0;
+  for (const [from, to, words, how = ""] of Story.CAPTIONS) {
+    assert.ok(from >= end, `“${words}” starts at ${from}, before ${end}`);
+    if (how !== "notes") assert.ok(to - from >= 0.6, `“${words}” is too short to read`);
+    assert.ok(["", "small", "big", "sound", "notes"].includes(how), how);
+    if (how !== "notes") assert.ok(words.length <= 34, `“${words}” is too long for the hem`);
+    end = to;
+  }
+  assert.ok(end < Story.LENGTH);
+  assert.equal(Story.caption(0), null);
+  assert.deepEqual(plain(Story.caption(3.5)), { words: "“Good.”", how: "" });
+});
+
+test("theWordsAreAllHeSays", () => {
+  const words = plain(Story.words()), all = words.join(" ").replace(/[“”…]/g, "");
+  for (const paragraph of words) assert.match(paragraph, /^“[^“”]+”$/);
+  for (const [, , said, how] of Story.CAPTIONS) {
+    if (how === "notes" || how === "sound") continue;
+    assert.ok(all.includes(said.replace(/[“”…]/g, "").trim()), said);
+  }
+  assert.equal(all.split("One").length, 2); // (counted once, though each number has its own caption)
+});
+
+test("hisMouthMovesOnlyWhileHeSpeaks", () => {
+  every(0.05, t => {
+    const mouth = Story.mouth(t);
+    assert.ok(mouth >= 0 && mouth <= 1);
+    // (or sighs)
+    if (mouth < 0.25 || Story.keeper(t).slump) return;
+    assert.ok(Story.CAPTIONS.some(([from, to, , how]) => how !== "notes" && t > from - 0.12 && t < to + 0.45), `at ${t}`);
+  });
+});
+
+test("theLightAndHisMouthLastAsLongAsTheFilm", () => {
+  // (a digit lost from either moves everything after it)
+  const [light, mouth] = ["LIGHT", "MOUTH"].map(name => [...read("film/story.js").match(new RegExp(`^const ${name} = ([^;]+);`, "m"))[1].matchAll(/'([\da-f ]+)'/g)].map(m => m[1]).join(""));
+  assert.equal(light.trim().split(" ").reduce((sum, run) => sum + (Number(run.slice(3)) || 1), 0), Math.ceil(Story.LENGTH * 5));
+  assert.equal(mouth.length, Math.floor(Story.LENGTH * 12));
+  every(0.1, t => {
+    const light = plain(Story.light(t));
+    assert.equal(light.length, 3);
+    assert.ok(light.every(v => Number.isInteger(v) && v >= 0 && v <= 255) && Math.max(...light) > 60, `at ${t}: ${light}`);
+  });
+});
+
+test("theClockMovesOnAndPassesMidnightOnce", () => {
+  const seen = [];
+  every(0.05, t => { const { hm, late } = Story.clock(t); if (seen.at(-1)?.hm !== hm) seen.push({ hm, late }); });
+  assert.deepEqual(seen.map(c => c.hm), ["21:40", "21:41", "21:42", "22:57", "22:58", "02:14", "02:15"]);
+  assert.deepEqual(seen.map(c => c.late), [false, false, false, false, false, true, true]);
+});
+
+test("previousAndNextGoByItsParts", () => {
+  const { PARTS, LENGTH, skip } = Story;
+  assert.equal(skip(0, 1), PARTS[1]);
+  assert.equal(skip(LENGTH - 1, 1), LENGTH);
+  assert.equal(skip(PARTS[3] + 5, -1), PARTS[3]);
+  assert.equal(skip(PARTS[3] + 1, -1), PARTS[2]);
+  assert.equal(skip(0.5, -1), 0);
+  assert.equal(Story.time(65.9), "1:05");
+  assert.equal(Story.time(LENGTH), "1:56");
+});
+
+test("theSheetGoesFromOneStateToTheNext", () => {
+  const go = (mode, ...events) => events.reduce((m, event) => Story.next(m, event), mode);
+  assert.equal(go("rest", "press"), "load");
+  assert.equal(go("rest", "press", "ready"), "play");
+  assert.equal(go("play", "wait"), "load");
+  assert.equal(go("play", "press"), "pause");
+  assert.equal(go("load", "press"), "pause");
+  assert.equal(go("play", "end"), "done");
+  assert.equal(go("done", "press"), "load");
+  assert.equal(go("load", "error"), "fail");
+  assert.equal(go("fail", "press"), "load");
+  for (const mode of ["load", "play", "pause", "done", "fail"]) assert.equal(go(mode, "leave"), "rest");
+  // late news from the film changes nothing once it's over
+  for (const mode of ["rest", "pause", "done", "fail"]) for (const event of ["ready", "wait", "end", "error"]) assert.equal(go(mode, event), mode, `${mode} ${event}`);
+  assert.deepEqual(["rest", "load", "play", "pause", "done", "fail"].filter(Story.dark), ["load", "play", "pause", "done"]);
+});
+
+test("thePageTriesOnTheSixOthersAndEndsInItsOwn", () => {
+  const { NOTES, WARDROBE, outfit } = Story;
+  assert.equal(NOTES.length, 9);
+  for (const own of WARDROBE) {
+    const worn = [...NOTES].map(t => outfit(t + 0.1, own));
+    assert.deepEqual([worn[0], worn[4], worn[8]], [null, null, null]);
+    const others = worn.filter(Boolean);
+    assert.deepEqual([...others].sort(), [...WARDROBE].filter(id => id !== own).sort());
+    assert.equal(outfit(NOTES[0] - 0.1, own), null);
+    assert.equal(outfit(NOTES[8] + 1, own), null);
+  }
+});
+
+test("everyoneFollowsTheStory", () => {
+  const IDS = plain(Story.IDS), now = t => Object.fromEntries(IDS.map(id => [id, Story.pose(id, t)]));
+  // “…Lamb?”: every head turns to the empty box
+  assert.ok(IDS.every(id => Story.pose(id, 63.5).turn === 1));
+  assert.ok(Story.trip(63.5).gone);
+  // at 300% he blows them over
+  assert.ok(IDS.every(id => Story.pose(id, 47.3).blow === 1) && Story.lamb(47.3).blow === 1 && Story.gust(47.3) > 0.9);
+  // three are counted, and the first in the row has slept through it
+  assert.deepEqual(IDS.filter(id => now(80)[id].hoof), ["b1", "b2", "b3"]);
+  assert.equal(Story.pose("b0", 80).nap, 1);
+  assert.deepEqual([0, 1, 2].map(i => Story.phonePose(i, 80).hoof), [1, 1, 1]);
+  // in the end all of them are asleep, and he is; the lamb has its hoof up for another
+  assert.ok(IDS.every(id => Story.pose(id, 115.5).nap === 1) && [0, 1, 2].every(i => Story.phonePose(i, 115.5).nap === 1));
+  assert.equal(Story.keeper(115.5).nap, 1);
+  assert.equal(Story.lamb(115.5).hoof, -1);
+  every(0.1, t => {
+    for (const how of [...Object.values(now(t)), Story.lamb(t), Story.keeper(t)]) for (const [what, v] of Object.entries(how)) {
+      if (typeof v === "number") assert.ok(Number.isFinite(v) && Math.abs(v) <= (what === "dx" || what === "reach" ? 60 : 1), `${what} ${v} at ${t}`);
+    }
+  });
+});
+
+test("theLambGoesInAndComesBack", () => {
+  const { trip } = Story;
+  assert.equal(trip(50), null);
+  assert.equal(trip(68), null);
+  const legs = [];
+  every(0.02, t => { const at = trip(t); if (at && legs.at(-1) !== at.hop) legs.push(at.hop); if (at) assert.ok(at.k >= 0 && at.k <= 1); });
+  assert.deepEqual(legs, ["down", "in", "out", "up"]);
+});
+
+// where the page's drawing puts its lighthouse: [window, height, bar, lamp x, y and radius, upright]
+const WINDOWS = [
+  [1280, 720, 40, 992, 141.2, 15, 0], [1280, 800, 40, 992, 153, 16.8, 0], [1440, 900, 40, 1116, 167.9, 19, 0], [1920, 1080, 40, 1488, 194.7, 23, 0], [2560, 1440, 40, 1984, 247.6, 30.9, 0],
+  [3440, 1440, 40, 2666, 247.6, 30.9, 0], [1440, 600, 40, 1116, 123.6, 12.4, 0], [1024, 768, 40, 793.6, 148.1, 16.1, 0], [900, 700, 40, 697.5, 138, 14.6, 0], [720, 600, 40, 558, 123.1, 12.4, 0], [1100, 1100, 40, 852.5, 249.7, 20.5, 0],
+  [320, 568, 40, 230.4, 96.8, 11.5, 1], [360, 640, 40, 259.2, 104, 13, 1], [390, 844, 40, 280.8, 124.4, 14, 1], [430, 932, 40, 309.6, 133.2, 15.5, 1], [820, 1180, 40, 590.4, 158, 22, 1],
+];
+
+test("theStageFitsEveryWindow", () => {
+  for (const [W, H, top, x, y, r, upright] of WINDOWS) for (const fit of upright ? [H, H - 80] : [H]) {
+    const lamp = { x, y, r }, R = plain(Story.layout({ W, H, top, lamp, portrait: Boolean(upright), fit })), name = `${W} × ${H} (${fit})`;
+    const { box, keeper } = R, hem = R.y + R.h + R.hem;
+    assert.ok(Math.abs(R.w / R.h - 16 / 9) < 1e-6);
+    assert.ok(R.x - R.m >= 0 && R.x + R.w + R.m <= W, `${name}: the sheet is inside the window`);
+    assert.ok(R.y - R.m > top, `${name}: and under the bar`);
+    // the lamp shines past it
+    if (upright) assert.ok(R.y - R.m > lamp.y + r * 0.8, `${name}: the lamp is above the sheet`);
+    else assert.ok(R.x + R.w + R.m < lamp.x - 2 * r, `${name}: the lamp is beside the sheet`);
+    assert.equal(R.seats.length, upright ? 3 : 11);
+    for (const seat of R.seats) {
+      assert.ok(seat.x > 0 && seat.x < W && seat.y <= fit, `${name}: ${seat.id} is in view`);
+      assert.ok(seat.y > hem, `${name}: ${seat.id} sits in front of the sheet`);
+    }
+    for (const [who, at, half] of [["the lamb's box", box, 32 * box.k], ["the keeper", keeper, 14 * keeper.u]]) assert.ok(at.x - half > 0 && at.x + half < W && at.y <= fit, `${name}: ${who} is in view`);
+    // the button and the words are big enough to hit and to read
+    assert.ok(R.w >= 240 && R.text >= 13, name);
+  }
+});
+
+test("everyThemeKnowsTheFilmsSection", () => {
+  const states = JSON.parse(read("scene.js").match(/^const STATES = (\[.*\]);/m)[1].replaceAll("'", '"'));
+  const sections = [...read("index.html").matchAll(/ data-state="(\w+)"/g)].map(m => m[1]);
+  assert.ok(sections.includes("film"));
+  for (const state of sections) assert.ok(states.includes(state), state);
+  // (Notch has a caption for each)
+  const captions = read("styles/cartoon.js").match(/^const CAPTIONS = \{\n([\s\S]*?)^\};/m)[1];
+  for (const state of states) assert.match(captions, new RegExp(`^  ${state}: `, "m"));
+  const themes = read("scene.js").match(/^const THEMES = \{\n([\s\S]*?)^\};/m)[1];
+  for (const id of Story.WARDROBE) assert.match(themes, new RegExp(`^  '?${id}'?: `, "m"));
+});
+
+test("theFilmLoadsOnlyWhenPlayed", () => {
+  const html = read("index.html"), cinema = read("film/cinema.js");
+  assert.doesNotMatch(html, /<video|preload[^>]*\.mp4/);
+  for (const file of ["story", "stage", "cinema"]) {
+    assert.ok(existsSync(new URL(`film/${file}.js`, site)));
+    assert.ok(html.indexOf(`film/${file}.js`) < html.indexOf('"main.js"'), file);
+  }
+  assert.match(cinema, /preload: 'none'/);
+});
+
+test("nothingInTheCinemaHidesOneOfItsMethods", () => {
+  const body = read("film/cinema.js").match(/^class Cinema \{\n([\s\S]*?)^\}/m)[1];
+  const methods = new Set([...body.matchAll(/^  (?:get )?(\w+)\(.*\{/gm)].map(m => m[1]));
+  const values = [...body.matchAll(/this\.(\w+) (?:\|\|)?= /g), ...body.match(/Object\.assign\(this, \{(.*?)\}\)/)[1].matchAll(/(\w+)(?=[:,]| *$)/g)].map(m => m[1]);
+  assert.ok(methods.has("key") && values.includes("mode"));
+  for (const name of values) assert.ok(!methods.has(name), name);
+});

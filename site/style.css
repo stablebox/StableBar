@@ -716,6 +716,37 @@ h3 { font: 800 22px/1.2 var(--display); font-variation-settings: "INFM" 70, "BNC
 /* The ball game moves; without motion it isn't offered */
 @media (prefers-reduced-motion: reduce) { .keys [data-play] { display: none; } }
 
+/* ---------- The film: a bed sheet on a washing line, and the flock in front of it (film/) ----------
+   With the drawing, the stage takes the window for a while, and sinks as the note about the film comes in (see scroll in
+   cinema.js). Without it there's only the note. */
+.film { position: relative; padding: 14vh 0 14vh 5vw; }
+.film .note { width: min(44vw, 620px); --rot: .6deg; --tape-x: 64%; --tape-r: 3deg; }
+.film-track { display: none; }
+.has-film .film { padding-top: 145vh; padding-top: 145svh; scroll-margin-top: calc(-1 * (var(--bar-h) + 24px)); }
+.has-film .film-track { display: block; position: absolute; inset: 0 0 -100vh; pointer-events: none; }
+.film-stage { position: sticky; top: 0; height: 100vh; height: 100lvh; overflow: clip; }
+.film-back, .film-fore { position: absolute; inset: 0; }
+.film-stage :is(canvas, video, button, input, .film-get) { position: absolute; }
+.film-stage :is(button, input, a) { pointer-events: auto; }
+/* (what's still in view when a phone's toolbars are) */
+.film-fit { position: absolute; width: 0; height: 100vh; height: 100svh; }
+/* its pictures are drawn on the cloth */
+.film-stage video { opacity: 0; }
+.film-play, .film-again { background: none; }
+.quiet[data-mode="play"] .film-play { cursor: none; }
+.film-seam { margin: 0; appearance: none; background: none; cursor: ew-resize; }
+.film-seam::-webkit-slider-thumb { appearance: none; width: 44px; height: 26px; }
+.film-seam::-webkit-slider-runnable-track { height: 26px; }
+.film-seam::-moz-range-thumb { width: 44px; height: 26px; border: 0; background: none; }
+.film-stage :is(button, input):focus-visible { outline: 3px solid var(--ring); outline-offset: 0; border-radius: 6px; }
+[data-mode="dark"] .film-stage :is(button, input):focus-visible { outline-color: var(--hi); }
+/* (as big as the hem allows: --k is the stage's scale) */
+.film-stage .film-get { translate: -50% -50%; min-height: 0; height: calc(var(--k) * 44px); padding: 0 1.2em 0 1em; font-size: calc(var(--k) * 18px); }
+.film-get svg { width: .9em; height: 1.05em; }
+.film-stage [hidden] { display: none; }
+.film-words summary { width: fit-content; font: 600 17px/1.4 var(--hand); font-variation-settings: "INFM" 100, "BNCE" 60; cursor: pointer; }
+.film-words p { margin-top: 10px; font-size: 16px; line-height: 1.5; }
+
 /* ---------- Sections: each a different piece of paper, in the left part of the window ---------- */
 .sec { display: flex; align-items: center; min-height: 100vh; min-height: 100svh; padding: 14vh 0 14vh var(--left, 5vw); }
 .sec .note { width: min(44vw, 620px); }
@@ -737,7 +768,7 @@ h3 { font: 800 22px/1.2 var(--display); font-variation-settings: "INFM" 70, "BNC
 .has-dive .foot:not(:focus-within) { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Narrow landscape screens: wider notes so the Download button stays on its paper, still clear of the lighthouse at 0.775 × width */
 @media (min-width: 700px) and (max-width: 1023.98px) {
-  .hero-note, .sec .note { width: min(58vw, 620px); }
+  .hero-note, .sec .note, .film .note { width: min(58vw, 620px); }
   .hero-note { padding-left: 30px; padding-right: 30px; }
   .key { max-width: min(562px, 58vw); }
 }
@@ -924,10 +955,11 @@ h3 { font: 800 22px/1.2 var(--display); font-variation-settings: "INFM" 70, "BNC
 
 /* ---------- Portrait: phones and portrait tablets. The scene's rule: narrower than 700 px, or taller than 1.1 × wide ---------- */
 @media (max-width: 699.98px), (max-aspect-ratio: 10/11) {
-  .hero, .sec { --left: var(--m); padding-left: var(--m); padding-right: var(--m); align-items: stretch; }
+  .hero, .sec, .film { --left: var(--m); padding-left: var(--m); padding-right: var(--m); align-items: stretch; }
   :root { --m: clamp(14px, 4vw, 32px); }
   .hero { padding-top: calc(var(--bar-h) + 24vh); padding-top: calc(var(--bar-h) + 24lvh); padding-bottom: 0; min-height: 0; }
-  .hero-note, .sec .note { width: auto; max-width: 680px; }
+  .has-film .hero { padding-bottom: 36px; }
+  .hero-note, .sec .note, .film .note { width: auto; max-width: 680px; }
   .key { width: auto; max-width: 680px; margin-top: 28px; }
   .sec { display: block; min-height: 0; padding-top: 34vh; padding-bottom: 6vh; }
   .install { padding-bottom: 12vh; }

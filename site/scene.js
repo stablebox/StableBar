@@ -120,7 +120,9 @@ const THEMES = {
   notch: { stripes: ['#111111'], hat: '#111111' },
   phosphor: { stripes: ['#FFB000'], hat: '#FFB000' },
 };
-const STATES = ['hero', 'edit', 'themes', 'widgets', 'tiling', 'install'];
+const STATES = ['hero', 'film', 'edit', 'themes', 'widgets', 'tiling', 'install'];
+// half the angle of the lighthouse's light
+const BEAM_HALF = 0.1;
 const KINDS = ['sheep', 'cow', 'duck', 'monster', 'gull'];
 let C = {
   wool: hex('#FFFFFF'), yolk: hex('#FFC21A'), duck: hex('#FFD21F'), beak: hex('#FF7A1A'), pink: hex('#FF9CB0'),
@@ -467,6 +469,8 @@ class Scene {
     // the islands, by how far into the dive they are: 0 is the page's hill, whose state is on the scene to begin with
     Object.assign(this, islandState());
     this.dive = 0; this.turn = 0;
+    // the film's sheet (see project): the lamp turns over to it (screenK), and its light goes out to it (litK)
+    this.screen = this.sheet = null; this.screenAt = 0; this.screenK = this.litK = 0;
     this.cur = this.w0 = { view: { s: 1, x: 0, y: 0 } };
     this.worlds = new Map([[0, this.w0]]);
     this.times = [];
@@ -508,18 +512,20 @@ class Scene {
     this.wake();
   }
   // once the scene is up, the new style comes in with the light: the last frame, in the old one, stays where the light
-  // hasn't been yet (see swap); without motion, at once; out at sea, the page has it when you're back (see update)
-  setTheme(id) {
+  // hasn't been yet (see swap); without motion, or on a `cut`, at once; out at sea, the page has it when you're back
+  // (see update)
+  setTheme(id, cut = false) {
     if (!THEMES[id]) return;
     this.wantTheme = id;
     if (!STYLES[id] && STYLE_FILES[id]) {
-      loadStyle(id).then(() => { if (!this.dead && this.wantTheme === id) this.applyTheme(id); });
+      loadStyle(id).then(() => { if (!this.dead && this.wantTheme === id) this.applyTheme(id, cut); });
       return;
     }
-    this.applyTheme(id);
+    this.applyTheme(id, cut);
   }
-  applyTheme(id) {
-    if (id !== this.theme && this.t > 0.5 && !this.reduced && !this.dive) {
+  applyTheme(id, cut) {
+    if (cut) this.swap = null;
+    else if (id !== this.theme && this.t > 0.5 && !this.reduced && !this.dive) {
       const x = this.was ||= document.createElement('canvas').getContext('2d');
       x.canvas.width = this.canvas.width; x.canvas.height = this.canvas.height;
       x.drawImage(this.canvas, 0, 0);
@@ -536,6 +542,21 @@ class Scene {
     for (const k of this.sprites.keys()) if (k.endsWith(suf)) this.sprites.delete(k);
     this.shows = id;
   }
+  /* The film's projector (see film/cinema.js): the lamp, from when its sheet is in view. `p` is the sheet's middle on the
+     drawing, its top edge where it hangs, half the angle the lamp's light opens to there, and whether the film is `on`:
+     { x, y, top, half, on }, or null when the lamp is the page's again. Its light is out while the sheet waits. On, it
+     goes out to the sheet, a moment after night starts to fall, and stays on it. The moon makes room for the sheet, and
+     the hill's flock for the one in front of it. */
+  project(p) {
+    const was = this.screen;
+    if (p ? was && ['x', 'y', 'top', 'half', 'on'].every(k => p[k] === was[k]) : !was) return;
+    if (p?.on && !was?.on) { this.screenAt = this.t; this.endBall(); this.endBore(); }
+    this.screen = p;
+    if (p) this.sheet = p;
+    this.wake();
+  }
+  // how much of the lamp's light has reached the sheet (0 to 1)
+  projected() { return smooth(0, 1, this.litK); }
   setWorkspace(n) { this.ws = clamp(Math.round(+n || 1), 1, 4); this.wake(); }
   setTopInset(px) { const v = Math.max(0, +px || 0); if (v !== this.top) { this.top = v; this.layout(); } this.wake(); }
   // how far past the end of the page, in laps, one island a lap.
@@ -895,7 +916,7 @@ class Scene {
     return true;
   }
   play() {
-    if (this.reduced || this.ball || document.hidden || this.showing()) return false;
+    if (this.reduced || this.ball || document.hidden || this.showing() || this.screen?.on) return false;
     const h = hatGeom(this), pr = h.pr;
     if (!this.bar.some(t => t.y + pr < h.bob[1] - pr) || !this.seen(this.g.lamp.x, this.g.lamp.y)) return false;
     this.endBore();
@@ -917,7 +938,7 @@ class Scene {
   bored() {
     // (not while its light is busy, nor in the first 40 s after the opening, counted from the end of its look at
     // you, or from waking up when the opening was skipped: it has only just performed)
-    if (this.reduced || this.ball || this.bore || this.sweep || this.wakePath || this.gaze || this.t - this.restAt < 40 || document.hidden) return false;
+    if (this.reduced || this.ball || this.bore || this.sweep || this.wakePath || this.gaze || this.t - this.restAt < 40 || this.screen || document.hidden) return false;
     const L = this.g.lamp, mid = t => (t.x0 + t.x1) / 2;
     const near = this.bar.filter(t => /^(clock|meeting|battery)$/.test(t.key)).sort((a, b) => Math.abs(mid(a) - L.x) - Math.abs(mid(b) - L.x))[0];
     if (!near || !this.seen(L.x, L.y)) return false;
@@ -1169,7 +1190,7 @@ class Scene {
     g.ridge = curve(ridgeCtl, 6);
     g.shore = shoreCtl ? curve(shoreCtl, 6) : null;
     g.hillPoly = g.shore ? [...g.ridge, ...[...g.shore].reverse()] : [...g.ridge, [W + 40, H + 40], [g.ridge[0][0] - 40, H + 40]];
-    g.beamHalf = 0.1;
+    g.beamHalf = BEAM_HALF;
     const ins = 2.6 * g.pw;
     g.hillClip = g.shore ? [...g.ridge.map(([x, y]) => [x, y + ins]), ...g.shore.slice().reverse().map(([x, y]) => [x, y - ins])] : [...g.ridge.map(([x, y]) => [x, y + ins]), [W + 40, H + 40], [g.ridge[0][0] - 40, H + 40]];
 
@@ -1211,7 +1232,8 @@ class Scene {
     g.land = portrait ? [0.3 * W, 0.97 * W, 0.7 * W] : [0.5 * W, 0.97 * W, 0.79 * W];
     g.sun = portrait ? { x: 0.3 * W, y0: top + H * 0.115 } : { x: 0.57 * W, y0: top + sky * 0.3 };
     // (as high as the sun: lower, it would sit on the opening's title)
-    g.moon = portrait ? { x: 0.08 * W + 6, y1: top + H * 0.15 } : { x: 0.6 * W, y1: top + sky * 0.3 };
+    // (with the film's sheet up, beside it: x2)
+    g.moon = portrait ? { x: 0.08 * W + 6, x2: 0.08 * W + 6, y1: top + H * 0.15 } : { x: 0.6 * W, x2: 0.944 * W, y1: top + sky * 0.3 };
 
     // the sea: how many rows of scallops down to the bottom on the page (see waveScallops)
     g.rows = portrait ? Math.round(clamp((H - g.horizon) / 11, 26, 60)) : Math.round(18 + 14 * Math.min(1, u));
@@ -1358,7 +1380,7 @@ class Scene {
   spawn(x, y, kind, settled, fromSky) {
     const g = this.g, u = g.u, R = Math.random;
     const land = this.isLand(x, y), sea = this.isSea(x, y);
-    const o = { x, y, vx: 0, vy: 0, t0: this.t, flip: R() < 0.5, seed: (R() * 1e4) | 0, lit: 0, kind };
+    const o = { x, y, vx: 0, vy: 0, t0: this.t, flip: R() < 0.5, seed: (R() * 1e4) | 0, lit: 0, kind, stays: this.screenK > 0 };
     if (!o.kind) {
       if (land) o.kind = R() < 0.6 ? 'sheep' : 'cow';
       else if (sea) o.kind = R() < 0.55 ? 'duck' : 'monster';
@@ -1455,6 +1477,7 @@ class Scene {
   busy() {
     if (this.swap || this.wipe || this.sweep || this.wakePath || this.gaze || this.visit || this.t - this.knocks.at < 0.5 || this.showing() || this.t - this.wokeAt < WAKE.open + 0.2 || this.t - this.labelsAt < 0.6) return true;
     if (Math.abs(this.box.lid - (this.boxEmpty() ? 1 : 0)) > 0.01 || this.pair?.check) return true;
+    if (this.screenK > 0 && this.screenK < 1 || this.litK > 0 && this.litK < 1 || this.screen?.on && !this.litK) return true;
     if (this.d !== (this.dEff ?? this.dTarget) || (this.state === 'install') !== (this.pres.install > 0.999)) return true;
     for (const k of STATES) { const p = this.pres[k]; if (p > 0.001 && p < 0.999) return true; }
     if (this.ripples.length) return true;
@@ -1495,6 +1518,9 @@ class Scene {
       const want = k === this.state ? 1 : 0;
       this.pres[k] = rm ? want : clamp(this.pres[k] + Math.sign(want - this.pres[k]) * dt * 1.8);
     }
+    const p = this.screen, go = (k, on, rate) => rm ? +on : clamp(k + (on ? dt : -dt) * rate), lit = !!p?.on && (rm || this.t - this.screenAt > 0.45);
+    this.screenK = go(this.screenK, !!p || this.litK > 0, 2.4);
+    this.litK = go(this.litK, lit, lit ? 1.5 : 2.6);
     this.stepDusk(dt);
     if (this.swap && this.t - this.swap.t0 > SWAP) this.swap = null;
     // out at sea, the page goes over to the theme of the island you're heading to as the one before it goes past (the
@@ -1574,7 +1600,7 @@ class Scene {
     this.splashes = this.splashes.filter(p => this.t - p.t0 < 0.7);
   }
   updateBeam(dt) {
-    const b = this.beam, L = this.g.lamp, now = performance.now() / 1000, rm = this.reduced, wp = this.wakePath, sw = this.swap;
+    const g = this.g, b = this.beam, L = g.lamp, now = performance.now() / 1000, rm = this.reduced, wp = this.wakePath, sw = this.swap;
     if (sw && this.cur === this.w0) {
       // a new style coming in: the page's light turns once round from where it was, all the way out (see setTheme)
       b.a = sw.a = sw.a0 + TAU * smooth(0, SWAP, this.t - sw.t0); b.len = 1; b.flash = 0;
@@ -1620,6 +1646,14 @@ class Scene {
     b.a = Math.atan2(vy, vx);
     b.len = clamp(Math.hypot(vx, vy)) * this.lampOn() * this.reach();
     b.flash = Math.pow(Math.max(0, sn), 14) * (1 - b.steer) * this.lampOn();
+    // the film's (see project): its own light goes in, then it turns to the sheet, and lights that
+    if (this.screenK > 0 && this.cur === this.w0) {
+      const q = this.sheet, dx = q.x - L.x, dy = q.y - L.y, lit = this.projected(), own = 1 - smooth(0, 0.6, this.screenK);
+      b.a += angDiff(Math.atan2(dy, dx), b.a) * smooth(0.4, 1, this.screenK);
+      b.len = b.len * own + Math.hypot(dx, dy) / (this.diag * 1.05) * this.lampOn() * lit;
+      b.flash *= own;
+      g.beamHalf = lerp(BEAM_HALF, q.half, lit);
+    }
   }
   updateObjs(dt) {
     const g = this.g, u = g.u, G = 1500 * u, rm = this.reduced;
@@ -1693,6 +1727,7 @@ class Scene {
       const d = this.seaSpot();
       if (d) this.spawn(d.x, d.y, 'duck', true);
     }
+    for (const o of this.objs) o.stays = false;
     // grass already there: one a short walk from somebody (the first meal comes soon), the rest spread out
     const first = this.objs.find(grazer);
     for (let i = 0, n = (g.portrait ? 5 : 9) + (R() < 0.5 ? 1 : 0); i < n; i++) this.sprout(true, i === 0 && first && !this.reduced ? first : null);
@@ -1902,7 +1937,7 @@ class Scene {
     for (const b of m.blades) if (b.cut == null && (!pick || Math.abs(m.x + b.dx - mx) < Math.abs(m.x + pick.dx - mx))) pick = b;
     if (pick) { pick.cut = t; m.left--; m.lastCut = t; }
     o.bite = t + (o.kind === 'cow' ? 1.3 : 1) + Math.random() * 0.35;
-    if ((o.bites = (o.bites || 0) + 1) % 2 === 1) {
+    if ((o.bites = (o.bites || 0) + 1) % 2 === 1 && !this.screenK) {
       const words = o.kind === 'cow' ? ['crunch', 'munch', 'crunch'] : ['nom', 'nom nom', 'munch'];
       this.doodle('munch', o.x + f * 23 * u * o.sc, o.y - 31 * u * o.sc, { text: words[((o.bites - 1) / 2 | 0) % 3], align: f > 0 ? 'left' : 'right', life: 1.15, calm: true });
     }
@@ -1960,7 +1995,7 @@ class Scene {
     return { x: b.gx, y, rot, sq, k };
   }
   boxHit(x, y) {
-    if (this.box.gx == null) return false;
+    if (this.box.gx == null || this.screenK > 0.5) return false;
     const p = this.boxAt(), k = p.k, pad = this.ptr.kind === 'touch' ? 14 : 7;
     return x > p.x - BOX.hw * k - pad && x < p.x + (BOX.hw + BOX.dx) * k + pad && y > p.y + (BOX.dy - BOX.hh) * k - pad && y < p.y + BOX.hh * k + pad;
   }
@@ -1970,8 +2005,8 @@ class Scene {
     return [this.g.cot, this.g.cot2].find(k => { const d = k?.door; return d && x > d.x - pad && x < d.x + d.w + pad && y > d.y - pad && y < d.y + d.h + pad; }) || null;
   }
   // a knock: the door jumps and says so, a little more with each knock in a row; at the third the keeper comes to the
-  // door (see VISIT and drawVisit), unless he's out on the ridge with his tile (nobody comes) or already at the open
-  // door at night. A cottage one of the makers lives in (k.who): he goes over to see who's there (see answer)
+  // door (see VISIT and drawVisit), unless he's out on the ridge with his tile or reading (nobody comes) or already at
+  // the open door at night. A cottage one of the makers lives in (k.who): he goes over to see who's there (see answer)
   knock(k = this.g.cot) {
     const d = k.door, kn = this.knocks;
     if (this.visit || this.pair?.check) return;
@@ -1984,7 +2019,7 @@ class Scene {
     if (kn.n < 3 || this.pres.install > 0.01) return;
     kn.n = 0;
     if (k.who && this.pair) return this.answer(k);
-    this.visit = { t0: this.t, away: this.pres.edit > 0.01, huh: false };
+    this.visit = { t0: this.t, away: this.pres.edit > 0.01 || this.screenK > 0.5, huh: false };
   }
   // a click or a tap: it hops (not without motion) and says so, higher and louder with each knock in a row
   baa() {
@@ -2262,7 +2297,11 @@ class Scene {
     return { x: x - 180 * g.u + (raw ? 0 : cl.ox), y: cl.y + (raw ? 0 : cl.oy) };
   }
   sunPos() { const g = this.g, k = smooth(0, 0.62, this.d); return { x: g.sun.x, y: lerp(g.sun.y0, g.horizon + 30 * g.u, k), a: 1 - smooth(0.56, 0.66, this.d) }; }
-  moonPos() { const g = this.g, k = smooth(0.58, 1, this.d); return { x: g.moon.x, y: lerp(g.horizon + 24 * g.u, g.moon.y1, k), a: smooth(0.56, 0.7, this.d) }; }
+  moonPos() {
+    const g = this.g, m = g.moon, k = smooth(0.58, 1, this.d), q = smooth(0, 1, this.screenK);
+    const y = g.portrait && this.sheet ? lerp(m.y1, Math.min(m.y1, this.sheet.top - 40 * g.u), q) : m.y1;
+    return { x: lerp(m.x, m.x2, q), y: lerp(g.horizon + 24 * g.u, y, k), a: smooth(0.56, 0.7, this.d) };
+  }
   waveY(x, row) {
     const g = this.g, t = this.t, u = g.u;
     let y = row.y + (row.k !== undefined
@@ -2477,8 +2516,17 @@ function drawLand(s, c, w) {
   const sign = s.signOf() && s.g.sign, ws = s.walkers();
   const items = [...s.objs.map(o => [o.leap ? s.box.gy + 0.25 : o.y, o]), ...s.meadow.map(m => [m.y + 0.5, m]), ...(s.box.gx != null ? [[s.box.gy, s.box]] : []),
     ...(sign ? [[sign.y, sign]] : []), ...ws.map(o => [o.y, o]), ...s.props(ws).map(o => [o.y, o])].sort((a, b) => a[0] - b[0]);
+  // the film has a flock and a box of its own, on the grass in front: the hill's go in while it's up, all but those
+  // dropped there since (`stays`)
+  const inn = w === s.w0 ? smooth(0, 1, s.screenK) : 0, ours = it => it === s.box || (grazer(it) && !it.stays);
   const wet = o => o.state === 'float' || o.state === 'swim' || (o.state === 'fall' && s.isSea(o.x, o.ty));
   for (const [, it] of items) {
+    if (inn && ours(it)) {
+      if (inn === 1) continue;
+      const [x, y] = it === s.box ? [it.gx, it.gy] : [it.x, it.y];
+      c.save(); c.translate(x, y); c.scale(1 - inn, 1 - inn); c.translate(-x, -y); it === s.box ? DRAW.box(s, c) : it.leap ? DRAW.leap(s, c, it) : DRAW.obj(s, c, it); c.restore();
+      continue;
+    }
     if (wet(it)) { c.save(); if (afloat(s, c, it.state === 'fall' ? it.ty : it.y)) DRAW.obj(s, c, it); c.restore(); }
     else it === s.box ? DRAW.box(s, c) : it === sign ? DRAW.sign(s, c) : it.office ? DRAW.office(s, c, it) : it.chair ? DRAW.chair(s, c, it) : it.who ? DRAW.walker(s, c, it) : it.blades ? DRAW.meadow(s, c, it) : it.leap ? DRAW.leap(s, c, it) : DRAW.obj(s, c, it);
   }

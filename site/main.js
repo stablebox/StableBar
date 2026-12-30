@@ -40,12 +40,22 @@ function S(method, ...args) {
     return undefined;
   }
 }
+/* The film on the bed sheet (film/cinema.js), its calls through F for the same reason, and what it says is on while
+   it's played: { playing, at, clock } */
+let film = null, filmFailed = false, story = null;
+function F(method, ...args) {
+  try { return film?.[method](...args); } catch (err) {
+    if (!filmFailed) { filmFailed = true; console.warn("The film failed:", err); }
+    return undefined;
+  }
+}
 /* The bar's height when it isn't being edited; Nord is shorter */
 const restHeight = () => parseFloat(getComputedStyle(dock).getPropertyValue("--rest-h")) || 40;
 
-/* Now playing: the track moves on while it plays */
+/* Now playing: the track moves on while it plays. While the film's on, it's what's playing. */
 const track = { at: 87, length: 243, playing: true };
 const trackAt = document.getElementById("np-at");
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s) % 60).padStart(2, "0")}`;
 const trackBar = document.getElementById("np-bar");
 /* Now playing's popup and Sound's both play and pause it */
 const playButtons = [...pop.querySelectorAll(".play")];
@@ -61,12 +71,38 @@ const paintArt = () => {
 const artLift = SP && new SP.Spring({ render: paintArt }, 1, "snap", 0.002);
 /* paused artwork at rest swaps sinking for dimming as Reduce Motion changes */
 if (artLift) reduce.addEventListener("change", paintArt);
+function paintPlaying() {
+  const on = story ? story.playing : track.playing;
+  dock.classList.toggle("paused", !on);
+  for (const p of playButtons) p.setAttribute("aria-label", on ? "Pause" : "Play");
+  artLift?.to(on ? 1 : 0);
+}
 for (const b of playButtons) b.addEventListener("click", () => {
+  if (story) return F("toggle");
   track.playing = !track.playing;
-  dock.classList.toggle("paused", !track.playing);
-  for (const p of playButtons) p.setAttribute("aria-label", track.playing ? "Pause" : "Play");
-  artLift?.to(track.playing ? 1 : 0);
+  paintPlaying();
 });
+for (const [name, by] of [["Previous", -1], ["Next", 1]]) for (const b of pop.querySelectorAll(`[aria-label="${name}"]`)) b.addEventListener("click", () => { if (story) F("skip", by); });
+/* The places that name the track, and what each says: the track, as the page has it, or the film */
+const NOW = [
+  [bar.querySelector(".np .track"), () => `Stably Ever After · ${mmss(story.at)}`],
+  [menu.querySelector('[data-for="np"]').lastChild, () => "Stably Ever After"],
+  ...["Stably Ever After", "The lighthouse keeper", "A bedtime story"].map((text, i) => [pop.querySelectorAll(".np-pop .now div > *")[i], () => text]),
+  [pop.querySelector(".np-pop .src svg").nextSibling, () => "The bed sheet"],
+  [document.getElementById("np-at").nextElementSibling, () => mmss(window.StableStory.LENGTH)],
+  [pop.querySelector(".snd-pop .music b").firstChild, () => "Stably Ever After"],
+  [pop.querySelector(".snd-pop .music span:not(.eq)"), () => "The lighthouse keeper"],
+].map(([node, text]) => ({ node, text, was: node.textContent }));
+const npWidget = bar.querySelector(".np"), npLabel = npWidget.getAttribute("aria-label");
+function paintNow() {
+  for (const n of NOW) { const text = story ? n.text() : n.was; if (n.node.textContent !== text) n.node.textContent = text; }
+  npWidget.setAttribute("aria-label", story ? "Now playing: Stably Ever After" : npLabel);
+}
+function paintTrack() {
+  const { at, length } = story ? { at: story.at, length: window.StableStory.LENGTH } : track;
+  trackAt.textContent = mmss(at);
+  trackBar.style.width = `${at / length * 100}%`;
+}
 
 /* A clock's changed digits roll over like an odometer's; the clock is plain text again once they've landed */
 const clockState = new WeakMap();
@@ -119,22 +155,26 @@ function tick() {
   const d = new Date(), off = d.getTimezoneOffset();
   if (off !== fmtOff) fmt = clockFormats(off);
   const hm = fmt.hm.format(d);
-  const day = `${fmt.wd.format(d)} ${fmt.day.format(d)} ${fmt.mo.format(d)}`;
+  const date = d => `${fmt.wd.format(d)} ${fmt.day.format(d)} ${fmt.mo.format(d)}`, day = date(d);
   for (const c of document.querySelectorAll(".clock")) {
-    if (c.dataset.format === "full") paintClock(c, `<span class="day">${day}&nbsp;&nbsp;</span>`, hm);
+    // while the film's on, the bar's clock keeps the story's time, past midnight too
+    if (story && bar.contains(c)) paintClock(c, `<span class="day">${story.clock.late ? date(new Date(d.getTime() + 864e5)) : day}&nbsp;&nbsp;</span>`, story.clock.hm);
+    else if (c.dataset.format === "full") paintClock(c, `<span class="day">${day}&nbsp;&nbsp;</span>`, hm);
     else if (c.dataset.format === "seconds") paintClock(c, "", fmt.hms.format(d));
     else paintClock(c, "", hm);
   }
+  if (story) return;
   if (track.playing) track.at = (track.at + 1) % track.length;
-  trackAt.textContent = `${Math.floor(track.at / 60)}:${String(track.at % 60).padStart(2, "0")}`;
-  trackBar.style.width = `${track.at / track.length * 100}%`;
+  paintTrack();
 }
 tick();
 setInterval(tick, 1000);
 
 /* Themes: the tags on the washing line restyle the bar, and the drawing: each theme draws the scene in its own style
    (styles/), which the lighthouse's light brings in as it turns once round, the lighthouse in the theme's pyjamas */
+let theme = "built-in";
 function setTheme(id, init = false) {
+  theme = id;
   barTheme(id);
   for (const b of document.querySelectorAll("[data-theme-pick]")) {
     b.classList.toggle("on", b.dataset.themePick === id);
@@ -526,10 +566,12 @@ const fill = input => {
 for (const i of soundPane.querySelectorAll(".lvl input")) { fill(i); i.addEventListener("input", () => fill(i)); }
 /* Now playing's slider and the Sound card's are one volume */
 const volumes = [pop.querySelector(".np-pop .vol input"), soundPane.querySelector(".lvl input")];
-for (const v of volumes) v.addEventListener("input", () => {
-  for (const o of volumes) if (o !== v) o.value = v.value;
+function setVolume(value, from) {
+  for (const o of volumes) if (o !== from) o.value = value;
   fill(volumes[1]);
-});
+  F("volume", value / 100);
+}
+for (const v of volumes) v.addEventListener("input", () => setVolume(Number(v.value), v));
 for (const b of soundPane.querySelectorAll(".rb[aria-pressed]")) b.addEventListener("click", () => {
   const on = b.getAttribute("aria-pressed") !== "true";
   b.setAttribute("aria-pressed", on);
@@ -678,7 +720,8 @@ bar.addEventListener("transitionend", e => { if ((e.propertyName === "grid-templ
    under it, the bar becomes the page's header. While the bar is being edited it stays the demo. */
 let swapAt = 0;
 function wantHeader() {
-  const line = restHeight() + 56, bottom = heroNote.getBoundingClientRect().bottom;
+  // (the bar takes part in the film, so it waits for the film's note too)
+  const line = restHeight() + 56, bottom = (film ? film.note : heroNote).getBoundingClientRect().bottom;
   // once it's the header it stays so until the headline is well back in view, so small scrolls don't flip it
   return !editing && bottom < (dock.classList.contains("header") ? line + 120 : line);
 }
@@ -694,8 +737,10 @@ function setHeader(header) {
 /* Scrolling swaps the bar's contents in one step behind a short fade, as macOS swaps an app's menus,
    instead of letting widgets slide over one another. Editing, resizing and loading swap at once. */
 function dockState(fade = false) {
-  if (dock.classList.contains("scrolled") !== scrollY > 2) {
-    dock.classList.toggle("scrolled", scrollY > 2);
+  // (nothing passes under it while the film's stage is in place)
+  const scrolled = scrollY > 2 && !film?.settled;
+  if (dock.classList.contains("scrolled") !== scrolled) {
+    dock.classList.toggle("scrolled", scrolled);
     sendBar();
   }
   if (swapAt && fade) return;
@@ -1335,11 +1380,14 @@ function setMode(mode, dur) {
   for (const b of nightSwitches) b.setAttribute("aria-pressed", mode === "dark");
   updateDusk(dur);
 }
+// the visitor's own mode, while the film has it night
+let ownMode = null;
 for (const b of nightSwitches) b.addEventListener("click", e => {
   e.stopPropagation();
   const mode = root.dataset.mode === "light" ? "dark" : "light";
   localStorage.setItem("mode", mode);
-  setMode(mode);
+  // (the lights go on, and the story's over)
+  if (ownMode) { ownMode = mode; F("leave"); } else setMode(mode);
 });
 
 measureMarks();
@@ -1350,6 +1398,44 @@ try {
   scene = null;
 }
 root.classList.toggle("has-scene", Boolean(scene));
+
+/* The film on the bed sheet (film/): what it may ask of the page. It brings the night with it and gives the day back,
+   tries themes on the page and the bar, and is what Now playing plays, with the clock on the story's time. */
+if (scene && window.StableCinema) {
+  let volume = null;
+  const page = {
+    theme: () => theme,
+    volume: () => volumes[0].value / 100,
+    night(on) {
+      if (on) { ownMode ??= root.dataset.mode; setMode("dark", 1.7); }
+      else if (ownMode) { setMode(ownMode, 1.2); ownMode = null; }
+    },
+    wear(id) {
+      barTheme(id || theme);
+      S("setTheme", id || theme, true);
+      fit();
+    },
+    now(state) {
+      const was = story;
+      story = state;
+      // the demo's volume isn't the film's: that starts all the way up
+      if (story && !was) { volume = volumes[0].value; setVolume(100); }
+      else if (!story && volume) { setVolume(volume); volume = null; }
+      paintNow();
+      paintTrack();
+      if (story?.playing !== was?.playing) paintPlaying();
+      if (story?.clock.hm !== was?.clock.hm) tick();
+      if (!story !== !was) fit();
+    },
+  };
+  try {
+    film = new window.StableCinema(document.getElementById("film"), scene, page);
+    root.classList.add("has-film");
+  } catch (err) {
+    console.warn("The film didn't start:", err);
+  }
+  measureMarks();
+}
 
 if (scene) {
   /* The strip behind the bar takes the colour of the sky it covers, so the bar reads over it as it does over the drawing */
@@ -1363,6 +1449,7 @@ if (scene) {
     dock.dataset.sky = lum(sky) < .18 ? "dark" : "light";
   };
   scene.onFrame = s => {
+    if (landed) F("follow");
     try { if (woken) lightWords(s); else placeSnore(s); if (woken && !rose) glowBar(s); sweepGlow(s); skyStrip(s); if (lit && s.playing) hideTour(); } catch (err) {
       if (!sceneFailed) { sceneFailed = true; console.warn("The drawing failed:", err); }
     }
@@ -1375,10 +1462,11 @@ if (scene) {
   addEventListener("pointermove", e => {
     if (!landed) return;
     const hot = S("pointer", e.clientX, e.clientY, e.pointerType);
+    F("point", e.clientX, e.clientY);
     root.classList.toggle("on-board", Boolean(hot?.href) && !onPage(e.target));
   }, { passive: true });
   addEventListener("pointerdown", e => { if (landed) S("pointer", e.clientX, e.clientY, e.pointerType); }, { passive: true });
-  addEventListener("pointerup", e => { if (e.pointerType !== "mouse") S("release"); }, { passive: true });
+  addEventListener("pointerup", e => { if (e.pointerType !== "mouse") { S("release"); F("unpoint"); } }, { passive: true });
   addEventListener("pointercancel", () => S("release"), { passive: true });
   let swipe = null;
   addEventListener("touchstart", e => { const t = e.touches[0]; swipe = t && { x: t.clientX, y: t.clientY, side: null }; }, { passive: true });
@@ -1390,7 +1478,8 @@ if (scene) {
   }, { passive: true });
   addEventListener("touchend", () => { swipe = null; S("release"); }, { passive: true });
   addEventListener("touchcancel", () => { swipe = null; S("release"); }, { passive: true });
-  root.addEventListener("mouseleave", () => { root.classList.remove("on-board"); S("release"); });
+  root.addEventListener("mouseleave", () => { root.classList.remove("on-board"); S("release"); F("unpoint"); });
+  addEventListener("keydown", e => { if (!openId && !editing && !reviewing && F("key", e)) e.preventDefault(); });
   addEventListener("blur", () => { root.classList.remove("on-board"); S("release"); });
 
   /* The footer's links, on signposts out at sea: one on each island, in the footer's order (see setSigns in scene.js) */
@@ -1414,6 +1503,7 @@ if (scene) {
     if (overlay || editing || e.detail === 0 || !landed || pressedInOpening) return;
     if (onPage(e.target)) return;
     if (String(getSelection?.() || "")) return;
+    if (F("tap", e.clientX, e.clientY)) return;
     const hit = S("atSea", e.clientX, e.clientY);
     if (hit?.href) return follow(hit.href, e);
     S("tap", e.clientX, e.clientY);
@@ -1898,6 +1988,7 @@ addEventListener("scroll", () => {
   queued = true;
   requestAnimationFrame(() => {
     queued = false;
+    F("scroll");
     dockState(true);
     updateDusk();
     lumRects = null;
@@ -1922,6 +2013,7 @@ setMode(root.dataset.mode);
 setTheme("built-in", true);
 focusWorkspace(2);
 fit();
+F("scroll");
 dockState();
 updateDusk();
 })();

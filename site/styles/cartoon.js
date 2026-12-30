@@ -87,6 +87,7 @@ function brush(c, pts, w, sd = 0, o = {}) {
 /* The captions, one a section, said by someone in it */
 const CAPTIONS = {
   hero: '“He’s very stable. He hasn’t moved in forty years.”',
+  film: '', // (its words are on the sheet)
   edit: '“A little to the left. No, my left.”',
   themes: '“He changes every evening. It’s always stripes.”',
   widgets: '“It shows how full the disk is. I find it calming.”',
