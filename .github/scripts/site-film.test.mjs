@@ -128,29 +128,52 @@ test("theLambGoesInAndComesBack", () => {
   assert.deepEqual(legs, ["down", "in", "out", "up"]);
 });
 
-test("keptWaitingHeSpeaksAndNodsOff", () => {
-  const steps = plain(Story.WAITING), voice = readFileSync(new URL("film/waiting.m4a", site));
+test("whatHeSaysWhileKeptWaitingIsInTheRecording", () => {
+  const voice = readFileSync(new URL("film/waiting.m4a", site));
   // (an MPEG-4 file's header has its length, in units of its own)
   const header = voice.indexOf("mvhd") + 4, length = voice.readUInt32BE(header + 16) / voice.readUInt32BE(header + 12);
-  let time = 0, quiet = 0, cut = 0;
-  for (const { after, how, flock = {}, words = "", asks = "", aloud } of steps) {
-    time += after;
+  let cut = 0;
+  for (const { how, flock = {}, words = "", asks = "", aloud } of plain(Story.ASIDES).flat()) {
     assert.ok(words.length <= 34, `“${words}” is too long for the hem`);
     assert.ok(Object.keys(how).every(part => ["up", "low", "nap", "face"].includes(part)), `${Object.keys(how)}`);
     assert.ok(Object.keys(flock).every(part => ["turn", "wide", "ears", "nod"].includes(part)), `${Object.keys(flock)}`);
     if (!aloud) continue;
     const [from, lasts] = aloud, said = asks || words;
-    assert.ok(time >= quiet, `“${said}” waits for what was said before`);
     assert.ok(from >= cut && from + lasts <= length, `“${said}” is a piece of its own in the recording`);
-    quiet = time + lasts; cut = from + lasts;
+    cut = from + lasts;
     // his mouth moves when he speaks, and only then
     const speaks = Array.from({ length: 10 }, (_, i) => Story.mutter(from + i * 0.08)).some(open => open > 0.5);
     if (!how.nap) assert.equal(speaks, !asks, `“${said}” moves his mouth`);
   }
-  // first he calms the flock, then he turns to whoever's there, and in the end he's asleep and says nothing
-  assert.ok(steps[0].aloud && steps[0].flock && !steps[0].how.face);
-  assert.ok(steps.some(({ how, aloud }) => how.face && aloud));
-  assert.deepEqual(steps.at(-1), { after: 30, how: { nap: 1 }, words: "" });
+});
+
+test("keptWaitingHeSpeaksInAnyOrderAndNodsOff", () => {
+  const asides = plain(Story.ASIDES), all = asides.map((_, n) => n), orders = new Set();
+  for (let seed = 1; seed <= 300; seed++) {
+    let n = seed;
+    const random = () => (n = (n * 16807) % 2147483647) / 2147483647, plan = (...heard) => plain(Story.waiting(heard, random));
+    const order = steps => steps.filter(step => "begins" in step).map(step => step.begins);
+    random();
+    const steps = plan();
+    orders.add(order(steps).join());
+    // each of them once and whole, with a long quiet before it, and nothing over something else
+    assert.deepEqual([...order(steps)].sort(), all);
+    let time = 0, quiet = 0;
+    steps.forEach(({ after, begins, aloud, words, asks }, i) => {
+      time += after;
+      if (begins !== undefined) {
+        assert.deepEqual(steps.slice(i, i + asides[begins].length).map(step => step.words), asides[begins].map(step => step.words));
+        assert.ok(time - quiet >= (i ? 13 : 8), `only ${time - quiet} s of quiet before “${asks || words}”`);
+      }
+      if (aloud) { assert.ok(time >= quiet, `“${asks || words}” waits for what was said before`); quiet = time + aloud[1]; }
+    });
+    // in the end he's asleep and says nothing
+    assert.deepEqual(steps.at(-1), { after: 25, how: { nap: 1 }, words: "" });
+    // the next time, what wasn't heard comes first, and he never starts with what he said last
+    assert.deepEqual(order(plan(2, 0)).slice(0, 2).sort(), [1, 3]);
+    assert.equal(order(plan(2, 0, 3, 1)).at(-1), 1);
+  }
+  assert.equal(orders.size, 24);
 });
 
 // where the page's drawing puts its lighthouse: [window, height, bar, lamp x, y and radius, upright]

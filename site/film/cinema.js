@@ -42,7 +42,7 @@ const make = (tag, props = {}, ...inside) => { const el = Object.assign(document
 
 class Cinema {
   constructor(section, scene, page) {
-    Object.assign(this, { section, scene, page, mode: 'rest', at: 0, power: 0, shown: 0, sway: 0, drawn: 0, laid: '', inView: 1, taps: [], pointer: null, tries: 0, refused: false, kept: false, aside: null, line: null });
+    Object.assign(this, { section, scene, page, mode: 'rest', at: 0, power: 0, shown: 0, sway: 0, drawn: 0, laid: '', inView: 1, taps: [], pointer: null, tries: 0, refused: false, kept: false, steps: [], heard: [], aside: null, line: null });
     this.stage = section.querySelector('.film-stage');
     // the next section's note, which pushes the stage out as it comes in
     this.after = section.nextElementSibling.querySelector('.note');
@@ -203,13 +203,14 @@ class Cinema {
   }
 
   /* ----- kept waiting ----- */
-  // step by step (see WAITING in story.js), and from the start again for someone who comes back from another tab
+  // step by step (see `waiting` in story.js), and from the start again for someone who comes back from another tab
   wait(k = -1) {
-    const step = Story.WAITING[k], then = Story.WAITING[k + 1];
+    if (k < 0) { this.hush(); this.steps = Story.waiting(this.heard); }
+    const step = this.steps[k], then = this.steps[k + 1];
     clearTimeout(this.patience);
-    if (k < 0) this.hush();
     if (then) this.patience = setTimeout(() => this.wait(k + 1), then.after * 1000);
     this.aside = step ? { ...step, t0: performance.now() } : null;
+    if (step?.begins >= 0) this.heard = [...(this.heard.length < Story.ASIDES.length ? this.heard : []), step.begins];
     if (step?.aloud) this.speak(...step.aloud);
     this.dirty = true; this.wake();
   }
@@ -218,7 +219,7 @@ class Cinema {
     const v = this.voice, t0 = performance.now(), { volume, muted } = this.video;
     this.line = { from, t0, end: t0 + long * 1000 };
     if (!volume || muted || !document.hasFocus()) return;
-    v.volume = volume; v.currentTime = from;
+    clearTimeout(this.quiet); v.volume = volume; v.currentTime = from;
     v.play()?.then(() => { this.quiet = setTimeout(() => v.pause(), long * 1000 + 200); }, () => {});
   }
   hush() { clearTimeout(this.patience); clearTimeout(this.quiet); this.aside = this.line = null; this.voice?.pause(); }

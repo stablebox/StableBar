@@ -93,7 +93,7 @@ const MOUTH = '00000000000985736895300000000000000000946000000001975679141000355
   '896520000000015099999930302073302011022000000039534256955008942330000003996312076354110000000000000000000000065599999920' +
   '100000000020840201000000000040000210015766500100000000000000007998332220000000079339866786000000790002682630000000000000' +
   '0000000399732100000000000000000098402000000000000000000000000000000000000';
-// the same for waiting.m4a, which is heard while he's kept waiting (see WAITING)
+// the same for waiting.m4a, which is heard while he's kept waiting (see ASIDES)
 const MUTTER = '000899975553454500000000009114421320023000000000000000000000000000003810255000000000090000054396895400000000999910000000' +
   '000000000000000079745256902545733650000000000000000000000000000000000000000000000059300000005955100000000971340021597300' +
   '000000000';
@@ -218,30 +218,56 @@ const KEEPER = [
 ];
 const keeper = t => Object.assign({}, ...KEEPER.filter(([from, to]) => t >= from && t < to).map(k => k[2]));
 
-/* Kept waiting: paused, he asks if he shall go on. After a while he explains it to the flock, the lamb has a question,
-   and he turns to whoever stopped him (`face`). Then he nods off, and wakes as if they had answered. Each step: how many
-   seconds after the one before, how he sits, and what's on the hem instead of his question, if anything. `flock` is how
-   those sit who are awake, instead of looking round at you, and `asks` what the lamb says. `aloud` is what's heard: where
-   it is in waiting.m4a, and how long it lasts. */
+/* Kept waiting: paused, he asks if he shall go on. Every so often there's an aside, in a few steps: how he sits, what's on
+   the hem instead of his question, if anything, and from the second on, how many seconds `after` the one before. `flock`
+   is how those sit who are awake, instead of looking round at you, and `asks` what the lamb says. `aloud` is what's heard:
+   where it is in waiting.m4a, and how long it lasts. */
 const LISTEN = { turn: 1, wide: 0, ears: 0.35 }, GRAZE = { turn: 0, ears: 0.45, nod: 3 };
-const WAITING = [
-  { after: 6, how: { up: 1, low: 1 }, flock: LISTEN, words: '“No worries, sheep.”', aloud: [0.25, 3.25] },
-  { after: 1.65, how: { up: 1, low: 1 }, flock: LISTEN, words: '“It’s just an entr’acte.”' },
-  { after: 2.9, how: { up: 1 } },
-  { after: 2.6, how: { up: 1 }, words: '', asks: 'Baa?', aloud: [4.1, 0.95] },
-  { after: 1.3, how: { up: 1, low: 1 }, flock: LISTEN, words: '“Refreshments?”', aloud: [5.65, 2.7] },
-  { after: 1.6, how: { up: 1, low: 1 }, flock: LISTEN, words: '“You’re sitting on them.”' },
-  { after: 1.7, how: {}, flock: GRAZE, words: 'munch, munch', sound: true },
-  { after: 5.4, how: { face: 1, low: 1 }, words: '“No hurry.”', aloud: [8.95, 4.21] },
-  { after: 2.2, how: { face: 1, low: 1 }, words: '“I need that sheet by bedtime.”' },
-  { after: 3, how: { up: 1 } },
-  { after: 8, how: { nap: 1 }, words: '' },
-  { after: 2, how: { nap: 1 }, words: 'snore', sound: true, aloud: [13.76, 2.34] },
-  { after: 3.4, how: { up: 1 }, words: '“Hm? Oh.”', aloud: [16.7, 3.4] },
-  { after: 1.9, how: { face: 1, low: 1 }, words: '“Yes. Go on.”' },
-  { after: 2.8, how: { up: 1 } },
-  { after: 30, how: { nap: 1 }, words: '' },
+const ASIDES = [
+  // he explains it to the flock
+  [
+    { how: { up: 1, low: 1 }, flock: LISTEN, words: '“No worries, sheep.”', aloud: [0.25, 1.4] },
+    { after: 2.5, how: { up: 1, low: 1 }, flock: LISTEN, words: '“It’s just an entr’acte.”', aloud: [2, 1.6] },
+    { after: 3.4, how: { up: 1 } },
+  ],
+  // the lamb has a question
+  [
+    { how: { up: 1 }, words: '', asks: 'Baa?', aloud: [4.1, 0.95] },
+    { after: 1.9, how: { up: 1, low: 1 }, flock: LISTEN, words: '“Refreshments?”', aloud: [5.65, 0.85] },
+    { after: 2.3, how: { up: 1, low: 1 }, flock: LISTEN, words: '“You’re sitting on them.”', aloud: [6.8, 1.7] },
+    { after: 2.5, how: {}, flock: GRAZE, words: 'munch, munch', sound: true },
+    { after: 6, how: { up: 1 } },
+  ],
+  // he turns to whoever stopped him
+  [
+    { how: { face: 1, low: 1 }, words: '“No hurry.”', aloud: [8.95, 0.7] },
+    { after: 2.9, how: { face: 1, low: 1 }, words: '“I need that sheet by bedtime.”', aloud: [11.15, 2] },
+    { after: 3.8, how: { up: 1 } },
+  ],
+  // he nods off, and wakes as if they had answered
+  [
+    { how: { nap: 1 }, words: '' },
+    { after: 3.5, how: { nap: 1 }, words: 'snore', sound: true, aloud: [13.76, 2.34] },
+    { after: 5, how: { up: 1 }, words: '“Hm? Oh.”', aloud: [16.7, 1.65] },
+    { after: 2.6, how: { face: 1, low: 1 }, words: '“Yes. Go on.”', aloud: [18.6, 1.5] },
+    { after: 3, how: { up: 1 } },
+  ],
 ];
+/* The steps from the pause on: the asides in any order, with a long quiet before each, in which he goes back to his book,
+   and then he's asleep. The first step of an aside says which one `begins`. Those in `heard`, in the order they were, come
+   last; once that's all of them, only the last one does, so he never says the same thing twice in a row. */
+const FIRST = 8, QUIET = [8, 13];
+const waiting = (heard = [], random = Math.random) => {
+  const late = heard.length < ASIDES.length ? heard : heard.slice(-1);
+  const order = ASIDES.map((_, n) => [n, (late.includes(n) ? 1 : 0) + random()]).sort((a, b) => a[1] - b[1]).map(([n]) => n);
+  return [
+    ...order.flatMap((n, i) => {
+      const [first, ...rest] = ASIDES[n];
+      return [{ ...first, begins: n, after: i ? QUIET[0] + (QUIET[1] - QUIET[0]) * random() : FIRST }, ...rest, { after: 4.5, how: {} }];
+    }),
+    { after: 25, how: { nap: 1 }, words: '' },
+  ];
+};
 
 /* How hard the sheet blows (0 to about 1): at 300%, and a ripple where the lamb goes in and comes out */
 const gust = t => 1.15 * smooth(LOUD[0], LOUD[0] + 0.14, t) * (1 - smooth(LOUD[1] - 0.1, LOUD[1] + 1.3, t))
@@ -275,7 +301,7 @@ function layout({ W, H, top, lamp, portrait, fit = H }) {
 }
 
 window.StableStory = {
-  LENGTH, PARTS, CAPTIONS, NOTES, WARDROBE, IDS, KNOCKS, WAITING, next, dark, time, part, skip, clock, caption, said, light, mouth, mutter, outfit,
+  LENGTH, PARTS, CAPTIONS, NOTES, WARDROBE, IDS, KNOCKS, ASIDES, waiting, next, dark, time, part, skip, clock, caption, said, light, mouth, mutter, outfit,
   pose, phonePose, trip, lamb, keeper, gust, carried, layout,
 };
 })();
