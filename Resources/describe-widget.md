@@ -66,7 +66,7 @@ What the preview shows, since nothing runs before the widget is on the bar: `{"s
 
 # widget.sh
 
-The whole script, or empty text when the widget has none. It starts with `#!/bin/zsh` and prints one JSON object. macOS comes with `curl`, `awk`, `plutil`, `sqlite3` and `osascript`, and from macOS 15 with `/usr/bin/jq`; before that, read JSON with `osascript -l JavaScript`. Don't expect anything from Homebrew.
+The whole script, or empty text when the widget has none. It starts with `#!/bin/bash`, works in the bash 3.2 that macOS comes with, passes ShellCheck and prints one JSON object. macOS comes with `curl`, `awk`, `plutil`, `sqlite3` and `osascript`, and from macOS 15 with `/usr/bin/jq`; before that, read JSON with `osascript -l JavaScript`. Don't expect anything from Homebrew.
 
 - Text from elsewhere, such as a title, goes into the JSON through `jq` or `osascript`, never by pasting it between quotes.
 - It has 10 seconds, so `curl` gets `--max-time 8`.

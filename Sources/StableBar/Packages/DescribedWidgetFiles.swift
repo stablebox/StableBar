@@ -32,6 +32,10 @@ struct DescribedWidgetFiles: Codable, Equatable, Sendable {
     var plan: String?
     var summary: String?
 
+    /// Whether the script is one for zsh, which assistants wrote before the Store took described widgets: its CI runs
+    /// ShellCheck, which can't read zsh.
+    var isZsh: Bool { script.prefix { $0 != "\n" }.contains("zsh") }
+
     /// Written by hand, since writers follow the order of its properties and `JSONEncoder` keeps none.
     static let schema: String = {
         let names = Field.allCases.map { "\"\($0.rawValue)\"" }.joined(separator: ",")

@@ -98,6 +98,18 @@ The file holds the widget's package: its layout, sample values and script. Those
 
 Opening the file shows the widget in **Describe a widget**, with its script open to read. Nothing in it runs until **Add to bar**, and the [same limits](#how-often-it-refreshes) hold. A widget whose ID you already have isn't opened, since it would get the tokens saved for yours: delete that one first. It needs a StableBar that has **Describe a widget**.
 
+## Offer it in the Store
+
+Under **Offer it in the Store**, the same button prepares a pull request for the [Store's repository](https://github.com/stablebox/stablebar-packages), so everyone can add your widget. It needs [`gh`](https://cli.github.com), GitHub's own command, signed in to your account. StableBar opens your terminal to sign in, or to install it with Homebrew; without Homebrew, it links to `gh`'s website.
+
+1. Choose the category the Store lists the widget in, then **Prepare pull request**. StableBar puts the version you're looking at in a branch on GitHub, in your fork of the repository, or in the repository itself if you can push to it, with a picture of its sample and its lines in the Store's lists. From then on, anyone can see it there.
+2. Your browser opens with the pull request filled in. Read it through, change what you like and choose **Create pull request**. The pull request isn't sent before that.
+3. A maintainer reads the widget before it's in the Store.
+
+What you typed, your settings and your saved tokens stay on your Mac. In the Store, the widget's ID loses its `my-`, and gets your account's name in front when someone else's package has that ID. Preparing a later version changes the open pull request, or updates the widget once it's in the Store.
+
+The Store takes scripts for `bash`, which it can check for mistakes. A widget with a `zsh` script, as assistants wrote them before, shows **Rewrite in bash**, which asks your assistant for a new version.
+
 ## Keep it or delete it
 
 **Your widgets** lists everything you built, on your bar or kept for later.

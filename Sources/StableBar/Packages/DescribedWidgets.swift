@@ -287,7 +287,8 @@ final class DescribedWidgets {
         }
         if !files.script.isEmpty {
             // Reads the script for mistakes without running it.
-            _ = try await runCommand("/bin/zsh", arguments: ["-fn", directory.appending(path: "widget.sh").path])
+            let script = directory.appending(path: "widget.sh").path
+            _ = try await runCommand(files.isZsh ? "/bin/zsh" : "/bin/bash", arguments: files.isZsh ? ["-fn", script] : ["-n", script])
         }
         try Task.checkCancellation()
         _ = try await client.install(directory, from: nil)

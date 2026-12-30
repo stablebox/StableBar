@@ -501,7 +501,7 @@ struct DescribedWidgetPage: View {
             if active == nil || isActive { DescribedWidgetStatus(isOnBar: active != nil, error: script?.error).padding(.trailing, 4) }
             if let active { Button("Remove from bar") { library.removeDescribed(active.manifest) } }
             if !isActive && ready == nil { useButton(shown) }
-            DescribedWidgetShareButton(version: shown)
+            DescribedWidgetShareButton(version: shown, library: library)
             Menu {
                 Button("Show in Finder") {
                     if let directory = draft?.inspection.directory { NSWorkspace.shared.activateFileViewerSelecting([directory]) }

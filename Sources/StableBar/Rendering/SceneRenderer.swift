@@ -556,6 +556,15 @@ enum SceneRenderer {
                             .offset(x: 289, y: 200)
                     }
                 }
+                .overlay(alignment: .topTrailing) {
+                    if scene.sharesWidget, let version = scene.package.flatMap({ library.described.widgets[$0]?.last }) {
+                        DescribedWidgetShare(version: version, library: library, offer: .ready(account: "octocat"))
+                            .background(SettingsPalette.background, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).pixelBorder(SettingsPalette.groupBorder))
+                            .shadow(radius: 12, y: 4)
+                            .offset(x: -16, y: 48)
+                    }
+                }
             try await OffscreenSnapshot.write(drawn(settings, with: []),
                                               size: NSSize(width: CGFloat(scene.width ?? 1080), height: CGFloat(scene.height ?? 760)),
                                               dark: dark, ready: {
