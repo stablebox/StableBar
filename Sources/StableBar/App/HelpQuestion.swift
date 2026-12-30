@@ -44,7 +44,7 @@ struct HelpQuestion: Identifiable {
 
     - AeroSpace: `gaps.outer.top` in `~/.aerospace.toml`
     - yabai: `external_bar` in your yabai configuration
-    - OmniWM: `gaps.outer.top` in its `settings.toml`
+    - OmniWM: `gaps.outer.top` in its `settings.luau`
     - Rift: `top` under `[settings.layout.gaps.outer]` in `~/.config/rift/config.toml`
     - KiwiDesk: if windows reach under the bar, raise the top outer gap under **Gaps & Borders** in KiwiDesk's settings, which saves it with your profile. KiwiDesk adds it below the strip it keeps at the top of the screen. An `init.lua` that manages KiwiDesk itself can call `KiwiDesk.set_gap_global({ top = … })`, which resets each gap you leave out to 10.
 

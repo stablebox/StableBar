@@ -203,12 +203,12 @@ func menuBarDelayReleasesAStationaryPointerAfterTheFullWait(milliseconds: Double
     let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: home) }
     #expect(managerConfiguration(.aerospace, home: home, xdg: nil) == nil)
-    for path in [".config/aerospace/aerospace.toml", "xdg/omniwm/settings.toml"] {
+    for path in [".config/aerospace/aerospace.toml", "xdg/omniwm/settings.luau"] {
         try FileManager.default.createDirectory(at: home.appending(path: path).deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data().write(to: home.appending(path: path))
     }
     #expect(managerConfiguration(.aerospace, home: home, xdg: nil) == home.appending(path: ".config/aerospace/aerospace.toml"))
-    #expect(managerConfiguration(.omniwm, home: home, xdg: home.appending(path: "xdg").path) == home.appending(path: "xdg/omniwm/settings.toml"))
+    #expect(managerConfiguration(.omniwm, home: home, xdg: home.appending(path: "xdg").path) == home.appending(path: "xdg/omniwm/settings.luau"))
     #expect(managerConfiguration(.omniwm, home: home, xdg: "xdg") == nil)
     try Data().write(to: home.appending(path: ".aerospace.toml"))
     #expect(managerConfiguration(.aerospace, home: home, xdg: nil) == home.appending(path: ".aerospace.toml"))

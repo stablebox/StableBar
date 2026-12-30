@@ -135,7 +135,7 @@ enum SceneRenderer {
                                      menuBarHides: true)
                 let file = switch $0 {
                 case .yabai: ".yabairc"
-                case .omniwm: ".config/omniwm/settings.toml"
+                case .omniwm: ".config/omniwm/settings.luau"
                 default: ".config/aerospace/aerospace.toml"
                 }
                 gap?.configuration = FileManager.default.homeDirectoryForCurrentUser.appending(path: file)
