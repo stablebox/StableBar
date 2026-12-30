@@ -26,13 +26,33 @@ final class MenuBarItemMirror {
     @ObservationIgnored private var history = MenuBarMirrorHistory()
     @ObservationIgnored var requestRead: () -> Void = {}
     @ObservationIgnored private var retryPending = false
+    @ObservationIgnored private var gap = MenuBarSnapshotGap()
+
+    var live: Bool { !references.isEmpty || !row.isEmpty }
+
+    private func requested(_ item: MenuBarItem) -> Bool {
+        row.contains(item.key) || references.contains { $0.matches(item) }
+    }
+
+    /// The OS can return only unrelated slots during a display change.
+    /// Don't publish an empty live selection while its owners are still running.
+    func acceptsSnapshot(_ next: [MenuBarItem], isRunning: (pid_t) -> Bool) -> Bool {
+        let missing = live && !next.contains(where: requested) && (next.isEmpty || items().contains { old in
+            guard requested(old) else { return false }
+            var pid: pid_t = 0
+            return AXUIElementGetPid(old.entry.element, &pid) == .success && isRunning(pid)
+        })
+        let effects = gap.handle(.read(empty: missing, at: ProcessInfo.processInfo.systemUptime))
+        if effects.contains(.retry) { requestRead() }
+        return effects.contains(.publish)
+    }
 
     init(readAttribute: @escaping @Sendable (String, AXUIElement) -> CFTypeRef?) {
         self.readAttribute = readAttribute
     }
 
     func itemsChanged() {
-        perform(refresh.handle(.itemsChanged(live: !references.isEmpty || !row.isEmpty)))
+        perform(refresh.handle(.itemsChanged(live: live)))
     }
 
     private func perform(_ effects: [MenuBarMirrorRefresh.Effect], copied: [String: MenuBarItemImage?] = [:]) {
@@ -41,7 +61,11 @@ final class MenuBarItemMirror {
             case .startTimer:
                 timer?.invalidate()
                 let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.due() }
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        if self.gap.waiting && CGDisplayIsAsleep(CGMainDisplayID()) == 0 { self.requestRead() }
+                        self.due()
+                    }
                 }
                 timer.tolerance = 0.5
                 self.timer = timer
@@ -49,31 +73,32 @@ final class MenuBarItemMirror {
                 due()
             case .stopTimer:
                 retryPending = false
+                gap = MenuBarSnapshotGap()
                 history = MenuBarMirrorHistory()
                 if !images.isEmpty { images = [:] }
                 timer?.invalidate()
                 timer = nil
             case .copy:
                 Task {
-                    let targets = items().filter { item in row.contains(item.key) || references.contains { $0.matches(item) } }
+                    let targets = items().filter { requested($0) }
                         .map { Target(key: $0.key, element: $0.entry.element) }
-                    let images = await copies(of: targets)
+                    let images = gap.waiting ? [:] : await copies(of: targets)
                     perform(refresh.handle(.copied), copied: Dictionary(targets.map { ($0.key, images[$0.key]) }) { first, _ in first })
                 }
             case .retry:
                 due()
             case .publish:
                 let now = ProcessInfo.processInfo.systemUptime
-                let fresh = copied.compactMapValues { $0 }
-                let missed = fresh.count < copied.count
+                let fresh: [String: MenuBarItemImage] = gap.waiting ? [:] : copied.compactMapValues { $0 }
+                let missed = gap.waiting || fresh.count < copied.count
                 let allowed = !missed || CGPreflightScreenCaptureAccess()
                 let retained = history.update(requested: allowed ? Set(copied.keys) : [], received: Set(fresh.keys), at: now)
                 var next = images.filter { retained.contains($0.key) }
-                next.merge(fresh) { _, new in new }
+                for (key, image) in fresh where retained.contains(key) { next[key] = image }
                 if next != images { images = next }
                 // One extra AX read per gap. A permanently folded item must not
                 // start an additional polling loop.
-                if missed && !retryPending && allowed { requestRead() }
+                if missed && !gap.waiting && !retryPending && allowed { requestRead() }
                 retryPending = missed
             }
         }

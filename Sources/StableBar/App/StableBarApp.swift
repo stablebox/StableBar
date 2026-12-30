@@ -569,6 +569,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func terminalPathLoaded() { store.terminalPathLoaded() }
 
     @objc private func screensChanged() {
+        store.appWatcher.watchMenuBarFocus()
         store.appMenu.refreshLiveItems()
         store.barEditing.screensChanged()
         themeTrial.cancel()
