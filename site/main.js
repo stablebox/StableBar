@@ -85,7 +85,8 @@ function paintClock(c, lead, text) {
   }
   const spans = [...text].map((ch, i) => ch === before[i] ? ch
     : `<span class="dg"><span aria-hidden="true">${before[i]}</span><span>${ch}</span></span>`).join("");
-  c.innerHTML = lead + spans;
+  // (kept together: on their own, each would take the widget's gap beside it)
+  c.innerHTML = `${lead}<span>${spans}</span>`;
   const digits = [...c.querySelectorAll(".dg")];
   const owner = {
     render() {
