@@ -26,16 +26,6 @@ test("captionsFollowOneAnother", () => {
   assert.deepEqual(plain(Story.caption(3.5)), { words: "“Good.”", how: "" });
 });
 
-test("theWordsAreAllHeSays", () => {
-  const words = plain(Story.words()), all = words.join(" ").replace(/[“”…]/g, "");
-  for (const paragraph of words) assert.match(paragraph, /^“[^“”]+”$/);
-  for (const [, , said, how] of Story.CAPTIONS) {
-    if (how === "notes" || how === "sound") continue;
-    assert.ok(all.includes(said.replace(/[“”…]/g, "").trim()), said);
-  }
-  assert.equal(all.split("One").length, 2); // (counted once, though each number has its own caption)
-});
-
 test("hisMouthMovesOnlyWhileHeSpeaks", () => {
   every(0.05, t => {
     const mouth = Story.mouth(t);
@@ -84,6 +74,7 @@ test("theSheetGoesFromOneStateToTheNext", () => {
   assert.equal(go("play", "press"), "pause");
   assert.equal(go("load", "press"), "pause");
   assert.equal(go("play", "end"), "done");
+  assert.equal(go("load", "end"), "done");
   assert.equal(go("done", "press"), "load");
   assert.equal(go("load", "error"), "fail");
   assert.equal(go("fail", "press"), "load");
@@ -137,6 +128,31 @@ test("theLambGoesInAndComesBack", () => {
   assert.deepEqual(legs, ["down", "in", "out", "up"]);
 });
 
+test("keptWaitingHeSpeaksAndNodsOff", () => {
+  const steps = plain(Story.WAITING), voice = readFileSync(new URL("film/waiting.m4a", site));
+  // (an MPEG-4 file's header has its length, in units of its own)
+  const header = voice.indexOf("mvhd") + 4, length = voice.readUInt32BE(header + 16) / voice.readUInt32BE(header + 12);
+  let time = 0, quiet = 0, cut = 0;
+  for (const { after, how, flock = {}, words = "", asks = "", aloud } of steps) {
+    time += after;
+    assert.ok(words.length <= 34, `“${words}” is too long for the hem`);
+    assert.ok(Object.keys(how).every(part => ["up", "low", "nap", "face"].includes(part)), `${Object.keys(how)}`);
+    assert.ok(Object.keys(flock).every(part => ["turn", "wide", "ears", "nod"].includes(part)), `${Object.keys(flock)}`);
+    if (!aloud) continue;
+    const [from, lasts] = aloud, said = asks || words;
+    assert.ok(time >= quiet, `“${said}” waits for what was said before`);
+    assert.ok(from >= cut && from + lasts <= length, `“${said}” is a piece of its own in the recording`);
+    quiet = time + lasts; cut = from + lasts;
+    // his mouth moves when he speaks, and only then
+    const speaks = Array.from({ length: 10 }, (_, i) => Story.mutter(from + i * 0.08)).some(open => open > 0.5);
+    if (!how.nap) assert.equal(speaks, !asks, `“${said}” moves his mouth`);
+  }
+  // first he calms the flock, then he turns to whoever's there, and in the end he's asleep and says nothing
+  assert.ok(steps[0].aloud && steps[0].flock && !steps[0].how.face);
+  assert.ok(steps.some(({ how, aloud }) => how.face && aloud));
+  assert.deepEqual(steps.at(-1), { after: 30, how: { nap: 1 }, words: "" });
+});
+
 // where the page's drawing puts its lighthouse: [window, height, bar, lamp x, y and radius, upright]
 const WINDOWS = [
   [1280, 720, 40, 992, 141.2, 15, 0], [1280, 800, 40, 992, 153, 16.8, 0], [1440, 900, 40, 1116, 167.9, 19, 0], [1920, 1080, 40, 1488, 194.7, 23, 0], [2560, 1440, 40, 1984, 247.6, 30.9, 0],
@@ -179,11 +195,13 @@ test("everyThemeKnowsTheFilmsSection", () => {
 
 test("theFilmLoadsOnlyWhenPlayed", () => {
   const html = read("index.html"), cinema = read("film/cinema.js");
-  assert.doesNotMatch(html, /<video|preload[^>]*\.mp4/);
-  for (const file of ["story", "stage", "cinema"]) {
-    assert.ok(existsSync(new URL(`film/${file}.js`, site)));
-    assert.ok(html.indexOf(`film/${file}.js`) < html.indexOf('"main.js"'), file);
+  assert.doesNotMatch(html, /<video|<audio|preload[^>]*\.m(p4|4a)/);
+  const place = file => { const at = html.indexOf(`src="${file}"`); assert.ok(at >= 0, file); return at; };
+  for (const file of ["film/story.js", "film/stage.js", "film/cinema.js"]) {
+    assert.ok(existsSync(new URL(file, site)));
+    assert.ok(place(file) < place("main.js"), file);
   }
+  for (const [, file] of cinema.matchAll(/'(film\/[\w-]+\.m(?:p4|4a))'/g)) assert.ok(existsSync(new URL(file, site)), file);
   assert.match(cinema, /preload: 'none'/);
 });
 

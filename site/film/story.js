@@ -16,7 +16,7 @@ const PARTS = [0, 4.08, 11.87, 17.51, 30.33, 40.59, 51.74, 59.48, 68.76, 80.93, 
    listed changes nothing. */
 const NEXT = {
   rest: { press: 'load' },
-  load: { press: 'pause', ready: 'play', error: 'fail', leave: 'rest' },
+  load: { press: 'pause', ready: 'play', end: 'done', error: 'fail', leave: 'rest' },
   play: { press: 'pause', wait: 'load', end: 'done', error: 'fail', leave: 'rest' },
   pause: { press: 'load', leave: 'rest' },
   done: { press: 'load', leave: 'rest' },
@@ -57,7 +57,7 @@ const CAPTIONS = [
   [45.9, 46.9, '“Even mine.”', 'small'], [46.95, 48.2, '“EVEN MINE!”', 'big'], [48.6, 49.75, 'ahem', 'sound'], [50.45, 51.6, '“Thank you.”'],
   [51.65, 53.4, '“It kept a shelf up its sleeve,'], [53.4, 54.5, 'for when your hands were full.”'], [54.6, 55.5, '“A letter.”'], [55.6, 57, '“The moon.”'],
   [59.35, 60.15, '“Lost something?”'], [60.2, 62.1, '“You asked for it by name.”'], [62.35, 63.8, '“…Lamb?”'], [64.2, 65.6, '“Ah!”'], [65.9, 67.2, '“There you are.”'],
-  [68.7, 70.3, '“Whatever it didn’t have,'], [70.3, 71.9, 'you wished for.”'], [72, 73.8, '“In plain words.”'],
+  [68.7, 70.3, '“Whatever it didn’t have,'], [70.3, 71.9, 'you wished for.”*'], [72, 73.8, '“In plain words.”'],
   [74.45, 76.25, '“One…'], [76.25, 78.5, '“One… two…'], [78.5, 80.8, '“One… two… three…”'],
   [83.18, 84.1, 'knock, knock', 'sound'], [84.15, 85.85, '“Hm? Oh.”'], [85.9, 87.5, '“Yes. Go on.”'], [87.75, 89.1, '“Little helpers.”'],
   [89.15, 90.35, '“They work all night,'], [90.35, 91.85, 'and only knock'], [91.85, 93.5, 'when they need a yes.”'],
@@ -66,11 +66,6 @@ const CAPTIONS = [
   [105.05, 106.3, '“StableBar.”'], [106.4, 107.95, '“Free for your Mac,'], [108, 109.3, 'it says here.”'], [110.45, 111.6, '“No.”'], [112.35, 113.8, '“Bed.”'],
 ];
 const caption = t => { const c = CAPTIONS.find(([from, to]) => t >= from && t < to); return c ? { words: c[2], how: c[3] || '' } : null; };
-
-/* All he says, a paragraph for each part that has any */
-const words = () => PARTS.map((from, k) => CAPTIONS.filter(([at, , , how]) => part(at + 0.2) === k && how !== 'notes' && how !== 'sound').map(c => c[2])
-  // (counting, each caption goes over the one before)
-  .filter((said, i, all) => !all[i + 1]?.startsWith(said) || all[i + 1] === said).join(' ').replaceAll('” “', ' ').replaceAll('… …', '… ')).filter(Boolean);
 
 /* What the flock says, beside who says it: [from, to, who, words] */
 const SAID = [
@@ -82,10 +77,10 @@ const said = t => SAID.filter(([from, to]) => t >= from && t < to).map(([from, ,
 /* ---------- the light and his mouth ----------
    Both measured from the film. The colour its picture throws on the flock, five times a second (three hex digits, and
    how many times in a row), and how wide the keeper's mouth is open, twelve times a second (0 to 9). */
-const LIGHT = ('65b 86b2 87c 97c20 97b aac bbc bbd8 eef17 ccd3 a8c6 b9c2 a8c15 c9c d9d8 97e20 87e16 d9f5 97e15 87e60 a8f5 b8e ' +
-  'a9e45 b9e a8f4 97f 98f8 98e a8e3 98e6 77e4 99d2 98e3 97f2 77e9 b8d14 c9d c8d7 d9f c9f ddf22 88c21 aac bbc5 87e25 d9d4 ' +
-  'c9d17 d9d7 a8f3 a8e12 77e17 d9d12 a8f2 a8e9 d9d5 c9d6 97e21 c8c3 c8d3 b8d b8c 97c 86c 87c4 76c2 88c 98c6 99c16 a9c10 ' +
-  '99c7 98c14').split(' ').flatMap(run => Array(Number(run.slice(3)) || 1).fill([...run.slice(0, 3)].map(d => parseInt(d, 16) * 17)));
+const LIGHT = ('65b 86b2 87c 97c20 97b aac bbc bbd8 eef17 ccd3 a8c6 b9c2 a8c15 c9c d9d8 97e20 87e16 d9f5 97e15 87e60 a8f5 a8e a9e45 ' +
+  'b9e a8f4 97f 98f8 98e a8e3 98e6 77e4 99d2 98e3 97f2 77e9 b8d14 c9d8 d9f c9f ddf22 88c21 aac bbc5 87e25 d9d4 c9d17 d9d7 ' +
+  'a8f3 a8e12 77e17 d9d12 a8f2 98e9 c9d6 c8d c9d4 97e21 c8c3 c8d3 b8d b8c 97c 86c 87c4 76c2 88c 98c6 99c16 a9c10 99c7 ' +
+  '98c14').split(' ').flatMap(run => Array(Number(run.slice(3)) || 1).fill([...run.slice(0, 3)].map(d => parseInt(d, 16) * 17)));
 const MOUTH = '000000000009857368953000000000000000009460000000019756791410003551064303250336393000004469999530444000000145942881000000' +
   '000000983200000000000000000000000013310000000037699994000000000011000985511003225000000000643354007547950984200004375522' +
   '000399942000000000282997700000043220000402999900010000000006877665531014221998976000000000048894187310000006992449000000' +
@@ -98,8 +93,12 @@ const MOUTH = '00000000000985736895300000000000000000946000000001975679141000355
   '896520000000015099999930302073302011022000000039534256955008942330000003996312076354110000000000000000000000065599999920' +
   '100000000020840201000000000040000210015766500100000000000000007998332220000000079339866786000000790002682630000000000000' +
   '0000000399732100000000000000000098402000000000000000000000000000000000000';
+// the same for waiting.m4a, which is heard while he's kept waiting (see WAITING)
+const MUTTER = '000899975553454500000000009114421320023000000000000000000000000000003810255000000000090000054396895400000000999910000000' +
+  '000000000000000079745256902545733650000000000000000000000000000000000000000000000059300000005955100000000971340021597300' +
+  '000000000';
 const light = t => LIGHT[clamp(Math.floor(t * 5), 0, LIGHT.length - 1)];
-const mouth = t => Number(MOUTH[Math.floor(t * 12)] || 0) / 9;
+const wide = track => t => Number(track[Math.floor(t * 12)] || 0) / 9, mouth = wide(MOUTH), mutter = wide(MUTTER);
 
 /* ---------- the outfits ----------
    The nine notes of the lullaby, one a pair of pyjamas: the page tries on its six other themes, and is back in its own
@@ -219,6 +218,31 @@ const KEEPER = [
 ];
 const keeper = t => Object.assign({}, ...KEEPER.filter(([from, to]) => t >= from && t < to).map(k => k[2]));
 
+/* Kept waiting: paused, he asks if he shall go on. After a while he explains it to the flock, the lamb has a question,
+   and he turns to whoever stopped him (`face`). Then he nods off, and wakes as if they had answered. Each step: how many
+   seconds after the one before, how he sits, and what's on the hem instead of his question, if anything. `flock` is how
+   those sit who are awake, instead of looking round at you, and `asks` what the lamb says. `aloud` is what's heard: where
+   it is in waiting.m4a, and how long it lasts. */
+const LISTEN = { turn: 1, wide: 0, ears: 0.35 }, GRAZE = { turn: 0, ears: 0.45, nod: 3 };
+const WAITING = [
+  { after: 6, how: { up: 1, low: 1 }, flock: LISTEN, words: '“No worries, sheep.”', aloud: [0.25, 3.25] },
+  { after: 1.65, how: { up: 1, low: 1 }, flock: LISTEN, words: '“It’s just an entr’acte.”' },
+  { after: 2.9, how: { up: 1 } },
+  { after: 2.6, how: { up: 1 }, words: '', asks: 'Baa?', aloud: [4.1, 0.95] },
+  { after: 1.3, how: { up: 1, low: 1 }, flock: LISTEN, words: '“Refreshments?”', aloud: [5.65, 2.7] },
+  { after: 1.6, how: { up: 1, low: 1 }, flock: LISTEN, words: '“You’re sitting on them.”' },
+  { after: 1.7, how: {}, flock: GRAZE, words: 'munch, munch', sound: true },
+  { after: 5.4, how: { face: 1, low: 1 }, words: '“No hurry.”', aloud: [8.95, 4.21] },
+  { after: 2.2, how: { face: 1, low: 1 }, words: '“I need that sheet by bedtime.”' },
+  { after: 3, how: { up: 1 } },
+  { after: 8, how: { nap: 1 }, words: '' },
+  { after: 2, how: { nap: 1 }, words: 'snore', sound: true, aloud: [13.76, 2.34] },
+  { after: 3.4, how: { up: 1 }, words: '“Hm? Oh.”', aloud: [16.7, 3.4] },
+  { after: 1.9, how: { face: 1, low: 1 }, words: '“Yes. Go on.”' },
+  { after: 2.8, how: { up: 1 } },
+  { after: 30, how: { nap: 1 }, words: '' },
+];
+
 /* How hard the sheet blows (0 to about 1): at 300%, and a ripple where the lamb goes in and comes out */
 const gust = t => 1.15 * smooth(LOUD[0], LOUD[0] + 0.14, t) * (1 - smooth(LOUD[1] - 0.1, LOUD[1] + 1.3, t))
   + [57.9, 65.4].reduce((sum, at) => sum + 0.3 * smooth(at, at + 0.1, t) * (1 - smooth(at + 0.1, at + 1.1, t)), 0);
@@ -251,7 +275,7 @@ function layout({ W, H, top, lamp, portrait, fit = H }) {
 }
 
 window.StableStory = {
-  LENGTH, PARTS, CAPTIONS, NOTES, WARDROBE, IDS, KNOCKS, next, dark, time, part, skip, clock, caption, words, said, light, mouth, outfit,
+  LENGTH, PARTS, CAPTIONS, NOTES, WARDROBE, IDS, KNOCKS, WAITING, next, dark, time, part, skip, clock, caption, said, light, mouth, mutter, outfit,
   pose, phonePose, trip, lamb, keeper, gust, carried, layout,
 };
 })();

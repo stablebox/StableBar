@@ -564,8 +564,9 @@ const fill = input => {
   else fills.get(input).sync();
 };
 for (const i of soundPane.querySelectorAll(".lvl input")) { fill(i); i.addEventListener("input", () => fill(i)); }
-/* Now playing's slider and the Sound card's are one volume */
+/* Now playing's slider and the Sound card's are one volume, and the button beside that one mutes it */
 const volumes = [pop.querySelector(".np-pop .vol input"), soundPane.querySelector(".lvl input")];
+const muteButton = soundPane.querySelector('[aria-label="Mute sound"]');
 function setVolume(value, from) {
   for (const o of volumes) if (o !== from) o.value = value;
   fill(volumes[1]);
@@ -576,6 +577,7 @@ for (const b of soundPane.querySelectorAll(".rb[aria-pressed]")) b.addEventListe
   const on = b.getAttribute("aria-pressed") !== "true";
   b.setAttribute("aria-pressed", on);
   b.closest(".app")?.classList.toggle("muted", on);
+  if (b === muteButton && story) F("mute", on);
 });
 /* A device list grows open and shut on a spring, the popup following its height. One lens follows the pointer from row to
    row, stretching with its speed, and a newly chosen device's check pops in. */
@@ -720,8 +722,8 @@ bar.addEventListener("transitionend", e => { if ((e.propertyName === "grid-templ
    under it, the bar becomes the page's header. While the bar is being edited it stays the demo. */
 let swapAt = 0;
 function wantHeader() {
-  // (the bar takes part in the film, so it waits for the film's note too)
-  const line = restHeight() + 56, bottom = (film ? film.note : heroNote).getBoundingClientRect().bottom;
+  // (the bar takes part in the film, so it waits for the film's section too)
+  const line = restHeight() + 56, bottom = (film ? film.section : heroNote).getBoundingClientRect().bottom;
   // once it's the header it stays so until the headline is well back in view, so small scrolls don't flip it
   return !editing && bottom < (dock.classList.contains("header") ? line + 120 : line);
 }
@@ -1317,7 +1319,8 @@ addEventListener("scroll", closeMenu, { passive: true });
 const sections = [...document.querySelectorAll("main > section[data-state]")];
 let marks = [];
 function measureMarks() {
-  marks = sections.map(s => {
+  // (without the drawing, the film's isn't there)
+  marks = sections.filter(s => s.offsetHeight).map(s => {
     const r = s.getBoundingClientRect(), top = r.top + scrollY, h = r.height, pad = Math.min(h * .25, innerHeight * .4);
     return { name: s.dataset.state, d: Number(s.dataset.dusk), top, bottom: top + h, a: top + pad, b: top + h - pad };
   });
@@ -1372,10 +1375,12 @@ function lightWords(s) {
 const themeColor = document.querySelector('meta[name="theme-color"]');
 const nightSwitches = [document.getElementById("night"), document.querySelector(".key .night")];
 // (over a few seconds for the opening's sunrise: the drawing follows, and the browser's colour changes halfway)
+let colorChange;
 function setMode(mode, dur) {
   root.dataset.mode = mode;
   const color = mode === "light" ? "#86cbf2" : "#232662";
-  if (dur) setTimeout(() => { themeColor.content = color; }, dur * 500);
+  clearTimeout(colorChange);
+  if (dur) colorChange = setTimeout(() => { themeColor.content = color; }, dur * 500);
   else themeColor.content = color;
   for (const b of nightSwitches) b.setAttribute("aria-pressed", mode === "dark");
   updateDusk(dur);
@@ -1402,7 +1407,9 @@ root.classList.toggle("has-scene", Boolean(scene));
 /* The film on the bed sheet (film/): what it may ask of the page. It brings the night with it and gives the day back,
    tries themes on the page and the bar, and is what Now playing plays, with the clock on the story's time. */
 if (scene && window.StableCinema) {
-  let volume = null;
+  let demoSound = null, filmSound = { volume: 100, muted: false };
+  const sound = () => ({ volume: volumes[0].value, muted: muteButton.getAttribute("aria-pressed") === "true" });
+  const setSound = ({ volume, muted }) => { setVolume(volume); muteButton.setAttribute("aria-pressed", muted); };
   const page = {
     theme: () => theme,
     volume: () => volumes[0].value / 100,
@@ -1418,9 +1425,9 @@ if (scene && window.StableCinema) {
     now(state) {
       const was = story;
       story = state;
-      // the demo's volume isn't the film's: that starts all the way up
-      if (story && !was) { volume = volumes[0].value; setVolume(100); }
-      else if (!story && volume) { setVolume(volume); volume = null; }
+      // the demo's sound isn't the film's: that starts all the way up, and is kept for when he goes on
+      if (story && !was) { demoSound = sound(); setSound(filmSound); }
+      else if (!story && was) { filmSound = sound(); setSound(demoSound); }
       paintNow();
       paintTrack();
       if (story?.playing !== was?.playing) paintPlaying();
@@ -1467,7 +1474,7 @@ if (scene) {
   }, { passive: true });
   addEventListener("pointerdown", e => { if (landed) S("pointer", e.clientX, e.clientY, e.pointerType); }, { passive: true });
   addEventListener("pointerup", e => { if (e.pointerType !== "mouse") { S("release"); F("unpoint"); } }, { passive: true });
-  addEventListener("pointercancel", () => S("release"), { passive: true });
+  addEventListener("pointercancel", () => { S("release"); F("unpoint"); }, { passive: true });
   let swipe = null;
   addEventListener("touchstart", e => { const t = e.touches[0]; swipe = t && { x: t.clientX, y: t.clientY, side: null }; }, { passive: true });
   addEventListener("touchmove", e => {

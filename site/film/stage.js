@@ -39,8 +39,6 @@ function lit(s, c, pts, shade, light, dx, dy) {
   } else fill(c, shade);
   c.restore();
 }
-// a fold that's still in the cloth: a line that comes and goes, softer than the pen's
-const crease = (c, x0, y0, x1, y1, w) => { const mx = (x0 + x1) / 2, my = (y0 + y1) / 2, [nx, ny] = Math.abs(x1 - x0) > Math.abs(y1 - y0) ? [0, w] : [w, 0]; c.moveTo(x0, y0); c.quadraticCurveTo(mx + nx, my + ny, x1, y1); c.quadraticCurveTo(mx - nx, my - ny, x0, y0); };
 
 /* ---------- the sheet ---------- */
 /* its edges, moving: the line it hangs from, how it sags between its pegs, and how its hem waves */
@@ -57,6 +55,17 @@ function cloth(R, K) {
 const sheetRect = R => { const u = R.portrait ? 0.62 * R.k : R.k; return { x: R.x - R.m - 52 * u, y: R.y - R.m - 38 * u, w: R.w + 2 * R.m + 104 * u, h: R.floor + 60 * u - (R.y - R.m - 38 * u) }; };
 const pictureRect = R => ({ x: R.x - 2, y: R.y - 2, w: R.w + 4, h: R.h + 26 * R.k });
 
+/* the film's frame in `c`, as the lamp throws it: its edges are no sharper than light's */
+function castOn(c, R, K) {
+  const { width: w, height: h } = c.canvas, e = 3 * w / R.w * cloth(R, K).u;
+  c.globalCompositeOperation = 'destination-out';
+  for (const [x, y, X, Y] of [[0, 0, e, 0], [w, 0, w - e, 0], [0, 0, 0, e], [0, h, 0, h - e]]) {
+    const g = c.createLinearGradient(x, y, X, Y); g.addColorStop(0, '#000'); g.addColorStop(1, '#0000');
+    c.fillStyle = g; c.fillRect(Math.min(x, X), Math.min(y, Y), y === Y ? e : w, x === X ? e : h);
+  }
+  c.globalCompositeOperation = 'source-over';
+}
+
 /* the sheet pegged to its line, its hem with the words on it, and the seam: stitched in red as far as the story has
    got (K.at, 0 to 1), the needle where it is (K.seam is how much of it shows) */
 function drawSheet(s, c, R, K) {
@@ -72,16 +81,9 @@ function drawSheet(s, c, R, K) {
   const top = [], hem = [];
   for (let X = x0; X <= x1 + 0.1; X += 8) { top.push([X, y0 + sag(X)]); hem.push([X, y1 + wave(X)]); }
   const edge = [...top, [x1 + 2 * u, lerp(y0, y1, 0.35)], [x1 - 1.5 * u, lerp(y0, y1, 0.7)], ...hem.reverse(), [x0 + 2 * u, lerp(y0, y1, 0.7)], [x0 - 2 * u, lerp(y0, y1, 0.35)]];
+  // (lit, it takes a little of the film's colour)
   const paper = mul(WHITE, P.paper);
-  H.print(c, edge, mix(paper, mix(mix(paper, P.sky, 0.26), mix(paper, hex('#FFF9EA'), 0.55), K.power), K.night));
-  // creases, where it was folded
-  const blank = 1 - (K.shown || 0);
-  if (blank > 0.02) {
-    c.beginPath();
-    for (const f of [1 / 3, 2 / 3]) crease(c, lerp(x0, x1, f), y0 + 12 * u, lerp(x0, x1, f) + 2 * u, y1 - 10 * u, 1.3 * u);
-    crease(c, x0 + 12 * u, (y0 + y1) / 2, x1 - 12 * u, (y0 + y1) / 2 + 3 * u, 1.3 * u);
-    c.fillStyle = rgba(bare(s) ? P.ink : P.sky, 0.36 * blank); c.fill();
-  }
+  H.print(c, edge, mix(paper, mix(mix(paper, P.sky, 0.26), mix(mix(paper, hex('#FFF9EA'), 0.55), K.light, 0.14 * (K.shown || 0)), K.power), K.night));
   // the seam
   const from = x0 + 12 * u, to = x1 - 12 * u, seam = K.seam || 0, low = X => y1 - 8 * u + wave(X);
   const size = u * (R.portrait ? 1.5 : 1), now = lerp(from, to - 32 * size, K.at || 0);
@@ -131,29 +133,21 @@ function drawWords(s, c, R, K) {
   label(c, words, x, y, size, how === 'sound' ? rgba(mix(s.P.ink, s.P.sky, 0.35)) : H.INK, 'center', how === 'big' ? -0.02 : 0);
 }
 
-/* What's on the cloth: the film (`im`, K.shown is how much of it shows), in thin upright strips that move with it, or
-   the invitation to play it */
+/* What's on the cloth: the film (`im`, from castOn; K.shown is how much of it shows), in thin upright strips that move with
+   it, or the invitation to play it */
 function drawPicture(s, c, R, K, im) {
   const { u, wave, sag } = cloth(R, K), { x, y, w, h } = R, shown = im ? K.shown : 0;
   if (shown > 0.01) {
     // (it gives way to the pegs too, but without their corners: straight lines in it stay smooth)
-    const above = X => y + sag(X) ** 2 / (8 * u), below = X => y + h + wave(X) * 0.6, still = K.still;
-    c.save();
-    if (still) c.drawImage(im, x, y, w, h);
+    const above = X => y + sag(X) ** 2 / (8 * u), below = X => y + h + wave(X) * 0.6;
+    c.save(); c.globalAlpha = shown;
+    if (K.still) c.drawImage(im, x, y, w, h);
     else {
-      c.beginPath(); c.moveTo(x, above(x));
-      for (let X = x; X <= x + w + 0.1; X += w / 120) c.lineTo(X, above(X));
-      for (let X = x + w; X >= x - 0.1; X -= w / 120) c.lineTo(X, below(X));
-      c.closePath(); c.clip();
-      const st = Math.max(4, w / 220), iw = im.width, ih = im.height;
-      for (let X = 0; X < w; X += st) {
-        const ws = Math.min(st, w - X), mid = x + X + ws / 2, a = above(mid) - 1;
-        c.drawImage(im, X / w * iw, 0, ws / w * iw, ih, x + X, a, ws + 0.6, below(mid) + 1 - a);
-      }
+      // (each ends on a whole pixel of the screen: while the film fades in, a gap or an overlap would be a line)
+      const n = Math.round(Math.min(220, w / 4)), left = pictureRect(R).x, at = i => left + Math.round((x + w * i / n - left) * s.dpr) / s.dpr, k = im.width / w;
+      for (let i = 0; i < n; i++) { const a = at(i), b = at(i + 1), top = above((a + b) / 2); c.drawImage(im, (a - x) * k, 0, (b - a) * k, im.height, a, top, b - a, below((a + b) / 2) - top); }
     }
     c.restore();
-    // (faded as a whole: the strips overlap)
-    if (shown < 1) { c.save(); c.globalCompositeOperation = 'destination-in'; c.fillStyle = `rgba(0, 0, 0, ${shown})`; c.fillRect(x - 9, y - 9, w + 18, h + 60 * R.k); c.restore(); }
   }
   if (K.disc > 0.01) drawInvite(s, c, R, K, shown);
 }
@@ -177,7 +171,8 @@ function drawInvite(s, c, R, K, shown) {
 }
 
 /* ---------- in front of it ---------- */
-const frontTop = R => R.floor - 140 * R.k;
+// (as high as the lamb leaps, on its way into the picture)
+const frontTop = R => R.floor - 270 * R.k;
 
 /* the meadow, and the light that falls on it */
 function drawGround(s, c, R, K) {
@@ -196,7 +191,7 @@ function drawGround(s, c, R, K) {
     c.restore();
   }
   // its grass in ink doesn't change with the light, so it's kept
-  s.layer(c, 'meadow', { x: 0, y: frontTop(R), w: W, h: tall - frontTop(R) }, x => {
+  s.layer(c, 'meadow', { x: 0, y: f - 60 * u, w: W, h: tall - f + 60 * u }, x => {
     const rand = rng(29);
     x.beginPath();
     for (let i = 0; i < (R.portrait ? 10 : 34); i++) {
@@ -317,7 +312,63 @@ function drawTrip(s, c, R, K) {
   c.restore();
 }
 
-/* The keeper on his chair, reading to them: he faces the sheet. `o`: up, low, slump and nap (see story.js), each
+/* His book, `HIGH` by `WIDE`, open: a lighthouse on its cover, its pages to him. `x`, `y` is the foot of its spine, `lean`
+   how far its top leans away from him, and `open` how far each cover is from closed. Every corner is placed in space,
+   and seen from a little above and behind him. Returns where a point on the near cover is, for his hand. */
+const HIGH = 11.4, WIDE = 7.8, ACROSS = 0.2, DOWN = 0.3;
+function drawBook(s, c, u, wd, [x, y, lean, open], light) {
+  const P = s.P, C = H.C, up = [Math.sin(lean), -Math.cos(lean)], to = [-Math.cos(lean), -Math.sin(lean)], a = Math.cos(open), b = Math.sin(open);
+  // on the near cover (1) or the far one (-1): how far out from the spine, up it, and off the cover, towards the other
+  const at = (side, out, high, off = 0) => { const k = out * a + off * b, z = side * (out * b - off * a); return [(x + up[0] * high + to[0] * k + z * ACROSS) * u, (y + up[1] * high + to[1] * k + z * DOWN) * u]; };
+  const quad = (side, w, h0, h1, off) => [at(side, 0, h0, off), at(side, w, h0, off), at(side, w, h1, off), at(side, 0, h1, off)];
+  const red = mul(C.chimney, P.paper), paper = mix(mix(mul(hex('#FFFBEF'), P.paper), P.beam, 0.2), light, 0.12), line = DET * 0.78 * wd;
+  const print = (q, col, w, sd) => { H.print(c, q, col); c.beginPath(); edges(c, q, w, sd, true, { ov: 0.3 }); fill(c); };
+  // whether the near cover is seen from inside: open flat in his lap
+  const inside = b * (Math.cos(lean) * ACROSS + Math.sin(lean) * DOWN) > a;
+  for (const side of [-1, 1]) {
+    const cover = quad(side, WIDE, 0, HIGH, 0), leaves = quad(side, WIDE - 0.7, 0.5, HIGH - 0.5, 1.2), shut = side > 0 && !inside;
+    if (shut) print(leaves, mix(paper, P.ink, 0.16), TEX * wd, 57);
+    print(cover, shut ? red : mix(red, P.ink, 0.3), line, 52 + side);
+    if (shut) {
+      const on = q => q.map(([o, h]) => at(1, o * WIDE, h * HIGH));
+      for (const q of [[[0.2, 0.15], [0.8, 0.15], [0.74, 0.31], [0.26, 0.31]], [[0.28, 0.38], [0.72, 0.38], [0.66, 0.55], [0.34, 0.55]], [[0.24, 0.58], [0.76, 0.58], [0.76, 0.63], [0.24, 0.63]], [[0.36, 0.66], [0.64, 0.66], [0.64, 0.75], [0.5, 0.86], [0.36, 0.75]]]) { poly(c, on(q)); fill(c, mul(C.yolk, P.paper)); }
+    } else {
+      print(leaves, paper, TEX * 1.1 * wd, 55 + side);
+      c.beginPath();
+      for (let i = 0; i < 5; i++) { const h = HIGH * (0.8 - i * 0.14), q = [at(side, 1.5, h, 1.2), at(side, i === 4 ? 4 : WIDE - 1.9, h, 1.2)]; c.moveTo(...q[0]); c.lineTo(...q[1]); }
+      c.strokeStyle = rgba(P.ink, 0.42); c.lineWidth = 0.75 * wd * H.PW; c.stroke();
+    }
+  }
+  return at;
+}
+/* His head, from where his neck is: beard, nose and cap, from the side as he reads, and from the front once he has
+   turned to whoever's watching. `shut`: his eyes are */
+const lid = (c, u, x, y, r) => { c.beginPath(); H.ribbon(c, ellipse(x * u, y * u, r * u, r * 0.72 * u, 8, 0.2, Math.PI - 0.2), TEX * 1.2, 4, { tin: 1, tout: 1, w0: 0.9, w1: 0.9, amp: 0.1 }); fill(c); };
+const says = (c, u, x, y, wide, mouth) => { if (mouth > 0.12) { c.beginPath(); c.ellipse(x * u, y * u, (0.7 + wide * mouth) * u, (0.3 + 1.15 * mouth) * u, 0, 0, TAU); fill(c); } };
+function drawProfile(c, u, wd, { mouth, shut, face, hair, navy }) {
+  const U = q => q.map(([a, b]) => [a * u, b * u]);
+  const head = ellipse(0.7 * u, -5 * u, 5.4 * u, 5.8 * u, 26); H.print(c, head, face);
+  const beard = curve(U([[-4.5, -5], [-3.8, 0.4], [0.6, 3], [5, 1], [6.4, -3.4], [3.4, -3.2], [0, -3.4]]), 2, true); H.print(c, beard, hair);
+  outline(c, head, DET * wd, 6, { over: 0.04 }); outline(c, beard, TEX * 1.2 * wd, 7);
+  says(c, u, 3.6, -0.9, 0.55, mouth);
+  const nose = ellipse(6.6 * u, -5.2 * u, 1.75 * u, 1.45 * u, 14); H.print(c, nose, mix(face, hex('#E0786A'), 0.5)); outline(c, nose, TEX * wd, 8);
+  if (shut) lid(c, u, 3.3, -6.6, 1.5); else dot(c, 3.4 * u, -6.7 * u, 0.95 * u, H.INK);
+  const cap = curve(U([[-5, -7.8], [-5.2, -11.6], [-1, -13.4], [4, -12.6], [6, -8.4], [1, -8.2]]), 2, true); H.print(c, cap, navy);
+  c.beginPath(); loop(c, cap, DET * 0.9 * wd, 8); H.ribbon(c, U([[3.4, -8.3], [10, -7.2]]), DET * 1.7 * wd, 9, { tin: 1, tout: 2 }); fill(c);
+}
+function drawFace(c, u, wd, { mouth, shut, face, hair, navy }) {
+  const U = q => q.map(([a, b]) => [a * u, b * u]);
+  const head = ellipse(0, -5 * u, 5.7 * u, 5.8 * u, 26); H.print(c, head, face);
+  const beard = curve(U([[-5.7, -4.8], [-5.4, -0.4], [-3, 2.7], [0, 3.6], [3, 2.7], [5.4, -0.4], [5.7, -4.8], [3.6, -3], [0, -2.4], [-3.6, -3]]), 2, true); H.print(c, beard, hair);
+  outline(c, head, DET * wd, 6, { over: 0.04 }); outline(c, beard, TEX * 1.2 * wd, 7);
+  says(c, u, 0, -0.4, 0.7, mouth);
+  const nose = ellipse(0, -3.9 * u, 1.75 * u, 1.5 * u, 14); H.print(c, nose, mix(face, hex('#E0786A'), 0.5)); outline(c, nose, TEX * wd, 8);
+  for (const q of [-1, 1]) if (shut) lid(c, u, q * 2.6, -6, 1.3); else dot(c, q * 2.6 * u, -5.9 * u, 0.95 * u, H.INK);
+  const cap = curve(U([[-5.6, -8.2], [-6.4, -11.2], [-3.4, -13.6], [0, -14], [3.4, -13.6], [6.4, -11.2], [5.6, -8.2], [0, -8.9]]), 2, true); H.print(c, cap, navy); outline(c, cap, DET * 0.9 * wd, 8);
+  const peak = curve(U([[-5.2, -8.5], [0, -9.4], [5.2, -8.5], [3.4, -7.8], [0, -7.5], [-3.4, -7.8]]), 2, true); poly(c, peak); fill(c);
+}
+
+/* The keeper on his chair, reading to them: he faces the sheet. `o`: up, low, slump, nap and face (see story.js), each
    anywhere between 0 and 1, and `mouth`, how wide it's open */
 function drawKeeper(s, c, x, y, u, o, K) {
   const P = s.P, C = H.C, navy = mul(C.navy, P.paper), skin = mul(C.skin, P.paper), white = mul(WHITE, P.paper), pw = K.power * K.night, shirt = mix(white, K.light, 0.35 * pw), wd = clamp(u / 2.2, 0.9, 1.35);
@@ -347,27 +398,16 @@ function drawKeeper(s, c, x, y, u, o, K) {
   c.save(); poly(c, body, true, H.REGX, H.REGY); c.clip(); for (let i = 0; i < 4; i++) { c.fillStyle = rgba(navy); c.fillRect(-10 * u, (-26.4 + i * 3.7) * u + H.REGY, 20 * u, 1.75 * u); } c.restore();
   outline(c, body, DET * wd, 43, { over: 0.03 });
   // the head: beard, cap; nodding off, his chin is on his chest
-  c.save(); c.translate((-0.4 + 1.6 * nap) * u, (-29 + 2.6 * nap + (o.slump || 0) * 1.1) * u); c.rotate(lerp(lerp(0.1, -0.12, up), 0.55, nap) + (o.slump || 0) * 0.12 + snore * 0.03);
-  const face = ellipse(0.7 * u, -5 * u, 5.4 * u, 5.8 * u, 26); H.print(c, face, mix(skin, K.light, 0.18 * pw));
-  const beard = curve(U([[-4.5, -5], [-3.8, 0.4], [0.6, 3], [5, 1], [6.4, -3.4], [3.4, -3.2], [0, -3.4]]), 2, true); H.print(c, beard, shirt);
-  outline(c, face, DET * wd, 6, { over: 0.04 }); outline(c, beard, TEX * 1.2 * wd, 7);
-  if (!asleep && o.mouth > 0.12) { c.beginPath(); c.ellipse(3.6 * u, -0.9 * u, (0.7 + 0.55 * o.mouth) * u, (0.3 + 1.15 * o.mouth) * u, 0, 0, TAU); fill(c); }
-  const nose = ellipse(6.6 * u, -5.2 * u, 1.75 * u, 1.45 * u, 14); H.print(c, nose, mix(skin, hex('#E0786A'), 0.5)); outline(c, nose, TEX * wd, 8);
-  if (asleep || (!K.still && K.t % 4.7 < 0.13)) { c.beginPath(); H.ribbon(c, ellipse(3.3 * u, -6.6 * u, 1.5 * u, 1.1 * u, 8, 0.2, Math.PI - 0.2), TEX * 1.2, 4, { tin: 1, tout: 1, w0: 0.9, w1: 0.9, amp: 0.1 }); fill(c); } else dot(c, 3.4 * u, -6.7 * u, 0.95 * u, H.INK);
-  const cap = curve(U([[-5, -7.8], [-5.2, -11.6], [-1, -13.4], [4, -12.6], [6, -8.4], [1, -8.2]]), 2, true); H.print(c, cap, navy);
-  c.beginPath(); loop(c, cap, DET * 0.9 * wd, 8); H.ribbon(c, U([[3.4, -8.3], [10, -7.2]]), DET * 1.7 * wd, 9, { tin: 1, tout: 2 }); fill(c);
+  // (turning to look at you, he's narrow for a moment, and then it's his face)
+  const round = clamp(o.face || 0), front = round > 0.5, blinks = !K.still && K.t % 4.7 < 0.13;
+  c.save(); c.translate((-0.4 + 1.6 * nap) * u, (-29 + 2.6 * nap + (o.slump || 0) * 1.1) * u); c.rotate((lerp(lerp(0.1, -0.12, up), 0.55, nap) + (o.slump || 0) * 0.12 + snore * 0.03) * (1 - round));
+  c.scale(lerp(0.5, 1, Math.abs(round * 2 - 1)), 1);
+  (front ? drawFace : drawProfile)(c, u, wd, { mouth: asleep ? 0 : o.mouth, shut: asleep || blinks, face: mix(skin, K.light, 0.14 * pw), hair: shirt, navy });
   c.restore();
-  // the book, open, a lighthouse on its cover
-  const [bx, bookY, turn] = at([11.2, -22.4, -0.05], [11.4, -16.4, 0.42], [6.2, -15.6, 0.36]);
-  c.save(); c.translate(bx * u, bookY * u); c.rotate(turn);
-  const red = mul(C.chimney, P.paper), pages = U([[-6.2, -6.5], [0, -5], [6.6, -6.7], [6.6, 2.9], [0, 4.5], [-6.2, 3.1]]), back = U([[-6.8, -5], [0, -3.4], [0, 6], [-6.8, 4.6]]), front = U([[0, -3.4], [7.2, -5.2], [7.2, 4.4], [0, 6]]);
-  H.print(c, pages, mix(mul(hex('#FFFBEF'), P.paper), P.beam, 0.25)); outline(c, dens(pages, 3, true), TEX * 1.1, 51);
-  H.print(c, back, mix(red, P.ink, 0.22)); H.print(c, front, red); c.beginPath(); edges(c, back, DET * 0.8 * wd, 52, true, { ov: 0.3 }); edges(c, front, DET * 0.8 * wd, 54, true, { ov: 0.3 }); fill(c);
-  const gold = mul(C.yolk, P.paper); poly(c, U([[2.9, 3], [4.9, 2.5], [4.4, -1.4], [3.4, -1.2]])); fill(c, gold); dot(c, 3.9 * u, -2.2 * u, 0.85 * u, gold);
-  c.restore();
-  // the arm that holds it
-  limb(at([[-1, -24.5], [2.6, -17.4], [9.6, -18.6]], [[-1, -24.5], [2.2, -17], [9.8, -13.2]], [[-1, -24.5], [1.5, -17.6], [6, -14.4]]), 1.75, shirt, 44);
-  const [hx, hy] = at([10.4, -18.7], [10.6, -13.2], [6.8, -14.2]);
+  // the book, and the arm that holds it
+  const on = drawBook(s, c, u, wd, at([12.2, -16.6, 0.62, 0.62], [9.4, -15.6, 1.12, 0.8], [0.4, -16.2, 1.5, 1.4]), mix(P.beam, K.light, pw));
+  const [hx, hy] = on(1, ...at([WIDE * 0.5, 0.9], [WIDE * 0.55, 1.2], [WIDE * 0.5, 4.4])).map(v => v / u);
+  limb([[-1, -24.5], at([1.8, -17.6], [1, -17.4], [-1.2, -18.4]), [hx - 0.8, hy]], 1.75, shirt, 44);
   dot(c, hx * u, hy * u, 1.75 * u, skin); c.beginPath(); H.ribbon(c, ellipse(hx * u, hy * u, 1.75 * u, 1.75 * u, 12), TEX * wd, 5, { tin: 1, tout: 1, w0: 1, w1: 1 }); fill(c);
   c.restore(); c.restore();
 }
@@ -393,5 +433,5 @@ function drawBoom(s, c, R, K, a) {
   fill(c, chalk(s, K));
 }
 
-window.StableStage = { sheetRect, pictureRect, frontTop, drawSheet, drawPicture, drawGround, drawSeat, drawFlying, drawLamb, drawTrip, drawKeeper, drawZs, drawSaid, drawBoom };
+window.StableStage = { sheetRect, pictureRect, frontTop, castOn, drawSheet, drawPicture, drawGround, drawSeat, drawFlying, drawLamb, drawTrip, drawKeeper, drawZs, drawSaid, drawBoom };
 })();
