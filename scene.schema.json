@@ -7,6 +7,7 @@
   "required": ["configuration", "draw"],
   "if": { "required": ["dropZone"], "properties": { "dropZone": { "required": ["approach"] } } },
   "then": { "properties": { "draw": { "const": "bar" } }, "not": { "required": ["widget"] } },
+  "dependencies": { "moving": { "properties": { "draw": { "const": "bar" } } } },
   "properties": {
     "$schema": { "type": "string" },
     "configuration": {
@@ -100,6 +101,16 @@
             "torn": {"type": "boolean"}
           }
         }
+      }
+    },
+    "moving": {
+      "description": "With `bar`: a widget being moved on the bar with ⌘ held, and the position it's held over, whose end it would land at. The image that follows the pointer isn't drawn.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["widget", "to"],
+      "properties": {
+        "widget": { "type": "string", "description": "The widget's ID." },
+        "to": { "enum": ["left", "notchLeft", "center", "notchRight", "right"] }
       }
     },
     "mixer": {
@@ -539,6 +550,7 @@
     },
     "pointedPart": { "description": "With section describeWidget and a package, the part of its preview the pointer is on, by its name.", "type": "string" },
     "writerPanel": { "description": "With section describeWidget, opens the panel that chooses who writes widgets, on this assistant.", "enum": ["claude", "codex", "antigravity", "chat"] },
+    "sharesWidget": { "description": "With section describeWidget and a package, opens Share on its page.", "type": "boolean" },
     "sampleState": { "description": "With storeStage and a package, the state of the package's sample.json to draw, by name, in place of its first.", "type": "string" },
     "store": {
       "description": "With section packages, without a package: what the Store's wall shows.",

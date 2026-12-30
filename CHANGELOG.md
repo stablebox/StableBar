@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.26.0](https://github.com/stablebox/StableBar/compare/v0.25.0...v0.26.0) (2026-12-29)
+
+### Features
+
+* add circular System halo display for Disk, CPU and Memory ([#1176](https://github.com/stablebox/StableBar/issues/1176)) by @M4n0x ([5e6e0b3](https://github.com/stablebox/StableBar/commit/5e6e0b36207fbcfbf3bd94958aff220c35dfee07)), closes [#1175](https://github.com/stablebox/StableBar/issues/1175)
+* draw workspaces as pixel art, with stepped corners and pixel app icons ([#1224](https://github.com/stablebox/StableBar/issues/1224)) by @M4n0x ([890d2cf](https://github.com/stablebox/StableBar/commit/890d2cfb4ba4fa9f0f84707349b017cdbaae8753)), closes [#1221](https://github.com/stablebox/StableBar/issues/1221)
+* find what's on the shelf from the command palette ([#1244](https://github.com/stablebox/StableBar/issues/1244)) by @M4n0x ([c15e623](https://github.com/stablebox/StableBar/commit/c15e623410fb2e94c97479425786f7a707a67881)), closes [#1241](https://github.com/stablebox/StableBar/issues/1241)
+* let a theme draw a picture behind the bar ([#1222](https://github.com/stablebox/StableBar/issues/1222)) by @M4n0x ([0d40555](https://github.com/stablebox/StableBar/commit/0d40555a3d66b517bf3fecd5c3a682bc9aa9cfa7)), closes [#1219](https://github.com/stablebox/StableBar/issues/1219)
+* let sliders send their value while they move ([#1230](https://github.com/stablebox/StableBar/issues/1230)) by [@gitsacha](https://github.com/gitsacha) ([f4ee585](https://github.com/stablebox/StableBar/commit/f4ee585b15421c6921066e23176eee2da0315311)), closes [#1149](https://github.com/stablebox/StableBar/issues/1149)
+* match profiles to the time of day, with sunrise and sunset ([#1223](https://github.com/stablebox/StableBar/issues/1223)) by @M4n0x ([4c1087d](https://github.com/stablebox/StableBar/commit/4c1087db8ac07ebf68d820f8897b3681522fc839)), closes [#1220](https://github.com/stablebox/StableBar/issues/1220)
+* move a widget on the bar by dragging it with ⌘ held ([#1251](https://github.com/stablebox/StableBar/issues/1251)) by @M4n0x ([23bb96b](https://github.com/stablebox/StableBar/commit/23bb96b3a6a6022b67656f4b375b19a77cd791c4)), closes [#1250](https://github.com/stablebox/StableBar/issues/1250)
+* show battery charge rate and 24-hour history in its popup ([#1231](https://github.com/stablebox/StableBar/issues/1231)) by @M4n0x ([738edc7](https://github.com/stablebox/StableBar/commit/738edc7f8edae20a46be1e8991806d5855d52552)), closes [#1225](https://github.com/stablebox/StableBar/issues/1225)
+* show the GPU in the System monitor widget ([#1247](https://github.com/stablebox/StableBar/issues/1247)) by @Seb-GRAF ([9e58bb6](https://github.com/stablebox/StableBar/commit/9e58bb6863a5d5fd24462ea17cf55833b03956f9))
+* stack network rates in a compact display with a sparkline option ([#1228](https://github.com/stablebox/StableBar/issues/1228)) by @M4n0x ([11d0f47](https://github.com/stablebox/StableBar/commit/11d0f47673353c35592850867e4ba6a53d00e7fd))
+
+### Bug Fixes
+
+* copy live menu bar items as soon as they appear on the bar ([#1209](https://github.com/stablebox/StableBar/issues/1209)) by @Seb-GRAF ([5347f03](https://github.com/stablebox/StableBar/commit/5347f03fbda45ba286a02fa98f4527c9b655cb26))
+* draw the battery's charge history as one smooth line ([#1243](https://github.com/stablebox/StableBar/issues/1243)) by @M4n0x ([93cee65](https://github.com/stablebox/StableBar/commit/93cee6524c15a34f30d2859567045da990d24385)), closes [#1242](https://github.com/stablebox/StableBar/issues/1242)
+* keep running when an audio device reports an invalid volume ([#1255](https://github.com/stablebox/StableBar/issues/1255)) by @Seb-GRAF ([a8feeb1](https://github.com/stablebox/StableBar/commit/a8feeb1a335ab918a09b6c325c0dc20a878cfbec))
+* move the AeroSpace highlight as soon as a switch is announced ([#1240](https://github.com/stablebox/StableBar/issues/1240)) by [@noomz](https://github.com/noomz) ([c3ad856](https://github.com/stablebox/StableBar/commit/c3ad856bef4bd6c38709ef50b732bcb8c657b896)), closes [#1218](https://github.com/stablebox/StableBar/issues/1218)
+* show the free disk space System Settings shows ([#1248](https://github.com/stablebox/StableBar/issues/1248)) by @Seb-GRAF ([189ec1f](https://github.com/stablebox/StableBar/commit/189ec1f38090835b7dc07289f12bf99c4deba055))
+* space app menu titles as the macOS menu bar does ([#1246](https://github.com/stablebox/StableBar/issues/1246)) by @Seb-GRAF ([6bb265c](https://github.com/stablebox/StableBar/commit/6bb265cdc6af04eaf2adbbb31258c9ab29b74239))
+* stop the bar's commands when a signal ends it ([#1179](https://github.com/stablebox/StableBar/issues/1179)) by @PedValme ([38d5371](https://github.com/stablebox/StableBar/commit/38d53712258168be36aabe96a5a9d9763d645681)), closes [#1088](https://github.com/stablebox/StableBar/issues/1088)
+
 ## [0.25.0](https://github.com/stablebox/StableBar/compare/v0.24.0...v0.25.0) (2026-12-24)
 
 ### Features

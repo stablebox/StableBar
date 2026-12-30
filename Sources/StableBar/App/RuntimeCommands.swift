@@ -58,7 +58,7 @@ extension BarStore {
         case .dock: return try dock(request)
         case .palette:
             guard CommandPalette.shared.isEnabled else {
-                throw CommandFailure(message: "The command palette is off. Turn it on in Settings → Labs → Command palette.")
+                throw CommandFailure(message: "The command palette is off. Turn it on in Settings → Command palette.")
             }
             switch request.mode {
             case "open": CommandPalette.shared.open()

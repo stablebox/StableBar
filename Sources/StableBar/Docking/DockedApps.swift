@@ -319,9 +319,10 @@ final class DockedApps {
         }
     }
 
-    func reveal(_ id: String) {
+    func reveal(_ id: String, anchor: NSView? = nil) {
+        if let anchor { register(anchor: anchor, for: id) }
         afterSizeSave(of: id) { [weak self] in
-            guard let self, let placement = self.placement(for: id) else { return }
+            guard let self, let placement = self.placement(for: id, preferredAnchor: anchor) else { return }
             self.send(.reveal(placement), to: id)
         }
     }

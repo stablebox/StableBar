@@ -36,9 +36,11 @@ enum WidgetPlacement {
         return BarEditInsertion(displayID: displayID, position: position, before: nil, index: remaining.count, x: end)
     }
 
-    /// The position whose span on the bar is nearest to `x`.
+    /// The position whose span on the bar is nearest to `x`, the first of two as near: in a dictionary's order, a drag
+    /// resting between them could swing from one to the other.
     static func position(at x: CGFloat, in spans: [WidgetPosition: ClosedRange<CGFloat>]) -> WidgetPosition? {
-        spans.min { distance(from: x, to: $0.value) < distance(from: x, to: $1.value) }?.key
+        WidgetPosition.allCases.filter { spans[$0] != nil }
+            .min { distance(from: x, to: spans[$0]!) < distance(from: x, to: spans[$1]!) }
     }
 
     private static func distance(from x: CGFloat, to span: ClosedRange<CGFloat>) -> CGFloat {

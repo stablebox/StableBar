@@ -115,7 +115,7 @@ final class CommandPalette {
     /// What the panel says when `scope` lists nothing for `query`; a closing panel passes its snapshot's.
     func emptyMessage(scope: CommandPaletteStateMachine.Scope, query: String) -> String {
         guard scope == .clipboard else { return query.isEmpty ? "Nothing to show" : "No commands match “\(query)”" }
-        if ClipboardHistory.shared.machine.mode == .off { return "Clipboard history is off. Turn it on in Settings › Labs › Command palette." }
+        if ClipboardHistory.shared.machine.mode == .off { return "Clipboard history is off. Turn it on in Settings › Command palette." }
         if Autopilot.shared.screenSharing { return "Hidden while your screen is shared" }
         return query.isEmpty ? "Nothing copied yet" : "Nothing you copied matches “\(query)”"
     }

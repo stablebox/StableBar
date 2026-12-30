@@ -37,11 +37,8 @@ struct AssistantsSettings: View {
             }
         }
         SettingsGroup("Where they’re used", detail: "Store widgets such as AI usage and Quick ask use the same sign-ins.") {
-            ForEach([LabsFeature.describeWidget, .commandPalette, .agents], id: \.self) { feature in
-                link(feature.title, use(of: feature)) {
-                    editor.section = .labs
-                    editor.labsFeature = feature
-                }
+            ForEach([CustomizationSection.describeWidget, .commandPalette, .agents]) { section in
+                link(section.rawValue, use(in: section)) { editor.section = section }
             }
             link("Send feedback", "Looks into a problem in your terminal before you report it.") {
                 editor.section = .help
@@ -50,13 +47,13 @@ struct AssistantsSettings: View {
         }
     }
 
-    private func use(of feature: LabsFeature) -> String {
-        switch feature {
+    private func use(in section: CustomizationSection) -> String {
+        switch section {
         case .describeWidget:
             let choice = editor.store.packageLibrary.described.choice
             return "Builds widgets from your words, now with \(choice.writer.name)\(choice.isOwn ? ", which you chose there" : "")."
         case .commandPalette: return "Answers questions with Claude Code or Codex."
-        default: return feature.summary
+        default: return "Connects the coding agents on this Mac to the Agents widget."
         }
     }
 

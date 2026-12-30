@@ -231,7 +231,7 @@ struct AgentSessionsDetails: View {
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
             }
             if agents.listed.isEmpty, approvals.isEmpty {
-                Text("No agent is running. Connect your coding agents in Settings › Labs › Coding agents, then start a session.")
+                Text("No agent is running. Connect your coding agents in Settings › Coding agents, then start a session.")
                     .font(.system(size: 12))
                     .opacity(0.6)
                     .fixedSize(horizontal: false, vertical: true)

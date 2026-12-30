@@ -4,7 +4,7 @@ The **Agents** widget shows each session of your coding agents, wherever it runs
 
 ## Connect an agent
 
-Open **Settings → Labs → Coding agents**. It lists each agent it finds on this Mac; click **Connect…** beside one. StableBar shows the file it changes and what it writes there before it does:
+Open **Settings → Coding agents**. It lists each agent it finds on this Mac; click **Connect…** beside one. StableBar shows the file it changes and what it writes there before it does:
 
 | Agent | What StableBar adds | Approve from the bar |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ Each session shows from its first prompt, as a mark for what it's doing, in the 
 
 A theme that gives the `warning` and `critical` [data states](styling.md#data-states) an accent colors the waiting pulse and the failed cross with them, and a session's row takes the theme's hover colors.
 
-When a session starts to wait, the bar plays two soft taps, a rising chime when one finishes and a low tone when one fails. Turn **Sounds** off in **Settings → Labs → Coding agents**, or with `"agents": { "sounds": false }`. Turn on **Open popup** there for the popup to open at those moments too, under the widget on the display you're using; typing stays with the app you're in until you click the popup. The same settings show when you select the Agents widget in **Settings → Layout & widgets**.
+When a session starts to wait, the bar plays two soft taps, a rising chime when one finishes and a low tone when one fails. Turn **Sounds** off in **Settings → Coding agents**, or with `"agents": { "sounds": false }`. Turn on **Open popup** there for the popup to open at those moments too, under the widget on the display you're using; typing stays with the app you're in until you click the popup. The same settings show when you select the Agents widget in **Settings → Layout & widgets**.
 
 With a [workspace manager](widgets.md#workspace-managers), a workspace's cell shows a dot for the agents last prompted in its windows: orange while one waits, green when one is done, red when one failed. StableBar notes the window when you prompt the agent, as the focused window of the app the agent runs in, such as Terminal, Ghostty or an editor, so it needs no permission.
 
@@ -91,11 +91,11 @@ Click a session to close the popup and bring its window to the front, through th
 { "agents": { "hotkey": "ctrl+shift+a", "sounds": true, "openPopup": true, "groupByProject": true, "showSource": true, "clearFinishedAfter": 900 } }
 ```
 
-- `hotkey` opens the popup from any app while a session runs, written as the [command palette's](command-palette.md#command-palette) is. **Settings → Labs → Coding agents** offers ⌃⇧A, ⌥⌘A and ⌃⌥⌘A.
+- `hotkey` opens the popup from any app while a session runs, written as the [command palette's](command-palette.md#command-palette) is. **Settings → Coding agents** offers ⌃⇧A, ⌥⌘A and ⌃⌥⌘A.
 - `sounds` plays the sounds above; on when omitted.
 - `openPopup` opens the popup when a session needs you, finishes or fails; off when omitted.
 - `groupByProject` lists the popup's sessions under their project, as T3 Code's sidebar does: each by its T3 Code thread's or Antigravity conversation's title, or else its prompt, with its status, branch and how long ago it changed. A T3 Code thread outside a project lists under No project. Off when omitted.
 - `showSource` shows each session's agent, such as Claude Code or Codex, and the icon of the app it runs in, such as Terminal or T3 Code; off when omitted.
 - `clearFinishedAfter` takes a finished session off the bar once it has waited that many seconds for a new prompt; it stays when omitted. A session that failed stays.
 
-**Settings → Labs → Coding agents** sets them as **Shortcut**, **Sounds**, **Open popup**, **Group by project**, **Show source** and **Clear finished**.
+**Settings → Coding agents** sets them as **Shortcut**, **Sounds**, **Open popup**, **Group by project**, **Show source** and **Clear finished**.

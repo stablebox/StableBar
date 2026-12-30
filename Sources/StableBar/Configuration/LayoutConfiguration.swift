@@ -211,7 +211,7 @@ struct BarSegment: Equatable {
     var overflow: CGFloat = 0
 }
 
-struct AdaptiveBarPlan {
+struct AdaptiveBarPlan: Equatable {
     var placements: [String: BarPlacement] = [:]
     var overflow: [BarOverflow] = []
     var cramped: Set<String> = []

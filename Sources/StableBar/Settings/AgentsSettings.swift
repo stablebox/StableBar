@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Labs › Coding agents, and the Agents widget's settings: connects the coding agents on this Mac to the widget through
+/// Settings › Coding agents, and the Agents widget's settings: connects the coding agents on this Mac to the widget through
 /// their hooks, the shortcut that opens its popup, its sounds, whether its popup opens by itself, and how it lists
 /// sessions.
 struct AgentsSettings: View {

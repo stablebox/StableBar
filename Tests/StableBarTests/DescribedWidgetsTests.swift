@@ -28,6 +28,60 @@ private actor Writer {
     }
 }
 
+/// Stands in for GitHub: holds the Store's repository and keeps what it was asked.
+private actor StoreRepository {
+    private let isMaintainer: Bool, trainAuthor: String?, hasBranch: Bool
+    private(set) var calls: [String] = []
+    private(set) var files: [String: [String: ConfigurationValue]] = [:]
+
+    init(isMaintainer: Bool = false, trainAuthor: String? = nil, hasBranch: Bool = false) {
+        self.isMaintainer = isMaintainer
+        self.trainAuthor = trainAuthor
+        self.hasBranch = hasBranch
+    }
+
+    static let readme = """
+    <!-- packages -->
+    | Preview | Package | Access |
+    | --- | --- | --- |
+    | <img src="packages/tested/preview.png" width="260" alt=""> | **[Tested](packages/tested)**<br>One. | Runs commands |
+    | <img src="packages/tested-train/preview.png" width="260" alt=""> | **[Old name](packages/tested-train)**<br>Two. | Runs commands |
+    | <img src="packages/weather/preview.png" width="260" alt=""> | **[Weather](packages/weather)**<br>Three. | Runs commands |
+    <!-- /packages -->
+
+    """
+
+    func answer(_ method: String, _ path: String, _ body: [String: ConfigurationValue]?) throws -> Data {
+        calls.append("\(method) \(path)")
+        func content(_ text: String) -> String { #"{"content":"\#(Data(text.utf8).base64EncodedString())"}"# }
+        let taken = trainAuthor != nil
+        let answer = switch path.replacing("repos/", with: "") {
+        case "stablebox/stablebar-packages": #"{"permissions":{"push":\#(isMaintainer)}}"#
+        case "stablebox/stablebar-packages/forks": #"{"full_name":"octocat/stablebar-packages"}"#
+        case "stablebox/stablebar-packages/contents/packages?ref=main1": #"[{"name":"weather"}\#(taken ? #",{"name":"tested-train"}"# : "")]"#
+        case "stablebox/stablebar-packages/contents/packages/tested-train/package.json?ref=main1":
+            content(#"{"id":"tested-train","name":"Train","version":"1.0.0","entry":"config.json","author":"\#(trainAuthor!)"}"#)
+        case "stablebox/stablebar-packages/contents/listing.json?ref=main1":
+            content("{\n  \"weather\": { \"category\": \"utilities\", \"symbol\": \"cloud.sun\" }\n}\n")
+        case "stablebox/stablebar-packages/contents/README.md?ref=main1": content(Self.readme)
+        case let path where path.hasSuffix("branches/main"): #"{"commit":{"sha":"main1","commit":{"tree":{"sha":"tree1"}}}}"#
+        case let path where path.hasSuffix("git/refs") && hasBranch: throw CommandFailure(message: "Reference already exists")
+        case let path where path.hasSuffix("git/trees"): try keep(body!)
+        case let path where ["git/blobs", "git/commits", "git/refs", "git/refs/heads/widget/tested-train"].contains(where: path.hasSuffix):
+            #"{"sha":"new1"}"#
+        default: throw CommandFailure(message: "Not Found")
+        }
+        return Data(answer.utf8)
+    }
+
+    private func keep(_ body: [String: ConfigurationValue]) throws -> String {
+        for file in try body["tree"]!.decoded([[String: ConfigurationValue]].self) { files[try file["path"]!.decoded(String.self)] = file }
+        return #"{"sha":"new1"}"#
+    }
+
+    func text(_ path: String) throws -> String { try #require(files[path]?["content"]).decoded(String.self) }
+}
+
 @Suite @MainActor struct DescribedWidgetsTests {
     private func described(_ fixture: ThemeGalleryFixture, _ store: BarStore, _ writer: Writer) -> (PackageLibrary, DescribedWidgets) {
         let client = PackageStoreClient(packages: fixture.packages, indexURL: fixture.directory.appending(path: "index.json"))
@@ -196,6 +250,63 @@ private actor Writer {
         #expect(try receiver.document() == ["widgets": .array([])])
         await #expect { _ = try await received.open(file) } throws: { errorMessage($0).hasPrefix("You already have “Red train”") }
         #expect(receivedLibrary.installed.count == 1)
+    }
+
+    private func prepare(_ repository: StoreRepository, script: String = "") async throws -> URL {
+        let fixture = try ThemeGalleryFixture()
+        defer { fixture.close() }
+        let store = try fixture.store()
+        defer { store.stop() }
+        let (library, described) = described(fixture, store, Writer([files(script: script)]))
+        try await ask(described, .init(text: "The train from my home"))
+        let version = try #require(described.widgets["my-tested-train"]?.last)
+        let request = StorePullRequest(version: version, inspection: try await described.inspect(version.files), category: .time, account: "octocat",
+                                       isOnBar: library.isActive(version.manifest), gitHub: { try await repository.answer($0, $1, $2) })
+        return try await request.prepare(picture: Data("picture".utf8))
+    }
+
+    @Test func aPullRequestHoldsOnlyThePackageAndItsLines() async throws {
+        let repository = StoreRepository()
+        let url = try await prepare(repository, script: "#!/bin/bash\necho my-tested-train")
+        #expect(await Set(repository.files.keys) == Set(["package.json", "config.json", "sample.json", "widget.sh", "preview.png"]
+            .map { "packages/tested-train/\($0)" } + ["listing.json", "README.md"]))
+        #expect(await repository.files["packages/tested-train/widget.sh"]?["mode"] == .string("100755"))
+        #expect(try await repository.text("packages/tested-train/widget.sh") == "#!/bin/bash\necho tested-train")
+        let manifest = try JSONDecoder().decode(WidgetPackageManifest.self, from: Data(await repository.text("packages/tested-train/package.json").utf8))
+        #expect(manifest.id == "tested-train")
+        #expect(manifest.author == "octocat")
+        #expect(manifest.screenshot == "preview.png")
+        #expect(try await repository.text("listing.json") == """
+        {
+          "tested-train": { "category": "time", "symbol": "calendar" },
+          "weather": { "category": "utilities", "symbol": "cloud.sun" }
+        }
+
+        """)
+        let query = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        #expect(url.path == "/stablebox/stablebar-packages/compare/main...octocat:widget/tested-train")
+        #expect(query.first { $0.name == "title" }?.value == "feat: add the Train widget")
+        #expect(query.allSatisfy { $0.value?.contains("my home") == false })
+        #expect(await repository.calls.contains("POST repos/octocat/stablebar-packages/git/refs"))
+    }
+
+    @Test func anUpdateReplacesThePackagesRowAndItsBranch() async throws {
+        let repository = StoreRepository(isMaintainer: true, trainAuthor: "octocat", hasBranch: true)
+        let url = try await prepare(repository)
+        let rows = try await repository.text("README.md").components(separatedBy: "\n").filter { $0.contains("<img") }
+        #expect(rows.map { $0.firstMatch(of: /\*\*\[(.*)\]/).map { String($0.1) } } == ["Train", "Tested", "Weather"])
+        #expect(url.path == "/stablebox/stablebar-packages/compare/main...stablebox:widget/tested-train")
+        #expect(url.query()?.contains("title=feat%3A%20update%20the%20Train%20widget") == true)
+        #expect(await repository.calls.last == "PATCH repos/stablebox/stablebar-packages/git/refs/heads/widget/tested-train")
+        #expect(await !repository.calls.contains { $0.hasSuffix("/forks") })
+    }
+
+    @Test func anIDSomeoneElseHasInTheStoreGetsTheAccountsName() async throws {
+        let repository = StoreRepository(trainAuthor: "someone")
+        _ = try await prepare(repository)
+        let config = try JSONDecoder().decode(Configuration.self, from: Data(await repository.text("packages/octocat-tested-train/config.json").utf8))
+        #expect(config.widgets.map(\.id) == ["octocat-tested-train"])
+        #expect(await !repository.files.keys.contains { $0.hasPrefix("packages/tested-train/") })
     }
 
     @Test func deletingAVersionKeepsTheOthersAndTheBar() async throws {

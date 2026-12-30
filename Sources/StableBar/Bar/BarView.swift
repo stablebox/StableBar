@@ -70,7 +70,8 @@ struct BarView: View {
                 let scale = CGFloat(config.bar.scale(for: display))
                 let barGeometry = config.barGeometry(for: display)
                 let notch = config.bar.layoutNotch(on: display)
-                let widgets = store.barEditing.widgets(on: display, sampleAppMenus: !sampleAppMenus.isEmpty)
+                let shown = store.barEditing.widgets(on: display, sampleAppMenus: !sampleAppMenus.isEmpty)
+                let widgets = preview ? shown : store.barEditing.arranged(shown, on: display.id)
                 let units = BarUnit.make(widgets: widgets + [store.update?.widget, store.packageLibrary.updateWidget].compactMap { $0 }, groups: config.groups)
                 PlacedUnits(store: store, display: display, nativeDecorations: nativeDecorations, preview: preview, config: config,
                             units: units, scale: scale, notch: notch, editWidths: editWidths, focusedWidget: $focusedWidget)
@@ -96,6 +97,7 @@ struct BarView: View {
         .environment(\.colorScheme, scheme)
         .environment(\.backdrop, bar?.textFollowsBackground == true ? ((menuBar ?? scheme) == .dark ? 0x000000ff : 0xffffffff) : nil)
         .environment(\.screenKind, ScreenKind(display))
+        .environment(\.trackpadSettings, store.configuration?.trackpad ?? TrackpadConfiguration())
         .environment(\.sampleAppMenus, sampleAppMenus)
         .transformEnvironment(\.barPreview) { if preview { $0 = true } }
         .focusEffectDisabled(!store.barEditing.isActive)
@@ -142,6 +144,8 @@ struct PlacedUnits: View {
     @State private var restingWidths: [String: CGFloat]
     /// Each unit with App menus measured with only the app name and », by unit ID.
     @State private var narrowestWidths: [String: CGFloat]
+    /// Tells this view from the one it replaces on the same display.
+    @State private var viewID = UUID()
     @FocusState.Binding var focusedWidget: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -178,9 +182,15 @@ struct PlacedUnits: View {
                               minimumWidth: minimums[unit.id])
             }
             let moreWidth = measuredWidths[BarView.moreWidgetsUnit.id] ?? 0
-            let plan = AdaptiveBarPlanner(inset: config.bar.inset, spacing: config.bar.spacing,
-                                          notchSpacing: config.bar.notchSpacing, notch: notch, overflowWidth: moreWidth)
-                .plan(width: geometry.size.width / scale, items: items)
+            let planner = AdaptiveBarPlanner(inset: config.bar.inset, spacing: config.bar.spacing,
+                                             notchSpacing: config.bar.notchSpacing, notch: notch, overflowWidth: moreWidth)
+            let resting = planner.plan(width: geometry.size.width / scale, items: items)
+            let lifting = !preview && store.barEditing.isLifting
+            // A bar that doesn't show the moved widget has no place for it. The zones stay until a dropped one has settled.
+            let takesMove = lifting && units.contains { $0.widgets.contains { store.barEditing.isMoving($0.id, on: display.id) } }
+            let moveLayout = takesMove ? BarMoveLayout(units: units, items: items, resting: resting, planner: planner, width: geometry.size.width / scale,
+                                                       margin: config.bar.horizontalMargin, scale: scale) : nil
+            let plan = moveLayout?.plan ?? resting
             let visible = Set(units.filter { plan.placements[$0.id] != nil }.flatMap { $0.widgets.map(\.id) })
             ZStack(alignment: .topLeading) {
                 // In overlays, so a notch taller than the strip doesn't grow the stack and move the widgets.
@@ -204,6 +214,10 @@ struct PlacedUnits: View {
                         }
                     }
                     .allowsHitTesting(false)
+                if let moveLayout {
+                    BarMoveZones(store: store, display: display, config: config, zones: moveLayout.zones, height: geometry.size.height / scale)
+                        .transition(.opacity.animation(.easeOut(duration: 0.15)))
+                }
                 if let divider = config.bar.divider, divider.background != nil {
                     let width = divider.width ?? 1
                     ForEach(plan.dividers.keys.sorted(), id: \.self) { id in
@@ -229,8 +243,15 @@ struct PlacedUnits: View {
                             .environment(\.focusesWidgets, focusesWidgets)
                             .geometryGroup()
                             .frame(width: placement.width, height: geometry.size.height / scale, alignment: alignment)
+                            .background {
+                                if takesMove, store.barEditing.showsGap(for: unit, on: display.id) { BarDropGap(width: placement.width) }
+                            }
                             .transformAnchorPreference(key: BarAnchorPreference.self, value: .bounds) { anchors, bounds in
                                 anchors.viewports[unit.id] = bounds
+                            }
+                            // A line below the bar is drawn apart from its widget, so it doesn't lift with it.
+                            .transformPreference(BarAnchorPreference.self) { anchors in
+                                if lifting { anchors.underlines = anchors.underlines.filter { !store.barEditing.isLifted($0.value.widget, on: display.id) } }
                             }
                             .offset(x: placement.x)
                             .transition(visibilityTransition(unit.transition ?? config.bar.motion.transition, still: reduceMotion))
@@ -247,6 +268,14 @@ struct PlacedUnits: View {
             }
             .animation(reduceMotion ? nil : config.bar.animation.value, value: store.update?.version != nil)
             .animation(reduceMotion ? nil : config.bar.animation.value, value: plan.overflow.map(\.ids))
+            .animation(reduceMotion ? nil : .reorder, value: takesMove ? units.map { [$0.position.rawValue, $0.id] } : nil)
+            .onChange(of: moveLayout, initial: true) { _, layout in store.barEditing.commandDrag.setLayout(layout, on: display.id, from: viewID) }
+            // A display's number changes as others come and go, and its bar keeps its view.
+            .onChange(of: display.id) { old, id in
+                store.barEditing.commandDrag.setLayout(nil, on: old, from: viewID)
+                store.barEditing.commandDrag.setLayout(moveLayout, on: id, from: viewID)
+            }
+            .onDisappear { store.barEditing.commandDrag.setLayout(nil, on: display.id, from: viewID) }
             .onMoveCommand { direction in
                 focusedWidget = BarView.focusTarget(from: focusedWidget, moving: direction, units: units, placements: plan.placements)
             }
@@ -419,7 +448,7 @@ private struct MoreWidgetsButton: View {
     let store: BarStore
     let display: BarDisplay
     let id: String
-    @State private var anchor = NSView()
+    @State private var anchor = PopupAnchorView()
 
     var body: some View {
         Button {
@@ -429,6 +458,7 @@ private struct MoreWidgetsButton: View {
                 }
                 .environment(\.moreWidgetsAnchor, anchor)
                 .environment(\.screenKind, ScreenKind(display))
+                .environment(\.trackpadSettings, config.trackpad)
             }
         } label: {
             BarUnitView(unit: BarView.moreWidgetsUnit, config: config, store: store, display: display.id)

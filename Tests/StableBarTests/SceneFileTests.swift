@@ -85,6 +85,37 @@ private func scene(_ json: String) throws -> SceneFile {
     }
 }
 
+@Test(arguments: ["off", "missing"]) @MainActor func aSceneMovesOnlyAWidgetItsBarShows(widget: String) async throws {
+    let decoded = try scene(#"""
+        {"configuration": {"widgets": [{"id": "off", "type": "text", "text": "Off", "position": "left", "enabled": false}]},
+         "draw": "bar", "moving": {"widget": "\#(widget)", "to": "left"}}
+        """#)
+    let work = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: work) }
+    let store = try SceneRenderer.store(for: decoded, at: repository.appending(path: "scenes/moving.json"), in: work,
+                                        themes: repository.appending(path: "Resources/themes"))
+    defer { store.stop() }
+    let image = work.appending(path: "moving.png")
+    let error = await #expect(throws: CommandFailure.self) { try await SceneRenderer.draw(decoded, store: store, appearance: .dark, to: image) }
+    #expect(error?.message == "moving: The bar shows no widget \(widget).")
+    #expect(!FileManager.default.fileExists(atPath: image.path))
+}
+
+@Test @MainActor func aSceneMovesAppMenusThatShowItsSampleMenus() async throws {
+    let decoded = try scene(#"""
+        {"configuration": {"widgets": [{"id": "menus", "type": "appMenu", "position": "left"}]}, "appMenus": {"titles": ["File", "Edit"]},
+         "appearances": ["dark"], "draw": "bar", "moving": {"widget": "menus", "to": "right"}}
+        """#)
+    let work = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: work) }
+    let store = try SceneRenderer.store(for: decoded, at: repository.appending(path: "scenes/moving.json"), in: work,
+                                        themes: repository.appending(path: "Resources/themes"))
+    defer { store.stop() }
+    let image = work.appending(path: "moving.png")
+    try await SceneRenderer.draw(decoded, store: store, appearance: .dark, to: image)
+    #expect(FileManager.default.fileExists(atPath: image.path))
+}
+
 @Test @MainActor func themeLinkScenesReceiveTheFixtureWithoutInstallingIt() async throws {
     let url = repository.appending(path: "scenes/settings-theme-link.json")
     let decoded = try SceneFile.read(url)
@@ -158,6 +189,7 @@ func sceneRejectsUnsupportedMacOSVersions(version: Int) throws {
     (#"{"configuration": {}, "draw": "setup", "desktopShortcuts": [1, 1]}"#, "desktopShortcuts"),
     (#"{"configuration": "config.json", "packages": ["clock"], "draw": "bar"}"#, "packages"),
     (#"{"configuration": {}, "draw": "settings", "section": "theme", "package": "clock"}"#, "package"),
+    (#"{"configuration": {}, "draw": "editBar", "moving": {"widget": "clock", "to": "left"}}"#, "moving"),
     (#"{"configuration": {}, "draw": "bar", "group": "status"}"#, "group"),
     (#"{"configuration": {}, "draw": "settings", "widget": "clock", "group": "status"}"#, "group"),
     (#"{"configuration": {}, "draw": "settings", "section": "bar", "tab": "look", "group": "status"}"#, "group"),

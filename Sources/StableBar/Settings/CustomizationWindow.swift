@@ -72,8 +72,7 @@ final class CustomizationWindow: NSObject, NSWindowDelegate {
     }
 
     func showDescribed(_ id: String, store: BarStore) {
-        show(store: store, section: .labs)
-        editor?.labsFeature = .describeWidget
+        show(store: store, section: .describeWidget)
         editor?.describedPage = .widget(id)
     }
 
@@ -106,13 +105,15 @@ final class CustomizationWindow: NSObject, NSWindowDelegate {
 enum CustomizationSection: String, Identifiable {
     case widgets = "Layout & widgets", appearance = "Appearance", position = "Position & visibility"
     case screens = "Screens", motion = "Hover & motion", profiles = "Profiles"
-    case packages = "Store", labs = "Labs"
+    case commandPalette = "Command palette", dropZone = "Drop zone", agents = "Coding agents"
+    case packages = "Store", describeWidget = "Generate a widget", labs = "Labs"
     case general = "General", workspaces = "Workspace manager", assistants = "AI assistants", permissions = "Permissions"
     case configuration = "Configuration & sync", help = "Help & status", support = "Support StableBar"
 
     static let groups: [(title: String, sections: [Self])] = [
         ("Your bar", [.widgets, .appearance, .position, .screens, .motion, .profiles]),
-        ("Explore", [.packages, .labs]),
+        ("Features", [.commandPalette, .dropZone, .agents]),
+        ("Explore", [.packages, .describeWidget, .labs]),
         ("StableBar", [.general, .workspaces, .assistants, .permissions, .configuration, .help, .support])
     ]
 
@@ -128,6 +129,17 @@ enum CustomizationSection: String, Identifiable {
         self != .packages && self != .help ? warning : nil
     }
 
+    /// Whether the feature this section sets up is on in `configuration`. Coding agents show only through their widget, so
+    /// they count as on while it's turned on.
+    func isOn(in configuration: Configuration) -> Bool {
+        switch self {
+        case .commandPalette: configuration.commandPalette.enabled
+        case .dropZone: configuration.dropZone.enabled
+        case .agents: configuration.widgets.contains { $0.enabled && $0.content == .agents }
+        default: false
+        }
+    }
+
     var symbol: String {
         switch self {
         case .general: "gearshape"
@@ -141,7 +153,11 @@ enum CustomizationSection: String, Identifiable {
         case .assistants: "brain"
         case .permissions: "hand.raised"
         case .configuration: "folder"
+        case .commandPalette: "command"
+        case .dropZone: "tray.and.arrow.down"
+        case .agents: "sparkles"
         case .packages: "bag"
+        case .describeWidget: "sparkles.rectangle.stack"
         case .labs: "flask"
         case .help: "questionmark.circle"
         case .support: "heart"
@@ -228,6 +244,10 @@ struct SettingsView: View {
         case .profiles: ProfilesView(editor: editor)
         case .packages: PackagesView(store: store, selectedPackageID: editor.selectedPackageID, searchTarget: $editor.searchTarget,
                                      gallery: editor.gallery, pictures: storePictures)
+        case .commandPalette: FeaturePage(editor.section.rawValue) { CommandPaletteSettings(editor: editor) }
+        case .dropZone: FeaturePage(editor.section.rawValue) { DropZoneSettings(editor: editor) }
+        case .agents: FeaturePage(editor.section.rawValue) { AgentsSettings(editor: editor) }
+        case .describeWidget: DescribeWidgetView(editor: editor)
         case .labs: LabsSettingsView(editor: editor)
         case .help: HelpView(editor: editor)
         case .support: SupportView()
@@ -268,8 +288,8 @@ struct SettingsView: View {
     /// Whether the page has values whose sources it can show.
     private var showsValueSources: Bool {
         switch editor.section {
-        case .widgets, .appearance, .position, .motion: true
-        case .labs: editor.labsFeature != nil && editor.labsFeature != .describeWidget
+        case .widgets, .appearance, .position, .motion, .commandPalette, .dropZone, .agents: true
+        case .labs: editor.labsFeature != nil
         default: false
         }
     }
@@ -390,7 +410,7 @@ private struct SettingsNavigation: View {
                 }
             }
             .padding(.horizontal, 10)
-            .frame(width: 200)
+            .frame(width: 216)
             .background(SettingsPalette.sidebar)
         }
     }
@@ -453,12 +473,7 @@ private struct SettingsNavigation: View {
                         .lineLimit(1)
                         .foregroundStyle(selected ? .white : .primary)
                     Spacer(minLength: 6)
-                    if on {
-                        Circle().fill(selected ? Color.white : SettingsPalette.success).frame(width: 6, height: 6)
-                            .padding(.trailing, 4)
-                            .help("On")
-                            .accessibilityLabel("On")
-                    }
+                    if on { onDot(selected: selected) }
                 }
                 .font(.system(size: 12, weight: selected ? .medium : .regular))
             }
@@ -466,6 +481,13 @@ private struct SettingsNavigation: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
             .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
         }
+    }
+
+    private func onDot(selected: Bool) -> some View {
+        Circle().fill(selected ? Color.white : SettingsPalette.success).frame(width: 6, height: 6)
+            .padding(.trailing, 4)
+            .help("On")
+            .accessibilityLabel("On")
     }
 
     private func row(_ section: CustomizationSection) -> some View {
@@ -481,6 +503,7 @@ private struct SettingsNavigation: View {
                     .foregroundStyle(selected ? .white : .primary)
                 Spacer(minLength: 0)
                 if section == .help { attentionBadge }
+                if store.configuration.map(section.isOn) ?? false { onDot(selected: selected) }
             }
             .font(.system(size: 13, weight: selected ? .medium : .regular))
         }

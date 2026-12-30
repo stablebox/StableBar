@@ -28,8 +28,9 @@ final class DropZone {
     @ObservationIgnored private var edgeTabs: [CGDirectDisplayID: EdgeTab] = [:]
     @ObservationIgnored private let overlayMotion = PanelMotion()
     @ObservationIgnored private let shelfMotion = PanelMotion(reducedMotionFade: 0.12)
+    @ObservationIgnored private let shelfPush = CardPush()
     @ObservationIgnored private var overlayAtBottom = false
-    /// Where the edge tab that opened or received a drop lives, so the shelf opens aligned beneath it.
+    /// Where the edge tab that opened or received a drop lives, or where fingers pulled, so the shelf opens aligned beneath it.
     @ObservationIgnored private var edgeTabOrigin: (displayID: CGDirectDisplayID, x: CGFloat?)?
     /// Horizontal screen coordinate of the most recent drop overlay, so the shelf stays aligned with it.
     @ObservationIgnored private var lastDropX: CGFloat?
@@ -54,7 +55,7 @@ final class DropZone {
     @ObservationIgnored private var bulgeEdge: CGRect?
     /// The look the bulge is drawn in, which a script can change during a drag.
     @ObservationIgnored private var bulgeLook: DropZoneLook?
-    /// The bar a drag from another app is nearing.
+    /// The bar a drag from another app is nearing, or a trackpad pull is on.
     @ObservationIgnored private var approach: Approach?
     @ObservationIgnored private let screenshotWatcher = DropShelfScreenshotWatcher()
     @ObservationIgnored private var isShowingShelfSharePicker = false
@@ -262,7 +263,40 @@ final class DropZone {
         return isShelfOpen
     }
 
+    /// Whether a 2-finger trackpad pull from the bar should target the Shelf.
+    var canPullDownShelf: Bool {
+        !DropShelfStore.shared.isMasked
+            && (configuration.enabled || !DropShelfStore.shared.items.isEmpty || !registeredShelfAnchors().isEmpty)
+    }
+
+    /// Swells the bar under a 2-finger trackpad pull at `point` on screen.
+    func showTrackpadPullBulge(progress: Double, at point: CGPoint) {
+        guard let approach = approach(to: point) else { return }
+        self.approach = approach
+        send(.pulled(progress))
+    }
+
+    /// Retracts a trackpad pull bulge when the pull cancels or commits.
+    func flattenTrackpadPullBulge() { send(.pullEnded) }
+
+    /// Opens the shelf aligned with a 2-finger pull at screen coordinate `x` on `bar`.
+    func openShelfFromPull(at x: CGFloat, on bar: BarPanel) {
+        guard machine.mode == .idle, let displayID = bar.screen.flatMap(Self.displayID(of:)) else { return }
+        edgeTabOrigin = (displayID, x)
+        requestedShelfAnchor = nil
+        opensAtEdgeTab = true
+        perform(machine.handle(.openShelf))
+    }
+
     func closeShelf() { perform(machine.handle(.closeShelf)) }
+
+    /// Carries the open shelf toward the bar by a push's progress, or lets it spring back for nil.
+    func pushShelf(_ progress: Double?) {
+        guard let progress else { return shelfPush.letGo() }
+        guard let shelf else { return }
+        let frame = shelf.contentView!.bounds
+        shelfPush.carry(.init(windows: [shelf], frame: frame, source: frame.midX, room: 6, barAtBottom: shelfAtBottom), to: progress)
+    }
 
     var isShelfOpen: Bool { machine.mode == .shelfOpen }
 
@@ -852,6 +886,8 @@ final class DropZone {
         openShelfAnchor = associatedAnchor
         let tucksToEdgeTab = screenShowsEdgeTab(screen)
         if shelfOpenTucksToEdgeTab != tucksToEdgeTab { shelfOpenTucksToEdgeTab = tucksToEdgeTab }
+        // A push that closed the shelf left it shrunk.
+        shelf.contentView!.layer!.sublayerTransform = CATransform3DIdentity
         shelfMotion.show(shelf, frame: frame, travel: travel, duration: morphFromOverlay ? 0.22 : 0.2)
         // A click anywhere else closes the shelf, as a popup closes.
         outsideClicks.forEach(NSEvent.removeMonitor)
@@ -909,6 +945,15 @@ final class DropZone {
     func toggleQuickLook(for url: URL) {
         guard let shelf, shelf.isVisible else { return }
         DropShelfQuickLookPanel.shared.toggle(url: url, beside: shelf.frame, level: shelf.level)
+    }
+
+    func openQuickLook(for url: URL) {
+        guard let shelf, shelf.isVisible else { return }
+        DropShelfQuickLookPanel.shared.show(url: url, beside: shelf.frame, level: shelf.level)
+    }
+
+    func closeQuickLook() {
+        DropShelfQuickLookPanel.shared.hide()
     }
 
     func shareShelfItems(_ items: [ShelfItem]) {
@@ -1072,6 +1117,7 @@ final class DropZone {
         opensAtEdgeTab = false
         edgeTabOrigin = nil
         if shelfOpenTucksToEdgeTab != nil { shelfOpenTucksToEdgeTab = nil }
+        shelfPush.drop()
         if let shelf { shelfMotion.hide(shelf, travel: shelfAtBottom ? -8 : 8, duration: 0.15) }
     }
 }

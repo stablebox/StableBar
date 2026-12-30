@@ -8,6 +8,9 @@ struct FloatingNotesView: View {
     /// Off for a still drawn offscreen, which would otherwise draw the caret.
     var focusOnAppear = true
     @FocusState private var focused: Bool
+    @State private var noteStepper = SteppedScrollMachine(configuration: .init(axis: .horizontal, stepDistance: 44,
+                                                                               ignoreMomentum: true,
+                                                                               allowDiscreteVerticalFallback: false))
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.undoManager) private var undoManager
 
@@ -31,6 +34,7 @@ struct FloatingNotesView: View {
             .padding(.horizontal, 14)
             .frame(height: 32)
             .background(WindowDragArea())
+            .overlay { noteSwipeOverlay }
             Rectangle().fill(look.foreground.opacity(0.1)).frame(height: 1)
             TextEditor(text: Binding(get: { notes.machine.note?.text ?? "" }, set: { notes.edit($0) }))
                 .font(look.font(size: 14))
@@ -44,6 +48,7 @@ struct FloatingNotesView: View {
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, minHeight: 26)
                 .background(WindowDragArea())
+                .overlay { noteSwipeOverlay }
         }
         .foregroundStyle(look.foreground)
         .tint(look.accent)
@@ -63,5 +68,33 @@ struct FloatingNotesView: View {
         .onChange(of: notes.presented) { if notes.presented { focused = true } }
         // The editor's undo would otherwise apply the typing of the note shown before to this one.
         .onChange(of: machine.note?.id) { undoManager?.removeAllActions() }
+    }
+
+    private var noteSwipeOverlay: some View {
+        TrackpadScrollCapture(
+            accepts: { event in
+                guard palette.store?.configuration?.trackpad.enabled == true else { return false }
+                if !event.hasPreciseScrollingDeltas { return event.scrollingDeltaX != 0 }
+                if noteStepper.mode != .idle { return true }
+                return abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) * 1.2
+            },
+            onScroll: { event in
+                noteStepper.configuration.stepDistance = 44 / palette.store!.configuration!.trackpad.sensitivity
+                let effects = noteStepper.handle(.scroll(
+                    deltaX: event.trackpadWorkspaceHorizontalDelta,
+                    deltaY: event.trackpadPhysicalUpDelta,
+                    precise: event.hasPreciseScrollingDeltas,
+                    phase: event.trackpadScrollPhase,
+                    momentum: event.trackpadMomentumPhase
+                ))
+                for effect in effects {
+                    if case let .step(delta) = effect {
+                        let before = notes.machine.selected
+                        notes.step(delta)
+                        if notes.machine.selected != before { Haptic.detent() }
+                    }
+                }
+            }
+        )
     }
 }

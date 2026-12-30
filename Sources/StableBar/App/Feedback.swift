@@ -81,7 +81,7 @@ struct Feedback {
         return result.absoluteString.count <= limit ? result : nil
     }
 
-    private static let unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+    static let unreserved = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
 
     func post() async throws -> URL {
         guard let gh = Self.gitHubCLI() else { throw CommandFailure(message: "The GitHub CLI was not found.") }
@@ -102,7 +102,7 @@ struct Feedback {
         return String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func gitHubCLI() -> URL? {
+    static func gitHubCLI() -> URL? {
         executableFile(named: "gh", path: shellEnvironment.withLock { $0["PATH", default: ""] })
     }
 

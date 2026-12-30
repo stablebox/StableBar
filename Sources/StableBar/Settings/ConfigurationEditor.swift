@@ -19,7 +19,10 @@ final class ConfigurationEditor {
         }
     }
     var section: CustomizationSection = .widgets {
-        didSet { if ![.widgets, .screens, .appearance, .position].contains(section) { endProfileEditing() } }
+        didSet {
+            describedPage = nil
+            if ![.widgets, .screens, .appearance, .position].contains(section) { endProfileEditing() }
+        }
     }
     var showsValueSources = false
     var editingProfile: String? {
@@ -35,8 +38,8 @@ final class ConfigurationEditor {
     /// The kind of screen whose own look Appearance opens on, as Open in Appearance asks; Appearance clears it.
     var appearanceScreen: ScreenKind?
     /// The feature Labs shows, or nil for the list of them.
-    var labsFeature: LabsFeature? { didSet { describedPage = nil } }
-    /// What Describe a widget shows, or nil for the list of widgets.
+    var labsFeature: LabsFeature?
+    /// What Generate a widget shows, or nil for the list of widgets.
     var describedPage: DescribedPage?
     var widgetTab = WidgetTab.content
     var groupTab = GroupTab.members

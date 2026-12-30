@@ -1,0 +1,21 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "packages": [
+      {
+        "id": "my-lausanne-temperature",
+        "version": "1.0.0"
+      }
+    ]
+  },
+  "packages": [
+    "../Tests/Fixtures/described-widgets/temperature"
+  ],
+  "appearances": [
+    "dark"
+  ],
+  "draw": "settings",
+  "section": "describeWidget",
+  "package": "my-lausanne-temperature",
+  "sharesWidget": true
+}

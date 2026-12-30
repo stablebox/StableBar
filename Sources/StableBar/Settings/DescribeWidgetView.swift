@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// What Labs › Describe a widget shows besides the list of widgets.
+/// What Settings › Generate a widget shows besides the list of widgets.
 enum DescribedPage: Equatable {
     /// The one being written.
     case new
     case widget(String)
 }
 
-/// Labs › Describe a widget: a widget asked for in plain words, and the ones built that way.
+/// Settings › Generate a widget: a widget asked for in plain words, and the ones built that way.
 struct DescribeWidgetView: View {
     let editor: ConfigurationEditor
     @State private var deleting: WidgetPackageManifest?
@@ -49,7 +49,7 @@ struct DescribeWidgetView: View {
 
     private var list: some View {
         VStack(spacing: 0) {
-            SettingsPageHeader(LabsFeature.describeWidget.title, parent: (CustomizationSection.labs.rawValue, { editor.labsFeature = nil }))
+            SettingsPageHeader(CustomizationSection.describeWidget.rawValue)
             Divider()
             SettingsScrollView { _ in
                 VStack(alignment: .leading, spacing: 0) {
@@ -57,7 +57,7 @@ struct DescribeWidgetView: View {
                     if described.machine.request == nil { SettingsGroup("Ideas for this Mac") { ideas } }
                     SettingsGroup("Your widgets") {
                         if described.widgets.isEmpty {
-                            Text("What you build is kept here, on your bar or off it, until you delete it.")
+                            Text("What you generate is kept here, on your bar or off it, until you delete it.")
                                 .foregroundStyle(.secondary).groupRow()
                         }
                         ForEach(described.widgets.values.sorted { $0.last!.manifest.name.localizedStandardCompare($1.last!.manifest.name) == .orderedAscending },
@@ -98,7 +98,7 @@ struct DescribeWidgetView: View {
                 HStack(spacing: 8) {
                     WidgetWriterButton(choice: described.choice)
                     Spacer(minLength: 8)
-                    Button(writer == .chat ? "Copy request" : "Build widget", action: build)
+                    Button(writer == .chat ? "Copy request" : "Generate", action: build)
                         .buttonStyle(.borderedProminent)
                         .disabled(text.isEmpty || described.choice.isSignedOut)
                 }

@@ -39,8 +39,14 @@ struct ClockCalendar: View {
     let openNotifications: () -> Void
     let openCalendar: () -> Void
     @State private var offset = 0
+    @State private var swipeDirection = 0
+    @State private var monthStepper = SteppedScrollMachine(configuration: .init(axis: .horizontal, stepDistance: 44,
+                                                                                ignoreMomentum: true,
+                                                                                allowDiscreteVerticalFallback: false))
+    @State private var pinch = TrackpadPinchStateMachine(threshold: 0.16)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.fixedDate) private var fixedDate
+    @Environment(\.trackpadSettings) private var trackpadSettings
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -63,11 +69,11 @@ struct ClockCalendar: View {
                 HStack {
                     Text(formatted(month.month, in: zone, pattern: "MMMM yyyy")).font(.system(size: 13, weight: .semibold))
                     Spacer()
-                    Button { offset -= 1 } label: { Image(systemName: "chevron.left").frame(width: 24, height: 24).contentShape(Rectangle()) }
+                    Button { swipeDirection = -1; offset -= 1 } label: { Image(systemName: "chevron.left").frame(width: 24, height: 24).contentShape(Rectangle()) }
                         .buttonStyle(PressButtonStyle(depth: 0.08))
                         .help("Previous month").accessibilityLabel("Previous month")
                         .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
-                    Button { offset += 1 } label: { Image(systemName: "chevron.right").frame(width: 24, height: 24).contentShape(Rectangle()) }
+                    Button { swipeDirection = 1; offset += 1 } label: { Image(systemName: "chevron.right").frame(width: 24, height: 24).contentShape(Rectangle()) }
                         .buttonStyle(PressButtonStyle(depth: 0.08))
                         .help("Next month").accessibilityLabel("Next month")
                         .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
@@ -94,12 +100,32 @@ struct ClockCalendar: View {
                             }
                         }
                     }
-                    .id(offset).transition(.opacity)
+                    .id(offset)
+                    .transition(reduceMotion || swipeDirection == 0
+                                ? .opacity
+                                : .asymmetric(insertion: .move(edge: swipeDirection > 0 ? .trailing : .leading).combined(with: .opacity),
+                                              removal: .move(edge: swipeDirection > 0 ? .leading : .trailing).combined(with: .opacity)))
                 }
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: offset)
+                .clipped()
+                .background {
+                    if trackpadSettings.enabled {
+                        TrackpadScrollCapture(
+                            accepts: { event in
+                                if !event.hasPreciseScrollingDeltas { return event.scrollingDeltaX != 0 }
+                                if monthStepper.mode != .idle { return true }
+                                return abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) * 1.2
+                            },
+                            onScroll: { handleMonthScroll($0) }
+                        )
+                        TrackpadMagnifyCapture(enabled: offset != 0) { magnification, _, _, phase in
+                            handleCalendarPinch(magnification, phase: phase)
+                        }
+                    }
+                }
+                .animation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.22), value: offset)
                 Divider().overlay(appearance.foreground.opacity(0.12))
                 HStack(spacing: 12) {
-                    Button("Today") { offset = 0 }.disabled(offset == 0)
+                    Button("Today") { swipeDirection = 0; offset = 0 }.disabled(offset == 0)
                         .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
                     Spacer()
                     Button(action: openNotifications) { Label("Notifications", systemImage: "bell") }.help("Open Notification Center")
@@ -143,5 +169,33 @@ struct ClockCalendar: View {
         formatter.timeZone = zone
         if let pattern { formatter.dateFormat = pattern } else { formatter.timeStyle = .short }
         return formatter.string(from: date)
+    }
+
+    private func handleMonthScroll(_ event: NSEvent) {
+        let sensitivity = min(max(trackpadSettings.sensitivity, TrackpadConfiguration.sensitivityRange.lowerBound),
+                              TrackpadConfiguration.sensitivityRange.upperBound)
+        monthStepper.configuration.stepDistance = 44 / sensitivity
+        let effects = monthStepper.handle(.scroll(
+            deltaX: event.trackpadWorkspaceHorizontalDelta,
+            deltaY: event.trackpadPhysicalUpDelta,
+            precise: event.hasPreciseScrollingDeltas,
+            phase: event.trackpadScrollPhase,
+            momentum: event.trackpadMomentumPhase
+        ))
+        for effect in effects {
+            if case let .step(delta) = effect {
+                swipeDirection = delta
+                offset += delta
+                Haptic.detent()
+            }
+        }
+    }
+
+    private func handleCalendarPinch(_ magnification: Double, phase: TrackpadScrollPhase) {
+        for effect in pinch.handle(.changed(magnification: magnification, phase: phase)) where effect == .spread || effect == .close {
+            swipeDirection = 0
+            offset = 0
+            Haptic.pop()
+        }
     }
 }

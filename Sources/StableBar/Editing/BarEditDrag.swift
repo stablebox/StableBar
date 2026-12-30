@@ -61,18 +61,7 @@ final class BarEditDragSourceView: WidgetDragSourceView {
     }
 
     override func dragImage() -> NSImage {
-        let snapshot = bitmapImageRepForCachingDisplay(in: bounds)!
-        cacheDisplay(in: bounds, to: snapshot)
-        let tile = NSImage(cgImage: snapshot.cgImage!, size: bounds.size)
-        let image = NSImage(size: NSSize(width: bounds.width * Self.lift + 16, height: bounds.height * Self.lift + 16), flipped: false) { rect in
-            let shadow = NSShadow()
-            shadow.shadowBlurRadius = 6
-            shadow.shadowOffset = NSSize(width: 0, height: -2)
-            shadow.shadowColor = .black.withAlphaComponent(0.3)
-            shadow.set()
-            tile.draw(in: rect.insetBy(dx: 8, dy: 8))
-            return true
-        }
+        let image = liftedImage(of: bounds)!
         liftedImage = image
         return image
     }
@@ -173,13 +162,7 @@ final class BarEditDropTargetView: WidgetHostingView {
         guard let payload = acceptedPayload(sender), let target = target(sender, payload: payload) else { return false }
         let gap = frames.filter { editing?.isMoving($0.key, on: displayID) == true }.values.reduce(CGRect.null) { $0.union($1) }
         if !gap.isNull {
-            let image = (sender.draggingSource as! BarEditDragSourceView).liftedImage
-            sender.enumerateDraggingItems(for: self, classes: [NSPasteboardItem.self]) { item, _, _ in
-                let size = NSSize(width: item.draggingFrame.width / BarEditDragSourceView.lift,
-                                  height: item.draggingFrame.height / BarEditDragSourceView.lift)
-                item.setDraggingFrame(NSRect(x: gap.midX - size.width / 2, y: gap.midY - size.height / 2, width: size.width, height: size.height),
-                                      contents: image)
-            }
+            sender.settle((sender.draggingSource as! BarEditDragSourceView).liftedImage, at: CGPoint(x: gap.midX, y: gap.midY), in: self)
         }
         return editing?.drop(payload, at: target) ?? false
     }

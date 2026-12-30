@@ -468,6 +468,8 @@ struct PhysicalSteppedSlider: View {
             GeometryReader { geometry in
                 let track = PopupStepTrack(width: geometry.size.width, steps: steps)
                 trackView(track, width: geometry.size.width)
+                    .modifier(SliderTrackpadScrub(rest: track.x(of: shown), width: geometry.size.width) { drag(to: $0, track) }
+                        release: { release(track, cancelled: false) })
                     .contentShape(Rectangle())
                     .physicalPress(began: { drag(to: $0.x, track) }, changed: { drag(to: $0.x, track) },
                                    ended: { _, _, cancelled in release(track, cancelled: cancelled) })

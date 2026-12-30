@@ -930,7 +930,7 @@ private final class PressRecorder: NSView {
     defer { bar.store.stop(); bar.close() }
     let first = try tile("first", on: bar), second = try tile("second", on: bar)
     // The pointer comes onto the bar between the widgets. AppKit names a tracking area's events by its address.
-    let area = try #require(bar.host.trackingAreas.first)
+    let area = try #require(bar.host.trackingAreas.first { $0.owner === bar.host })
     bar.host.mouseEntered(with: try #require(NSEvent.enterExitEvent(with: .mouseEntered, location: CGPoint(x: (first.maxX + second.minX) / 2,
         y: second.midY), modifierFlags: [], timestamp: 0, windowNumber: bar.panel.windowNumber, context: nil, eventNumber: 0,
         trackingNumber: unsafeBitCast(area, to: Int.self), userData: nil)))

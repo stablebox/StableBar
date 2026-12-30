@@ -68,7 +68,7 @@ struct ManagerGap: Equatable {
         let edge = position.rawValue
         return switch manager {
         case .yabai: "Run yabai -m config external_bar all:\(position == .top ? "\(points):0" : "0:\(points)"), and add it to your yabai configuration."
-        case .omniwm: "Set gaps.outer.\(edge) to \(points) in OmniWM’s settings.toml."
+        case .omniwm: "Set gaps.outer.\(edge) to \(points) in OmniWM’s settings.luau."
         default:
             "Set outer.\(edge) = \(points) under [gaps] in \(configuration.map { ($0.path as NSString).abbreviatingWithTildeInPath } ?? "~/.aerospace.toml"), then run aerospace reload-config."
         }
@@ -88,7 +88,7 @@ func managerConfiguration(_ manager: WorkspaceSource, home: URL, xdg: String?) -
     let config = xdg.flatMap { $0.hasPrefix("/") ? URL(filePath: $0) : nil } ?? home.appending(path: ".config")
     let candidates = manager == .aerospace
         ? [home.appending(path: ".aerospace.toml"), config.appending(path: "aerospace/aerospace.toml")]
-        : [config.appending(path: "omniwm/settings.toml")]
+        : [config.appending(path: "omniwm/settings.luau")]
     return candidates.first { FileManager.default.fileExists(atPath: $0.path) }
 }
 

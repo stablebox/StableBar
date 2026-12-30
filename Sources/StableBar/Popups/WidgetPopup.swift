@@ -46,6 +46,7 @@ private struct PinnedPopup {
     let animation: WidgetAnimation
     let transition: PopupTransition
     let source: CGFloat
+    let gap: CGFloat
     let morphPopups: Bool
     let onClose: (command: String, widget: WidgetConfiguration)?
     /// The card's frame, without the window's margin for a shadow, which a popup from Melt's sheet lacks.
@@ -89,8 +90,8 @@ extension PopupTransition {
         case .fade, .slide, .zoom:
             let hidden = switch self {
             case .slide: CATransform3DMakeTranslation(0, upward ? -12 : 12, 0)
-            case .zoom: scaled(0.5, around: CGPoint(x: source, y: edge))
-            default: scaled(0.97, around: CGPoint(x: bounds.midX, y: edge))
+            case .zoom: CATransform3D(scale: 0.5, around: CGPoint(x: source, y: edge))
+            default: CATransform3D(scale: 0.97, around: CGPoint(x: bounds.midX, y: edge))
             }
             change = animation.layerAnimation(keyPath: "transform")
             change.fromValue = closing ? CATransform3DIdentity : hidden
@@ -101,10 +102,6 @@ extension PopupTransition {
             change.isRemovedOnCompletion = false
         }
         (layer.mask ?? layer).add(change, forKey: "reveal")
-    }
-
-    private func scaled(_ scale: CGFloat, around point: CGPoint) -> CATransform3D {
-        CATransform3DTranslate(CATransform3DScale(CATransform3DMakeTranslation(point.x, point.y, 0), scale, scale, 1), -point.x, -point.y, 0)
     }
 }
 
@@ -139,6 +136,8 @@ final class WidgetPopup {
     private var animation: WidgetAnimation?
     private var transition = PopupTransition.fade
     private var source: CGFloat = 0
+    /// The gap between the open popup and the bar.
+    private var gap: CGFloat = 0
     private var hoverTask: Task<Void, Never>?
     private weak var hoveredAnchor: NSView?
     private var hoverOrigin: NSPoint?
@@ -148,6 +147,13 @@ final class WidgetPopup {
     /// Set while the open popup changes the configuration itself, as `stayingOpen` says.
     private(set) var staysOpen = false
     private var closesAfterClick = false
+    /// What the open tooltip shows while the trackpad scrubs its widget, and what closes it once that stops.
+    private var scrub: TrackpadScrub?
+    private var scrubTask: Task<Void, Never>?
+    /// What the slider in the open hover controls shows while the trackpad scrubs the widget.
+    private let controlsScrub: ControlsScrub
+    private var showsControls = false
+    private let cardPush: CardPush
     /// The app menu the open popup shows.
     private var menu: OpenAppMenu?
     /// Copies the items of the row the popup shows, while it's open.
@@ -183,6 +189,8 @@ final class WidgetPopup {
         self.springClock = springClock
         morphFrame = EdgeFrame(clock: springClock)
         morphFade = Spring(0, role: .morph, epsilon: 0.002, clock: springClock, fades: true)
+        controlsScrub = ControlsScrub(clock: springClock)
+        cardPush = CardPush(clock: springClock)
         morphFrame.onUpdate = { [weak self] in self?.applyMorph() }
         morphFade.onUpdate = { [weak self] in
             guard let self else { return }
@@ -190,6 +198,10 @@ final class WidgetPopup {
         }
         morphFrame.onSettle = { [weak self] in self?.morphSettled() }
         morphFade.onSettle = { [weak self] in self?.morphSettled() }
+        cardPush.onMove = { [weak self] in
+            guard let self, let panel else { return }
+            bar?.flow?.follow(panel)
+        }
     }
 
     var isOpen: Bool { panel != nil }
@@ -230,12 +242,13 @@ final class WidgetPopup {
                     // A wait that ran out while the main thread was busy resumes after a later cancel.
                     try Task.checkCancellation()
                 } catch { return }
-                guard store.barEditing.allowsWidgetActions, anchor.window != nil else { return }
+                guard store.barEditing.allowsWidgetActions, anchor.window?.screen != nil else { return }
                 await show()
             }
         } else if hoveredAnchor === anchor {
-            if self.anchor === anchor, !panel!.ignoresMouseEvents {
-                let frame = anchor.window!.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+            // SwiftUI can end the hover of a bar it takes down after the anchor has left the window.
+            if self.anchor === anchor, !panel!.ignoresMouseEvents, let window = anchor.window {
+                let frame = window.convertToScreen(anchor.convert(anchor.bounds, to: nil))
                 hoverOrigin = NSPoint(x: mouseLocation().x, y: panel!.opensUpward ? frame.minY : frame.maxY)
             }
             hoveredAnchor = nil
@@ -306,6 +319,117 @@ final class WidgetPopup {
         }
     }
 
+    /// Opens an unpinned preview popup for a Force Touch peek, unless this widget's popup is already pinned open.
+    func beginPeek(_ popup: PopupConfiguration, widget: WidgetConfiguration, defaults: WidgetStyle,
+                   store: BarStore, anchor: NSView) {
+        guard store.barEditing.allowsWidgetActions else { return }
+        if self.anchor === anchor && widgetID == widget.id && pinned { return }
+        hoverTask?.cancel()
+        open(popup, widget: widget, defaults: defaults, store: store, anchor: anchor, onHover: true)
+    }
+
+    /// Whether the pointer is inside the card of the popup open under `anchor` (used to promote a Force Touch peek to a pop).
+    /// A tooltip, which has no widget ID, never pops, and the window's margin for a shadow can reach over the widget.
+    func isPointerInsidePopup(under anchor: NSView) -> Bool {
+        guard self.anchor === anchor, widgetID != nil, let panel, let shown else { return false }
+        return panel.frame.insetBy(dx: shown.inset, dy: shown.inset).contains(mouseLocation())
+    }
+
+    /// Promotes an active Force Touch peek into a pinned popup.
+    func popPeek() {
+        guard panel != nil else { return }
+        keepOpen()
+    }
+
+    /// Closes an unpinned Force Touch peek opened from `anchor`.
+    func endPeek(anchor: NSView) {
+        guard self.anchor === anchor, !pinned else { return }
+        close()
+    }
+
+    /// Whether pushing two fingers toward the bar closes the open popup.
+    var closesByPush: Bool { panel?.trackpad != nil }
+
+    /// Carries the open popup toward the bar by a push's progress, or lets it spring back for nil.
+    func push(_ progress: Double?) {
+        guard let progress else { return cardPush.letGo() }
+        guard let panel, morph == nil else { return }
+        cardPush.carry(card(of: panel), to: progress)
+    }
+
+    private func card(of panel: PopupPanel) -> CardPush.Card {
+        CardPush.Card(windows: [panel, shadowWindow].compactMap { $0 },
+                      frame: panel.contentView!.bounds.insetBy(dx: shown!.inset, dy: shown!.inset),
+                      source: source, room: bar?.flow?.holds(panel) == true ? nil : max(0, gap), barAtBottom: panel.opensUpward)
+    }
+
+    /// Moves on to the popup of the next widget to the right for 1, or to the left for -1. Where the bar has no more, the
+    /// popup knocks against the end instead.
+    func swipe(_ step: Int) {
+        guard step != 0, let panel, morph == nil else { return }
+        if morphToAdjacentWidget(step: step) { return }
+        Haptic.thunk(springClock)
+        if !springClock.feel.reduced, let flow = bar?.flow, flow.holds(panel) {
+            flow.bump(step)
+        } else {
+            cardPush.bump(card(of: panel), direction: step)
+        }
+    }
+
+    /// Morphs the currently open bar popup to the previous (`step < 0`) or next (`step > 0`) popup-capable widget
+    /// visible on the same bar, ordered visually left to right. Returns `false` when already at an end.
+    func morphToAdjacentWidget(step: Int) -> Bool {
+        guard step != 0,
+              parentPopup == nil,
+              let currentID = widgetID,
+              let bar,
+              let store,
+              store.barEditing.allowsWidgetActions,
+              let screen = bar.screen,
+              let contentView = bar.contentView else { return false }
+
+        let display = BarDisplay(screen: screen)
+        guard let config = store.configuration?.onScreen(ScreenKind(display)) else { return false }
+
+        var anchors: [String: NSView] = [:]
+        func collect(_ view: NSView) {
+            if let id = view.identifier?.rawValue,
+               !view.isHiddenOrHasHiddenAncestor,
+               !view.visibleRect.isEmpty {
+                anchors[id] = view
+            }
+            for subview in view.subviews { collect(subview) }
+        }
+        collect(contentView)
+
+        struct Candidate {
+            let widget: WidgetConfiguration
+            let popup: PopupConfiguration
+            let anchor: NSView
+            let midX: CGFloat
+        }
+
+        let candidates: [Candidate] = store.barEditing.widgets(on: display).compactMap { widget in
+            // Opening a widget whose popup is pinned closes that one instead.
+            guard let anchor = anchors[widget.id], pinnedPopups[widget.id] == nil,
+                  let popup = widgetPopup(widget, store: store) else { return nil }
+            if case .appMenu = popup.layout.content { return nil }
+            let frame = bar.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+            return Candidate(widget: widget, popup: popup, anchor: anchor, midX: frame.midX)
+        }
+        .sorted { $0.midX < $1.midX }
+
+        guard let currentIndex = candidates.firstIndex(where: { $0.widget.id == currentID }) else { return false }
+        let targetIndex = currentIndex + (step > 0 ? 1 : -1)
+        guard candidates.indices.contains(targetIndex) else { return false }
+
+        let target = candidates[targetIndex]
+        let defaults = config.popupDefaults.popupStyle(over: config.defaults)
+        open(target.popup, widget: target.widget, defaults: defaults, store: store, anchor: target.anchor,
+             onHover: !pinned, userInitiated: true)
+        return true
+    }
+
     /// The open popup or tooltip, when the next one on the same bar `window` morphs out of it. Its windows are taken
     /// from the popup so `close()` leaves them. A morph still on its way hands over its card where it is, its springs
     /// still moving, and the more visible of its two popups, whose content goes on fading from there.
@@ -371,11 +495,93 @@ final class WidgetPopup {
                       @ViewBuilder controls: (WidgetStyle) -> some View) {
         openTooltip(id: widget.id, style: widget.tooltipStyle, defaults: defaults, store: store, anchor: anchor, ignoresMouseEvents: false) { style in
             controls(style)
+                .environment(controlsScrub)
+                .environment(\.trackpadSettings, store.configuration!.trackpad)
                 .onPreferenceChange(ControlEditingPreference.self) { [weak self] editing in self?.editControls(editing) }
         }
+        showsControls = true
         // A click that makes a window key never reaches a SwiftUI drag, so a slider here would need a second click, as
         // one on the bar, which never takes the keyboard, doesn't.
         panel!.leavesKeyboard = true
+    }
+
+    /// Moves the slider in the hover controls under `anchor` to `level`, after `open` shows them, or the popup that hovering
+    /// the widget opens instead, when nothing of the widget's is open yet. `coasting`, once the fingers have let go, opens
+    /// nothing: the pointer may be on another widget by then.
+    func scrubControls(to level: Double, overdrag: Double, coasting: Bool, anchor: NSView, open: () -> Void) {
+        if self.anchor !== anchor || scrub != nil {
+            guard !coasting, !pinned, anchor.window?.screen != nil else { return }
+            open()
+        }
+        guard showsControls else { return }
+        // Off the widget mid-gesture, the controls stay for as long as the fingers scroll.
+        closeAfterHover()
+        controlsScrub.show(level, overdrag: overdrag)
+    }
+
+    /// Shows what scrubbing a widget with the trackpad sets in the tooltip under it, which the next readings update in
+    /// place. A popup opened by a click stays, and the widget's own popup shows the value already. `coasting`, once the
+    /// fingers have let go, opens no tooltip: the pointer may be on another widget by then.
+    func showScrub(_ reading: TrackpadScrubReading, value: Double, overdrag: Double, coasting: Bool, widget: WidgetConfiguration,
+                   defaults: WidgetStyle, store: BarStore, anchor: NSView) {
+        if let scrub, self.anchor === anchor {
+            // The pointer can slide off the widget mid-gesture, which would close the tooltip as leaving it does.
+            if hoveredAnchor == nil { hoverTask?.cancel() }
+            scrub.show(reading, value: value, overdrag: overdrag)
+        } else {
+            guard !coasting, !pinned, widgetID == nil || self.anchor !== anchor, let screen = anchor.window?.screen else { return }
+            // What hovering the widget was about to open would replace the tooltip mid-gesture.
+            hoverTask?.cancel()
+            let scrub = TrackpadScrub(reading, value: value, clock: springClock)
+            let roles = store.configuration!.look(on: ScreenKind(BarDisplay(screen: screen))).roles
+            openTooltip(id: widget.id, style: widget.tooltipStyle, defaults: defaults, store: store, anchor: anchor, ignoresMouseEvents: true) { style in
+                TrackpadScrubView(scrub: scrub, style: style, roles: roles)
+            }
+            panel?.leavesKeyboard = true
+            self.scrub = scrub
+        }
+        // Fingers that rest on the trackpad, or push against a detent, send no readings.
+        closeScrub(after: .seconds(3))
+    }
+
+    /// Shows what scrubbing empty bar space sets in StableBar's native tooltip under `anchor`.
+    func showBarScrub(_ reading: TrackpadScrubReading, value: Double, overdrag: Double, coasting: Bool,
+                      store: BarStore, anchor: NSView) {
+        if let scrub, self.anchor === anchor {
+            if hoveredAnchor == nil { hoverTask?.cancel() }
+            scrub.show(reading, value: value, overdrag: overdrag)
+        } else {
+            guard !coasting, !pinned, let screen = anchor.window?.screen, let configuration = store.configuration else { return }
+            let kind = ScreenKind(BarDisplay(screen: screen))
+            let look = configuration.onScreen(kind)
+            let defaults = look.popupDefaults.popupStyle(over: look.defaults)
+            let scrub = TrackpadScrub(reading, value: value, clock: springClock)
+            openTooltip(id: "trackpad-scrub", style: WidgetStyle(), defaults: defaults, store: store, anchor: anchor, ignoresMouseEvents: true) { style in
+                TrackpadScrubView(scrub: scrub, style: style, roles: look.roles)
+            }
+            panel?.leavesKeyboard = true
+            self.scrub = scrub
+        }
+        closeScrub(after: .seconds(3))
+    }
+
+    /// Leaves the scrub tooltip up long enough to read once the fingers let go.
+    func endScrub() {
+        controlsScrub.end()
+        guard let scrub else { return }
+        scrub.controls.stretch.to(0)
+        closeScrub(after: .milliseconds(900))
+    }
+
+    private func closeScrub(after duration: Duration) {
+        scrubTask?.cancel()
+        scrubTask = Task { [weak self] in
+            do {
+                try await self?.clock.sleep(for: duration)
+                try Task.checkCancellation()
+            } catch { return }
+            self?.close()
+        }
     }
 
     /// Shows the widget's `row`, an app's menu titles, in a tray under it. `sidePadding` is the widget's own, so the
@@ -501,8 +707,7 @@ final class WidgetPopup {
             return
         }
         // A menu bar item's cell can still take a click after its anchor has left the window (#827).
-        guard let window = anchor.window else { return }
-        let screen = window.screen!
+        guard let window = anchor.window, let screen = window.screen else { return }
         let bar = store.configuration!.bar(on: ScreenKind(BarDisplay(screen: screen)))
         springClock.motion = bar.motion
         let animation = popup.animation ?? bar.motion.popupAnimation
@@ -609,6 +814,7 @@ final class WidgetPopup {
         }
         self.panel = panel
         shown = (shadowInset, CGFloat(appearance.cornerRadius))
+        self.gap = gap
         let shadow = flow == nil ? makeShadowWindow(behind: panel, style: style, inset: shadowInset) : nil
         shadowWindow = shadow
         if popup.pinnable {
@@ -633,6 +839,11 @@ final class WidgetPopup {
         if let command = popup.onOpen { store.widgetScripts.runAction(command, widget: widget, event: ScriptEvent(sender: "popup.opened")) }
         if parentPopup == nil {
             store.setPopupVisibleWidget(widget.id, anchor: anchor)
+            if case .appMenu = popup.layout.content {
+                panel.trackpad = nil
+            } else {
+                panel.trackpad = PopupTrackpadController(popup: self, store: store)
+            }
         } else {
             store.setInnerPopupAnchor(anchor, of: widget.id)
         }
@@ -855,6 +1066,10 @@ final class WidgetPopup {
     private func stopWatching() {
         hoverTask?.cancel()
         hoverTask = nil
+        scrubTask?.cancel()
+        scrub = nil
+        controlsScrub.end()
+        showsControls = false
         hoveredAnchor = nil
         hoverOrigin = nil
         pointerInPopup = false
@@ -875,18 +1090,20 @@ final class WidgetPopup {
         let id = widgetID!
         let panel = panel!
         finishMorph()
+        cardPush.reset()
         if let flow = bar?.flow, flow.holds(panel) {
             flow.detach(panel)
             panel.hasShadow = true
         }
         stopWatching()
+        panel.trackpad = nil
         // Record the pin before clearing `popupWidgetID` so `updateSuspension()` never sees the widget as closed in between.
         pins.ids.insert(id)
         store!.setPopupVisibleWidget(nil)
         pinnedPopups[id] = PinnedPopup(panel: panel, shadow: shadowWindow, anchor: anchor, store: store!,
                                        home: NSPoint(x: panel.frame.minX, y: panel.opensUpward ? panel.frame.minY : panel.frame.maxY),
                                        homeScreen: panel.screen!.visibleFrame,
-                                       shown: shown!, animation: animation!, transition: transition, source: source, morphPopups: morphPopups,
+                                       shown: shown!, animation: animation!, transition: transition, source: source, gap: gap, morphPopups: morphPopups,
                                        onClose: onClose)
         onClose = nil
         panel.resizeEdges?.resizable = .all
@@ -933,9 +1150,11 @@ final class WidgetPopup {
         animation = popup.animation
         transition = popup.transition
         source = popup.source
+        gap = popup.gap
         morphPopups = popup.morphPopups
         onClose = popup.onClose
         pinned = true
+        popup.panel.trackpad = PopupTrackpadController(popup: self, store: store)
         // Keep the pin recorded across `close()` and `setPopupVisibleWidget(id)` so `updateSuspension()` never sees it closed in between.
         store.setPopupVisibleWidget(id, anchor: anchor)
         pins.ids.remove(id)
@@ -1138,6 +1357,8 @@ final class WidgetPopup {
         if let onClose { store?.widgetScripts.runAction(onClose.command, widget: onClose.widget, event: ScriptEvent(sender: "popup.closed")) }
         onClose = nil
         stopWatching()
+        cardPush.drop()
+        panel?.trackpad = nil
         if let menu { store?.appMenu.tracking.close(menu) }
         menu = nil
         mirror?.row = []

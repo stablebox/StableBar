@@ -23,19 +23,29 @@ struct BatteryChartCurve {
     private(set) var stretches: [[Reading]] = []
     private(set) var pauses: [Pause] = []
 
-    init(samples: [BatterySample], now: TimeInterval, in plot: CGRect) {
-        let start = now - BatteryChartGeometry.window
+    init(samples: [BatterySample], now: TimeInterval, window: TimeInterval = BatteryChartGeometry.window,
+         endOffset: TimeInterval = 0, in plot: CGRect) {
+        let end = now - endOffset
+        let start = end - window
         var continues = false
-        for (sample, next) in zip(samples, samples.dropFirst()) where next.timestamp >= start && sample.timestamp <= now {
+        for (sample, next) in zip(samples, samples.dropFirst()) where next.timestamp >= start && sample.timestamp <= end {
             var first = sample
+            var second = next
+            let span = max(next.timestamp - sample.timestamp, 1)
             if first.timestamp < start {
                 // The newest reading from before the window starts the line flush at the left edge.
-                let elapsed = (start - sample.timestamp) / max(next.timestamp - sample.timestamp, 1)
+                let elapsed = (start - sample.timestamp) / span
                 first.percent += (next.percent - sample.percent) * elapsed
                 first.timestamp = start
             }
-            let from = BatteryChartGeometry.point(for: first, now: now, in: plot)
-            let to = BatteryChartGeometry.point(for: next, now: now, in: plot)
+            if second.timestamp > end {
+                // Clip the last reading flush at the right edge when zoomed into earlier history.
+                let elapsed = (end - sample.timestamp) / span
+                second.percent = sample.percent + (next.percent - sample.percent) * elapsed
+                second.timestamp = end
+            }
+            let from = BatteryChartGeometry.point(for: first, now: now, window: window, endOffset: endOffset, in: plot)
+            let to = BatteryChartGeometry.point(for: second, now: now, window: window, endOffset: endOffset, in: plot)
             if next.gap, next.timestamp - sample.timestamp >= BatteryChartGeometry.dashedGapThreshold {
                 pauses.append(Pause(start: from, end: to))
                 continues = false

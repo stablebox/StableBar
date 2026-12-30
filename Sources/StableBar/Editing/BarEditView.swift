@@ -18,7 +18,6 @@ struct BarEditView: View {
     @State private var zoneAnchors = Dictionary(uniqueKeysWithValues: WidgetPosition.allCases.map { ($0, NSView()) })
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
-    private static let slot: CGFloat = 22
     private static let arrow: CGFloat = 24
 
     init(store: BarStore, display: BarDisplay, widths: [String: CGFloat]) {
@@ -66,11 +65,7 @@ struct BarEditView: View {
                         ForEach(WidgetPosition.allCases, id: \.self) { position in
                             let span = layout.spans[position]!
                             let target = dragging && editing.insertion?.displayID == display.id && editing.insertion?.position == position
-                            let shape = RoundedRectangle(cornerRadius: 8)
-                            shape.fill(.ultraThinMaterial)
-                                .overlay { shape.fill(target ? Color.accentColor.opacity(0.16) : .clear) }
-                                .overlay { shape.pixelBorder(target ? Color.accentColor : surface.ink.opacity(0.18), width: target ? 1.5 : 0.5) }
-                                .environment(\.colorScheme, surface.scheme)
+                            BarZone(surface: surface, isTarget: target)
                                 .frame(width: span.upperBound - span.lowerBound + 8, height: height - 4)
                                 .background { BarEditAddAnchor(view: zoneAnchors[position]!) }
                                 .modifier(BarEditClip(side: layout.sides[position]!, x: span.lowerBound - 4, height: height))
@@ -82,13 +77,8 @@ struct BarEditView: View {
                             let frame = layout.frames[unit.id]!
                             // A pill that takes others can gain a dragged widget while the rest of it stays.
                             let lifted = unit.widgets.allSatisfy { editing.opacity(for: $0.id, on: display.id) == 0 }
-                            let shape = RoundedRectangle(cornerRadius: 6)
                             ZStack {
-                                // Where the dragged widget lands.
-                                shape.fill(Color.accentColor.opacity(0.22))
-                                    .overlay { shape.pixelBorder(Color.accentColor, width: 1.5) }
-                                    .frame(width: frame.width, height: Self.slot)
-                                    .opacity(lifted ? 1 : 0)
+                                BarDropGap(width: frame.width).opacity(lifted ? 1 : 0)
                                 BarUnitSurface(style: unit.style ?? WidgetStyle(), defaults: config.defaults, spacing: config.bar.spacing,
                                                glass: config.bar.glass) {
                                     ForEach(unit.widgets) { widget in
@@ -109,7 +99,7 @@ struct BarEditView: View {
                             .offset(x: frame.minX)
                         }
                         ForEach(WidgetPosition.allCases, id: \.self) { position in
-                            let frame = layout.frames[Self.addID(position)]!
+                            let frame = layout.frames[BarMoveLayout.slotID(position)]!
                             addButton(position, ink: surface.ink, shown: opened && !dragging)
                                 .frame(width: frame.width, height: height)
                                 .modifier(BarEditClip(side: layout.sides[position]!, x: frame.minX, height: height))
@@ -189,8 +179,6 @@ struct BarEditView: View {
         }
     }
 
-    private static func addID(_ position: WidgetPosition) -> String { "add:\(position.rawValue)" }
-
     /// Where the edit bar draws each unit and + slot, and the span of each position, after a crowded side's scroll.
     private struct Layout {
         var frames: [String: CGRect] = [:]
@@ -204,17 +192,12 @@ struct BarEditView: View {
     }
 
     private func layout(units: [BarUnit], width: CGFloat, height: CGFloat, config: Configuration) -> Layout {
-        // New widgets go where the + sits: first on the right and left of the notch, last elsewhere.
-        let items = WidgetPosition.allCases.flatMap { position in
-            let slot = BarLayoutItem(id: Self.addID(position), position: position, width: opened ? Self.slot : 0, canOverflow: false)
-            let widgets = units.filter { $0.position == position }.map { unit in
-                BarLayoutItem(id: unit.id, position: position, width: widths[unit.id] ?? 0, canOverflow: false, isSpacer: unit.isSpacer)
-            }
-            return [.right, .notchLeft].contains(position) ? [slot] + widgets : widgets + [slot]
-        }
+        let items = BarMoveLayout.adding(slotsIn: WidgetPosition.allCases, width: opened ? BarMoveLayout.slotWidth : 0, to: units.map { unit in
+            BarLayoutItem(id: unit.id, position: unit.position, width: widths[unit.id] ?? 0, canOverflow: false, isSpacer: unit.isSpacer)
+        })
         let notch = config.bar.layoutNotch(on: display)
         let plan = AdaptiveBarPlanner(inset: config.bar.inset, spacing: config.bar.spacing, notchSpacing: config.bar.notchSpacing,
-                                      notch: notch, scrolls: true, positionSpacing: 10)
+                                      notch: notch, scrolls: true, positionSpacing: BarMoveLayout.zoneSpacing)
             .plan(width: width, items: items)
         var layout = Layout()
         for segment in plan.segments {
@@ -269,7 +252,7 @@ struct BarEditView: View {
             addPopover.show(store: store, displayID: display.id, position: position, anchor: anchors[position]!)
         } label: {
             Image(systemName: "plus").font(.system(size: 12, weight: .medium))
-                .frame(width: Self.slot, height: Self.slot)
+                .frame(width: BarMoveLayout.slotWidth, height: BarMoveLayout.slotWidth)
                 .foregroundStyle(adding ? Color.white : ink)
                 .background(adding ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 5))
                 .overlay {
@@ -356,7 +339,7 @@ private struct BarEditWidths: PreferenceKey {
 
 /// Edit marks follow the surface they sit on: a strip whose color is nearly opaque, or, on a see-through strip,
 /// as tile themes such as Built-in leave it, the wallpaper that the widgets' own text color is made to read on.
-private struct BarEditSurface {
+struct BarEditSurface {
     /// The shade of the surface.
     let scheme: ColorScheme
     /// Outlines and slots use the widgets' text color when it reads on that surface.
@@ -530,6 +513,7 @@ struct BarEditLook: Equatable {
     }
 }
 
-private extension Animation {
+extension Animation {
+    /// The bar's widgets making room for one that's dragged.
     static let reorder = Animation.spring(duration: 0.3, bounce: 0.15)
 }

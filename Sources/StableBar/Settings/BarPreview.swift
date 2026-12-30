@@ -813,21 +813,7 @@ final class BarPreviewInteractionView: WidgetDragSourceView {
     /// The pressed widget or pill as the window draws it, a little larger, with a shadow.
     private func liftedSnapshot() -> NSImage? {
         guard let pressed, pressed.frame != .zero, let content = window?.contentView else { return nil }
-        let rect = convert(pressed.frame.insetBy(dx: -2, dy: -2), to: content).integral
-        guard rect.width > 0, rect.height > 0, let snapshot = content.bitmapImageRepForCachingDisplay(in: rect) else { return nil }
-        content.cacheDisplay(in: rect, to: snapshot)
-        guard let cgImage = snapshot.cgImage else { return nil }
-        let tile = NSImage(cgImage: cgImage, size: rect.size)
-        let lift = BarEditDragSourceView.lift
-        return NSImage(size: NSSize(width: rect.width * lift + 16, height: rect.height * lift + 16), flipped: false) { bounds in
-            let shadow = NSShadow()
-            shadow.shadowBlurRadius = 6
-            shadow.shadowOffset = NSSize(width: 0, height: -2)
-            shadow.shadowColor = .black.withAlphaComponent(0.3)
-            shadow.set()
-            tile.draw(in: bounds.insetBy(dx: 8, dy: 8))
-            return true
-        }
+        return content.liftedImage(of: convert(pressed.frame.insetBy(dx: -2, dy: -2), to: content).integral)
     }
 
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }

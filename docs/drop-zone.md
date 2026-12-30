@@ -25,7 +25,7 @@ Only targets that can handle what you're dragging appear—for example, with the
     "shelf": { "pdfQuality": "balanced", "videoPreset": "hd1080", "autoCatchScreenshots": false, "persistPinned": true, "autoRemoveAfterDrag": false } } }
 ```
 
-- `enabled` turns the overlay on; it's off until you turn it on in **Settings → Labs → Drop zone**.
+- `enabled` turns the overlay on; it's off until you turn it on in **Settings → Drop zone**.
 - `targets` lists the slots in order. Omitted, all built-in targets are available and filtered to what's being dragged. A script runs `command` with the dropped files' paths as its arguments, so write `"$@"` in the shell and paths with spaces or quotes stay whole. The paths also come in `STABLEBAR_DROP_FILES`, one per line, and dropped text or links in `STABLEBAR_DROP_TEXT`. `types` (uniform type identifiers such as `public.image`) and `extensions` choose the files it takes; with neither it takes any files, text or links, but not an image that has no file. Run on a mixed selection from the shelf, a script with either gets only the files it takes. If you change or remove a script while it waits behind another action, it doesn't run. A package that adds a script asks before it installs, as one with any command does.
 - `image.format` is `jpeg`, `png`, `webp` or `heic`, `image.quality` 0.1 to 1, and `image.maxSize` the longest side in pixels, 2400 unless you set it. WebP and HEIC need a macOS that writes them.
 - `shelf.pdfQuality` sets the default preset for **Reduce PDF Size** (`light`, `balanced` or `small`, default `balanced`).
@@ -38,7 +38,7 @@ Only targets that can handle what you're dragging appear—for example, with the
 
 Dropping on **Shelf** (or running a built-in drop target) opens the shelf directly where you dropped. You can also drop files, images, links or text straight onto the open shelf, or press the clipboard button in the header to paste what's on the clipboard.
 
-Each item shows a live thumbnail (with a checkerboard behind transparent cutouts) and metadata such as file size, dimensions, PDF page count, or video duration. Click a file's thumbnail to toggle **Quick Look** beside the shelf without leaving your current app.
+Each item shows a live thumbnail (with a checkerboard behind transparent cutouts) and metadata such as file size, dimensions, PDF page count, or video duration. Click a file's thumbnail, or Force Click its thumbnail or row, to toggle **Quick Look** beside the shelf without leaving your current app. On a trackpad, twist two fingers over an image or PDF row to rotate it live in 90° steps (releasing commits the rotated copy), swipe a row right to pin or unpin it or left to remove it, and push two fingers, or turn a mouse wheel, toward the bar, over the shelf or empty bar space, to tuck or close it; a list long enough to scroll scrolls instead, so push on its header. While the drop zone is on, a Shelf widget is on the bar or something waits on the shelf, pulling two fingers, or turning the wheel, away from empty bar space or the notch swells the bar's tongue and opens the shelf there (configurable under **Settings → Hover & motion → Trackpad gestures**).
 
 ### Quick actions on shelf items
 
