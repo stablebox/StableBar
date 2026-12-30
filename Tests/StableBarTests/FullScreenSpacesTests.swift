@@ -15,7 +15,10 @@ import Testing
     let behavior = NSWindow.CollectionBehavior.bar(showOnFullScreen: shown.showOnFullScreen)
     #expect(behavior.contains(.fullScreenAuxiliary))
     #expect(!behavior.contains(.fullScreenNone))
-    #expect(behavior.isSuperset(of: [.canJoinAllSpaces, .stationary, .ignoresCycle]))
+    for flags in [hidden, behavior] {
+        #expect(flags.isSuperset(of: [.canJoinAllSpaces, .transient, .ignoresCycle]))
+        #expect(!flags.contains(.stationary))
+    }
 }
 
 @Test func showOnFullScreenTakesOnlyTrueOrFalse() {
