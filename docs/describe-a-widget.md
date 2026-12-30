@@ -96,7 +96,7 @@ The share button at the top of a widget's page puts the version you're looking a
 
 The file holds the widget's package: its layout, sample values and script. Those can name what you did, such as a place or a server, so read the script before you send it to someone you don't know. Your saved tokens, the settings you chose and what you typed stay on your Mac.
 
-Opening the file shows the widget in **Generate a widget**, with its script open to read. Nothing in it runs until **Add to bar**, and the [same limits](#how-often-it-refreshes) hold. A widget whose ID you already have isn't opened, since it would get the tokens saved for yours: delete that one first. It needs a StableBar that has **Describe a widget**.
+Opening the file shows the widget in **Generate a widget**, with its script open to read. Nothing in it runs until **Add to bar**, and the [same limits](#how-often-it-refreshes) hold. A widget whose ID you already have isn't opened, since it would get the tokens saved for yours: delete that one first. It needs StableBar 0.24.0 or later.
 
 ## Offer it in the Store
 
