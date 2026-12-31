@@ -931,7 +931,6 @@ h3 { font: 800 22px/1.2 var(--display); font-variation-settings: "INFM" 70, "BNC
 .sheep .tuft { stroke-width: 2.4; }
 .sheep .face, .sheep .pupils { fill: #111; }
 .sheep .eyes > circle { fill: #fff; }
-.sheep .smile { fill: none; stroke: #fff; stroke-width: 2.6; }
 .sheep .arms { fill: none; stroke-width: 9; visibility: hidden; }
 .sheep .holds .arms { visibility: visible; }
 .eyes { transform-box: fill-box; transform-origin: 50% 50%; animation: blink 5.2s steps(1) infinite; }

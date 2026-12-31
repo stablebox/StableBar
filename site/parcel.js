@@ -17,8 +17,9 @@ const SHEEP = `<path class="arms" d="M44 92C36 66 32 40 31 8M156 92c8-26 12-52 1
   <path class="face" d="M74 66c-14-10-34-7-40 4 11 11 30 11 40 4M126 66c14-10 34-7 40 4-11 11-30 11-40 4"/>
   <path class="face" d="M100 40c21 0 33 17 33 42s-13 43-33 43-33-18-33-43 12-42 33-42Z"/>
   <path class="wool" d="M71 54c-8-13 5-26 17-20 4-10 22-10 26 0 12-5 23 8 15 20-8 8-19 3-23-1-5 6-13 5-16 0-5 5-15 8-19 1Z"/>
-  <g class="eyes"><circle cx="86" cy="82" r="9"/><circle cx="114" cy="82" r="9"/><g class="pupils"><circle cx="86" cy="82" r="4.2"/><circle cx="114" cy="82" r="4.2"/></g></g>
-  <path class="smile" d="M92 105c5 5 11 5 16 0"/>`;
+  <g class="eyes"><circle cx="86" cy="82" r="9"/><circle cx="114" cy="82" r="9"/><g class="pupils"><circle cx="86" cy="82" r="4.2"/><circle cx="114" cy="82" r="4.2"/></g></g>`;
+/* How much of a sheep is above the box's edge, in its drawing: down to just under the eyes */
+const PEEK = 97;
 const TUFT = "M-11 3c-6-3-4-11 3-10 1-7 12-7 13-1 7-2 10 7 5 10 0 6-9 7-11 3-3 4-10 3-10-2Z";
 
 /* A flap `long` hinged on a and b, turned by `deg`: at 0 it lies over the opening, towards `over`; at 90 it stands up */
@@ -61,8 +62,8 @@ const box = {
     const under = (1 - this.rise.value) * 250, held = [];
     WHO.forEach(({ at, size, holds }, i) => {
       const x = W * at + deep[0] / 2, y = under * (holds ? 1 : 1.3) - this.hops[i].value;
-      this.flock[i].setAttribute("transform", `translate(${x - 100 * size * this.k} ${y - (holds ? 116 : 104) * size * this.k}) scale(${size * this.k})`);
-      if (holds) held.push([x, y - 116 * size * this.k]);
+      this.flock[i].setAttribute("transform", `translate(${x - 100 * size * this.k} ${y - PEEK * size * this.k}) scale(${size * this.k})`);
+      if (holds) held.push([x, y - PEEK * size * this.k]);
     });
     const [l, r] = held;
     yours.style.transform = `translate(${(l[0] + r[0]) / 2}px, ${(l[1] + r[1]) / 2 + 10 * this.k}px) translate(-50%, -100%) rotate(${Math.atan2(r[1] - l[1], r[0] - l[0])}rad)`;
