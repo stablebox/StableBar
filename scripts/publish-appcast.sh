@@ -33,6 +33,10 @@ else
         --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
     if [[ -n $stable && $stable != "v$version" ]]; then
         gh release download "$stable" --repo "$GITHUB_REPOSITORY" --pattern StableBar.dmg --dir "$feed"
+        # A release's files can be replaced, and the key's signature makes the app trust this one, so
+        # sign only a DMG that carries the Developer ID this job signs with.
+        team=${${SIGNING_IDENTITY##*\(}%\)}
+        codesign --verify --strict -R "=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"$team\"" "$feed/StableBar.dmg"
         add_release "$stable"
     fi
 fi
