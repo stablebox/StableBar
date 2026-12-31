@@ -525,6 +525,44 @@ private final class AccessibilityTree: @unchecked Sendable {
     #expect(!liveActivity.hasMenu)
 }
 
+@Test func aMissingButtonPositionCannotCropTheAppleMenu() async throws {
+    let tree = AccessibilityTree()
+    var origin = CGPoint(x: 3535.5, y: 0)
+    var slotSize = CGSize(width: 36, height: 30)
+    var size = CGSize(width: 30, height: 24)
+    let button = tree.add(955, role: kAXButtonRole, [kAXSizeAttribute: AXValueCreate(.cgSize, &size)!])
+    let slot = tree.add(6011, role: kAXGroupRole, children: [button], [
+        kAXPositionAttribute: AXValueCreate(.cgPoint, &origin)!, kAXSizeAttribute: AXValueCreate(.cgSize, &slotSize)!
+    ])
+    let window = tree.add(5002, role: kAXWindowRole, children: [slot])
+    tree.add(721, role: kAXApplicationRole, [kAXWindowsAttribute: [window] as CFArray])
+    let items = await menuBarAgentItems(agent: 721, readAttribute: tree.read)
+    let item = try #require(items.first)
+    #expect(item.element == button)
+    #expect(item.frame.midX == origin.x + slotSize.width / 2)
+    #expect(frame(of: button, tree.read).isEmpty)
+    let other = tree.add(956, role: kAXButtonRole)
+    #expect(menuBarItemFrame(of: other, slot: slot, tree.read).isEmpty)
+    var zero = CGPoint.zero
+    let invalid = tree.add(957, role: kAXButtonRole, [
+        kAXPositionAttribute: AXValueCreate(.cgPoint, &zero)!, kAXSizeAttribute: AXValueCreate(.cgSize, &size)!
+    ])
+    #expect(menuBarItemFrame(of: invalid, tree.read).isEmpty)
+    #expect(frame(of: invalid, tree.read).size == size)
+    // A nonzero but stale button position would cut through two neighboring icons.
+    var shifted = CGPoint(x: origin.x + 18, y: 3)
+    let corrected = menuBarItemFrame(of: button, slot: slot) { key, element in
+        if key == kAXPositionAttribute && CFEqual(element, button) { return AXValueCreate(.cgPoint, &shifted) }
+        return tree.read(key, element)
+    }
+    #expect(corrected.midX == item.frame.midX)
+    let unavailable = menuBarItemFrame(of: button, slot: slot) { key, element in
+        if key == kAXPositionAttribute { return CFEqual(element, slot) ? nil : AXValueCreate(.cgPoint, &shifted) }
+        return tree.read(key, element)
+    }
+    #expect(unavailable.isEmpty)
+}
+
 @Test func macOS27UsesMenuBarAgentSlotOnlyWhenAppHasNoAccessibilityServer() async {
     let tree = AccessibilityTree()
     var origin = CGPoint(x: 722, y: 0)
