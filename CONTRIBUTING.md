@@ -145,7 +145,7 @@ Both jobs sign and notarize the app with a Developer ID when the repository has 
 - the `SPARKLE_ED_PRIVATE_KEY` secret: the private EdDSA key whose public key is `SUPublicEDKey` in [Resources/Info.plist](Resources/Info.plist);
 - the `RELEASE_APP_PRIVATE_KEY` secret: the release app's private key, with its client ID in the `RELEASE_APP_CLIENT_ID` variable. A stable release uses the app to push to `main` and to the Homebrew tap.
 
-`scripts/publish-appcast.sh` adds each signed release to `appcast.xml` in the `appcast` prerelease, the feed every release checks, with betas on Sparkle's `beta` channel. Each item carries its GitHub release notes, whose bullet points the update tile's popup lists, and a link to the release.
+`scripts/publish-appcast.sh` adds each signed release to `appcast.xml` in the `appcast` prerelease, the feed every release checks, with betas on Sparkle's `beta` channel. Each item carries its GitHub release notes, whose bullet points the update tile's popup lists, and a link to the release. When the file is missing, the script starts a new one from the latest stable release, then adds the release it publishes.
 
 Sparkle installs an update when its EdDSA signature matches the running app's key or its Developer ID matches the running app's, so a release can change one of the two while the other still matches, never both at once. An app with the key refuses an update without an EdDSA signature, so `scripts/check-update-key.sh` signs the DMG before either job publishes it, and stops the release when the secret is missing or doesn't match `SUPublicEDKey`.
 
