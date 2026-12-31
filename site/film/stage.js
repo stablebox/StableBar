@@ -398,8 +398,7 @@ function drawGround(s, c, R, K) {
     }
   }
   // (put away, the hill draws it)
-  if (K.away < 1) for (const { x, y, k, tuft } of R.grass) {
-    const pen = k ** -0.6;
+  if (K.away < 1) for (const { x, y, k, pen, tuft } of R.grass) {
     c.save(); c.translate(x, y); c.scale(k, k); c.translate(-tuft.x, -tuft.y); s.pen(pen);
     s.style.draw.meadow(s, c, tuft);
     s.pen(1 / pen); c.restore();
@@ -545,9 +544,9 @@ const BOX = { gx: 0, gy: 0, hop: -9, wob: -9, burst: 0, out: null, hopK: 1, lid:
 function drawLamb(s, c, R, K) {
   const { x, y, k } = R.box, was = s.box, o = K.lamb, size = 1.19 * k;
   s.box = BOX; BOX.wob = K.jolt ?? -9;
-  const own = s.boxAt(true).k;
+  const own = s.boxAt(true).k, pen = 1 / s.back.close.life;
   shadow(s, c, x + 2 * size, y, 25 * size, 3.6 * size);
-  c.save(); c.translate(x, y); c.scale(size / own, size / own); s.style.draw.box(s, c); c.restore();
+  c.save(); c.translate(x, y); c.scale(size / own, size / own); s.pen(pen); s.style.draw.box(s, c); s.pen(1 / pen); c.restore();
   s.box = was;
   const seat = [x + 3 * size, y - 29.5 * size];
   if (!K.trip) return K.given === 1 ? drawReader(s, c, ...seat, k, R.keeper.u, K.reader, K) : drawSeat(s, c, ...seat, k, { seed: 9.2, ...o }, K);

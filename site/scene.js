@@ -140,7 +140,7 @@ const BOX = { hw: 21, hh: 13, dx: 9, dy: -7, holes: [[-11, -1.5], [0.5, -3.5], [
 const overlaps = (a, q) => q.length === 3
   ? Math.hypot(clamp(q[0], a[0], a[2]) - q[0], clamp(q[1], a[1], a[3]) - q[1]) < q[2]
   : a[0] < q[2] && a[2] > q[0] && a[1] < q[3] && a[3] > q[1];
-const boxK = s => Math.max(s.g.u, 0.72) * 1.12 * s.g.life;
+const boxK = s => Math.max(s.g.u, 0.72) * 1.12;
 let HAND = '"Shantell Sans Hand", "Shantell Sans", "Chalkboard SE", sans-serif', WEIGHT = 400, CAPS = false;
 
 /* ---------- the pen ----------
@@ -610,18 +610,20 @@ class Scene {
   // all `s` times smaller, and the rest of the grass stays clear of them
   hang(foot, tufts) {
     this.enter(this.w0);
-    const { line } = this.back.close, { x, y, to } = line, X = v => x + (v - to.x) / to.s, Y = v => y + (v - to.y) / to.s;
+    const { line, life } = this.back.close, { x, y, to } = line, X = v => x + (v - to.x) / to.s, Y = v => y + (v - to.y) / to.s;
     Object.assign(to, foot);
     this.shot = this.shotAt(this.near);
     const R = rng(29);
     this.lawn = tufts.map(([tx, ty]) => this.tuft(X(tx), Y(ty), R));
-    this.meadow = this.meadow.filter(m => this.lawn.every(t => Math.hypot(t.x - m.x, t.y - m.y) > 20 * this.g.u)); this.box.v = null;
+    this.meadow = this.meadow.filter(m => this.lawn.every(t => Math.hypot(t.x - m.x, t.y - m.y) > 30 * this.g.u)); this.box.v = null;
     this.wake();
-    return tufts.map(([tx, ty], i) => ({ x: tx, y: ty, k: to.s, tuft: this.lawn[i] }));
+    return tufts.map(([tx, ty], i) => ({ x: tx, y: ty, k: to.s * life, pen: to.s ** -0.6 / life, tuft: this.lawn[i] }));
   }
   // `k` of the film's flock is out (0 to 1): the hill's goes in for it, and the box with it
   call(k) { if (k !== this.called) { this.called = k; this.wake(); } }
-  // whether it's on its way
+  // (nothing drops on the hill while they have it)
+  get taken() { return this.called > 0.5; }
+  // whether the camera's on its way
   get zooming() { return this.t - this.nearAt < 0.15; }
   /* Where a point on the hill is in the window with the camera `k` close, and how much larger what stands there is. The
      lighthouse's foot and the line's each go straight to their places as they grow; the ground around them follows in
@@ -640,6 +642,17 @@ class Scene {
     const f = (a.y - y) / (y * (a.s / b.s - 1) + a.y - b.y * a.s / b.s), s = 1 / lerp(1 / a.s, 1 / b.s, f), X = lerp(T.x, line.x, f);
     return { x: X + (x - at(X, lerp(T.base, line.y, f)).x) / s, y: lerp(T.base, line.y, f) };
   }
+  // the same for the sea (see afloat)
+  onSea(x, y) {
+    const b = this.back, sea = b.H - b.horizon, d = sea / (y - this.shot.horizon), at = d + ASHORE * this.near, m = at / d, { cx } = this.w0.view;
+    return { x: cx + (x - cx) / m, y: b.horizon + sea / at };
+  }
+  // and for what stands at (x, y) on the hill, drawn `k` times as large as the hill there: where (X, Y) is in its drawing
+  beside(x, y, k = this.life, X = this.ptr.x, Y = this.ptr.y) { const p = this.lens()(x, y), s = p.s * k; return { x: x + (X - p.x) / s, y: y + (Y - p.y) / s }; }
+  // how large the animals, their grass and the box are on the hill now (see close in layout)
+  get life() { return this.back.close.life ** this.near; }
+  // (the camera going in, it looks down a little: the sky goes up less than the hill comes down)
+  get tilt() { return { s: 1 + 0.05 * this.near, x: -0.025 * this.near * this.W, y: 0.4 * (this.shot.horizon - this.back.horizon) }; }
   // for the marks on a hill's ground: how it's laid out, and where the camera sees a point of it, that many times larger
   plan() { const g = this.g; return g.isle ? { g, at: (x, y) => ({ x, y, s: 1 }) } : { g: this.back, at: this.lens() }; }
   // the hill's geometry as the camera sees it, `k` close
@@ -710,7 +723,7 @@ class Scene {
   island(I) {
     const b = this.back, { W, u, horizon: hz } = b, { sky, sea } = b.stand, was = this.g;
     const at = ([fx, fy]) => [fx * W, hz + fy * (fy < 0 ? sky : sea)];
-    const g = this.g = { ...b, isle: true, life: 1, theme: I.theme, ground: I.ground.map(hex), ridge: curve(I.ridge.map(at), 6), shore: curve(I.shore.map(at), 6), note: { x0: 0, x1: 0, y0: 0, y1: 0 }, key: null };
+    const g = this.g = { ...b, isle: true, theme: I.theme, ground: I.ground.map(hex), ridge: curve(I.ridge.map(at), 6), shore: curve(I.shore.map(at), 6), note: { x0: 0, x1: 0, y0: 0, y1: 0 }, key: null };
     const lx = I.lx * W, h = sky * 0.5, er = clamp(h * 0.062, b.portrait ? 0 : 11.5, 22), cx = I.cx * W, cw = Math.min(h * 0.3, W * 0.13);
     // the lighthouse and the cottage (and a second one, if it has one) stand on level ground, cut into the slope
     for (const [x, w] of [[lx, er * 2.6], [cx, cw], ...(I.cx2 ? [[I.cx2 * W, cw]] : [])]) {
@@ -800,9 +813,9 @@ class Scene {
     this.enter(this.cur);
     ({ x, y } = this.ptr);
     const sp = Math.hypot(this.vel.x, this.vel.y);
-    if (!this.reduced && !this.near && sp > 650 && this.isSea(x, y) && now - (this.lastRip || 0) > 0.11) {
+    if (!this.reduced && sp > 650 && now - (this.lastRip || 0) > 0.11 && this.through(() => this.isSea(x, y))) {
       this.lastRip = now;
-      this.ripples.push({ x, y, t0: this.t, a: Math.min(1, sp / 2400) * 0.9 });
+      this.ripples.push({ ...(this.cur === this.w0 ? this.onSea(x, y) : { x, y }), t0: this.t, a: Math.min(1, sp / 2400) * 0.9 });
     }
     if (this.reduced) this.aim(x, y);
     this.poke();
@@ -821,13 +834,15 @@ class Scene {
     Object.assign(this.cursor, { x: x - this.ox, y: y - this.oy });
     // (the Store's boat is in front of the ones on the horizon: its captain says hello)
     if (this.boatHit(x - this.ox, y - this.oy)) { this.hail(); return false; }
-    const w = this.shown().reverse().find(w => { this.enter(w); const p = this.ptr; return this.isLand(p.x, p.y) || this.onTower(p.x, p.y) || this.boxHit(); }) || this.focus();
+    const w = this.shown().reverse().find(w => { this.enter(w); const p = this.ptr; return this.through(() => this.isLand(p.x, p.y) || this.onTower(p.x, p.y)) || this.boxHit(); }) || this.focus();
     this.enter(w);
-    const hit = this.through(() => this.tapAt(this.ptr.x, this.ptr.y));
+    const p = this.ptr, hit = this.through(() => this.tapAt(p.x, p.y));
+    if (hit) this.drop(p.x, p.y);
     this.enter(this.focus());
     return hit;
   }
   onTower(x, y) { const T = this.g.lh; return y >= this.top && Math.abs(x - T.x) < T.wB * 0.75 && y > T.hatTop - T.er * 1.6 && y < T.base; }
+  // what's there answers a click; true when it's for the ground, the sea or the sky (see drop)
   tapAt(x, y) {
     this.poke();
     // one of the two makers: he stops what he's doing, waves and says hi; nothing drops
@@ -860,10 +875,30 @@ class Scene {
     }
     this.aim(x, y);
     this.wake();
-    // (close to the line, nothing drops)
-    if (y < this.top || this.near) return false;
-    this.spawn(x, y);
-    return true;
+    return y >= this.top && !this.taken;
+  }
+  /* Something new at (x, y) in the window. With the camera on its way, that's another spot on the hill or on the sea than
+     as they're laid out; out of the sky, it falls straight down to them. */
+  drop(x, y) {
+    if (!this.near || this.cur !== this.w0) return this.spawn(x, y);
+    const [land, sea, kind] = this.through(() => [this.isLand(x, y), this.isSea(x, y), this.comer(x, y)]);
+    if (land || sea) { const p = land ? this.onHill(x, y) : this.onSea(x, y); return this.spawn(p.x, p.y, kind); }
+    const b = this.back, sky = this.tilt, o = this.spawn((x - sky.x) / sky.s, Math.min((y - sky.y) / sky.s, b.horizon - 1), kind);
+    if (o.state !== 'fall') return o;
+    if (o.kind === 'duck') {
+      // (as far out as it takes to have water below: closer by, the hill is wider)
+      for (let i = 0; i < 9; i++) {
+        const deep = o.ty - b.horizon, m = 1 / (1 - ASHORE * this.near * deep / (b.H - b.horizon)), low = this.shot.horizon + deep * m, over = this.through(() => this.offshore(x, low));
+        o.x = this.onSea(over, low).x; o.y = b.horizon + (y - this.shot.horizon) / m; o.sc = this.depthScale(o.ty);
+        if (Math.abs(over - x) < 30 * b.u) break;
+        o.ty = b.horizon + deep * 0.75;
+      }
+    } else {
+      const p = this.lens()(o.x, o.ty), over = o.x + (x - p.x) / p.s, ry = this.ridgeY(over);
+      if (ry != null) { o.x = over; o.ty = ry + o.depth; }
+      o.y = this.beside(o.x, o.ty, this.life, x, y).y;
+    }
+    return o;
   }
   surprise(kind) {
     if (!KINDS.includes(kind)) return;
@@ -1237,7 +1272,7 @@ class Scene {
   bobbleK() { return this.ball || this.t < this.regrowAt ? 0 : pop((this.t - this.regrowAt) / 0.5); }
   // a word or a note drawn by the pen for a moment; light over the sea, dark over the sky by day
   doodle(kind, x, y, o = {}) {
-    this.doodles.push({ kind, x, y, t0: this.t, life: o.life ?? 0.95, align: o.align ?? 'center', sea: this.isSea(x, y + 4 * this.g.u), flip: o.flip ? -1 : 1, seed: Math.random() * 10, text: o.text, calm: Boolean(o.calm) });
+    this.doodles.push({ kind, x, y, t0: this.t, life: o.life ?? 0.95, align: o.align ?? 'center', sea: this.isSea(x, y + 4 * this.g.u), flip: o.flip ? -1 : 1, seed: Math.random() * 10, text: o.text, calm: Boolean(o.calm), on: o.on });
   }
 
   /* ----- size and layout ----- */
@@ -1265,8 +1300,7 @@ class Scene {
     const portrait = W < 700 || H > W * 1.1;
     const u = clamp(Math.sqrt(W * H) / 1138, 0.42, 1.35);
     const was = this.g ? [...this.g.clouds, this.g.sheepCloud] : [];
-    // (its animals, their grass and the box are `life` times as large as an island's: next to the flock, the same size)
-    const g = this.g = { W, H, u, portrait, top, life: portrait ? 0.75 : 0.64 };
+    const g = this.g = { W, H, u, portrait, top };
     g.pw = clamp(0.55 + 0.45 * u, 0.74, 1.15);
     const at = (fx, fy) => [fx * W, top + fy * Hs];
     let ridgeCtl, shoreCtl;
@@ -1299,10 +1333,11 @@ class Scene {
     }
     const T = g.lh;
     // the camera close to the clothes line: where the lighthouse's foot is then, and the sea's horizon; and where the
-    // line stands on the hill (where it is in the window then, the film says: see hang)
+    // line stands on the hill (where it is in the window then, the film says: see hang). The animals, their grass and the box
+    // grow only `life` times as much as the hill on the way there: next to the film's flock, they're the same size
     g.close = portrait
-      ? { horizon: top + Hs * 0.46, tower: { x: W * 0.77, y: top + Hs * 0.4, s: 1.25 }, line: { x: W * 0.52, y: top + Hs * 0.394, to: { x: W * 0.5, y: H * 0.8, s: 3.5 } } }
-      : { horizon: top + Hs * 0.7, tower: { x: W * 0.8, y: top + Hs * 0.665, s: 1.35 }, line: { x: W * 0.664, y: top + Hs * 0.822, to: { x: W * 0.36, y: H * 0.82, s: 3.1 } } };
+      ? { life: 0.75, horizon: top + Hs * 0.46, tower: { x: W * 0.77, y: top + Hs * 0.4, s: 1.25 }, line: { x: W * 0.52, y: top + Hs * 0.394, to: { x: W * 0.5, y: H * 0.8, s: 3.5 } } }
+      : { life: 0.64, horizon: top + Hs * 0.7, tower: { x: W * 0.8, y: top + Hs * 0.665, s: 1.35 }, line: { x: W * 0.664, y: top + Hs * 0.822, to: { x: W * 0.36, y: H * 0.82, s: 3.1 } } };
     // the keeper's cottage, to the right of the lighthouse
     const cx = portrait ? lx + T.wB * 0.5 + T.h * 0.4 : lx + T.wB * 0.5 + T.h * 0.3;
     const cw = portrait ? Math.min(T.h * 0.34, W * 0.13) : T.h * 0.3;
@@ -1389,6 +1424,8 @@ class Scene {
     }
     return spans;
   }
+  // the nearest to x with room on the water, at that depth
+  offshore(x, y) { const u = this.g.u, sp = this.seaSpans(y), s = sp.find(q => q[0] <= x && x <= q[1]) || sp[0]; return s ? clamp(x, s[0] + 24 * u, s[1] - 30 * u) : x; }
   ridgeY(x, r = this.g.ridge) {
     if (x < r[0][0] || x > r[r.length - 1][0]) return null;
     let lo = 0, hi = r.length - 1;
@@ -1405,7 +1442,7 @@ class Scene {
   inHill(x, y) { return inPoly(this.g.hillPoly, x, y); }
   isSea(x, y) { return y > this.g.horizon && !this.inHill(x, y); }
   isLand(x, y) { const ry = this.ridgeY(x); return ry != null && y >= ry - 1 && y <= this.shoreY(x); }
-  depthScale(y) { const g = this.g; return clamp(0.8 + (y - g.horizon) / (g.H - g.horizon) * 1.0, 0.7, 1.9) * (g.portrait ? 1.15 : 1.1) * g.life; }
+  depthScale(y) { const g = this.g; return clamp(0.8 + (y - g.horizon) / (g.H - g.horizon) * 1.0, 0.7, 1.9) * (g.portrait ? 1.15 : 1.1); }
 
   /* ----- where things go ----- */
   // Is a point of the scene visible, or covered by page content? A guess from the DOM.
@@ -1484,16 +1521,20 @@ class Scene {
     return null;
   }
 
+  // who comes to a click at (x, y)
+  comer(x, y) {
+    const g = this.g, R = Math.random, grazes = () => R() < 0.6 ? 'sheep' : 'cow';
+    if (this.isLand(x, y)) return grazes();
+    if (this.isSea(x, y)) return R() < 0.55 ? 'duck' : 'monster';
+    if (y < lerp(g.top, g.horizon, 0.55) && R() < 0.45) return 'gull';
+    // from the sky, only ducks: monsters surface where the water is clicked
+    return this.ridgeY(x) != null && y < this.shoreY(x) && x > (g.shore ? 0 : this.hillLeftX(g.horizon) - 20 * g.u) ? grazes() : 'duck';
+  }
   spawn(x, y, kind, settled, fromSky) {
     const g = this.g, u = g.u, R = Math.random;
     const land = this.isLand(x, y), sea = this.isSea(x, y);
     const o = { x, y, vx: 0, vy: 0, t0: this.t, flip: R() < 0.5, seed: (R() * 1e4) | 0, lit: 0, kind };
-    if (!o.kind) {
-      if (land) o.kind = R() < 0.6 ? 'sheep' : 'cow';
-      else if (sea) o.kind = R() < 0.55 ? 'duck' : 'monster';
-      else if (y < lerp(g.top, g.horizon, 0.55) && R() < 0.45) o.kind = 'gull';
-      else o.kind = this.ridgeY(x) != null && y < this.shoreY(x) && x > (g.shore ? 0 : this.hillLeftX(g.horizon) - 20 * u) ? (R() < 0.6 ? 'sheep' : 'cow') : 'duck'; // from the sky, only ducks: monsters surface where the water is clicked
-    }
+    o.kind ||= this.comer(x, y);
     const still = settled || this.reduced;
     if (o.kind === 'gull') {
       o.state = 'fly'; o.vx = (o.flip ? -1 : 1) * (60 + R() * 60) * u; o.vy = -(6 + R() * 18) * u; o.sc = 1.15;
@@ -1509,7 +1550,7 @@ class Scene {
       o.sc = this.depthScale(o.ty);
     } else {
       o.ty = sea ? y : g.horizon + (g.H - g.horizon) * (0.16 + R() * 0.55);
-      if (!sea) { const sp = this.seaSpans(o.ty); const s = sp.find(q => q[0] <= x && x <= q[1]) || sp[0]; if (s) o.x = clamp(x, s[0] + 24 * u, s[1] - 30 * u); }
+      if (!sea) o.x = this.offshore(x, o.ty);
       if (o.kind === 'monster' || still || sea && !fromSky) { o.y = o.ty; o.state = o.kind === 'monster' ? 'swim' : 'float'; if (!this.reduced && !settled) this.ripples.push({ x: o.x, y: o.ty, t0: this.t, a: 0.8 }); }
       else { o.state = 'fall'; if (fromSky) o.y = Math.min(o.ty - 120 * u, g.top - 20); }
       o.sc = this.depthScale(o.ty);
@@ -1889,7 +1930,7 @@ class Scene {
      section's props, at least `gap` from the others (the farthest of a few when `spread`), or near `near`.
      A few DOM checks at most; null when none shows. */
   landSpot({ gap = 0, spread = false, near = null, reach = 0, min = 0, check = 3, snug = false, clear = false } = {}) {
-    const g = this.g, u = g.u * g.life, R = Math.random, W = g.W, H = g.H, out = [];
+    const g = this.g, u = g.u, R = Math.random, W = g.W, H = g.H, out = [];
     const others = [...this.objs.filter(o => grazer(o) && o.dying == null && o !== near), ...this.meadow, ...(clear ? this.lawn : [])];
     for (let i = 0; i < 40; i++) {
       const x = near ? near.x + (R() * 2 - 1) * reach : lerp(g.land[0], g.land[1], R());
@@ -1906,7 +1947,7 @@ class Scene {
       if (clear && others.some(o => !o.blades && Math.abs(o.x - x) < 32 * u * o.sc && y > o.y - 36 * u * o.sc && y < o.y + 12 * u)) continue;
       let d = 1e9;
       for (const o of others) d = Math.min(d, Math.hypot(o.x - x, (o.y - y) * 1.6));
-      if (d < gap * g.life) continue;
+      if (d < gap) continue;
       out.push({ x, y, d });
     }
     // spread out, but not into the corners: far enough from the others, then near the middle of the pasture
@@ -1987,7 +2028,7 @@ class Scene {
   letGo(o) { if (o.tuft) { if (o.tuft.by === o) o.tuft.by = null; o.tuft = null; } }
   // one animal's day: idle, wander, walk to a tuft and eat it, look pleased; run from the pointer (sheep)
   live(o, dt) {
-    const g = this.g, u = g.u * g.life, t = this.t, R = Math.random, cow = o.kind === 'cow';
+    const g = this.g, u = g.u, t = this.t, R = Math.random, cow = o.kind === 'cow';
     if (o.act == null) { o.act = 'idle'; o.until = t + 0.5 + R() * 2.5; o.hungry ??= t + 3 + R() * 10; o.head = 0; o.vd = 0; o.bites = 0; }
     o.vd ??= 0;
     const dx = o.x - this.under.x, dy = o.y - this.under.y;
@@ -2172,8 +2213,8 @@ class Scene {
     return { x: b.gx, y, rot, sq, k };
   }
   boxHit() {
-    if (this.box.gx == null || this.near) return false;
-    const { x, y } = this.under, p = this.boxAt(), k = p.k, pad = this.ptr.kind === 'touch' ? 14 : 7;
+    if (this.box.gx == null || this.taken) return false;
+    const { x, y } = this.cur === this.w0 ? this.beside(this.box.gx, this.box.gy) : this.ptr, p = this.boxAt(), k = p.k, pad = this.ptr.kind === 'touch' ? 14 : 7;
     return x > p.x - BOX.hw * k - pad && x < p.x + (BOX.hw + BOX.dx) * k + pad && y > p.y + (BOX.dy - BOX.hh) * k - pad && y < p.y + BOX.hh * k + pad;
   }
   // the cottage whose door is there, with a little room round it (an island may have two: see ISLANDS), or null
@@ -2191,8 +2232,8 @@ class Scene {
     kn.at = this.t; kn.k = k;
     this.doodles = this.doodles.filter(o => o.kind !== 'knock');
     // (the second cottage's, to the left of its door: it stands near the island's right edge)
-    const left = k === this.g.cot2;
-    this.doodle('knock', left ? d.x - 4 * this.g.u : k.x + k.w * 0.62, d.y + d.h * 0.3, { text: ['knock', 'knock knock', 'knock knock knock'][Math.min(kn.n, 3) - 1], align: left ? 'right' : 'left', life: 1.3 });
+    const left = k === this.g.cot2, x = left ? d.x - 4 * this.g.u : k.x + k.w * 0.62, y = d.y + d.h * 0.3, T = this.back.lh, at = this.cur === this.w0 ? this.beside(T.x, T.base, 1, x, y) : { x, y };
+    this.doodle('knock', at.x, at.y, { text: ['knock', 'knock knock', 'knock knock knock'][Math.min(kn.n, 3) - 1], align: left ? 'right' : 'left', life: 1.3 });
     if (kn.n < 3 || this.pres.install > 0.01) return;
     kn.n = 0;
     if (k.who && this.pair) return this.answer(k);
@@ -2216,7 +2257,7 @@ class Scene {
   boxSays(text) {
     const p = this.boxAt(), k = p.k;
     this.doodles = this.doodles.filter(d => d.kind !== 'baa');
-    this.doodle('baa', p.x + (BOX.hw + BOX.dx + 6) * k, p.y + (BOX.dy - BOX.hh + 1) * k, { text, align: 'left', life: 1.4 });
+    this.doodle('baa', p.x + (BOX.hw + BOX.dx + 6) * k, p.y + (BOX.dy - BOX.hh + 1) * k, { text, align: 'left', life: 1.4, on: [this.box.gx, this.box.gy] });
   }
   // the sheep is out of the box (or on its way out once the box has landed)
   boxEmpty() { return this.box.out != null && this.t >= this.box.burst; }
@@ -2254,7 +2295,7 @@ class Scene {
     if (o.state === 'leap' || o.act === 'home' || o.load) return;
     this.letGo(o);
     o.act = 'home'; o.until = this.t + 9;
-    this.doodle('baa', o.x + 14 * u * o.sc, o.y - 34 * u * o.sc, { text: 'baa?', align: 'left', life: 1.2 });
+    this.doodle('baa', o.x + 14 * u * o.sc, o.y - 34 * u * o.sc, { text: 'baa?', align: 'left', life: 1.2, on: [o.x, o.y] });
     this.wake();
   }
   // where it goes to hop in: beside the box, on the side it comes from
@@ -2611,8 +2652,7 @@ function drawScene(s, c) {
   const g = s.g, { W, u } = g, shown = s.shown();
   c.lineCap = 'round'; c.lineJoin = 'round';
   // the page's sky and sea, the band cached in each theme it's in (see page)
-  // (the camera going in, it looks down a little: the sky goes up less than the hill comes down)
-  const sky = { s: 1 + 0.05 * s.near, x: -0.025 * s.near * W, y: 0.4 * (g.horizon - s.back.horizon) };
+  const sky = s.tilt;
   s.page(() => {
     DRAW.sky(s, c);
     const bandTop = g.horizon - (g.horizon - g.top) * (g.portrait ? 0.42 : 0.36) - 20 * u;
@@ -2692,7 +2732,7 @@ function dive(c, x, y, u, k, draw) {
 function drawLand(s, c, w) {
   const u = s.g.u;
   // (the camera going in, the hill comes in front of what's on the sea)
-  const lens = w === s.w0 && s.near ? s.lens() : null, wet = o => o.state === 'float' || o.state === 'swim' || (o.state === 'fall' && s.isSea(o.x, o.ty));
+  const lens = w === s.w0 && s.near ? s.lens() : null, life = s.life, wet = o => o.state === 'float' || o.state === 'swim' || (o.state === 'fall' && o.kind === 'duck' && !o.ride);
   const swim = o => { c.save(); if (afloat(s, c, o.state === 'fall' ? o.ty : o.y)) DRAW.obj(s, c, o); c.restore(); };
   if (lens) for (const o of s.objs) if (wet(o)) swim(o);
   DRAW.front(s, c, w.view.s);
@@ -2717,16 +2757,19 @@ function drawLand(s, c, w) {
     const [x, y, k, from] = it.pile != null ? [it.x, it.y, u * 1.4, 0.1] : it === s.box ? [it.gx, it.gy, boxK(s), 0.15] : [it.x, it.y, u * it.sc, 0.3 * hash(it.seed)];
     dive(c, x, y, k, clamp((s.called - from) / 0.3), draw);
   };
+  // closer, what stands at (x, y) on the hill: its lines thicken less than it grows, as the flock's do
+  const stood = (x, y, draw) => {
+    const p = lens(x, y), pen = p.s ** -0.6 / life, k = p.s * life;
+    if (p.s < 0 || p.x < -90 * u * p.s || p.x > s.g.W + 90 * u * p.s || p.y > s.g.H + 60 * u * p.s) return;
+    c.save(); c.translate(p.x, p.y); c.scale(k, k); c.translate(-x, -y); s.pen(pen); draw(); s.pen(1 / pen); c.restore();
+  };
   for (const [, it] of items) {
     if (lens) {
       if (wet(it)) continue;
-      const [x, y] = it === s.box ? [it.gx, it.gy] : [it.x, it.y], p = lens(x, y);
-      if (p.s < 0 || p.x < -90 * u * p.s || p.x > s.g.W + 90 * u * p.s || p.y > s.g.H + 60 * u * p.s) continue;
-      // (closer, its lines thicken less than it grows, as the flock's do)
-      const pen = p.s ** -0.6;
-      c.save(); c.translate(p.x, p.y); c.scale(p.s, p.s); c.translate(-x, -y); s.pen(pen);
-      if (it.blades) DRAW.meadow(s, c, it); else one(it);
-      s.pen(1 / pen); c.restore();
+      if (it.ride || it.state === 'fly' || it.state === 'hover') { c.save(); view(s, c, s.tilt); DRAW.obj(s, c, it); c.restore(); continue; }
+      // (in the air, over the ground it comes down on)
+      const [x, y] = it === s.box ? [it.gx, it.gy] : [it.x, it.leap ? s.box.gy : it.state === 'fall' ? it.ty : it.y];
+      stood(x, y, () => { if (it.blades) DRAW.meadow(s, c, it); else one(it); });
       continue;
     }
     if (wet(it)) swim(it);
@@ -2738,11 +2781,14 @@ function drawLand(s, c, w) {
     const lk = s.labelsK();
     if (s.pres.hero > 0.01 && lk > 0.01 && !s.dive) { c.globalAlpha = lk; DRAW.labels(s, c); c.globalAlpha = 1; }
   }
-  // (by the lighthouse, and as large as it is)
+  // the words: beside the one on the hill who says them, or else by the lighthouse, and as large as it is
+  const words = s.doodles;
+  if (lens) { for (const d of words) if (d.on) stood(...d.on, () => { s.doodles = [d]; DRAW.doodles(s, c); }); s.doodles = words.filter(d => !d.on); }
   if (lens) { const T = s.back.lh, p = lens(T.x, T.base); c.translate(p.x, p.y); c.scale(p.s, p.s); c.translate(-T.x, -T.base); }
   DRAW.splashes(s, c);
   DRAW.ball(s, c);
   DRAW.doodles(s, c);
+  s.doodles = words;
 }
 
 /* draws with another of the island's cottages in g.cot's place (its second: see ISLANDS), then puts the first back:
