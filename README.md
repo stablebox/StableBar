@@ -5,8 +5,13 @@
 <h1 align="center">StableBar</h1>
 
 <p align="center">
-  A native, configurable menu bar for macOS and an alternative to SketchyBar.<br>
-  Themes, widgets, popups and workspaces, set up without writing scripts.
+  <b>A Mac menu bar that does more than tell the time.</b><br>
+  Approve your coding agents, mix each app's volume, drop files on it, search everything,<br>
+  and describe the widget you're missing.
+</p>
+
+<p align="center">
+  Native Swift, free and open source. Also an <a href="docs/coming-from-sketchybar.md">alternative to SketchyBar</a> you can set up without writing scripts.
 </p>
 
 <p align="center">
@@ -43,15 +48,49 @@ brew install --cask stablebar
 
 **macOS 14+ · Apple silicon · Free and open source.** Releases update themselves. See [Getting started](docs/getting-started.md) for permissions, beta updates and uninstalling.
 
+## Coding agents on your bar
+
+See which session is working, which is done and which needs you. When an agent asks to run a tool, read the command or the diff in the popup and approve or deny it there, without switching to its terminal.
+
+| | |
+| --- | --- |
+| **Approve or deny from the bar** | Claude Code, Codex and OpenCode |
+| **Follow on the bar** | Cursor, Gemini CLI, Antigravity, GitHub Copilot's CLI, Factory Droid, Windsurf, and your own scripts through `StableBar agent` |
+| **Click to go to the session** | Its tab or pane in tmux, Ghostty, iTerm2, WezTerm, Terminal or Rex, or its thread in T3 Code |
+
+Connect yours in **Settings → Labs → Coding agents**, which shows what it changes in the agent's files before it does.
+
+[Coding agents](docs/agents.md)
+
+## Describe a widget
+
+> The next train from Zürich HB to Bern, and the next five when I click it
+
+Type a sentence like that one, and your own Claude Code, Codex or Antigravity builds the widget. Any chat app works too, by copy and paste. StableBar needs no API key: what you ask counts toward the plan you have. Before you add it, a preview shows the widget on your bar and you can read its script. To change it, ask again. It's in **Settings → Labs**.
+
+[Describe a widget](docs/describe-a-widget.md)
+
+## One bar instead of ten little apps
+
+| | |
+| --- | --- |
+| [**Sound mixer**](docs/widgets.md#sound-boost-leveling-ducking-and-rewind) | Give each app its own output and its own volume, up to 300%. Lower the music while a call plays, and replay up to the last 30 seconds when you missed something. |
+| [**Drop zone and shelf**](docs/drop-zone.md) | Drag a file toward the bar and it swells to meet you. Keep files on the shelf, AirDrop them, shrink PDFs and videos, cut out a background, or save a photo without its location. |
+| [**Autopilot**](docs/autopilot.md) | When a call starts, it pauses your music, keeps the Mac awake and hides the desktop's icons. When you say you're sharing your screen, it hides your shelf and docked apps. Then it puts everything back. |
+| [**Command palette**](docs/command-palette.md) | Find menus, apps, windows and files from the keyboard. It answers sums, conversions and time zones, pastes your snippets, and keeps a clipboard history, in memory unless you choose to save it. |
+| [**Contextual HUD**](docs/command-palette.md#contextual-hud) | Buttons for the app in front: the branch and its CI in an editor, a clean link and Picture in Picture in a browser, mute and a camera mirror in a call. |
+
+Quick toggles, timers and reminders, system stats and your other menu bar items fit on the bar too. The drop zone, Autopilot and the command palette stay off until you turn them on in **Settings → Labs**.
+
 ## Workspaces and popups
 
 <p><img src="docs/images/readme-workspaces.gif" width="100%" alt="The left of the bar. The focus highlight slides from workspace 1 to 2, to 3 and back to 1, and App menus shows the menus of Messages, then Notes, then Safari."></p>
 
-Follow your workspaces with [AeroSpace](https://github.com/nikitabobko/AeroSpace), [yabai](https://github.com/koekeishiya/yabai), [OmniWM](https://github.com/OmniNull/OmniWM), [Rift](https://github.com/acsandmann/rift) or [KiwiDesk](https://github.com/KiwiCanopy/KiwiDesk). Without a window manager, try the opt-in [macOS Spaces source](docs/widgets.md#macos-spaces-workspaces).
+Follow your workspaces with [AeroSpace](https://github.com/nikitabobko/AeroSpace), [yabai](https://github.com/koekeishiya/yabai), [OmniWM](https://github.com/OmniNull/OmniWM), [Rift](https://github.com/acsandmann/rift) or [KiwiDesk](https://github.com/KiwiCanopy/KiwiDesk). Without a window manager, try the opt-in [macOS Spaces source](docs/widgets.md#macos-spaces-workspaces). Turn on previews to see a workspace's windows when you rest the pointer on it, or draw your workspaces as [pixel art](docs/widgets.md#workspace-appearance).
 
 <p><img src="docs/images/readme-popups.gif" width="100%" alt="The right of the bar. Now playing's popup with music controls morphs into AI usage's popup with Claude and Codex limits, then back."></p>
 
-Keep the active app, calendar, system stats and playback controls in reach. Widgets can open popups with graphs, lists and controls. Each display gets its own bar, with room for the notch.
+Keep the active app, calendar, system stats and playback controls in reach. Widgets can open popups with graphs, lists and controls. Each display gets its own bar, with room for the notch. [Dock an app](docs/widgets.md#docked-apps) on the bar, and a click slides its window out from under it.
 
 [Built-in widgets](docs/widgets.md) · [Custom popups](docs/popups.md) · [Multiple displays](docs/layout.md)
 
@@ -59,13 +98,15 @@ Keep the active app, calendar, system stats and playback controls in reach. Widg
 
 <p><img src="docs/images/readme-themes.png" width="100%" alt="The same bar in each of the seven included themes, one above the other, each on its own strip of wallpaper: Glass, Clear, Tonal, Slim, Dot, Gloss and Sticker."></p>
 
-Choose from nine included themes, get more from the Store, or save your own.
+Choose from nine included themes, get more from the Store, or save your own. On macOS 26 and later, [Melt and Melt Edge](docs/themes.md#melt) draw the bar and its popups as one sheet of Liquid Glass: popups flow out of the bar and melt back into it.
 
 <p><img src="docs/images/readme-edit.webp" width="100%" alt="The right side of the bar in Edit Bar in Place, with a minus button on each widget and plus buttons where new ones can go."></p>
 
 Right-click the bar and choose **Edit Bar in Place** to drag widgets between positions, add them with **+** or remove them with **−**. Changes save as you go, with undo. To move just one widget, hold ⌘ and drag it.
 
-[Themes](docs/themes.md) · [Editing your bar](docs/settings.md)
+**Share My Bar…** turns your bar into an image and a link. Anyone with StableBar can open the link to try your look and your built-in and Store widgets on their own bar.
+
+[Themes](docs/themes.md) · [Editing your bar](docs/settings.md) · [Share your bar](docs/getting-started.md#share-your-bar)
 
 ## Add your widgets
 

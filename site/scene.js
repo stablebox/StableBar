@@ -120,7 +120,7 @@ const THEMES = {
   notch: { stripes: ['#111111'], hat: '#111111' },
   phosphor: { stripes: ['#FFB000'], hat: '#FFB000' },
 };
-const STATES = ['hero', 'edit', 'themes', 'widgets', 'tiling', 'install'];
+const STATES = ['hero', 'replaces', 'edit', 'themes', 'widgets', 'tiling', 'install'];
 const KINDS = ['sheep', 'cow', 'duck', 'monster', 'gull'];
 let C = {
   wool: hex('#FFFFFF'), yolk: hex('#FFC21A'), duck: hex('#FFD21F'), beak: hex('#FF7A1A'), pink: hex('#FF9CB0'),
