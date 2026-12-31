@@ -8,7 +8,7 @@ import Observation
 /// holds every item. During a focus change, frames can belong to different displays in the same refresh.
 @MainActor @Observable
 final class MenuBarItemMirror {
-    /// The latest copies, by `MenuBarItem.key`.
+    /// The latest copies, by `MenuBarItem.key`. The row's stay while it's closed, so it opens with them.
     private(set) var images: [String: MenuBarItemImage] = [:]
     @ObservationIgnored var references: [MenuBarItemReference] = [] {
         didSet { if references != oldValue { itemsChanged() } }
@@ -75,7 +75,6 @@ final class MenuBarItemMirror {
                 retryPending = false
                 gap = MenuBarSnapshotGap()
                 history = MenuBarMirrorHistory()
-                if !images.isEmpty { images = [:] }
                 timer?.invalidate()
                 timer = nil
             case .copy:
@@ -93,13 +92,15 @@ final class MenuBarItemMirror {
                 let missed = gap.waiting || fresh.count < copied.count
                 let allowed = !missed || CGPreflightScreenCaptureAccess()
                 let retained = history.update(requested: allowed ? Set(copied.keys) : [], received: Set(fresh.keys), at: now)
-                var next = images.filter { retained.contains($0.key) }
+                var next = images.filter { !copied.keys.contains($0.key) || retained.contains($0.key) }
                 for (key, image) in fresh where retained.contains(key) { next[key] = image }
                 if next != images { images = next }
-                // One extra AX read per gap. A permanently folded item must not
+                // One extra AX read per miss. A permanently folded item must not
                 // start an additional polling loop.
-                if missed && !gap.waiting && !retryPending && allowed { requestRead() }
-                retryPending = missed
+                if !gap.waiting {
+                    if missed && !retryPending && allowed { requestRead() }
+                    retryPending = missed
+                }
             }
         }
     }

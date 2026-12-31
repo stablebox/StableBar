@@ -342,8 +342,7 @@ final class AppMenu: NSObject {
                                bundleID: app.bundleIdentifier, appName: app.localizedName ?? "", identifier: identifier,
                                width: item.frame.width)
         }
-        guard mirror.acceptsSnapshot(found, isRunning: { apps[$0] != nil }) else { return false }
-        menuBarItems = found
+        if mirror.acceptsSnapshot(found, isRunning: { apps[$0] != nil }) { menuBarItems = found }
         return true
     }
 
