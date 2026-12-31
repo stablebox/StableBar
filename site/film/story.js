@@ -65,14 +65,23 @@ const CAPTIONS = [
   [98.95, 99.95, '“And they all lived…'], [99.95, 102, 'stably…'], [102.9, 104.4, 'ever after.”'],
   [105.05, 106.3, '“StableBar.”'], [106.4, 107.95, '“Free for your Mac,'], [108, 109.3, 'it says here.”'], [110.45, 111.6, '“No.”'], [112.35, 113.8, '“Bed.”'],
 ];
-const caption = t => { const c = CAPTIONS.find(([from, to]) => t >= from && t < to); return c ? { words: c[2], how: c[3] || '' } : null; };
+/* “again!”: he's asleep by then, and the lamb reads it, as he does but in its own words, a “baa” a syllable (again.m4a).
+   Only what he answers the lamb he still says himself, in his sleep. */
+const ASLEEP = [[12.6, 17.42], [58.9, 67.24], [110.3, 114]], PUNS = { ahem: 'baahem', 'stably…': 'stabaaly…', '“StableBar.”': '“StableBaa.”' };
+const speaker = (t, reader) => (ASLEEP.some(([from, to]) => t >= from && t < to) ? 'keeper' : reader);
+const syllables = word => Math.max(1, (word.toLowerCase().replace(/ever(?=y)/, 'evr').replace(/ed?$/, '').match(/[aeiouy]+/g) || []).length);
+const baa = words => PUNS[words] || words.replace(/[a-z’]+/gi, word => { const said = Array(syllables(word)).fill('baa').join('-'); return word === word.toUpperCase() && word.length > 1 ? said.toUpperCase() : /^[A-Z]/.test(word) ? `B${said.slice(1)}` : said; });
+function caption(t, reader = 'keeper') {
+  const [from, , words, how = ''] = CAPTIONS.find(([from, to]) => t >= from && t < to) || [];
+  return words ? { words: speaker(from, reader) === 'lamb' && how !== 'notes' && words !== 'knock, knock' ? baa(words) : words, how } : null;
+}
 
-/* What the flock says, beside who says it: [from, to, who, words] */
+/* What the flock says, beside who says it: [from, to, who, words]. While the lamb reads, another one asks. */
 const SAID = [
   [11.1, 13.2, 'b0', '?'], [11.35, 13.2, 'f0', '?'], [11.2, 13.2, 'f3', '?'],
   [11.87, 13.4, 'lamb', 'Baa?'], [67.27, 69, 'lamb', 'Baa.'], [109.6, 111, 'lamb', 'Baa?'],
 ];
-const said = t => SAID.filter(([from, to]) => t >= from && t < to).map(([from, , who, words]) => ({ who, words, age: t - from }));
+const said = (t, reader = 'keeper') => SAID.filter(([from, to]) => t >= from && t < to).map(([from, , who, words]) => ({ who: who === reader && words === 'Baa?' ? 'f3' : who, words, age: t - from }));
 
 /* ---------- the light and his mouth ----------
    Both measured from the film. The colour its picture throws on the flock, five times a second (three hex digits, and
@@ -156,8 +165,14 @@ const ACTS = [
   [109.75, 110.7, 'b0 b3 f0 f4', { turn: 1, ears: 0.4 }],
   ...[['f0', 1], ['b4', -1], ['b0', 1], ['f2', -1], ['b3', 1], ['f1', 1], ['b1', -1], ['f4', -1]].map(([id, side], k) => [112.9 + k * 0.2, EVER, id, { nap: 1, side, turn: 0, ears: 0 }]),
 ];
+// the lamb with a book: they can't believe it, and then they look at whoever talks in his sleep
+const AGAIN = [
+  [0, 2.9, '*', { turn: 1, wide: 1, ears: 0.6, tilt: 0, up: 0, dx: 0 }], [4.1, 6.9, 'b1 b4 f2', { turn: 1, ears: 0.3 }], [13.6, 17.3, 'b* f0 f1 f2 f3', { turn: 1, wide: 1, ears: 0.5 }],
+  [48.6, 49.7, '*', { turn: 1, wide: 1, ears: 0.4 }], [105.1, 106.6, '*', { hoof: 1, reach: 33, ears: 0.5, nap: 0 }], [110.4, 112.6, 'b0 b3 b4 f0 f1 f4', { turn: 1, wide: 1, ears: 0.4 }],
+];
 const whose = id => ([, , who]) => who.split(' ').some(w => w === '*' || w === id || w === `${id[0]}*`);
-const OWN = Object.fromEntries(IDS.map(id => [id, ACTS.filter(whose(id))]));
+const own = acts => Object.fromEntries(IDS.map(id => [id, acts.filter(whose(id))]));
+const OWN = { keeper: own(ACTS), lamb: own([...ACTS, ...AGAIN]) };
 
 /* Across the picture (0 to 1), where the clock is while he picks it up and puts it on the left: heads follow it */
 const CARRY = [[22.6, 0.9], [22.9, 0.9], [23.8, 0.75], [24.5, 0.94], [25.2, 0.58], [26.6, 0.52], [28.7, 0.52], [28.8, 0.15], [29.2, 0.9], [30, 0.9]];
@@ -176,9 +191,9 @@ function follow(id, t) {
 const LOUD = [46.95, 48.25];
 const loud = t => t >= LOUD[0] && t < LOUD[1];
 
-function pose(id, t) {
+function pose(id, t, reader = 'keeper') {
   const how = { ...CALM[id] };
-  for (const [from, to, , act] of OWN[id]) if (t >= from && t < to) Object.assign(how, act);
+  for (const [from, to, , act] of OWN[reader][id]) if (t >= from && t < to) Object.assign(how, act);
   Object.assign(how, follow(id, t));
   // the lullaby: ears up, and they sway to it
   const n = note(t);
@@ -188,8 +203,8 @@ function pose(id, t) {
 }
 /* A phone has room for three: they do as f1, f2 and f4 do, but the one that isn't comfy yet is among them, and so are
    the three that are counted (their hooves stay under the words) */
-function phonePose(i, t) {
-  const how = pose((t < 3 ? ['f2', 'f3', 'f4'] : t > 74 && t < 82 ? ['b1', 'b2', 'b3'] : ['f1', 'f2', 'f4'])[i], t);
+function phonePose(i, t, reader) {
+  const how = pose((t < 3 ? ['f2', 'f3', 'f4'] : t > 74 && t < 82 ? ['b1', 'b2', 'b3'] : ['f1', 'f2', 'f4'])[i], t, reader);
   return how.reach ? { ...how, reach: 33 } : how;
 }
 
@@ -211,7 +226,8 @@ const LAMB = [
 ];
 const lamb = t => Object.assign({}, ...LAMB.filter(([from, to]) => t >= from && t < to).map(l => l[2]), follow('lamb', t));
 
-/* The keeper: looks `up` from his book, sighs (`slump`), holds the book `low` to look for the lamb, and naps */
+/* The keeper: looks `up` from his book, sighs (`slump`), holds the book `low` to look for the lamb, and naps. The lamb does
+   as he does when it reads. */
 const KEEPER = [
   [0, 3.8, { up: 1 }], [10.4, 12.7, { up: 1 }], [12.85, 14, { slump: 1 }], [46.95, 48.25, { up: 1 }], [62.3, 67.2, { low: 1 }],
   [79.9, 84.1, { nap: 1 }], [84.1, 87.6, { up: 1 }], [95.9, 97.7, { slump: 0.6 }], [110.4, 113.2, { up: 1 }], [114.2, EVER, { nap: 1 }],
@@ -269,6 +285,9 @@ const waiting = (heard = [], random = Math.random) => {
   ];
 };
 
+/* The lamb, kept waiting: it only has the one question */
+const ASKS = [{ after: 3, how: { up: 1 }, words: '', asks: 'Baa?', aloud: [4.1, 0.95] }, { after: 2.2, how: { up: 1 } }, { after: 40, how: { nap: 1 }, words: '' }];
+
 /* How hard the sheet blows (0 to about 1): at 300%, and a ripple where the lamb goes in and comes out */
 const gust = t => 1.15 * smooth(LOUD[0], LOUD[0] + 0.14, t) * (1 - smooth(LOUD[1] - 0.1, LOUD[1] + 1.3, t))
   + [57.9, 65.4].reduce((sum, at) => sum + 0.3 * smooth(at, at + 0.1, t) * (1 - smooth(at + 0.1, at + 1.1, t)), 0);
@@ -278,7 +297,8 @@ const KNOCKS = [83.2, 83.55];
 /* ---------- where everything stands ----------
    The sheet, the ground in front of it and everyone's place on it, in a window W by H with the bar `top` high. `lamp`
    is the lighthouse's, { x, y, r }: the sheet hangs to its left, or under it when the drawing stands upright
-   (`portrait`: see layout in scene.js). `fit` is the height that's always in view: a phone's toolbars hide the rest.
+   (`portrait`: see layout in scene.js). In the `sky`, once the sheet is down, are the film's last words, each [size,
+   baseline], and the button under them. `fit` is the height that's always in view: a phone's toolbars hide the rest.
    Lengths go in `k`, the storyboard's pixel. */
 function layout({ W, H, top, lamp, portrait, fit = H }) {
   if (portrait) {
@@ -288,6 +308,8 @@ function layout({ W, H, top, lamp, portrait, fit = H }) {
       portrait, k, x, y, w, h, m: 10 * k, hem: 46 * k, floor, pegs: 5, text: Math.max(17 * k, 13),
       seats: [0.2, 0.5, 0.8].map((f, i) => ({ id: `p${i}`, x: at(f), y: floor + (i % 2 ? 84 : 92) * k, u: 2.3 * k, over: 0.7 })),
       box: { x: at(0.27), y: floor + 232 * k, k: 1.35 * k }, keeper: { x: at(0.77), y: floor + 226 * k, u: 2.55 * k },
+      tufts: [[0.06, 40], [0.36, 60], [0.93, 70], [0.52, 128], [0.06, 150], [0.5, 212], [0.95, 160]].map(([f, d]) => [at(f), floor + d * k]),
+      sky: { x: x + 4 * k, big: [40 * k, y + 68 * k], small: [19 * k, y + 98 * k], get: y + 142 * k },
     };
   }
   const k = Math.min(W / 1440, (fit - top) / 860), w = 881.3 * k, h = w * 9 / 16, spare = fit - top - 860 * k;
@@ -297,11 +319,23 @@ function layout({ W, H, top, lamp, portrait, fit = H }) {
     portrait, k, x, y, w, h, m: 14 * k, hem: 60 * k, floor, pegs: 8, text: Math.max(25 * k, 13),
     seats: [...row('b', BACK, 0.0589, 0.1565, 74 * k + spare * 0.15, [0, 5], 2.2), ...row('f', FRONT, -0.0179, 0.1858, 177 * k + spare * 0.35, [7, 0], 2.75)],
     box: { x: x + w * 0.9739, y: floor + 171 * k + spare * 0.3, k: 1.62 * k }, keeper: { x: x + w * 1.0948, y: floor + 82 * k + spare * 0.15, u: 3.25 * k },
+    tufts: [[-0.075, 58], [0.29, 52], [0.71, 56], [1.04, 34], [0.078, 128], [0.45, 124], [0.815, 131], [-0.1, 168], [1.19, 104], [0.05, 208], [0.34, 214], [0.62, 210], [1.09, 196], [1.3, 176]].map(([f, d]) => [x + w * f, floor + d * k + spare * d / 500]),
+    sky: { x: x + w * 0.115, big: [98 * k, y + 178 * k], small: [38 * k, y + 236 * k], get: y + 311 * k },
   };
 }
 
+/* Under the blanket, `since` seconds after it came down: they lie down (`hid` is how far they still sit up), and one after
+   another those in the row in `front` put their heads out from under its hem, look round, and go back to sleep there. The
+   others stay under it. */
+function tuck(i, front, since) {
+  const out = since - 0.7 - i * 7 % 5 * 0.24;
+  if (since < 0.15) return { hid: 1 };
+  if (!front || out < 0) return {};
+  return out < 2 ? { out: 1, nap: 0, tilt: 0, wide: 1, ears: 0.5, turn: out < 1 ? -1 : 1 } : { out: 1 };
+}
+
 window.StableStory = {
-  LENGTH, PARTS, CAPTIONS, NOTES, WARDROBE, IDS, KNOCKS, ASIDES, waiting, next, dark, time, part, skip, clock, caption, said, light, mouth, mutter, outfit,
-  pose, phonePose, trip, lamb, keeper, gust, carried, layout,
+  LENGTH, PARTS, CAPTIONS, NOTES, WARDROBE, IDS, KNOCKS, ASIDES, ASKS, waiting, next, dark, time, part, skip, clock, speaker, caption, said, light, mouth, mutter, outfit,
+  pose, phonePose, tuck, trip, lamb, keeper, gust, carried, layout,
 };
 })();

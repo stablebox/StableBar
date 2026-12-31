@@ -6,8 +6,8 @@ import { runInNewContext } from "node:vm";
 const site = new URL("../../site/", import.meta.url);
 const read = path => readFileSync(new URL(path, site), "utf8");
 const window = {};
-runInNewContext(read("film/story.js"), { window });
-const Story = window.StableStory;
+for (const file of ["film/story.js", "film/blanket.js"]) runInNewContext(read(file), { window });
+const Story = window.StableStory, { Blanket } = window.StableBlanket;
 // (what the page's code makes comes from another realm, so it's compared as plain data)
 const plain = value => JSON.parse(JSON.stringify(value));
 const every = (step, run) => { for (let t = 0; t <= Story.LENGTH; t += step) run(Math.round(t * 1000) / 1000); };
@@ -24,6 +24,21 @@ test("captionsFollowOneAnother", () => {
   assert.ok(end < Story.LENGTH);
   assert.equal(Story.caption(0), null);
   assert.deepEqual(plain(Story.caption(3.5)), { words: "“Good.”", how: "" });
+});
+
+test("theLambReadsInItsOwnWords", () => {
+  const read = t => Story.caption(t, "lamb")?.words;
+  for (const [from, , words, how] of Story.CAPTIONS) {
+    const said = read(from);
+    if (how === "notes" || words === "knock, knock") { assert.equal(said, words); continue; }
+    assert.ok(said.length <= 34, `“${said}” is too long for the hem`);
+    // he talks in his sleep; the lamb reads the rest
+    if (Story.speaker(from, "lamb") === "keeper") assert.equal(said, words);
+    else assert.match(said, /baa/i, words);
+  }
+  assert.equal(read(1.5), "“Baa-baa-baa-baa baa-baa?”");
+  assert.equal(read(47), "“BAA-BAA BAA!”");
+  assert.equal(read(3.5), "“Baa.”");
 });
 
 test("hisMouthMovesOnlyWhileHeSpeaks", () => {
@@ -113,10 +128,33 @@ test("everyoneFollowsTheStory", () => {
   assert.equal(Story.keeper(115.5).nap, 1);
   assert.equal(Story.lamb(115.5).hoof, -1);
   every(0.1, t => {
-    for (const how of [...Object.values(now(t)), Story.lamb(t), Story.keeper(t)]) for (const [what, v] of Object.entries(how)) {
+    for (const how of [...Object.values(now(t)), ...IDS.map(id => Story.pose(id, t, "lamb")), Story.lamb(t), Story.keeper(t)]) for (const [what, v] of Object.entries(how)) {
       if (typeof v === "number") assert.ok(Number.isFinite(v) && Math.abs(v) <= (what === "dx" || what === "reach" ? 60 : 1), `${what} ${v} at ${t}`);
     }
   });
+});
+
+test("theSheetFallsOverThemAndIsHungUpAgain", () => {
+  const ground = 753, hung = (i, j) => [40 + 909 * i, 80 + 583 * j], at = (i, j) => [20 + 850 * i, -30 + 440 * j];
+  // (two of them, one behind the other)
+  const over = (x, z) => 80 * Math.max(...[[250, 60], [600, 330]].map(([X, Z]) => Math.exp(-((x - X) ** 2 + (z - Z) ** 2) / 1200)));
+  const far = (cloth, where) => { let most = 0; cloth.each((n, i, j) => { const [x, y, z] = where(i, j); most = Math.max(most, Math.hypot(cloth.x[n] - x, cloth.y[n] - y, cloth.z[n] - z)); }); return most; };
+  const run = (cloth, done, dt) => { let time = 0; while (!done() && time < 6) { cloth.move(dt); time += dt; assert.ok(cloth.mesh.y.every(Number.isFinite)); } return time; };
+  // on a screen that keeps up, and on one that doesn't
+  for (const [pegs, dt] of [[8, 1 / 60], [5, 0.1]]) {
+    const cloth = new Blanket({ hung, lying: { at, over, high: 99 }, pegs, k: 1, ground });
+    assert.ok(run(cloth, () => cloth.lies, dt) < 3, "it comes down");
+    run(cloth, () => cloth.since > 1, dt);
+    const off = far(cloth, (i, j) => { const [x, z] = at(i, j); return [x, ground, z]; });
+    assert.ok(off < 40, `it lies ${off} from where they are`);
+    assert.ok(cloth.mesh.y.every((y, n) => ground - y > over(cloth.mesh.x[n], cloth.mesh.z[n]) - 12), "it lies over their backs");
+    const still = cloth.mesh.y.slice();
+    cloth.move(dt);
+    assert.ok(still.every((y, n) => y === cloth.mesh.y[n]), "it doesn't stir once it's down");
+    cloth.raise();
+    assert.ok(run(cloth, () => cloth.hangs, dt) < 1.31, "it goes back up");
+    assert.ok(far(cloth, (i, j) => [...hung(i, j), 0]) < 1, `it hangs ${far(cloth, (i, j) => [...hung(i, j), 0])} from its line`);
+  }
 });
 
 test("theLambGoesInAndComesBack", () => {
@@ -204,10 +242,9 @@ test("theStageFitsEveryWindow", () => {
   }
 });
 
-test("everyThemeKnowsTheFilmsSection", () => {
+test("everyThemeKnowsEverySection", () => {
   const states = JSON.parse(read("scene.js").match(/^const STATES = (\[.*\]);/m)[1].replaceAll("'", '"'));
   const sections = [...read("index.html").matchAll(/ data-state="(\w+)"/g)].map(m => m[1]);
-  assert.ok(sections.includes("film"));
   for (const state of sections) assert.ok(states.includes(state), state);
   // (Notch has a caption for each)
   const captions = read("styles/cartoon.js").match(/^const CAPTIONS = \{\n([\s\S]*?)^\};/m)[1];
@@ -220,7 +257,7 @@ test("theFilmLoadsOnlyWhenPlayed", () => {
   const html = read("index.html"), cinema = read("film/cinema.js");
   assert.doesNotMatch(html, /<video|<audio|preload[^>]*\.m(p4|4a)/);
   const place = file => { const at = html.indexOf(`src="${file}"`); assert.ok(at >= 0, file); return at; };
-  for (const file of ["film/story.js", "film/stage.js", "film/cinema.js"]) {
+  for (const file of ["film/story.js", "film/blanket.js", "film/stage.js", "film/cinema.js"]) {
     assert.ok(existsSync(new URL(file, site)));
     assert.ok(place(file) < place("main.js"), file);
   }
