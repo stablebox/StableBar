@@ -143,7 +143,7 @@ struct WidgetView: View {
             let click = { if store.barEditing.allowsWidgetActions { DropZone.shared.toggleShelf(anchor: clickAnchor) } }
             pressable(Button(action: click) { tile }.buttonStyle(.plain), click: click, popupOpen: isOpen)
         } else if widget.content == .controlCenter {
-            let click = { if store.barEditing.allowsWidgetActions { store.appMenu.toggleControlCenter() } }
+            let click = { if store.barEditing.allowsWidgetActions { store.appMenu.toggleControlCenter(in: clickAnchor) } }
             pressable(Button(action: click) { tile }.buttonStyle(MouseDownButtonStyle()), click: click)
         } else if widget.content == .stableBar, !hasOwnClick {
             let click = { if store.barEditing.allowsWidgetActions { store.onWindowRequest?(.customize) } }

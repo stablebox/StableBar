@@ -22,6 +22,17 @@ struct AppMenuEntry {
     var menuBarDisplay: CGDirectDisplayID? = nil
     /// Shown in place of the entry before it while Option is held, as macOS menus show an alternate.
     var isAlternate = false
+    var clickedDisplay: CGDirectDisplayID?
+
+    @MainActor func clicked(in anchor: NSView) -> Self {
+        var entry = self
+        entry.clickedDisplay = menuBarClickDisplay(anchor)
+        return entry
+    }
+}
+
+@MainActor private func menuBarClickDisplay(_ anchor: NSView) -> CGDirectDisplayID? {
+    (anchor.window?.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
 }
 
 @MainActor @Observable
@@ -44,7 +55,7 @@ final class AppMenu: NSObject {
     @ObservationIgnored private(set) var readTask: Task<Void, Never>?
     @ObservationIgnored private var menuBarPresses = 0
     @ObservationIgnored private var revealedPresses = 0
-    @ObservationIgnored private var pressedItem: AXUIElement?
+    @ObservationIgnored private var pressedItem: (element: AXUIElement, display: CGDirectDisplayID?)?
     private(set) var menuBarItems: [MenuBarItem] = [] {
         didSet { if menuBarItems.map(\.key) != oldValue.map(\.key) { mirror.due() } }
     }
@@ -264,7 +275,7 @@ final class AppMenu: NSObject {
         submenus.removeSubrange(kept...)
     }
 
-    func toggleControlCenter() {
+    func toggleControlCenter(in anchor: NSView) {
         guard checkAccess() else { return requestAccessibility() }
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first else { return }
         // Up to macOS 26 the click on the bar closes Control Center's panel by itself, and a press of its item would reopen it.
@@ -275,7 +286,7 @@ final class AppMenu: NSObject {
         let items = owners.lazy.flatMap { self.extras(of: $0.processIdentifier) }.map { menuBarExtra($0, readAttribute) }
         guard let item = items.first(where: { self.attribute(kAXIdentifierAttribute, of: $0) as? String == "com.apple.menuextra.controlcenter" }),
               let display = menuBarDisplay(of: frame(of: item, readAttribute)) else { return }
-        pressInMenuBar(item, on: display)
+        pressInMenuBar(item, on: display, preferred: menuBarClickDisplay(anchor))
     }
 
     func popup(forMenuBarItem element: AXUIElement) -> PopupConfiguration {
@@ -335,7 +346,7 @@ final class AppMenu: NSObject {
     func press(_ entry: AppMenuEntry, modifiers: NSEvent.ModifierFlags = []) {
         let element = entry.element
         if let display = entry.menuBarDisplay {
-            pressInMenuBar(element, on: display, modifiers: modifiers)
+            pressInMenuBar(element, on: display, preferred: entry.clickedDisplay, modifiers: modifiers)
         } else {
             Task {
                 // An app can drop a command that arrives before its window has the keyboard back from a menu that took it.
@@ -355,12 +366,14 @@ final class AppMenu: NSObject {
     func pressUnlessOpen(_ entry: AppMenuEntry, modifiers: NSEvent.ModifierFlags = []) {
         var pid: pid_t = 0
         AXUIElementGetPid(entry.element, &pid)
+        var display: CGDirectDisplayID?
         if NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == menuBarAgentID,
            let controlCenter = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first {
             pid = controlCenter.processIdentifier
+            display = entry.clickedDisplay
         }
-        if let pressedItem, CFEqual(pressedItem, entry.element), showsPanel(pid) { return }
-        pressedItem = entry.element
+        if let pressedItem, CFEqual(pressedItem.element, entry.element), pressedItem.display == display, showsPanel(pid) { return }
+        pressedItem = (entry.element, display)
         press(entry, modifiers: modifiers)
     }
 
@@ -377,16 +390,34 @@ final class AppMenu: NSObject {
                 }
                 return false
             }.value
-            if released { pressInMenuBar(entry.element, on: display, rightClick: true, modifiers: modifiers) }
+            if released { pressInMenuBar(entry.element, on: display, preferred: entry.clickedDisplay, rightClick: true, modifiers: modifiers) }
         }
     }
 
-    private func pressInMenuBar(_ item: AXUIElement, on display: CGDirectDisplayID, rightClick: Bool = false,
-                                modifiers: NSEvent.ModifierFlags = []) {
-        let top = CGDisplayBounds(display).minY
+    private func pressInMenuBar(_ original: AXUIElement, on source: CGDirectDisplayID, preferred: CGDirectDisplayID?,
+                                rightClick: Bool = false, modifiers: NSEvent.ModifierFlags = []) {
         let readAttribute = readAttribute, sleep = sleep, menuBar = menuBar
         let button: CGMouseButton = rightClick ? .right : .left
         Task {
+            var target: (AXUIElement, CGDirectDisplayID) = (original, source)
+            if let preferred, preferred != source, CGDisplayIsActive(preferred) != 0,
+               let agent = NSRunningApplication.runningApplications(withBundleIdentifier: menuBarAgentID).first?.processIdentifier {
+                let bounds = CGDisplayBounds(preferred)
+                let local = try? await BlockingWork.run { () -> AXUIElement? in
+                    var pid: pid_t = 0
+                    guard AXUIElementGetPid(original, &pid) == .success, pid == agent,
+                          let identifier = readAttribute(kAXIdentifierAttribute, original) as? String, !identifier.isEmpty else { return nil }
+                    let app = AXUIElementCreateApplication(agent)
+                    AXUIElementSetMessagingTimeout(app, 0.1)
+                    let windows = readAttribute(kAXWindowsAttribute, app) as? [AXUIElement] ?? []
+                    return systemMenuBarItem(identifier, on: bounds, windows: windows, agent: agent, readAttribute)
+                }
+                if let local, CGDisplayIsActive(preferred) != 0, CGDisplayBounds(preferred) == bounds {
+                    target = (local, preferred)
+                }
+            }
+            let (item, display) = target
+            let top = CGDisplayBounds(display).minY
             if await Task.detached(operation: { menuBar.shows(display) }).value {
                 await clickInMenuBar(item, on: display, button: button, modifiers: modifiers)
                 return
@@ -427,7 +458,8 @@ final class AppMenu: NSObject {
                   await unfold(item, agent: window.agent, mouse: mouse, readAttribute, sleep: sleep) else { return (.zero, nil) }
             return (frame(of: item, readAttribute), window)
         }.value
-        guard !itemFrame.isEmpty, let window else {
+        guard !itemFrame.isEmpty, let window, itemFrame.minX > window.frame.minX,
+              window.frame.contains(CGPoint(x: itemFrame.midX, y: itemFrame.midY)) else {
             // Awaited: a revealed menu bar hides again once this returns.
             _ = await Task.detached { AXUIElementPerformAction(item, kAXPressAction as CFString) }.value
             return
@@ -703,6 +735,37 @@ func menuBarExtra(_ element: AXUIElement, _ readAttribute: (String, AXUIElement)
     AXUIElementSetMessagingTimeout(element, 0.1)
     guard readAttribute(kAXRoleAttribute, element) as? String == kAXGroupRole else { return element }
     return (readAttribute(kAXChildrenAttribute, element) as? [AXUIElement])?.first ?? element
+}
+
+/// System items have a separate Accessibility element in each display's MenuBarAgent window.
+/// An inactive display may expose just an application for a third-party item, never a safe click target.
+func systemMenuBarItem(_ identifier: String, on display: CGRect, windows: [AXUIElement], agent: pid_t,
+                       _ read: (String, AXUIElement) -> CFTypeRef?) -> AXUIElement? {
+    func children(_ element: AXUIElement) -> [AXUIElement] {
+        AXUIElementSetMessagingTimeout(element, 0.1)
+        return read(kAXChildrenAttribute, element) as? [AXUIElement] ?? []
+    }
+    for window in windows {
+        AXUIElementSetMessagingTimeout(window, 0.1)
+        let bar = frame(of: window, read)
+        guard !bar.isEmpty, abs(bar.minX - display.minX) <= 1, bar.minY <= display.minY + 1, bar.maxY >= display.minY - 1,
+              abs(bar.width - display.width) <= 1, bar.height < display.height / 4 else { continue }
+        for slot in children(window) {
+            guard let child = children(slot).first else { continue }
+            var owner: pid_t = 0
+            guard AXUIElementGetPid(child, &owner) == .success, owner == agent else { continue }
+            let item = menuBarExtra(child, read)
+            AXUIElementSetMessagingTimeout(item, 0.1)
+            guard AXUIElementGetPid(item, &owner) == .success, owner == agent,
+                  read(kAXRoleAttribute, item) as? String == kAXMenuBarItemRole,
+                  read(kAXIdentifierAttribute, item) as? String == identifier else { continue }
+            let rect = frame(of: item, read)
+            guard !rect.isEmpty, rect.minX > bar.minX, rect.midX < bar.maxX,
+                  rect.midY >= display.minY - bar.height, rect.midY < display.minY + bar.height else { continue }
+            return item
+        }
+    }
+    return nil
 }
 
 /// The items in the menu bar that MenuBarAgent draws from macOS 27 on, where apps no longer list their own. It keeps one
