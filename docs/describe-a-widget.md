@@ -1,6 +1,6 @@
-# Describe a widget
+# Generate a widget
 
-**Settings → Labs → Describe a widget** builds a widget from plain words. Type what it should show, such as "The next train from Zürich HB to Bern, and the next five when I click it", and choose **Build widget**. **Ideas for this Mac** fill the field with something to start from. It's an experimental feature.
+**Settings → Generate a widget** builds a widget from plain words. Type what it should show, such as "The next train from Zürich HB to Bern, and the next five when I click it", and choose **Generate**. **Ideas for this Mac** fill the field with something to start from.
 
 ## Who writes it
 
@@ -96,7 +96,19 @@ The share button at the top of a widget's page puts the version you're looking a
 
 The file holds the widget's package: its layout, sample values and script. Those can name what you did, such as a place or a server, so read the script before you send it to someone you don't know. Your saved tokens, the settings you chose and what you typed stay on your Mac.
 
-Opening the file shows the widget in **Describe a widget**, with its script open to read. Nothing in it runs until **Add to bar**, and the [same limits](#how-often-it-refreshes) hold. A widget whose ID you already have isn't opened, since it would get the tokens saved for yours: delete that one first. It needs a StableBar that has **Describe a widget**.
+Opening the file shows the widget in **Generate a widget**, with its script open to read. Nothing in it runs until **Add to bar**, and the [same limits](#how-often-it-refreshes) hold. A widget whose ID you already have isn't opened, since it would get the tokens saved for yours: delete that one first. It needs StableBar 0.24.0 or later.
+
+## Offer it in the Store
+
+Under **Offer it in the Store**, the same button prepares a pull request for the [Store's repository](https://github.com/stablebox/stablebar-packages), so everyone can add your widget. It needs [`gh`](https://cli.github.com), GitHub's own command, signed in to your account. StableBar opens your terminal to sign in, or to install it with Homebrew; without Homebrew, it links to `gh`'s website.
+
+1. Choose the category the Store lists the widget in, then **Prepare pull request**. StableBar puts the version you're looking at in a branch on GitHub, in your fork of the repository, or in the repository itself if you can push to it, with a picture of its sample and its lines in the Store's lists. From then on, anyone can see it there.
+2. Your browser opens with the pull request filled in. Read it through, change what you like and choose **Create pull request**. The pull request isn't sent before that.
+3. A maintainer reads the widget before it's in the Store.
+
+What you typed, your settings and your saved tokens stay on your Mac. In the Store, the widget's ID loses its `my-`, and gets your account's name in front when someone else's package has that ID. Preparing a later version changes the open pull request, or updates the widget once it's in the Store.
+
+The Store takes scripts for `bash`, which it can check for mistakes. A widget with a `zsh` script, as assistants wrote them before, shows **Rewrite in bash**, which asks your assistant for a new version.
 
 ## Keep it or delete it
 
@@ -105,4 +117,4 @@ Opening the file shows the widget in **Describe a widget**, with its script open
 - **Remove from bar** keeps the widget with its versions, settings and saved tokens. **Add to bar** puts it back.
 - **Delete…** asks first, then deletes every version, its settings, its saved tokens and the files its script keeps in [`STABLEBAR_STATE_DIR`](create-a-widget.md#keep-state-on-this-mac), which is a folder of its own for each of these widgets. It can't be undone. A script that saves files elsewhere leaves them there.
 
-Each widget is an ordinary [package](packages.md) in `packages/<id>/<version>` beside your configuration, with an ID that starts with `my-`. It's also in the Store under **Installed**, marked **Described by you**. **Uninstall…** there keeps its settings and saved tokens; **Delete…** in Labs doesn't.
+Each widget is an ordinary [package](packages.md) in `packages/<id>/<version>` beside your configuration, with an ID that starts with `my-`. It's also in the Store under **Installed**, marked **Described by you**. **Uninstall…** there keeps its settings and saved tokens; **Delete…** in **Generate a widget** doesn't.

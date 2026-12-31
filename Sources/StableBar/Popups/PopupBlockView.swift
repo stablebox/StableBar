@@ -62,6 +62,10 @@ struct BlockContext {
     var hoverMenuBarItem: (String, NSView, Bool) -> Void = { _, _, _ in }
     var menuBarItemAnchor: ObjectIdentifier?
     var placeMenuBarItem: (MenuBarItem, MenuBarItemPlacement) -> Void = { _, _ in }
+    /// Saves a new order for the row of menu bar items, as `MenuBarRowArrangement.save` does.
+    var rearrangeMenuBarItems: ([MenuBarItem], Int, Int) -> (places: [Int], warning: String?) = { row, _, _ in (Array(row.indices), nil) }
+    /// Makes the popup wide enough for lines of menu bar items of this width.
+    var widenMenuBarRow: (Double) -> Double = { _ in 0 }
     /// The widget's states, such as `open`; each block adds its own hover.
     var states = StyleStates()
     /// False when the inherited style already has the widget's hover and open states, as in default
@@ -532,10 +536,11 @@ struct PopupBlockView: View {
             }
         case let .appMenu(menu):
             AppMenuList(menu: menu, appearance: appearance, openSubmenu: context.openSubmenu, press: context.pressMenuItem)
-        case let .menuBarItems(items, columns, mirror):
-            MenuBarItemsRow(items: items, columns: columns, mirror: mirror, appearance: appearance, openAnchor: context.menuBarItemAnchor,
+        case let .menuBarItems(row, mirror):
+            MenuBarItemsRow(arrangement: row, mirror: mirror, appearance: appearance, openAnchor: context.menuBarItemAnchor,
                             open: context.openMenuBarItem, hover: context.hoverMenuBarItem, press: context.pressMenuItem,
-                            rightClick: context.rightClickMenuBarItem, place: context.placeMenuBarItem)
+                            rightClick: context.rightClickMenuBarItem, place: context.placeMenuBarItem,
+                            rearrange: context.rearrangeMenuBarItems, widen: context.widenMenuBarRow)
         case let .essentials(kind, timeZone, weekNumbers):
             EssentialsDetails(kind: kind, timeZone: timeZone, weekNumbers: weekNumbers, style: inheritedStyle, fields: fields, context: context, appearance: appearance)
         case let .quickToggles(tiles):

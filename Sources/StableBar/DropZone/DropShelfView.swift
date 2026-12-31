@@ -321,6 +321,7 @@ final class DropShelfPanel: NSPanel {
 
     /// Temporarily enabled while an inline Rename or Lock PDF field is active.
     var acceptsKeyboard = false
+    private let gestures = CardTrackpadGestures()
 
     static func size(itemCount: Int) -> CGSize {
         size(itemCount: itemCount, hasFooter: itemCount >= 2, hasUndo: false, hasPrompt: false)
@@ -356,6 +357,18 @@ final class DropShelfPanel: NSPanel {
     override var canBecomeKey: Bool { acceptsKeyboard }
     override var canBecomeMain: Bool { false }
 
+    override func sendEvent(_ event: NSEvent) {
+        let zone = DropZone.shared
+        guard zone.isShelfOpen, let trackpad = zone.store?.configuration?.trackpad, trackpad.enabled else { return super.sendEvent(event) }
+        if event.type == .scrollWheel {
+            let push = CardTrackpadGestures.Push(barAtBottom: zone.shelfAtBottom, sensitivity: trackpad.sensitivity, takesWheel: true,
+                                                 carry: zone.pushShelf, close: zone.closeShelf)
+            gestures.handle(event, in: self, push: push) { super.sendEvent($0) }
+        } else if !gestures.takes(event, in: self) {
+            super.sendEvent(event)
+        }
+    }
+
     // Allow the panel to reach the top edge of the screen so it fuses seamlessly with the notch.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
@@ -365,6 +378,7 @@ final class DropShelfPanel: NSPanel {
 final class DropShelfHostView: NSView {
     init() {
         super.init(frame: .zero)
+        wantsLayer = true
         registerForDraggedTypes(DropZone.pasteboardTypes)
         let host = NSHostingView(rootView: DropShelfView())
         host.autoresizingMask = [.width, .height]
@@ -425,6 +439,11 @@ struct DropShelfView: View {
     private var metadata: DropShelfMetadataCache { .shared }
     @State private var hoveredID: UUID?
     @State private var copiedID: UUID?
+    @State private var rotationPreview: ShelfRotationPreview?
+    @State private var pinchPreview: ShelfPinchPreview?
+    @State private var rowSwipe: ShelfRowSwipeState?
+    @State private var pinchQuickLook = ShelfPinchQuickLookController()
+    @State private var rowSwipeController = ShelfRowSwipeController()
     @FocusState private var promptFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.offscreenSnapshot) private var offscreen
@@ -502,6 +521,13 @@ struct DropShelfView: View {
         .onChange(of: runner.prompt) { _, _ in zone.refreshShelfPanelSize() }
         .onChange(of: runner.selectedIDs) { _, _ in zone.refreshShelfPanelSize() }
         .onChange(of: runner.batchStatus) { _, _ in zone.refreshShelfPanelSize() }
+        // The end of a gesture never comes once the Shelf has closed under it.
+        .onChange(of: zone.isShelfOpen) {
+            rowSwipeController = ShelfRowSwipeController()
+            rowSwipe = nil
+            rotationPreview = nil
+            pinchPreview = nil
+        }
     }
 
     // MARK: Header
@@ -655,6 +681,7 @@ struct DropShelfView: View {
         let fileInfo = item.fileURL.flatMap { metadata.info(for: $0) }
         let dragItems = selected && runner.selectedIDs.count > 1 ? activeBatchItems : [item]
 
+        let activeSwipe = rowSwipe?.itemID == item.id ? rowSwipe : nil
         return HStack(spacing: 8) {
             if runner.isSelecting {
                 Button {
@@ -669,13 +696,33 @@ struct DropShelfView: View {
                 .buttonStyle(.plain)
             }
 
+            let trackpad = zone.store?.configuration?.trackpad ?? TrackpadConfiguration()
+            let allowForceQuickLook = trackpad.enabled && trackpad.forceClick
+            let activeRotation = rotationPreview?.itemID == item.id ? rotationPreview : nil
+            let activePinch = pinchPreview?.itemID == item.id ? pinchPreview : nil
+            let thumbScale: Double = if reduceMotion {
+                1
+            } else if let activePinch {
+                activePinch.scale
+            } else if activeRotation != nil {
+                1.08
+            } else {
+                1
+            }
             thumbnail(for: item, fileInfo: fileInfo)
-                .onTapGesture {
-                    if let url = item.fileURL {
-                        zone.toggleQuickLook(for: url)
+                .rotationEffect(.degrees(activeRotation.map { reduceMotion ? Double($0.snappedDegrees) : $0.displayDegrees } ?? 0))
+                .scaleEffect(thumbScale)
+                .opacity(reduceMotion && activePinch != nil ? 0.7 : 1)
+                .animation(reduceMotion ? nil : .interactiveSpring(response: 0.16, dampingFraction: 0.78), value: activeRotation)
+                .animation(reduceMotion ? nil : .interactiveSpring(response: 0.14, dampingFraction: 0.8), value: activePinch)
+                .overlay {
+                    ShelfThumbnailClickOverlay(enabled: item.fileURL != nil, allowForceClick: allowForceQuickLook) {
+                        if let url = item.fileURL {
+                            zone.toggleQuickLook(for: url)
+                        }
                     }
                 }
-                .help(item.fileURL != nil ? "Quick Look" : item.title)
+                .help(item.fileURL != nil ? (allowForceQuickLook ? "Quick Look (or Force Click)" : "Quick Look") : item.title)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
@@ -683,7 +730,9 @@ struct DropShelfView: View {
                         .font(.system(size: 12.5, weight: .medium))
                         .lineLimit(1)
                         .truncationMode(item.textValue != nil ? .tail : .middle)
-                    if let badge = item.badge {
+                    if let activeRotation {
+                        badgePill(activeRotation.snappedDegrees == 0 ? "0°" : "\(activeRotation.snappedDegrees)°")
+                    } else if let badge = item.badge {
                         badgePill(badge)
                     }
                 }
@@ -712,7 +761,9 @@ struct DropShelfView: View {
                             runner.toggleSelection(item.id)
                         }
                     }
-                }) { dragged in
+                }, onForceClick: allowForceQuickLook ? item.fileURL.map { url in
+                    { zone.toggleQuickLook(for: url) }
+                } : nil) { dragged in
                     handleDragCompleted(dragged)
                 }
             }
@@ -792,6 +843,83 @@ struct DropShelfView: View {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .pixelBorder(selected || shown ? Color.accentColor.opacity(0.45) : .clear)
         )
+        // Only the Shelf's window hands events to these, so a mouse's wheel or a list that scrolls never moves a row.
+        .background {
+            let trackpad = zone.store?.configuration?.trackpad ?? TrackpadConfiguration()
+            if trackpad.enabled && trackpad.shelfRotate, status == nil, let url = item.fileURL, item.isImage || item.isPDF {
+                ShelfRotateCapture(
+                    itemID: item.id,
+                    onPreview: { rotationPreview = $0 },
+                    onCommit: { turns in
+                        let folder = shelf.folder
+                        let isPDF = item.isPDF
+                        let angleLabel = turns == 1 ? "90°" : (turns == 2 ? "180°" : "-90°")
+                        runner.run(itemID: item.id, status: "Rotating \(isPDF ? "PDF" : "image") \(angleLabel)…") {
+                            if isPDF {
+                                try await DropShelfActions.rotatePDF(file: url, quarterTurns: turns, into: folder)
+                            } else {
+                                try await DropShelfActions.rotateImage(file: url, quarterTurns: turns, into: folder)
+                            }
+                        }
+                    },
+                    onReset: {
+                        if rotationPreview?.itemID == item.id {
+                            rotationPreview = nil
+                        }
+                    }
+                )
+            }
+            if trackpad.enabled, status == nil, let url = item.fileURL {
+                TrackpadMagnifyCapture { magnification, _, _, phase in
+                    pinchQuickLook.handle(
+                        magnification,
+                        phase: phase,
+                        itemID: item.id,
+                        onPreview: { preview in
+                            if let preview {
+                                pinchPreview = preview
+                            } else if pinchPreview?.itemID == item.id {
+                                pinchPreview = nil
+                            }
+                        },
+                        onOpen: { zone.openQuickLook(for: url) },
+                        onClose: { zone.closeQuickLook() }
+                    )
+                }
+            }
+            if trackpad.enabled, status == nil {
+                TrackpadScrollCapture(
+                    accepts: { rowSwipeController.accepts($0, itemID: item.id) },
+                    onScroll: { event in
+                        rowSwipeController.handle(
+                            event,
+                            itemID: item.id,
+                            onUpdate: { state in
+                                if let state {
+                                    rowSwipe = state
+                                } else if rowSwipe?.itemID == item.id {
+                                    rowSwipe = nil
+                                }
+                            },
+                            onPin: {
+                                withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2)) {
+                                    shelf.togglePin(item.id)
+                                }
+                            },
+                            onRemove: {
+                                withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2)) {
+                                    shelf.remove(item.id, allowUndo: true)
+                                }
+                            }
+                        )
+                    }
+                )
+            }
+        }
+        .offset(x: reduceMotion ? 0 : activeSwipe?.offset ?? 0)
+        .animation(reduceMotion ? nil : .interactiveSpring(response: 0.22, dampingFraction: 0.82), value: activeSwipe)
+        .background { if let activeSwipe { swipeAction(activeSwipe, on: item) } }
+        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         .contentShape(Rectangle())
         .onHover { isOver in
             hoveredID = isOver ? item.id : (hoveredID == item.id ? nil : hoveredID)
@@ -807,6 +935,30 @@ struct DropShelfView: View {
             if !offscreen, let url {
                 metadata.loadIfNeeded(for: url)
             }
+        }
+    }
+
+    /// What letting go of a swiped row does, in the room the row leaves, or as its tint when Reduce Motion keeps it still.
+    @ViewBuilder
+    private func swipeAction(_ swipe: ShelfRowSwipeState, on item: ShelfItem) -> some View {
+        let pins = swipe.offset > 0
+        let color = pins ? Color.orange : .red
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        if reduceMotion {
+            shape.fill(color.opacity(swipe.armed == nil ? 0.16 : 0.4))
+        } else {
+            let width = max(abs(swipe.offset) - 4, 0)
+            HStack(spacing: 4) {
+                Image(systemName: pins ? (item.isPinned ? "pin.slash.fill" : "pin.fill") : "trash.fill")
+                if width >= 56 { Text(pins ? (item.isPinned ? "Unpin" : "Pin") : "Remove") }
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(swipe.armed == nil ? color : .white)
+            .frame(width: width, height: DropShelfPanel.rowHeight)
+            .background(shape.fill(swipe.armed == nil ? color.opacity(0.16) : color))
+            .clipped()
+            .frame(maxWidth: .infinity, alignment: pins ? .leading : .trailing)
+            .animation(.snappy(duration: 0.14), value: swipe.armed)
         }
     }
 
@@ -1154,6 +1306,7 @@ private struct ShelfMultiDragPill: View {
 private struct ShelfNativeDragSource: NSViewRepresentable {
     let items: [ShelfItem]
     var onTap: (() -> Void)? = nil
+    var onForceClick: (() -> Void)? = nil
     let onCompleted: ([ShelfItem]) -> Void
 
     func makeNSView(context: Context) -> ShelfDragNSView {
@@ -1163,6 +1316,7 @@ private struct ShelfNativeDragSource: NSViewRepresentable {
     func updateNSView(_ view: ShelfDragNSView, context: Context) {
         view.items = items
         view.onTap = onTap
+        view.onForceClick = onForceClick
         view.onCompleted = onCompleted
     }
 }
@@ -1170,12 +1324,24 @@ private struct ShelfNativeDragSource: NSViewRepresentable {
 final class ShelfDragNSView: NSView, NSDraggingSource {
     var items: [ShelfItem] = []
     var onTap: (() -> Void)?
+    var onForceClick: (() -> Void)?
     var onCompleted: (([ShelfItem]) -> Void)?
     private var mouseDownEvent: NSEvent?
     private var draggedItems: [ShelfItem] = []
+    private var pressureMachine = TrackpadPressureStateMachine()
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        pressureConfiguration = NSPressureConfiguration(pressureBehavior: .primaryDeepClick)
+    }
+
+    required init?(coder: NSCoder) { nil }
 
     override func mouseDown(with event: NSEvent) {
         mouseDownEvent = event
+        if onForceClick != nil {
+            _ = pressureMachine.handle(.mouseDown(.deepClick))
+        }
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -1190,6 +1356,7 @@ final class ShelfDragNSView: NSView, NSDraggingSource {
         let delta = hypot(event.locationInWindow.x - start.locationInWindow.x,
                           event.locationInWindow.y - start.locationInWindow.y)
         guard delta >= 3 else { return }
+        _ = pressureMachine.handle(.dragged)
         mouseDownEvent = nil
         draggedItems = items
         let localPoint = convert(event.locationInWindow, from: nil)
@@ -1216,10 +1383,23 @@ final class ShelfDragNSView: NSView, NSDraggingSource {
         beginDraggingSession(with: draggingItems, event: start, source: self)
     }
 
+    override func pressureChange(with event: NSEvent) {
+        guard onForceClick != nil else { return super.pressureChange(with: event) }
+        let effects = pressureMachine.handle(.pressure(stage: event.stage, pressure: Double(event.pressure)))
+        for effect in effects where effect == .triggerDeepClick {
+            mouseDownEvent = nil
+            Haptic.pop()
+            onForceClick?()
+        }
+    }
+
     override func mouseUp(with event: NSEvent) {
+        let effects = pressureMachine.handle(.mouseUp(pointerInsidePeek: false))
         if mouseDownEvent != nil {
             mouseDownEvent = nil
-            onTap?()
+            if !effects.contains(.swallowClick) {
+                onTap?()
+            }
         }
     }
 

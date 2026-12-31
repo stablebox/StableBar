@@ -75,7 +75,7 @@ struct MenuBarItemsView: View {
 
     /// The grid symbol's menu takes the place of the widget's, so it ends with the widget's commands.
     @ViewBuilder private func symbolCommands(_ position: Int, count: Int) -> some View {
-        MenuBarItemCommands(source: .shown(position), shownCount: count, isSymbol: true) { placement, index in
+        MenuBarItemCommands(source: .shown(position), position: position, count: count, isSymbol: true) { placement, index in
             store.widgetScripts.move(.shown(position), to: placement, before: index, in: widget)
         }
         WidgetContextMenu(widget: widget, store: store, display: display, dividerAbove: true)
@@ -111,14 +111,16 @@ struct MenuBarItemsView: View {
 
 struct MenuBarItemCommands: View {
     let source: MenuBarItemSource
-    let shownCount: Int
+    /// The item's place among the `count` items where it is, or nil where they have no order.
+    let position: Int?
+    let count: Int
     let isSymbol: Bool
     let move: (MenuBarItemPlacement, Int?) -> Void
 
     var body: some View {
-        if case let .shown(position) = source {
-            Button("Move Left") { move(.bar, position - 1) }.disabled(position == 0)
-            Button("Move Right") { move(.bar, position + 2) }.disabled(position == shownCount - 1)
+        if let position {
+            Button("Move Left") { move(source.placement, position - 1) }.disabled(position == 0)
+            Button("Move Right") { move(source.placement, position + 2) }.disabled(position == count - 1)
             Divider()
         }
         if source.placement != .bar { Button("Show on Bar") { move(.bar, nil) } }

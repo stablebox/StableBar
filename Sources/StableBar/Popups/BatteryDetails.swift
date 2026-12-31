@@ -233,6 +233,8 @@ private struct BatteryHistorySection: View {
     let formatTime: (TimeInterval) -> String
 
     @State private var hoveredIndex: Int?
+    @State private var zoom = TrackpadChartZoomMachine(configuration: .init(minWindow: 3600, maxWindow: BatteryChartGeometry.window))
+    @Environment(\.trackpadSettings) private var trackpadSettings
 
     private var plotted: [BatterySample] {
         BatteryDetails.plottedSamples(from: samples, now: now, currentPercent: currentPercent,
@@ -244,18 +246,62 @@ private struct BatteryHistorySection: View {
         let hovered = hoveredIndex.flatMap { points.indices.contains($0) ? points[$0] : nil }
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
-                Text("Charge history · 24h").font(.system(size: 11, weight: .medium)).opacity(0.6)
+                HStack(spacing: 5) {
+                    Text("Charge history · \(zoom.windowLabel)").font(.system(size: 11, weight: .medium)).opacity(0.6)
+                    if zoom.isZoomed {
+                        Button("Reset") {
+                            for effect in zoom.handle(.reset) where effect == .snappedToFull { Haptic.detent() }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(appearance.accent)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(appearance.accent.opacity(0.14)))
+                    }
+                }
                 Spacer(minLength: 4)
                 readout(for: hovered)
             }
             .frame(minHeight: 15)
 
-            BatteryChartCanvas(samples: points, now: now, foreground: appearance.foreground,
-                               accent: appearance.accent, warning: warningColor)
+            BatteryChartCanvas(samples: points, now: now, window: zoom.window, endOffset: zoom.endOffset,
+                               foreground: appearance.foreground, accent: appearance.accent, warning: warningColor)
                 .equatable()
                 .frame(height: BatteryChartGeometry.height)
+                .background {
+                    if trackpadSettings.enabled {
+                        TrackpadMagnifyCapture { magnification, location, size, phase in
+                            let plot = BatteryChartGeometry.plotRect(in: size)
+                            let fraction = Double((location.x - plot.minX) / max(plot.width, 1))
+                            let effects = zoom.handle(.magnify(delta: magnification, anchorFraction: fraction, phase: phase))
+                            for effect in effects where effect == .snappedToFull { Haptic.detent() }
+                        }
+                        GeometryReader { proxy in
+                            let plotWidth = Double(BatteryChartGeometry.plotRect(in: proxy.size).width)
+                            TrackpadScrollCapture(
+                                accepts: { event in
+                                    guard zoom.isZoomed else { return false }
+                                    if !event.hasPreciseScrollingDeltas { return event.scrollingDeltaX != 0 }
+                                    return abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) * 1.15
+                                },
+                                onScroll: { event in
+                                    let effects = zoom.handle(.pan(
+                                        deltaX: event.trackpadPhysicalRightDelta,
+                                        plotWidth: plotWidth,
+                                        precise: event.hasPreciseScrollingDeltas,
+                                        phase: event.trackpadScrollPhase,
+                                        momentum: event.trackpadMomentumPhase
+                                    ))
+                                    for effect in effects where effect == .hitEdge { Haptic.thunk() }
+                                }
+                            )
+                        }
+                    }
+                }
                 .overlay {
-                    BatteryChartScrubOverlay(samples: points, now: now, hoveredIndex: $hoveredIndex,
+                    BatteryChartScrubOverlay(samples: points, now: now, window: zoom.window, endOffset: zoom.endOffset,
+                                             hoveredIndex: $hoveredIndex,
                                              foreground: appearance.foreground, accent: appearance.accent,
                                              warning: warningColor)
                 }
@@ -291,10 +337,13 @@ private struct BatteryHistorySection: View {
 
     private func accessibilitySummary(for points: [BatterySample]) -> String {
         let current = Int((currentPercent * 100).rounded())
-        guard points.count >= 2 else { return "Charge history over the last 24 hours, currently \(current) percent" }
-        let low = Int(((points.map(\.percent).min() ?? currentPercent) * 100).rounded())
-        let high = Int(((points.map(\.percent).max() ?? currentPercent) * 100).rounded())
-        return "Charge history over the last 24 hours, from \(low) to \(high) percent, currently \(current) percent"
+        let end = now - zoom.endOffset, start = end - zoom.window
+        let time = zoom.isZoomed ? "from \(formatTime(start)) to \(formatTime(end))" : "over the last 24 hours"
+        let shown = points.filter { $0.timestamp >= start && $0.timestamp <= end }.map(\.percent)
+        guard shown.count >= 2 else { return "Charge history \(time), currently \(current) percent" }
+        let low = Int((shown.min()! * 100).rounded())
+        let high = Int((shown.max()! * 100).rounded())
+        return "Charge history \(time), between \(low) and \(high) percent, currently \(current) percent"
     }
 }
 
@@ -314,9 +363,12 @@ enum BatteryChartGeometry {
                height: max(size.height - padTop - padBottom, 1))
     }
 
-    static func point(for sample: BatterySample, now: TimeInterval, in plot: CGRect) -> CGPoint {
-        let start = now - window
-        let fraction = (sample.timestamp - start) / window
+    static func point(for sample: BatterySample, now: TimeInterval,
+                      window: TimeInterval = BatteryChartGeometry.window,
+                      endOffset: TimeInterval = 0, in plot: CGRect) -> CGPoint {
+        let end = now - endOffset
+        let start = end - window
+        let fraction = (sample.timestamp - start) / max(window, 1)
         let x = plot.minX + plot.width * CGFloat(fraction)
         let y = plot.minY + plot.height * CGFloat(1 - min(max(sample.percent, 0), 1))
         return CGPoint(x: x, y: y)
@@ -332,8 +384,17 @@ enum BatteryChartGeometry {
 }
 
 private struct BatteryChartCanvas: View, Equatable {
+    private static let tickTimeFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
     let samples: [BatterySample]
     let now: TimeInterval
+    var window: TimeInterval = BatteryChartGeometry.window
+    var endOffset: TimeInterval = 0
     let foreground: Color
     let accent: Color
     let warning: Color
@@ -341,7 +402,9 @@ private struct BatteryChartCanvas: View, Equatable {
     var body: some View {
         Canvas { context, size in
             let plot = BatteryChartGeometry.plotRect(in: size)
-            let start = now - BatteryChartGeometry.window
+            let end = now - endOffset
+            let start = end - window
+            let isFullWindow = abs(window - BatteryChartGeometry.window) < 1 && endOffset < 1
 
             // Horizontal percentage guides (100%, 50%, 0%) and right-aligned labels.
             for (level, label, dashed) in [(1.0, "100%", false), (0.5, "50%", true), (0.0, "0%", false)] {
@@ -359,13 +422,21 @@ private struct BatteryChartCanvas: View, Equatable {
 
             // X-axis ticks aligned directly underneath the plot area.
             let tickY = size.height - 5
-            let ticks: [(Double, String, UnitPoint)] = [
-                (0.0, "24h", .leading),
-                (0.25, "18h", .center),
-                (0.5, "12h", .center),
-                (0.75, "6h", .center),
-                (1.0, "Now", .trailing),
-            ]
+            let ticks: [(Double, String, UnitPoint)] = if isFullWindow {
+                [
+                    (0.0, "24h", .leading),
+                    (0.25, "18h", .center),
+                    (0.5, "12h", .center),
+                    (0.75, "6h", .center),
+                    (1.0, "Now", .trailing),
+                ]
+            } else {
+                [
+                    (0.0, Self.tickTimeFormatter.string(from: Date(timeIntervalSince1970: start)), .leading),
+                    (0.5, Self.tickTimeFormatter.string(from: Date(timeIntervalSince1970: start + window * 0.5)), .center),
+                    (1.0, endOffset < 60 ? "Now" : Self.tickTimeFormatter.string(from: Date(timeIntervalSince1970: end)), .trailing),
+                ]
+            }
             for (fraction, label, anchor) in ticks {
                 let x = plot.minX + plot.width * CGFloat(fraction)
                 let text = context.resolve(Text(label).font(.system(size: 9)).monospacedDigit()
@@ -373,7 +444,7 @@ private struct BatteryChartCanvas: View, Equatable {
                 context.draw(text, at: CGPoint(x: x, y: tickY), anchor: anchor)
             }
 
-            let curve = BatteryChartCurve(samples: samples, now: now, in: plot)
+            let curve = BatteryChartCurve(samples: samples, now: now, window: window, endOffset: endOffset, in: plot)
             for pause in curve.pauses {
                 var dashed = Path()
                 dashed.move(to: pause.start)
@@ -393,9 +464,9 @@ private struct BatteryChartCanvas: View, Equatable {
                 }, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
             }
 
-            // Live indicator dot at the newest point.
-            if let last = samples.last, last.timestamp >= start {
-                let point = BatteryChartGeometry.point(for: last, now: now, in: plot)
+            // Live indicator dot at the newest point when visible within the active window.
+            if let last = samples.last, last.timestamp >= start, last.timestamp <= end {
+                let point = BatteryChartGeometry.point(for: last, now: now, window: window, endOffset: endOffset, in: plot)
                 let color = BatteryChartGeometry.color(for: last.state, accent: accent, warning: warning)
                 context.fill(Path(ellipseIn: CGRect(x: point.x - 5, y: point.y - 5, width: 10, height: 10)),
                              with: .color(color.opacity(0.22)))
@@ -409,10 +480,13 @@ private struct BatteryChartCanvas: View, Equatable {
 private struct BatteryChartScrubOverlay: View {
     let samples: [BatterySample]
     let now: TimeInterval
+    var window: TimeInterval = BatteryChartGeometry.window
+    var endOffset: TimeInterval = 0
     @Binding var hoveredIndex: Int?
     let foreground: Color
     let accent: Color
     let warning: Color
+    @State private var pointerX: CGFloat?
 
     var body: some View {
         GeometryReader { proxy in
@@ -421,7 +495,7 @@ private struct BatteryChartScrubOverlay: View {
             Canvas { context, _ in
                 guard let hoveredIndex, samples.indices.contains(hoveredIndex) else { return }
                 let sample = samples[hoveredIndex]
-                let point = BatteryChartGeometry.point(for: sample, now: now, in: plot)
+                let point = BatteryChartGeometry.point(for: sample, now: now, window: window, endOffset: endOffset, in: plot)
                 guard point.x >= plot.minX - 1, point.x <= plot.maxX + 1 else { return }
                 let color = BatteryChartGeometry.color(for: sample.state, accent: accent, warning: warning)
 
@@ -437,23 +511,23 @@ private struct BatteryChartScrubOverlay: View {
             }
             .contentShape(Rectangle())
             .onContinuousHover(coordinateSpace: .local) { phase in
-                switch phase {
-                case let .active(location):
-                    hoveredIndex = nearestIndex(at: location.x, plot: plot)
-                case .ended:
-                    hoveredIndex = nil
-                }
+                pointerX = if case let .active(location) = phase { location.x } else { nil }
+                hoveredIndex = pointerX.flatMap { nearestIndex(at: $0, plot: plot) }
+            }
+            .onChange(of: [window, endOffset]) {
+                hoveredIndex = pointerX.flatMap { nearestIndex(at: $0, plot: plot) }
             }
         }
     }
 
     private func nearestIndex(at x: CGFloat, plot: CGRect) -> Int? {
         guard x >= plot.minX - 6, x <= plot.maxX + 6 else { return nil }
-        let start = now - BatteryChartGeometry.window
+        let end = now - endOffset
+        let start = end - window
         var bestIndex: Int?
         var bestDistance = CGFloat.greatestFiniteMagnitude
-        for (index, sample) in samples.enumerated() where sample.timestamp >= start && sample.timestamp <= now {
-            let sx = BatteryChartGeometry.point(for: sample, now: now, in: plot).x
+        for (index, sample) in samples.enumerated() where sample.timestamp >= start && sample.timestamp <= end {
+            let sx = BatteryChartGeometry.point(for: sample, now: now, window: window, endOffset: endOffset, in: plot).x
             let distance = abs(sx - x)
             if distance < bestDistance {
                 bestDistance = distance

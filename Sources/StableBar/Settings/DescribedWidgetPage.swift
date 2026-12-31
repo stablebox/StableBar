@@ -60,7 +60,7 @@ struct DescribedWidgetPage: View {
         let motion: Animation = reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.25)
         VStack(spacing: 0) {
             SettingsPageHeader(shown?.manifest.name ?? described.building.name ?? "New widget",
-                               parent: (LabsFeature.describeWidget.title, { editor.describedPage = nil })) {
+                               parent: (CustomizationSection.describeWidget.rawValue, { editor.describedPage = nil })) {
                 if let shown { actions(for: shown).animation(motion, value: active?.manifest.version) }
             }
             Divider()
@@ -501,7 +501,7 @@ struct DescribedWidgetPage: View {
             if active == nil || isActive { DescribedWidgetStatus(isOnBar: active != nil, error: script?.error).padding(.trailing, 4) }
             if let active { Button("Remove from bar") { library.removeDescribed(active.manifest) } }
             if !isActive && ready == nil { useButton(shown) }
-            DescribedWidgetShareButton(version: shown)
+            DescribedWidgetShareButton(version: shown, library: library)
             Menu {
                 Button("Show in Finder") {
                     if let directory = draft?.inspection.directory { NSWorkspace.shared.activateFileViewerSelecting([directory]) }

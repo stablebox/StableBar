@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Labs › Drop zone: whether dragging to the top of the screen opens the overlay, and defaults for image, PDF, video
+/// Settings › Drop zone: whether dragging to the top of the screen opens the overlay, and defaults for image, PDF, video
 /// and shelf behavior.
 struct DropZoneSettings: View {
     let editor: ConfigurationEditor

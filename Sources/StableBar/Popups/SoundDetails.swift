@@ -215,7 +215,7 @@ struct SoundDetails: View {
         let tempMuted = state.temporaryMuted.contains(app.id)
         let effectiveMuted = setting.muted || tempMuted
         let isDucked = (state.ducked[app.id] ?? 1) < 0.99
-        let icon = (appearance.appIcons == .pixel ? PixelIcons.source(for: app.id) : nil) ?? appIcon(app.id)
+        let icon = (appearance.appIcons == .pixel ? PixelIcons.source(for: app.id) : nil) ?? Self.appIcon(app.id)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(nsImage: icon).resizable().frame(width: 18, height: 18)
@@ -378,7 +378,7 @@ struct SoundDetails: View {
         }
     }
 
-    private func appIcon(_ id: String) -> NSImage {
+    static func appIcon(_ id: String) -> NSImage {
         NSRunningApplication.runningApplications(withBundleIdentifier: id).first?.icon
             ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: id).map { NSWorkspace.shared.icon(forFile: $0.path) }
             ?? NSWorkspace.shared.icon(for: .unixExecutable)

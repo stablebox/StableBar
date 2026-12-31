@@ -153,7 +153,7 @@ final class BarStore: NSObject {
             if profilesChanged { onConfigurationChange?() }
             return
         }
-        popup.close()
+        if !popup.staysOpen { popup.close() }
         widgetScripts.run(next)
         let show = {
             self.configuration = next

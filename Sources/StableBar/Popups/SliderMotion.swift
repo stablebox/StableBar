@@ -36,13 +36,13 @@ final class SliderMotion {
     }
 
     /// Where the thing rests when nothing drags it: the first call puts it there, later ones glide.
-    func place(_ rest: Double) {
+    func place(_ rest: Double, follows: Bool = false) {
         self.rest = rest
         if !placed {
             placed = true
             spring.jump(rest)
         } else if !dragging, spring.target != rest {
-            spring.role = .snap
+            spring.role = follows ? .follow : .snap
             spring.to(rest)
         }
     }

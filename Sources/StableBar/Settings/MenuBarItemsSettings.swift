@@ -14,7 +14,7 @@ struct MenuBarItemsSettings: View {
     var body: some View {
         let items = store.appMenu.menuBarItems
         let bar = cells(shown, items: items, source: MenuBarItemSource.shown)
-        let row = items.filter { item in !(shown + hidden).references.contains { $0.matches(item) } }
+        let row = items.filter { item in !(shown + hidden).references.contains { $0.matches(item) } }.arranged(by: widget.menuBarRowOrder)
             .map { MenuBarItemSettingsCell(item: $0, symbol: nil, source: .item($0)) }
         let hiddenCells = cells(hidden, items: items, source: MenuBarItemSource.hidden)
         let all = bar + row + hiddenCells
@@ -23,7 +23,9 @@ struct MenuBarItemsSettings: View {
                  : "Drag items to choose where they go, or right-click one. Select an item to change it.")
                 .font(.caption).foregroundStyle(.secondary)
             tray("On the bar", hint: "In this order", placement: .bar, cells: bar, all: all)
-            tray("In the row", hint: "Listed by the grid symbol, in menu bar order", placement: .row, cells: row, all: all)
+            tray("In the row", hint: "Listed by the grid symbol, in \(widget.menuBarRowOrder.isEmpty ? "menu bar" : "this") order", placement: .row,
+                 cells: row, all: all, reset: widget.menuBarRowOrder.isEmpty ? nil : { editor.set(["rowOrder": .null], for: widget.id) },
+                 warning: editor.rowOrderWarning(for: widget))
             tray("Hidden", hint: "Left out of the bar and the row", placement: .hidden, cells: hiddenCells, all: all)
         }
         .groupRow()
@@ -50,16 +52,19 @@ struct MenuBarItemsSettings: View {
     }
 
     private func tray(_ title: String, hint: String, placement: MenuBarItemPlacement, cells: [MenuBarItemSettingsCell],
-                      all: [MenuBarItemSettingsCell]) -> some View {
+                      all: [MenuBarItemSettingsCell], reset: (() -> Void)? = nil, warning: String? = nil) -> some View {
         let id = trayID(placement)
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title).font(.system(size: 12, weight: .medium))
                 Text(hint).font(.caption).foregroundStyle(.secondary)
+                if let reset {
+                    Button("Use menu bar order", action: reset).buttonStyle(.link).font(.caption)
+                }
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 28, maximum: 28), spacing: 4)], alignment: .leading, spacing: 4) {
-                ForEach(Array(cells.enumerated()), id: \.offset) { _, cell in
-                    cellView(cell, all: all)
+                ForEach(Array(cells.enumerated()), id: \.offset) { index, cell in
+                    cellView(cell, at: index, of: cells.count, all: all)
                 }
             }
             .padding(6)
@@ -72,14 +77,29 @@ struct MenuBarItemsSettings: View {
             .background(SettingsPalette.control, in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).pixelBorder(target == id ? Color.accentColor : .clear, width: 2))
             .dropDestination(for: String.self) { ids, _ in
-                drop(ids, all: all, to: placement, before: placement == .bar ? shown.count : nil)
+                let end: Int? = switch placement {
+                case .bar: shown.count
+                // An item from another strip takes its place in the row's order; one of the row's own goes last.
+                case .row: cells.contains { $0.id == ids.first } ? cells.count : nil
+                case .hidden: nil
+                }
+                return drop(ids, all: all, to: placement, before: end)
             } isTargeted: { targeted in
                 if targeted { target = id } else if target == id { target = nil }
+            }
+            if let warning {
+                Text(warning).font(.caption).foregroundStyle(SettingsPalette.warning)
             }
         }
     }
 
-    private func cellView(_ cell: MenuBarItemSettingsCell, all: [MenuBarItemSettingsCell]) -> some View {
+    /// The cell at `index` of its strip's `count`. Items on the bar and in the row have an order.
+    private func cellView(_ cell: MenuBarItemSettingsCell, at index: Int, of count: Int, all: [MenuBarItemSettingsCell]) -> some View {
+        let position: Int? = switch cell.source {
+        case let .shown(position): position
+        case .item: index
+        case .hidden: nil
+        }
         let icon = Group {
             if let symbol = cell.symbol {
                 Image(systemName: symbol).font(.system(size: 14))
@@ -101,15 +121,15 @@ struct MenuBarItemsSettings: View {
             .onTapGesture { selection = cell.id }
             .draggable(cell.id) { icon }
             .dropDestination(for: String.self) { ids, _ in
-                if case let .shown(position) = cell.source { return drop(ids, all: all, to: .bar, before: position) }
-                return drop(ids, all: all, to: cell.source.placement, before: nil)
+                drop(ids, all: all, to: cell.source.placement, before: position)
             } isTargeted: { targeted in
-                let id = cell.source.placement == .bar ? cell.id : trayID(cell.source.placement)
+                let id = position == nil ? trayID(cell.source.placement) : cell.id
                 if targeted { target = id } else if target == id { target = nil }
             }
             .help(cell.running ? cell.title : "\(cell.title), not running")
             .contextMenu {
-                MenuBarItemCommands(source: cell.source, shownCount: shown.count, isSymbol: cell.isSymbol) { placement, index in
+                MenuBarItemCommands(source: cell.source, position: position, count: cell.source.placement == .bar ? shown.count : count,
+                                    isSymbol: cell.isSymbol) { placement, index in
                     move(cell.source, to: placement, before: index)
                 }
             }
@@ -174,8 +194,8 @@ struct MenuBarItemsSettings: View {
     }
 
     private func move(_ source: MenuBarItemSource, to placement: MenuBarItemPlacement, before index: Int?) {
-        editor.set(menuBarItemsProperties(shown: shown, hidden: hidden, moving: source, to: placement, before: index,
-                                          among: store.appMenu.menuBarItems), for: widget.id)
+        editor.set(menuBarItemsProperties(shown: shown, hidden: hidden, rowOrder: widget.menuBarRowOrder, moving: source, to: placement,
+                                          before: index, among: store.appMenu.menuBarItems), for: widget.id)
     }
 }
 

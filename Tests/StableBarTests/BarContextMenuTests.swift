@@ -334,9 +334,9 @@ extension KeyWindowTests {
     defer { appMenu.mirror.row = [] }
 
     empty.withLock { $0 = true }
-    let popup = try #require(await appMenu.menuBarItemsPopup(leavingOut: [], display: .live, requestingAccess: false))
-    guard case let .menuBarItems(items, _, _) = popup.layout.content else { return #expect(Bool(false)) }
-    #expect(items.map(\.entry.title) == ["Fake item"])
+    let popup = try #require(await appMenu.menuBarItemsPopup(leavingOut: [], order: { [] }, display: .live, requestingAccess: false))
+    guard case let .menuBarItems(row, _) = popup.layout.content else { return #expect(Bool(false)) }
+    #expect(row.items.map(\.entry.title) == ["Fake item"])
 }
 
 @Test(arguments: [(CGMouseButton.left, [CGEventType.leftMouseDown, .leftMouseUp]), (.right, [.rightMouseDown, .rightMouseUp])])

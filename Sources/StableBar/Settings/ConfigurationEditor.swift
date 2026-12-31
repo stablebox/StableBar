@@ -19,7 +19,10 @@ final class ConfigurationEditor {
         }
     }
     var section: CustomizationSection = .widgets {
-        didSet { if ![.widgets, .screens, .appearance, .position].contains(section) { endProfileEditing() } }
+        didSet {
+            describedPage = nil
+            if ![.widgets, .screens, .appearance, .position].contains(section) { endProfileEditing() }
+        }
     }
     var showsValueSources = false
     var editingProfile: String? {
@@ -35,8 +38,8 @@ final class ConfigurationEditor {
     /// The kind of screen whose own look Appearance opens on, as Open in Appearance asks; Appearance clears it.
     var appearanceScreen: ScreenKind?
     /// The feature Labs shows, or nil for the list of them.
-    var labsFeature: LabsFeature? { didSet { describedPage = nil } }
-    /// What Describe a widget shows, or nil for the list of widgets.
+    var labsFeature: LabsFeature?
+    /// What Generate a widget shows, or nil for the list of widgets.
     var describedPage: DescribedPage?
     var widgetTab = WidgetTab.content
     var groupTab = GroupTab.members
@@ -306,7 +309,7 @@ final class ConfigurationEditor {
 
     func reset(_ widget: WidgetConfiguration) {
         let keys = store.definedInMainFile(widget)
-            ? ["style", "background", "popupBackground", "tooltipBackground", "role", "rules", "transition", "animation", "tooltip", "onClick", "open", "actions", "expandOnHover", "displayMode", "openOnHover", "rightClickInMenuBar", "itemDisplay", "shown", "hidden", "columns", "tiles", "format", "timeZone", "weekNumbers", "workspace", "click"]
+            ? ["style", "background", "popupBackground", "tooltipBackground", "role", "rules", "transition", "animation", "tooltip", "onClick", "open", "actions", "expandOnHover", "displayMode", "openOnHover", "rightClickInMenuBar", "itemDisplay", "shown", "hidden", "columns", "rowOrder", "tiles", "format", "timeZone", "weekNumbers", "workspace", "click"]
             : WidgetConfiguration.CodingKeys.allCases.map(\.stringValue).filter { !["id", "position", "display", "enabled", "group", "autoGroup"].contains($0) }
         let main = (try? store.configurationStore.editedMainDocument(replaying: store.configurationStore.customizationEdits)) ?? [:]
         let themed = ThemeEdits.editedThemes(in: main).sorted().compactMap { theme in
@@ -408,6 +411,16 @@ final class ConfigurationEditor {
         guard case let .array(widgets) = store.effectiveDocument["widgets"] else { return [:] }
         for case let .object(widget) in widgets where widget["id"] == .string(id) { return widget }
         return [:]
+    }
+
+    /// Why the row of a Menu bar items `widget` doesn't follow the order saved for it, if it doesn't. `widget` is as its
+    /// screen shows it, whose own theme can bring in an order the shared bar doesn't have.
+    func rowOrderWarning(for widget: WidgetConfiguration) -> String? {
+        let sources = store.propertySources(path: "widgets.\(widget.id)", key: "rowOrder", widgetID: widget.id, values: properties(for: widget.id))
+        guard let saved = sources.saved.map({ $0.resolvedValue ?? $0.value }),
+              let order = saved == .null ? [] : try? saved.decoded([MenuBarItemReference].self),
+              order != widget.menuBarRowOrder else { return nil }
+        return store.widgetScripts.orderSetElsewhere(widget.menuBarRowOrder, for: widget.id)
     }
 
     func style(for id: String) -> [String: ConfigurationValue] {

@@ -8,7 +8,7 @@
 | `appleMenu` | Apple logo; click to open the Apple menu or System Settings, or lock the Mac | `click`: `menu` (default), `systemSettings` or `lockScreen`; `icon`: an SF Symbol in place of the logo |
 | `controlCenter` | Control Center icon; click to open macOS Control Center | — |
 | `stableBar` | StableBar's menu bar icon; click to open Settings | — |
-| `menuBarItems` | Grid symbol; rest the pointer on it or click it to list the items in the macOS menu bar, with their apps' icons, and open one | `openOnHover`: list them when the pointer rests on it (default `true`); `false` lists them only on click. `columns`: wrap the row onto a new line after this many items (default: one line). `itemDisplay`: draw items as their apps' icons (`icon`, default) or as in the macOS menu bar (`live`). `rightClickInMenuBar`: right-click items as in the macOS menu bar (default `true`) |
+| `menuBarItems` | Grid symbol; rest the pointer on it or click it to list the items in the macOS menu bar, with their apps' icons, and open one | `openOnHover`: list them when the pointer rests on it (default `true`); `false` lists them only on click. `columns`: wrap the row onto a new line after this many items (default: one line). `rowOrder`: the order of the items in the row (default: menu bar order). `itemDisplay`: draw items as their apps' icons (`icon`, default) or as in the macOS menu bar (`live`). `rightClickInMenuBar`: right-click items as in the macOS menu bar (default `true`) |
 | `quickToggles` | A panel of switches and tools like Control Center's: Wi-Fi, Bluetooth, Keep Awake, brightness, Dark Mode and more; see [Quick toggles](#quick-toggles) | `tiles`: the tiles it shows, in order |
 | `later` | Timers, reminders and ideas you keep from one field; see [Later](#later) | — |
 | `clock` | Local date/time, updated each minute, or each second when the format shows seconds | `format`: DateFormatter format. A layout can show its date and time apart, with the `date` and `time` fields. `timeZone`: a time zone identifier, such as `Europe/Zurich`. `weekNumbers`: number the weeks in its details popup (default `false`) |
@@ -417,13 +417,15 @@ A `controlCenter` widget opens macOS Control Center, and closes it on the next c
 
 To list the items only on click, set `"openOnHover": false` or turn off **Open on hover** in the widget's **Settings → Layout & widgets → Behavior** inspector. Then click the widget to open the row and click it again to close it.
 
-To wrap the row onto several lines, set `"columns"` to a positive integer, or set **Items per line** under **Row** in the widget's **Settings → Layout & widgets → Content** inspector. Items wrap after that many, in menu bar order, with each line lined up from the leading edge instead of fixed cells. Omit `columns` (or set it to `null`, or `0` in Settings) to keep one line.
+To wrap the row onto several lines, set `"columns"` to a positive integer, or set **Items per line** under **Row** in the widget's **Settings → Layout & widgets → Content** inspector. Items wrap after that many, in the row's order, with each line lined up from the leading edge instead of fixed cells. Omit `columns` (or set it to `null`, or `0` in Settings) to keep one line.
+
+To rearrange the row, hold ⌘ and drag an icon, as in the macOS menu bar. The other icons make room as it nears, and the row stays open for the next one; press Escape before letting go to put the icon back. You can also right-click an icon and choose **Move Left** or **Move Right**. The order is the row's own and changes nothing in the macOS menu bar. Items that come to the menu bar later go last, unless their app has a place for all its items: a second item of an app that had one joins it there. An item whose app quits returns to its place when the app launches again. To follow the menu bar's order again, click **Use menu bar order** beside **In the row** in the widget's **Settings → Layout & widgets → Content** inspector. In JSON, `rowOrder` lists the row's items in order.
 
 Clicking an icon whose app has an ordinary menu opens that menu below it, in your theme's popup style. While a menu is open, move the pointer to another icon to switch to its menu. Items that draw their own panel, such as Control Center, Battery or Clock, open their panel as macOS does. So do items whose menu has rows StableBar can't draw, such as CodexBar's provider buttons and usage cards: they open the app's own menu. To open them, StableBar briefly brings out the hidden menu bar and keeps it invisible until the item closes, and unfolds the items macOS keeps behind **«** when yours is one of them. Keys you hold while clicking, such as Option, count for the item too. On macOS 27, what an item opens shows under its place in the macOS menu bar, not under the icon you clicked; keep such items at the right end of the bar, in the menu bar's order, to have them open close by. Both widgets need Accessibility access; resting the pointer on Menu bar items doesn't ask for it, a click does. StableBar's own menu bar icon isn't listed.
 
 ### Items on the bar
 
-Items you use all day can sit on the bar beside the grid symbol, as they do in the macOS menu bar, and items you never use can leave the row. Select Menu bar items in **Settings → Layout & widgets** and open **Content**. **Menu bar items** shows the items in three strips: **On the bar**, in their order, with the grid symbol among them; **In the row**, in menu bar order; and **Hidden**. Drag an icon to another strip, or within **On the bar** to change its place; a line shows where it will go. Right-click an icon to move it left or right, onto the bar, back to the row or into **Hidden**. Select an icon to see its name and app, choose **Bar**, **Row** or **Hidden** for it, and, for an item on the bar, enter an SF Symbol to draw in place of its icon. An item whose app isn't running stays in its strip, dimmed, so you can still move it.
+Items you use all day can sit on the bar beside the grid symbol, as they do in the macOS menu bar, and items you never use can leave the row. Select Menu bar items in **Settings → Layout & widgets** and open **Content**. **Menu bar items** shows the items in three strips: **On the bar**, in their order, with the grid symbol among them; **In the row**, in menu bar order until you [rearrange it](#menu-bar-items); and **Hidden**. Drag an icon to another strip, or within **On the bar** or **In the row** to change its place; a line shows where it will go. Right-click an icon to move it left or right, onto the bar, back to the row or into **Hidden**. Select an icon to see its name and app, choose **Bar**, **Row** or **Hidden** for it, and, for an item on the bar, enter an SF Symbol to draw in place of its icon. An item whose app isn't running stays in its strip, dimmed, so you can still move it.
 
 The grid symbol moves the same way: drag it to either end of **On the bar** or between items, or into **Hidden** to leave it out. Select it to choose another SF Symbol for it. Without the grid symbol, the bar has no way to open the row, and right-clicking an item acts on the item, so edit the widget from **Settings → Layout & widgets**. The items in the row stay listed in Settings.
 
@@ -437,14 +439,15 @@ Items on the bar open as they do in the row: a click opens the item's menu or pa
 
 **Right-click as in the menu bar.** Some apps give a right-click on their menu bar item an action of its own: MeetingBar joins your next meeting, Wi‑Fi offers **Remove**. A right-click on an item whose menu the bar draws opens that menu; on any other item it right-clicks the item in the macOS menu bar. The pointer stays where it is, also on a display with a notch whose menu bar hides automatically. This needs macOS 27 or later, and relies on undocumented macOS behavior that a macOS update can change; on an earlier macOS, or when it can't reach the item, a right-click opens the item as a click does. To always do that, turn off **Right-click items as in the menu bar** in the widget's **Settings → Layout & widgets → Behavior** inspector, or set `"rightClickInMenuBar": false`.
 
-In JSON, `shown` lists the items on the bar, in order, and `hidden` the items left out of the row. Each entry names an `app` by its bundle ID or name, which covers every item of that app; add `item`, an Accessibility identifier or title, to name one item of an app that has several, such as Control Center. A shown item can set `icon` to an SF Symbol that replaces its icon, and `display` to `"live"` to draw as in the menu bar. The entry `"symbol"` places the grid symbol in `shown`, or leaves it out in `hidden`; without it, the grid symbol comes after the items. The widget's own `icon` replaces the grid symbol.
+In JSON, `shown` lists the items on the bar, in order, `hidden` the items left out of the row, and `rowOrder` the row's items in order; those it doesn't name follow in menu bar order. Each entry names an `app` by its bundle ID or name, which covers every item of that app; add `item`, an Accessibility identifier or title, to name one item of an app that has several, such as Control Center. A shown item can set `icon` to an SF Symbol that replaces its icon, and `display` to `"live"` to draw as in the menu bar. The entry `"symbol"` places the grid symbol in `shown`, or leaves it out in `hidden`; without it, the grid symbol comes after the items. The widget's own `icon` replaces the grid symbol.
 
 ```json
 {
   "id": "menu-bar-items", "type": "menuBarItems", "position": "right",
   "columns": 6,
   "shown": ["symbol", { "app": "Granola", "display": "live" }, { "app": "com.apple.controlcenter", "item": "com.apple.menuextra.wifi", "icon": "wifi" }],
-  "hidden": [{ "app": "com.docker.docker" }]
+  "hidden": [{ "app": "com.docker.docker" }],
+  "rowOrder": [{ "app": "com.1password.1password" }, { "app": "com.apple.controlcenter", "item": "com.apple.menuextra.sound" }]
 }
 ```
 
@@ -511,6 +514,41 @@ Add `actions` to any widget for additional controls:
 ```
 
 These commands receive `SENDER=mouse.clicked`, `mouse.scrolled`, `mouse.entered` or `mouse.exited`. Scroll direction follows the signed native vertical delta. Only configured mouse actions intercept input; an unconfigured right click opens the bar's management menu. Actions run in order per widget, while other widgets remain independent. Successful actions refresh the same script instance with `SENDER=action`. A failed action marks its widget with a red badge, with the error in its tooltip, until that widget's next action succeeds. Quitting cancels running and queued actions.
+
+## Trackpad gestures
+
+Built-in widgets and empty bar space also respond directly to a Force Touch trackpad (and mouse wheels where applicable), with haptic ticks, sounds when `bar.sounds` is on, and live readouts drawn in the bar's own tooltip:
+
+- **Sound:** scroll vertically with two fingers for system volume, which opens the hover volume slider at once and moves it, or hold **⌥** to scrub the frontmost app's volume through the mixer with a sticky detent at 100% before crossing into Boost (up to 300%). Force Click mutes or unmutes immediately without opening the popup. Custom `actions.scrollUp` / `scrollDown` commands keep precedence.
+- **Quick toggles:** scroll vertically with two fingers to adjust the brightness of the display under the pointer (built-in, DDC/CI external, and software dimming with a sticky detent at hardware 0%), or hold **⌥** for Night Shift warmth.
+- **Sliders:** slide two fingers left or right on a slider, in a popup or in hover controls, to move the one under the pointer.
+- **Later:** while a timer runs, scroll vertically with two fingers to give it more or less time. Hold **⇧** for steps of a minute, or **⌥** for steps of an hour.
+- **Docked apps:** pull two fingers away from the bar on an app's icon to slide its window out, and push toward the bar to tuck it away. Swipe sideways to switch between the station's apps.
+- **Workspaces:** swipe horizontally with two fingers over the widget to step between that display's workspaces across every supported backend.
+- **Popup widgets:** Force Click to **Peek** a widget's popup while you hold, then release to close it or slide the pointer onto the popup card before releasing to keep it open.
+- **Open popups:** push two fingers toward the bar, on the popup or on the bar, and lift them to tuck it back in. The harder you push, the more the popup resists; stop short and it springs back. Over a list that scrolls, the fingers scroll it instead, and sideways on a slider they move the slider. A mouse wheel never closes a popup from inside it. Swipe left or right with three fingers to move on to the next widget's popup, which needs **Swipe between pages** set to three fingers in **System Settings → Trackpad → More Gestures**: otherwise macOS keeps that swipe for itself.
+- **Clock details:** swipe sideways with two fingers over the calendar to change the month, and pinch to come back to today.
+- **Battery details:** pinch the charge history to zoom in, down to one hour, and swipe sideways to move through the day. **Reset** shows the 24 hours again.
+- **Empty bar space:** pull two fingers away from the bar or notch, or from a widget that has nothing to scroll, to swell its tongue and lift them to open the Shelf (when active), Quick toggles or the Command palette, and push them back toward the bar to close what's open. A mouse wheel does both once it has turned as far; Force Click empty space to enter **Edit Bar in Place**.
+- **Shelf:** twist two fingers over an image or PDF row to rotate it live in 90° steps, Force Click a file row or thumbnail, or spread two fingers on it, for Quick Look, swipe a row right to pin or unpin it or left to remove it, and push two fingers, or turn the mouse wheel, toward the bar, on the shelf or on empty bar space, to close or tuck it.
+- **Floating Notes:** swipe sideways with two fingers over the title or the row of keys to switch notes.
+
+Configure toggles, empty-bar pull/scroll/Force Click actions and scroll sensitivity in **Settings → Hover & motion → Trackpad gestures**, or under the top-level `trackpad` key:
+
+```json
+{
+  "trackpad": {
+    "enabled": true,
+    "widgetScroll": true,
+    "forceClick": true,
+    "shelfRotate": true,
+    "barPull": "auto",
+    "emptyBarScroll": "none",
+    "emptyBarForceClick": "editBar",
+    "sensitivity": 0.75
+  }
+}
+```
 
 ## Keyboard and VoiceOver
 

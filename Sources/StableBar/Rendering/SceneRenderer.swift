@@ -135,7 +135,7 @@ enum SceneRenderer {
                                      menuBarHides: true)
                 let file = switch $0 {
                 case .yabai: ".yabairc"
-                case .omniwm: ".config/omniwm/settings.toml"
+                case .omniwm: ".config/omniwm/settings.luau"
                 default: ".config/aerospace/aerospace.toml"
                 }
                 gap?.configuration = FileManager.default.homeDirectoryForCurrentUser.appending(path: file)
@@ -429,9 +429,9 @@ enum SceneRenderer {
             }
             var samplePopup: PopupConfiguration?
             if scene.menu == nil, scene.menuBarItems != nil,
-               case let .menuBarItems(_, _, _, _, hidden, columns) = widget.content {
+               case let .menuBarItems(_, _, _, _, hidden, columns, rowOrder) = widget.content {
                 let leftOut = (widget.drawsMenuBarItems ? widget.shownMenuBarItems.references : []) + hidden.references
-                let filtered = store.appMenu.menuBarItems.filter { item in !leftOut.contains { $0.matches(item) } }
+                let filtered = store.appMenu.menuBarItems.filter { item in !leftOut.contains { $0.matches(item) } }.arranged(by: rowOrder)
                 samplePopup = AppMenu.menuBarItemsPopup(filtered, columns: columns)
             }
             guard let popup = scene.menu.map({ AppMenu.popup($0.map(menuEntry)) }) ?? widgetPopup(widget, store: store) ?? samplePopup else {
@@ -488,12 +488,9 @@ enum SceneRenderer {
                 case .autopilot:
                     editor.section = .labs
                     editor.labsFeature = .autopilot
-                case .commandPalette:
-                    editor.section = .labs
-                    editor.labsFeature = .commandPalette
+                case .commandPalette: editor.section = .commandPalette
                 case .describeWidget:
-                    editor.section = .labs
-                    editor.labsFeature = .describeWidget
+                    editor.section = .describeWidget
                     editor.describedPage = scene.package.map(DescribedPage.widget) ?? (scene.describing == nil ? nil : .new)
                 case .bar: editor.section = .widgets
                 case .theme: editor.section = .appearance
@@ -556,6 +553,15 @@ enum SceneRenderer {
                             .offset(x: 289, y: 200)
                     }
                 }
+                .overlay(alignment: .topTrailing) {
+                    if scene.sharesWidget, let version = scene.package.flatMap({ library.described.widgets[$0]?.last }) {
+                        DescribedWidgetShare(version: version, library: library, offer: .ready(account: "octocat"))
+                            .background(SettingsPalette.background, in: RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).pixelBorder(SettingsPalette.groupBorder))
+                            .shadow(radius: 12, y: 4)
+                            .offset(x: -16, y: 48)
+                    }
+                }
             try await OffscreenSnapshot.write(drawn(settings, with: []),
                                               size: NSSize(width: CGFloat(scene.width ?? 1080), height: CGFloat(scene.height ?? 760)),
                                               dark: dark, ready: {
@@ -565,7 +571,7 @@ enum SceneRenderer {
                     // Crashes marks what it shows as seen once it has read the reports.
                     && (!waitsForCrashes || (!store.crashReports.reports.isEmpty && store.crashReports.unseen.isEmpty))
                     && (!waitsForQuits || !store.crashReports.quits.isEmpty)
-                    && (editor.labsFeature != .describeWidget || library.described.widgets.count == Set(library.installed.map(\.id)).count
+                    && (editor.section != .describeWidget || library.described.widgets.count == Set(library.installed.map(\.id)).count
                         && (scene.package != nil || library.previews.count == library.described.widgets.count))
                     // The Store selects an included widget once it has loaded.
                     && (scene.package.map { id in

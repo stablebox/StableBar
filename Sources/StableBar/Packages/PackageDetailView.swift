@@ -248,7 +248,7 @@ struct PackageDetailView: View {
                     PackageOriginBadge(source: .retired)
                 }
             case .described?:
-                row("text.bubble", "Built from your description in Labs", hint: path) {
+                row("text.bubble", "Generated from a description", hint: path) {
                     PackageOriginBadge(source: .described)
                 }
             case let .privateSource(name)?:

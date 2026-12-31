@@ -151,10 +151,10 @@ extension KeyWindowTests {
     #expect(window.frame.width <= 490)
 }
 
-@Test func labsCountsAWidgetFeatureAsOnOnlyWhileItsWidgetIsTurnedOn() throws {
+@Test func settingsCountsAWidgetFeatureAsOnOnlyWhileItsWidgetIsTurnedOn() throws {
     let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
     {"widgets":[{"id":"agents","type":"agents","position":"right","enabled":false},{"id":"hud","type":"contextualHUD","position":"right"}]}
     """#.utf8))
-    #expect(!LabsFeature.agents.isOn(in: configuration))
+    #expect(!CustomizationSection.agents.isOn(in: configuration))
     #expect(LabsFeature.contextualHUD.isOn(in: configuration))
 }

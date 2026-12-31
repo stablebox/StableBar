@@ -159,6 +159,8 @@ struct SceneFile: Decodable {
     var pointedPart: String?
     /// The assistant the panel that chooses who writes widgets shows, open on the page.
     var writerPanel: WidgetWriter?
+    /// Opens Share on the page of a described widget.
+    var sharesWidget: Bool
     /// What the Store's wall shows, in place of every widget.
     var store: Store?
     /// A linked theme's folder, relative to the scene file, shown above the Theme gallery.
@@ -204,7 +206,7 @@ struct SceneFile: Decodable {
     var height: Double?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case configuration, packages, packageOrigins, storeIndex, outputs, errors, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, appMenus, menu, menuBarItems, mixer, dock, moving, quickToggles, agents, later, palette, notes, dropZone, draw, widget, group, view, section, tab, package, sampleState, describing, pointedPart, writerPanel, store, uninstall,
+        case configuration, packages, packageOrigins, storeIndex, outputs, errors, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, appMenus, menu, menuBarItems, mixer, dock, moving, quickToggles, agents, later, palette, notes, dropZone, draw, widget, group, view, section, tab, package, sampleState, describing, pointedPart, writerPanel, sharesWidget, store, uninstall,
              themeLink, barLink, untickedWidgets, xray, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, iCloudFiles, shareScreen, sharePreset, macOSMajorVersion, macOSMinorVersion, guideStep, appearances,
              accessibilityDisplay, wallpaper, width, height
     }
@@ -660,6 +662,7 @@ struct SceneFile: Decodable {
         describing = try values.decodeIfPresent(Describing.self, forKey: .describing)
         pointedPart = try values.decodeIfPresent(String.self, forKey: .pointedPart)
         writerPanel = try values.decodeIfPresent(WidgetWriter.self, forKey: .writerPanel)
+        sharesWidget = try values.decodeIfPresent(Bool.self, forKey: .sharesWidget) ?? false
         store = try values.decodeIfPresent(Store.self, forKey: .store)
         themeLink = try values.decodeIfPresent(String.self, forKey: .themeLink)
         barLink = try values.decodeIfPresent(String.self, forKey: .barLink)
@@ -760,9 +763,9 @@ struct SceneFile: Decodable {
         if sampleState != nil, draw != .storeStage || package == nil {
             throw DecodingError.dataCorruptedError(forKey: .sampleState, in: values, debugDescription: "sampleState belongs to a storeStage scene with a package.")
         }
-        if describing != nil || pointedPart != nil || writerPanel != nil, section != .describeWidget {
+        if describing != nil || pointedPart != nil || writerPanel != nil || sharesWidget, section != .describeWidget {
             throw DecodingError.dataCorruptedError(forKey: .section, in: values,
-                                                   debugDescription: "describing, pointedPart and writerPanel belong to the describeWidget section of Settings.")
+                                                   debugDescription: "describing, pointedPart, writerPanel and sharesWidget belong to the describeWidget section of Settings.")
         }
         if store != nil, draw != .settings || widget != nil || section != .packages || package != nil {
             throw DecodingError.dataCorruptedError(forKey: .store, in: values,

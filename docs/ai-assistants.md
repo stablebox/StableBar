@@ -21,7 +21,7 @@ StableBar looks again each time you come back to it. It finds these tools the wa
 
 ## Disconnect an assistant
 
-**Disconnect** takes an assistant out of Describe a widget, the command palette and **Send feedback**, and StableBar no longer runs it for them or checks it. If it was the default, the default goes back to **Automatic**. The assistant stays signed in, so your terminal and other apps keep working, and **Connect** brings it back with what you had chosen in Describe a widget.
+**Disconnect** takes an assistant out of Generate a widget, the command palette and **Send feedback**, and StableBar no longer runs it for them or checks it. If it was the default, the default goes back to **Automatic**. The assistant stays signed in, so your terminal and other apps keep working, and **Connect** brings it back with what you had chosen in Generate a widget.
 
 [Coding agents](agents.md) has its own **Disconnect** for each agent, and a [Store widget](#widgets-from-the-store) keeps using an assistant until you turn it off in that widget or remove the widget. To sign out completely, use the assistant itself, such as `claude auth logout`.
 
@@ -29,7 +29,7 @@ StableBar looks again each time you come back to it. It finds these tools the wa
 
 **Default** sets the assistant, and optionally its model and how much it thinks. More **Thinking** takes longer and uses more of your plan. **Automatic**, which StableBar starts with, uses the first one that's ready and leaves the model to the feature.
 
-- [**Describe a widget**](describe-a-widget.md#who-writes-it) uses the default until you choose an assistant there. If you choose the same one as the default, it keeps the default's model and thinking until you change those there too. **Use the default from AI assistants** in its panel goes back to it.
+- [**Generate a widget**](describe-a-widget.md#who-writes-it) uses the default until you choose an assistant there. If you choose the same one as the default, it keeps the default's model and thinking until you change those there too. **Use the default from AI assistants** in its panel goes back to it.
 - The [command palette](command-palette.md) can ask Claude Code and Codex, but not Antigravity. If one of the two is the default, it comes first under **Use “…” with** and uses the model and thinking you chose.
 
 [**Coding agents**](agents.md) and **Investigate** in [Send feedback](settings.md) work with each agent you have, so the default doesn't change them.
