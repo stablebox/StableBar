@@ -19,14 +19,14 @@ final class MenuBarItemsObserver {
         CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
     }
 
-    /// Asks MenuBarAgent to say when its items change. False without Accessibility access.
-    func start() async -> Bool {
+    /// A front app can also signal a window switch without a new app activation.
+    func start(notifications: [String] = [kAXLayoutChangedNotification, kAXUIElementDestroyedNotification]) async -> Bool {
         nonisolated(unsafe) let observer = observer, context = Unmanaged.passUnretained(self).toOpaque()
         let agent = agent
         let started = try? await BlockingWork.run {
             let element = AXUIElementCreateApplication(agent)
             AXUIElementSetMessagingTimeout(element, 0.1)
-            return [kAXLayoutChangedNotification, kAXUIElementDestroyedNotification].allSatisfy {
+            return notifications.allSatisfy {
                 AXObserverAddNotification(observer, element, $0 as CFString, context) == .success
             }
         }

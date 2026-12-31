@@ -52,7 +52,7 @@ function plane(c, pts, col) {
   if (pts.length < 9) return;
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
-  const d = Math.min(x1 - x0, y1 - y0) * 0.16, dx = d * 0.5 * Math.sign(c.getTransform().a);
+  const d = Math.min(18, (x1 - x0) * 0.16, (y1 - y0) * 0.16), dx = d * 0.5 * Math.sign(c.getTransform().a);
   c.save(); c.clip();
   c.beginPath(); c.rect(x0, y0, x1 - x0, y1 - y0); c.moveTo(pts[0][0] - dx, pts[0][1] - d);
   for (const [x, y] of pts) c.lineTo(x - dx, y - d);

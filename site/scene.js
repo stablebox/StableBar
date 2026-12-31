@@ -120,7 +120,9 @@ const THEMES = {
   notch: { stripes: ['#111111'], hat: '#111111' },
   phosphor: { stripes: ['#FFB000'], hat: '#FFB000' },
 };
-const STATES = ['hero', 'edit', 'themes', 'widgets', 'tiling', 'install'];
+const STATES = ['hero', 'film', 'edit', 'themes', 'store', 'tiling', 'install'];
+// half the angle of the lighthouse's light
+const BEAM_HALF = 0.1;
 const KINDS = ['sheep', 'cow', 'duck', 'monster', 'gull'];
 let C = {
   wool: hex('#FFFFFF'), yolk: hex('#FFC21A'), duck: hex('#FFD21F'), beak: hex('#FF7A1A'), pink: hex('#FF9CB0'),
@@ -138,7 +140,7 @@ const BOX = { hw: 21, hh: 13, dx: 9, dy: -7, holes: [[-11, -1.5], [0.5, -3.5], [
 const overlaps = (a, q) => q.length === 3
   ? Math.hypot(clamp(q[0], a[0], a[2]) - q[0], clamp(q[1], a[1], a[3]) - q[1]) < q[2]
   : a[0] < q[2] && a[2] > q[0] && a[1] < q[3] && a[3] > q[1];
-const boxK = s => Math.max(s.g.u, 0.72) * 1.12;
+const boxK = s => Math.max(s.g.u, 0.72) * 1.12 * s.g.life;
 let HAND = '"Shantell Sans Hand", "Shantell Sans", "Chalkboard SE", sans-serif', WEIGHT = 400, CAPS = false;
 
 /* ---------- the pen ----------
@@ -224,7 +226,7 @@ function label(c, text, x, y, size, col, align = 'left', rot = -0.035) {
 /* ---------- the scene: geometry, state, input and time ---------- */
 const IDLE_AFTER = 4000, IDLE_FPS = 14, BOIL_FPS = 7, MAX_OBJS = 36;
 // a new style comes in as the light turns once round, in this many seconds (see setTheme)
-const SWAP = 1.2;
+const SWAP = 1.2, CUT = 0.35;
 // out at sea, the page's theme follows the islands, each coming in over this many seconds (see update)
 const WIPE = 0.9;
 // the opening's wake-up, in seconds. At night, from when its eye starts to open: it opens halfway (to `lids.mid` shut)
@@ -256,6 +258,8 @@ const MEADOW_MAX = 14, MEADOW_PHONE = 8, SPROUT_MIN = 3, SPROUT_MAX = 6;
    middle of their two desks at one depth (see office), and `cx2` a second cottage, one each. */
 // (an island seen at its own size stands this far down its sea, as a part of it: it's as far off as the sea there)
 const DIVE_GAP = 7, SHORE = 0.27;
+// how far in over the sea the camera goes to come close to the hill (see setNear), as deep as waveScallops counts it
+const ASHORE = 0.5;
 const ISLANDS = [
   // on the right, a snowy peak: the lighthouse on its shoulder, the cottage on a ledge above it
   { theme: 'nord', ground: ['#E8EDF4', '#BFCBDB'],
@@ -329,6 +333,12 @@ function tower(g, x, base, h, er) {
   g.lamp = { x, y: T.top - T.gal - er * 1.02 };
   T.hatTop = g.lamp.y - er * 3.6;
 }
+// the hill's outline, down to its shore or the bottom of the window, and the same just inside its line
+function ground(g) {
+  const { W, H, ridge, shore } = g, ins = 2.6 * g.pw, low = shore ? [...shore].reverse() : [[W + 40, H + 40], [ridge[0][0] - 40, H + 40]];
+  g.hillPoly = [...ridge, ...low];
+  g.hillClip = [...ridge.map(([x, y]) => [x, y + ins]), ...low.map(([x, y]) => [x, shore ? y - ins : y])];
+}
 
 /* ---------- styles ----------
    Each theme draws the whole scene in its own medium: the same hill, animals, gags and hours, another hand. The felt
@@ -392,7 +402,7 @@ const FELT = {
     cottage: drawCottage, tower: drawTower, hillLight: drawHillLight, tufts: drawTufts, visit: drawVisit, smoke: drawSmoke,
     eye: drawEye, hat: drawHat, box: drawBox, leap: drawLeap, meadow: drawMeadow, obj: drawObj, sheep: drawSheep,
     cow: drawCow, gull: drawGull, duck: drawDuck, monster: drawMonster, states: drawStates, washing: drawWashing,
-    huts: drawHuts, desk: drawDesk, doorway: drawDoorway, editKeeper: drawEditKeeper, keeper: drawKeeper, tile: drawTile,
+    huts: drawHuts, boat: drawBoat, wake: drawWake, parcel: drawParcel, doorway: drawDoorway, editKeeper: drawEditKeeper, keeper: drawKeeper, tile: drawTile,
     labels: drawLabels, splashes: drawSplashes, ball: drawBall, doodles: drawDoodles, sign: drawSign, walker: drawWalker,
     chair: drawChair, office: drawOffice,
   },
@@ -455,6 +465,8 @@ class Scene {
     // the pointer in client coordinates less the scene's offset; each island sees it as this.ptr, in its own (see enter)
     this.cursor = { x: 0, y: 0, on: false, last: -1e9, kind: 'mouse' };
     this.vel = { x: 0, y: 0 };
+    // the Store's boat, how far in it is (0 to 1) and its speed; the parcels still on deck, and the ones on the hill
+    this.sail = { x: 0, v: 0 }; this.deck = CARGO.length; this.pile = []; this.sendAt = 0; this.hailedAt = -9;
     this.wind = 0; this.windAmb = 0.3; this.windTotal = 0.3; this.drift = 0;
     this.blink = { next: 2.5, at: -9, wink: -9 };
     this.layers = {};
@@ -463,12 +475,16 @@ class Scene {
     this.onFrame = null;
     this.onBar = null;
     this.held = !!this.o.held;
-    this.dozing = false; this.wokeAt = -9; this.waking = false; this.nightPath = this.riseAt = null; this.popped = false; this.frozen = false;
+    this.dozing = false; this.dozeAt = this.wokeAt = -9; this.waking = false; this.nightPath = this.riseAt = null; this.popped = false; this.frozen = false;
     // the islands, by how far into the dive they are: 0 is the page's hill, whose state is on the scene to begin with
     Object.assign(this, islandState());
     this.dive = 0; this.turn = 0;
+    // the film's sheet (see project): the lamp turns over to it (screenK), and its light goes out to it (litK)
+    this.screen = this.sheet = null; this.screenAt = 0; this.screenK = this.litK = 0;
     this.cur = this.w0 = { view: { s: 1, x: 0, y: 0 } };
     this.worlds = new Map([[0, this.w0]]);
+    // the camera (see setNear), and the hill's geometry as it sees it
+    this.near = 0; this.nearAt = this.cutAt = -9; this.shot = null; this.lawn = []; this.called = 0;
     this.times = [];
     this.awake = 0; this.kick = 0; this.raf = 0; this.timer = 0; this.last = null;
     this.mq = matchMedia('(prefers-reduced-motion: reduce)');
@@ -477,7 +493,8 @@ class Scene {
     this.mq.addEventListener?.('change', this.onMQ);
     this.frame = this.frame.bind(this);
     this.measure(true);
-    this.ro = new ResizeObserver(() => { if (this.measure()) this.wake(); });
+    // (resizing empties the canvas: it's drawn again before anyone sees it)
+    this.ro = new ResizeObserver(() => { if (this.measure()) { this.render(); this.wake(); } });
     this.ro.observe(host);
     this.onVis = () => { if (document.hidden) { this.endBall(); this.endBore(); this.sleep(); } else { this.last = null; this.wake(); } };
     document.addEventListener('visibilitychange', this.onVis);
@@ -508,26 +525,32 @@ class Scene {
     this.wake();
   }
   // once the scene is up, the new style comes in with the light: the last frame, in the old one, stays where the light
-  // hasn't been yet (see swap); without motion, at once; out at sea, the page has it when you're back (see update)
-  setTheme(id) {
+  // hasn't been yet (see swap); without motion, or on a `cut`, at once; out at sea, the page has it when you're back
+  // (see update)
+  setTheme(id, cut = false) {
     if (!THEMES[id]) return;
     this.wantTheme = id;
     if (!STYLES[id] && STYLE_FILES[id]) {
-      loadStyle(id).then(() => { if (!this.dead && this.wantTheme === id) this.applyTheme(id); });
+      loadStyle(id).then(() => { if (!this.dead && this.wantTheme === id) this.applyTheme(id, cut); });
       return;
     }
-    this.applyTheme(id);
+    this.applyTheme(id, cut);
   }
-  applyTheme(id) {
-    if (id !== this.theme && this.t > 0.5 && !this.reduced && !this.dive) {
-      const x = this.was ||= document.createElement('canvas').getContext('2d');
-      x.canvas.width = this.canvas.width; x.canvas.height = this.canvas.height;
-      x.drawImage(this.canvas, 0, 0);
-      this.swap = { t0: this.t, a0: this.beam.a, a: this.beam.a, L: this.g.lamp };
+  applyTheme(id, cut) {
+    if (cut) this.swap = null;
+    else if (id !== this.theme && this.t > 0.5 && !this.reduced && !this.dive) {
+      this.keep();
+      this.swap = { t0: this.t, a0: this.beam.a, a: this.beam.a, L: this.shot.lamp };
     }
     this.theme = id;
     if (!this.dive && id !== this.shows) this.show(id);
     this.wake();
+  }
+  // the last frame, to go on showing while the next ones come in
+  keep() {
+    const x = this.was ||= document.createElement('canvas').getContext('2d');
+    x.canvas.width = this.canvas.width; x.canvas.height = this.canvas.height;
+    x.drawImage(this.canvas, 0, 0);
   }
   // the page's sky, sea and clouds in another theme from now on; the band and sprites cached in the one before go
   show(id) {
@@ -536,6 +559,19 @@ class Scene {
     for (const k of this.sprites.keys()) if (k.endsWith(suf)) this.sprites.delete(k);
     this.shows = id;
   }
+  /* The film's projector (see film/cinema.js): the lamp, while the film is on. `p` is the sheet's middle on the drawing,
+     half the angle the lamp's light opens to there, and whether that light is `on`: { x, y, half, on }, or null when
+     the lamp is the page's again. On, it goes out to the sheet, a moment after night starts to fall, and stays on it. */
+  project(p) {
+    const was = this.screen;
+    if (p ? was && ['x', 'y', 'half', 'on'].every(k => p[k] === was[k]) : !was) return;
+    if (p?.on && !was?.on) { this.screenAt = this.t; this.endBall(); this.endBore(); }
+    this.screen = p;
+    if (p) this.sheet = p;
+    this.wake();
+  }
+  // how much of the lamp's light has reached the sheet (0 to 1)
+  projected() { return smooth(0, 1, this.litK); }
   setWorkspace(n) { this.ws = clamp(Math.round(+n || 1), 1, 4); this.wake(); }
   setTopInset(px) { const v = Math.max(0, +px || 0); if (v !== this.top) { this.top = v; this.layout(); } this.wake(); }
   // how far past the end of the page, in laps, one island a lap.
@@ -559,6 +595,77 @@ class Scene {
     this.wake();
   }
 
+  /* ----- the camera -----
+     The page opens on the whole drawing, goes in to the clothes line on the hill (film/), and comes back out as it's
+     scrolled on. `near` is how close it is: 0 is the drawing as it's laid out, 1 the line filling the window. Without
+     motion it's at one or the other, and the one it was at fades out. */
+  setNear(k) {
+    if (this.reduced) k = Math.round(k);
+    if (k === this.near) return;
+    if (this.reduced) { this.keep(); this.cutAt = this.t; }
+    this.near = k; this.nearAt = this.t; this.shot = this.shotAt(k);
+    this.wake();
+  }
+  // where the foot of the line stands in the window once the camera is there, and the tufts around it: on the hill it's
+  // all `s` times smaller, and the rest of the grass stays clear of them
+  hang(foot, tufts) {
+    this.enter(this.w0);
+    const { line } = this.back.close, { x, y, to } = line, X = v => x + (v - to.x) / to.s, Y = v => y + (v - to.y) / to.s;
+    Object.assign(to, foot);
+    this.shot = this.shotAt(this.near);
+    const R = rng(29);
+    this.lawn = tufts.map(([tx, ty]) => this.tuft(X(tx), Y(ty), R));
+    this.meadow = this.meadow.filter(m => this.lawn.every(t => Math.hypot(t.x - m.x, t.y - m.y) > 20 * this.g.u)); this.box.v = null;
+    this.wake();
+    return tufts.map(([tx, ty], i) => ({ x: tx, y: ty, k: to.s, tuft: this.lawn[i] }));
+  }
+  // `k` of the film's flock is out (0 to 1): the hill's goes in for it, and the box with it
+  call(k) { if (k !== this.called) { this.called = k; this.wake(); } }
+  // whether it's on its way
+  get zooming() { return this.t - this.nearAt < 0.15; }
+  /* Where a point on the hill is in the window with the camera `k` close, and how much larger what stands there is. The
+     lighthouse's foot and the line's each go straight to their places as they grow; the ground around them follows in
+     perspective, so what's nearer grows faster, and what the camera has passed has no size left (s below 0). */
+  lens(k = this.near) {
+    const T = this.back.lh, { tower, line } = this.back.close;
+    const [a, b] = [{ x: T.x, y: T.base, to: tower }, line].map(({ x, y, to }) => { const s = to.s ** k, f = (s - 1) / (to.s - 1); return { x, y, s, X: lerp(x, to.x, f) / s, Y: lerp(y, to.y, f) / s }; });
+    return (x, y) => {
+      const f = (y - a.y) / (b.y - a.y), s = 1 / lerp(1 / a.s, 1 / b.s, f);
+      return { s, x: s * (x - lerp(a.x, b.x, f) + lerp(a.X, b.X, f)), y: s * lerp(a.Y, b.Y, f) };
+    };
+  }
+  // and back: the point on the hill that's at (x, y) in the window
+  onHill(x, y) {
+    const T = this.back.lh, { line } = this.back.close, at = this.lens(), a = at(T.x, T.base), b = at(line.x, line.y);
+    const f = (a.y - y) / (y * (a.s / b.s - 1) + a.y - b.y * a.s / b.s), s = 1 / lerp(1 / a.s, 1 / b.s, f), X = lerp(T.x, line.x, f);
+    return { x: X + (x - at(X, lerp(T.base, line.y, f)).x) / s, y: lerp(T.base, line.y, f) };
+  }
+  // for the marks on a hill's ground: how it's laid out, and where the camera sees a point of it, that many times larger
+  plan() { const g = this.g; return g.isle ? { g, at: (x, y) => ({ x, y, s: 1 }) } : { g: this.back, at: this.lens() }; }
+  // the hill's geometry as the camera sees it, `k` close
+  shotAt(k) {
+    const b = this.back;
+    if (!k) return b;
+    const at = this.lens(k), seen = (pts, n = 0) => pts.map(([x, y], i) => ({ ...at(x, y), i: i - n })).filter(p => p.s > 0 && p.s < 40).map(p => [p.x, p.y, p.i]);
+    const T = b.lh, foot = at(T.x, T.base), door = at(b.cot.x, b.cot.base), { tower: to } = b.close, f = (foot.s - 1) / (to.s - 1);
+    const g = { ...b, horizon: lerp(b.horizon, b.close.horizon, f), ridge: seen([...b.slope, ...b.ridge], b.slope.length), shore: b.shore && seen(b.shore) };
+    // (the shore goes on past the camera, below the window)
+    if (g.shore?.length < b.shore?.length) g.shore.push([g.ridge.at(-1)[0], b.H * 9, b.shore.length]);
+    ground(g);
+    tower(g, foot.x, foot.y, T.h * foot.s, T.er * foot.s);
+    g.cot = { x: door.x, base: door.y, w: b.cot.w * door.s, h: b.cot.h * door.s };
+    g.tufts = b.tufts.map(q => { const p = at(q.x, q.y); return { ...q, x: p.x, y: p.y, l: q.l * p.s }; });
+    return g;
+  }
+  // the hill as it's seen, or an island as it is
+  get sight() { return this.cur === this.w0 ? this.shot : this.g; }
+  // does something with the hill's geometry as it's seen
+  through(act) {
+    const g = this.g;
+    this.g = this.sight;
+    try { return act(); } finally { this.g = g; }
+  }
+
   /* ----- the islands of the dive ----- */
   world(n) {
     let w = this.worlds.get(n);
@@ -573,10 +680,10 @@ class Scene {
   // from its distance, around the middle of the horizon (the page's hill, which stands there on a phone, around a point
   // left of it, out at sea), from the one going past to the ones far off
   shown() {
-    const m = Math.floor(this.dive), b = this.back, y = b.horizon, out = [];
+    const m = Math.floor(this.dive), b = this.back, out = [];
     for (let n = m + 6; n >= m; n--) {
       const s = 1 / (1 + (n - this.dive) * DIVE_GAP), x = n ? b.W / 2 : b.passX;
-      if (s > FAR && s < PAST) out.push(Object.assign(this.world(n), { view: { s, x: x * (1 - s), y: y * (1 - s), cx: x } }));
+      if (s > FAR && s < PAST) out.push(Object.assign(this.world(n), { view: { s, x: x * (1 - s), y: (n ? this.shot : b).horizon - b.horizon * s, cx: x } }));
     }
     return out;
   }
@@ -596,12 +703,14 @@ class Scene {
     }
     const v = w.view, p = this.cursor;
     this.ptr = { ...p, x: (p.x - v.x) / v.s, y: (p.y - v.y) / v.s, on: p.on && v.s > 0.45 };
+    // (what lives on the page's hill is where it is there, however close the camera)
+    this.under = w === this.w0 && this.near ? { ...this.ptr, ...this.onHill(this.ptr.x, this.ptr.y) } : this.ptr;
   }
   // an island of the dive, on the sky and sea it stands on (see ISLANDS)
   island(I) {
     const b = this.back, { W, u, horizon: hz } = b, { sky, sea } = b.stand, was = this.g;
     const at = ([fx, fy]) => [fx * W, hz + fy * (fy < 0 ? sky : sea)];
-    const g = this.g = { ...b, isle: true, theme: I.theme, ground: I.ground.map(hex), ridge: curve(I.ridge.map(at), 6), shore: curve(I.shore.map(at), 6), note: { x0: 0, x1: 0, y0: 0, y1: 0 }, key: null };
+    const g = this.g = { ...b, isle: true, life: 1, theme: I.theme, ground: I.ground.map(hex), ridge: curve(I.ridge.map(at), 6), shore: curve(I.shore.map(at), 6), note: { x0: 0, x1: 0, y0: 0, y1: 0 }, key: null };
     const lx = I.lx * W, h = sky * 0.5, er = clamp(h * 0.062, b.portrait ? 0 : 11.5, 22), cx = I.cx * W, cw = Math.min(h * 0.3, W * 0.13);
     // the lighthouse and the cottage (and a second one, if it has one) stand on level ground, cut into the slope
     for (const [x, w] of [[lx, er * 2.6], [cx, cw], ...(I.cx2 ? [[I.cx2 * W, cw]] : [])]) {
@@ -645,9 +754,9 @@ class Scene {
   /* ----- what the page reads after every frame ----- */
   inBeam(x, y) {
     x -= this.ox; y -= this.oy;
-    const b = this.beam, L = this.g.lamp, dx = x - L.x, dy = y - L.y, dist = Math.hypot(dx, dy);
+    const b = this.beam, g = this.sight, L = g.lamp, dx = x - L.x, dy = y - L.y, dist = Math.hypot(dx, dy);
     if (dist < 6 || dist > b.len * this.diag || b.len < 0.08) return 0;
-    const w = this.g.beamHalf + 10 * this.g.u / dist;
+    const w = g.beamHalf + 10 * this.g.u / dist;
     return 1 - smooth(w * 0.7, w * 1.2, Math.abs(angDiff(Math.atan2(dy, dx), b.a)));
   }
   beamI() { return Math.max(0.3 + 0.7 * smooth(0.22, 0.72, this.d), this.pres.install); }
@@ -691,7 +800,7 @@ class Scene {
     this.enter(this.cur);
     ({ x, y } = this.ptr);
     const sp = Math.hypot(this.vel.x, this.vel.y);
-    if (!this.reduced && sp > 650 && this.isSea(x, y) && now - (this.lastRip || 0) > 0.11) {
+    if (!this.reduced && !this.near && sp > 650 && this.isSea(x, y) && now - (this.lastRip || 0) > 0.11) {
       this.lastRip = now;
       this.ripples.push({ x, y, t0: this.t, a: Math.min(1, sp / 2400) * 0.9 });
     }
@@ -710,9 +819,11 @@ class Scene {
   // to the island under it, the nearest first, or else to the one being looked at
   tap(x, y) {
     Object.assign(this.cursor, { x: x - this.ox, y: y - this.oy });
-    const w = this.shown().reverse().find(w => { this.enter(w); const p = this.ptr; return this.isLand(p.x, p.y) || this.onTower(p.x, p.y) || this.boxHit(p.x, p.y); }) || this.focus();
+    // (the Store's boat is in front of the ones on the horizon: its captain says hello)
+    if (this.boatHit(x - this.ox, y - this.oy)) { this.hail(); return false; }
+    const w = this.shown().reverse().find(w => { this.enter(w); const p = this.ptr; return this.isLand(p.x, p.y) || this.onTower(p.x, p.y) || this.boxHit(); }) || this.focus();
     this.enter(w);
-    const hit = this.tapAt(this.ptr.x, this.ptr.y);
+    const hit = this.through(() => this.tapAt(this.ptr.x, this.ptr.y));
     this.enter(this.focus());
     return hit;
   }
@@ -733,7 +844,7 @@ class Scene {
       return false;
     }
     // the sheep in its box says baa (and the light turns to see who's there); nothing drops
-    if (this.boxHit(x, y)) {
+    if (this.boxHit()) {
       this.aim(x, y);
       this.baa();
       this.wake();
@@ -749,7 +860,8 @@ class Scene {
     }
     this.aim(x, y);
     this.wake();
-    if (y < this.top) return false;
+    // (close to the line, nothing drops)
+    if (y < this.top || this.near) return false;
     this.spawn(x, y);
     return true;
   }
@@ -834,16 +946,18 @@ class Scene {
   doze(on, now) {
     if (on) this.dozing = true;
     else if (this.dozing) {
-      this.dozing = false; this.wokeAt = this.t; this.restAt = this.t; this.waking = !now && !this.reduced;
+      this.dozing = false; this.dozeAt = -9; this.wokeAt = this.t; this.restAt = this.t; this.waking = !now && !this.reduced;
       this.nightPath = this.riseAt = null; this.popped = false;
       this.blink.next = this.t + (this.waking ? 12 : 4); // its own blinks once it's done (sooner if it looks at you)
     } else if (now && this.showing()) { this.waking = false; this.wakePath = null; this.blink.next = this.t + 2; }
     this.wake();
   }
+  // it goes to sleep by itself: its lid sinks, comes up once more, and shuts
+  droop() { this.dozing = true; this.dozeAt = this.t; this.wake(); }
   // 1 while asleep, easing to 0 as the eye opens: in the show halfway, a little heavier again, then all the way (see
   // WAKE); quickly when woken at once
   drowsy() {
-    if (this.dozing) return 1;
+    if (this.dozing) { const a = this.t - this.dozeAt; return a < 1.1 ? 0.7 * smooth(0, 0.8, a) : a < 1.5 ? lerp(0.7, 0.42, smooth(1.1, 1.5, a)) : lerp(0.42, 1, smooth(1.5, 2.6, a)); }
     const a = this.t - this.wokeAt, out = k => Math.sin(clamp(k) * Math.PI / 2), W = WAKE.lids;
     if (!this.waking) return 1 - out(a / 0.45);
     if (a < W.half) return lerp(1, W.mid, out(a / W.half));
@@ -863,8 +977,7 @@ class Scene {
   // how far its light reaches (0 to 1): out while asleep; in the show, from `dim` at night until the day's `out`, then
   // from `on`; else on once the eye is half open
   lampOn() {
-    if (this.dozing) return 0;
-    if (!this.waking) return 1 - smooth(0, 0.6, this.drowsy());
+    if (this.dozing || !this.waking) return 1 - smooth(0, 0.6, this.drowsy());
     const dim = smooth(WAKE.dim, WAKE.dim + 0.15, this.t - this.wokeAt), b = this.t - this.riseAt;
     return this.riseAt == null ? dim : b < WAKE.out ? dim : smooth(WAKE.on, WAKE.on + 0.12, b);
   }
@@ -883,7 +996,7 @@ class Scene {
   // the drawing's own labels ("a lighthouse (stable)" and the others), off while the page's title card is up
   labels(on) { if (on && this.noLabels) this.labelsAt = this.t; this.noLabels = !on; this.wake(); }
   // how far the labels have come back in (they fade in)
-  labelsK() { return this.noLabels ? 0 : this.reduced ? 1 : smooth(0, 0.6, this.t - this.labelsAt); }
+  labelsK() { return this.noLabels ? 0 : (this.reduced ? 1 : smooth(0, 0.6, this.t - this.labelsAt)) * (1 - smooth(0, 0.06, this.near)); }
   // the landing's last beat: the light swings to the bar's left end and sweeps along it to the right, once
   sweepBar(dur = 1) {
     const L = this.g.lamp, ts = this.bar;
@@ -895,7 +1008,7 @@ class Scene {
     return true;
   }
   play() {
-    if (this.reduced || this.ball || document.hidden || this.showing()) return false;
+    if (this.reduced || this.ball || document.hidden || this.showing() || this.near) return false;
     const h = hatGeom(this), pr = h.pr;
     if (!this.bar.some(t => t.y + pr < h.bob[1] - pr) || !this.seen(this.g.lamp.x, this.g.lamp.y)) return false;
     this.endBore();
@@ -917,7 +1030,7 @@ class Scene {
   bored() {
     // (not while its light is busy, nor in the first 40 s after the opening, counted from the end of its look at
     // you, or from waking up when the opening was skipped: it has only just performed)
-    if (this.reduced || this.ball || this.bore || this.sweep || this.wakePath || this.gaze || this.t - this.restAt < 40 || document.hidden) return false;
+    if (this.reduced || this.ball || this.bore || this.sweep || this.wakePath || this.gaze || this.t - this.restAt < 40 || this.screen || document.hidden) return false;
     const L = this.g.lamp, mid = t => (t.x0 + t.x1) / 2;
     const near = this.bar.filter(t => /^(clock|meeting|battery)$/.test(t.key)).sort((a, b) => Math.abs(mid(a) - L.x) - Math.abs(mid(b) - L.x))[0];
     if (!near || !this.seen(L.x, L.y)) return false;
@@ -1152,7 +1265,8 @@ class Scene {
     const portrait = W < 700 || H > W * 1.1;
     const u = clamp(Math.sqrt(W * H) / 1138, 0.42, 1.35);
     const was = this.g ? [...this.g.clouds, this.g.sheepCloud] : [];
-    const g = this.g = { W, H, u, portrait, top };
+    // (its animals, their grass and the box are `life` times as large as an island's: next to the flock, the same size)
+    const g = this.g = { W, H, u, portrait, top, life: portrait ? 0.75 : 0.64 };
     g.pw = clamp(0.55 + 0.45 * u, 0.74, 1.15);
     const at = (fx, fy) => [fx * W, top + fy * Hs];
     let ridgeCtl, shoreCtl;
@@ -1163,15 +1277,16 @@ class Scene {
       shoreCtl = [at(0.165, 0.398), at(0.2, 0.414), at(0.3, 0.432), at(0.44, 0.466), at(0.6, 0.5), at(0.78, 0.53), at(0.92, 0.545), at(1.06, 0.552)];
     } else {
       g.horizon = top + Hs * 0.6;
-      ridgeCtl = [[0.43, 1.04], [0.5, 0.915], [0.56, 0.81], [0.605, 0.71], [0.64, 0.636], [0.678, 0.58], [0.727, 0.549], [0.775, 0.539], [0.84, 0.547], [0.92, 0.575], [1.05, 0.615]].map(([x, y]) => at(x, y));
+      ridgeCtl = [[0.39, 1.04], [0.462, 0.915], [0.526, 0.81], [0.58, 0.71], [0.625, 0.636], [0.672, 0.58], [0.727, 0.549], [0.775, 0.539], [0.84, 0.547], [0.92, 0.575], [1.05, 0.615]].map(([x, y]) => at(x, y));
       shoreCtl = null;
     }
     g.ridge = curve(ridgeCtl, 6);
     g.shore = shoreCtl ? curve(shoreCtl, 6) : null;
-    g.hillPoly = g.shore ? [...g.ridge, ...[...g.shore].reverse()] : [...g.ridge, [W + 40, H + 40], [g.ridge[0][0] - 40, H + 40]];
-    g.beamHalf = 0.1;
-    const ins = 2.6 * g.pw;
-    g.hillClip = g.shore ? [...g.ridge.map(([x, y]) => [x, y + ins]), ...g.shore.slice().reverse().map(([x, y]) => [x, y - ins])] : [...g.ridge.map(([x, y]) => [x, y + ins]), [W + 40, H + 40], [g.ridge[0][0] - 40, H + 40]];
+    ground(g);
+    // the hill goes on down below the window, for when the camera is lower
+    const [[sx, sy], [sx2, sy2]] = ridgeCtl;
+    g.slope = portrait ? [] : Array.from({ length: 60 }, (_, i) => { const k = (60 - i) * 0.3; return [sx - (sx2 - sx) * k, sy + (sy - sy2) * k]; });
+    g.beamHalf = BEAM_HALF;
 
     // the lighthouse: lamp, eye, gallery, tower and hat
     const lx = W * (portrait ? 0.72 : 0.775);
@@ -1183,6 +1298,11 @@ class Scene {
       tower(g, lx, this.ridgeY(lx) + 2 * u, h, h * 0.062);
     }
     const T = g.lh;
+    // the camera close to the clothes line: where the lighthouse's foot is then, and the sea's horizon; and where the
+    // line stands on the hill (where it is in the window then, the film says: see hang)
+    g.close = portrait
+      ? { horizon: top + Hs * 0.46, tower: { x: W * 0.77, y: top + Hs * 0.4, s: 1.25 }, line: { x: W * 0.52, y: top + Hs * 0.394, to: { x: W * 0.5, y: H * 0.8, s: 3.5 } } }
+      : { horizon: top + Hs * 0.7, tower: { x: W * 0.8, y: top + Hs * 0.665, s: 1.35 }, line: { x: W * 0.664, y: top + Hs * 0.822, to: { x: W * 0.36, y: H * 0.82, s: 3.1 } } };
     // the keeper's cottage, to the right of the lighthouse
     const cx = portrait ? lx + T.wB * 0.5 + T.h * 0.4 : lx + T.wB * 0.5 + T.h * 0.3;
     const cw = portrait ? Math.min(T.h * 0.34, W * 0.13) : T.h * 0.3;
@@ -1211,7 +1331,16 @@ class Scene {
     g.land = portrait ? [0.3 * W, 0.97 * W, 0.7 * W] : [0.5 * W, 0.97 * W, 0.79 * W];
     g.sun = portrait ? { x: 0.3 * W, y0: top + H * 0.115 } : { x: 0.57 * W, y0: top + sky * 0.3 };
     // (as high as the sun: lower, it would sit on the opening's title)
-    g.moon = portrait ? { x: 0.08 * W + 6, y1: top + H * 0.15 } : { x: 0.6 * W, y1: top + sky * 0.3 };
+    // (with the film's sheet up, beside it: x2)
+    g.moon = portrait ? { x: 0.08 * W + 6, x2: 0.08 * W + 6, y1: top + H * 0.15 } : { x: 0.6 * W, x2: 0.944 * W, y1: top + sky * 0.3 };
+
+    // the Store's boat: where it moors, its waterline amidships and its bow at the hill's edge (on a phone, in front of the
+    // headland); where the sheep take the parcels from, and where they pile them up
+    const by = top + Hs * (portrait ? 0.505 : 0.665), k = portrait ? W / 480 : 0.92 * u, bx = portrait ? W * 0.32 : this.hillLeftX(by) - 112 * k;
+    g.boat = { x: bx, y: by, k };
+    const qx = bx + (portrait ? 122 : 140) * k, px = portrait ? W * 0.6 : lx - T.wB * 0.5 - 76 * u, row = this.ridgeY(px);
+    g.quay = { x: qx, y: portrait ? this.shoreY(qx) - 16 * u : by + 6 * u };
+    g.pile = { x: px, y: portrait ? lerp(row, this.shoreY(px), 0.42) : row + 46 * u };
 
     // the sea: how many rows of scallops down to the bottom on the page (see waveScallops)
     g.rows = portrait ? Math.round(clamp((H - g.horizon) / 11, 26, 60)) : Math.round(18 + 14 * Math.min(1, u));
@@ -1224,6 +1353,7 @@ class Scene {
     g.stand = portrait ? { sky: W * 0.375, sea: W * 0.25 } : { sky, sea: H - g.horizon };
     g.passX = portrait ? 0.1 * W : W / 2;
     this.back = g;
+    this.shot = this.shotAt(this.near);
     this.worlds = new Map([[0, this.w0]]);
     this.layoutV++;
     for (const o of this.objs) this.settle(o);
@@ -1259,16 +1389,14 @@ class Scene {
     }
     return spans;
   }
-  ridgeY(x) {
-    const r = this.g.ridge;
+  ridgeY(x, r = this.g.ridge) {
     if (x < r[0][0] || x > r[r.length - 1][0]) return null;
     let lo = 0, hi = r.length - 1;
     while (hi - lo > 1) { const m = (lo + hi) >> 1; if (r[m][0] <= x) lo = m; else hi = m; }
     const [x0, y0] = r[lo], [x1, y1] = r[hi];
     return lerp(y0, y1, (x - x0) / ((x1 - x0) || 1));
   }
-  shoreY(x) {
-    const s = this.g.shore;
+  shoreY(x, s = this.g.shore) {
     if (!s) return this.H + 40;
     if (x < s[0][0]) return s[0][1];
     for (let i = 1; i < s.length; i++) if (s[i][0] >= x) return lerp(s[i - 1][1], s[i][1], (x - s[i - 1][0]) / ((s[i][0] - s[i - 1][0]) || 1));
@@ -1277,13 +1405,14 @@ class Scene {
   inHill(x, y) { return inPoly(this.g.hillPoly, x, y); }
   isSea(x, y) { return y > this.g.horizon && !this.inHill(x, y); }
   isLand(x, y) { const ry = this.ridgeY(x); return ry != null && y >= ry - 1 && y <= this.shoreY(x); }
-  depthScale(y) { const g = this.g; return clamp(0.8 + (y - g.horizon) / (g.H - g.horizon) * 1.0, 0.7, 1.9) * (g.portrait ? 1.15 : 1.1); }
+  depthScale(y) { const g = this.g; return clamp(0.8 + (y - g.horizon) / (g.H - g.horizon) * 1.0, 0.7, 1.9) * (g.portrait ? 1.15 : 1.1) * g.life; }
 
   /* ----- where things go ----- */
   // Is a point of the scene visible, or covered by page content? A guess from the DOM.
   seen(x, y) {
-    // (the islands of the dive are placed for when they come close, whatever covers them now)
-    if (this.cur !== this.w0) return true;
+    // (the islands of the dive are placed for when they come close, whatever covers them now, and so is the page's hill
+    // while the camera is close to its line)
+    if (this.cur !== this.w0 || this.near) return true;
     const els = document.elementsFromPoint?.(x + this.ox, y + this.oy);
     if (!els) return true;
     const cache = this._opaque;
@@ -1453,10 +1582,12 @@ class Scene {
     // reduced motion and nothing moving: the scene sleeps until the next call or input
   }
   busy() {
-    if (this.swap || this.wipe || this.sweep || this.wakePath || this.gaze || this.visit || this.t - this.knocks.at < 0.5 || this.showing() || this.t - this.wokeAt < WAKE.open + 0.2 || this.t - this.labelsAt < 0.6) return true;
+    if (this.swap || this.wipe || this.sweep || this.wakePath || this.gaze || this.visit || this.t - this.knocks.at < 0.5 || this.showing() || this.t - this.wokeAt < WAKE.open + 0.2 || this.t - this.dozeAt < 2.8 || this.t - this.labelsAt < 0.6) return true;
     if (Math.abs(this.box.lid - (this.boxEmpty() ? 1 : 0)) > 0.01 || this.pair?.check) return true;
+    if (this.zooming || this.called > 0 && this.called < 1 || this.t - this.cutAt < CUT || this.screenK > 0 && this.screenK < 1 || this.litK > 0 && this.litK < 1 || this.screen?.on && !this.litK) return true;
     if (this.d !== (this.dEff ?? this.dTarget) || (this.state === 'install') !== (this.pres.install > 0.999)) return true;
     for (const k of STATES) { const p = this.pres[k]; if (p > 0.001 && p < 0.999) return true; }
+    if (this.sail.v || this.objs.some(o => o.load || o.act === 'fetch') || this.t - this.pile.at(-1)?.t0 < TOSS) return true;
     if (this.ripples.length) return true;
     // (the grazing and its "nom"s are slow: they carry on at the idle rate)
     if (this.ball || this.bore || this.doodles.some(d => !d.calm) || this.splashes.length || this.t - this.hatKick < 0.7 || this.t - this.regrowAt < 0.9 || this.t - this.box.hop < 0.8 || this.t - this.box.wob < 0.5) return true;
@@ -1495,7 +1626,11 @@ class Scene {
       const want = k === this.state ? 1 : 0;
       this.pres[k] = rm ? want : clamp(this.pres[k] + Math.sign(want - this.pres[k]) * dt * 1.8);
     }
+    const p = this.screen, go = (k, on, rate) => rm ? +on : clamp(k + (on ? dt : -dt) * rate), lit = !!p?.on && (rm || this.t - this.screenAt > 0.45);
+    this.screenK = go(this.screenK, !!p || this.litK > 0, 2.4);
+    this.litK = go(this.litK, lit, lit ? 1.5 : 2.6);
     this.stepDusk(dt);
+    this.ship(dt);
     if (this.swap && this.t - this.swap.t0 > SWAP) this.swap = null;
     // out at sea, the page goes over to the theme of the island you're heading to as the one before it goes past (the
     // far island's as soon as the dive begins), and back on the page to the visitor's: the new theme opens out in a
@@ -1546,6 +1681,45 @@ class Scene {
       this._opaque = null;
     }
   }
+  // the Store's boat comes in for its section and puts off again after it. While it's moored, up to three sheep at a time
+  // go down to it, each takes a parcel off the top, and they pile them up on the hill (see live)
+  ship(dt) {
+    const b = this.sail, moor = +(this.state === 'store'), t = this.t;
+    if (this.reduced) b.x = moor;
+    else { b.v += (2 * (moor - b.x) - 2.7 * b.v) * dt; b.x += b.v * dt; }
+    if (Math.abs(moor - b.x) + Math.abs(b.v) < 0.002) { b.x = moor; b.v = 0; }
+    if (!b.x) this.deck = CARGO.length;
+    // (the film's flock has the hill to itself)
+    if (this.called === 1) this.pile = [];
+    const busy = this.objs.filter(o => o.load || o.act === 'fetch');
+    if (this.reduced || !moor || b.x < 0.8 || busy.length > 2 || busy.length + this.pile.length >= PILE.length || t < this.sendAt) return;
+    const q = this.g.quay, flock = this.objs.filter(o => o.kind === 'sheep' && !o.ride), o = flock.filter(o => o.state === 'land' && !busy.includes(o) && /idle|walk|go/.test(o.act)).sort((a, b) => Math.abs(a.x - q.x) - Math.abs(b.x - q.x))[0];
+    // (with hardly a sheep on the hill, one jumps ashore from the boat)
+    if (flock.length < 2) return this.ashore();
+    if (!o) return;
+    this.letGo(o);
+    o.act = 'fetch'; o.until = t + 20; o.berth = busy.length; this.sendAt = t + 0.9;
+  }
+  ashore() {
+    const b = this.boat(), q = this.g.quay, o = this.spawn(q.x, q.y, 'sheep', true);
+    o.leap = { x0: b.x + 78 * b.k, y0: b.y - 40 * b.k, x1: q.x, y1: q.y, t0: this.t, dur: 0.85, h: 58 * b.k };
+    o.state = 'leap'; o.x = o.leap.x0; o.y = o.leap.y0; this.sendAt = this.t + 1.4;
+  }
+  // where the boat's waterline is, amidships, and how it leans
+  boat() {
+    const B = this.g.boat, { x, v } = this.sail, t = this.reduced ? 0 : this.t;
+    return { x: lerp(-140 * B.k, B.x, x), y: B.y + Math.sin(t * 1.5) * 1.2 * B.k, rot: Math.sin(t * 1.1 + 1) * 0.01 - v * 0.04, k: B.k };
+  }
+  boatHit(x, y) { const b = this.boat(); return this.sail.x > 0 && !this.near && Math.abs(x - b.x) < 108 * b.k && y > b.y - 130 * b.k && y < b.y + 12 * b.k; }
+  // the captain hops: somebody says hello, or takes a widget
+  hail() {
+    this.hailedAt = this.t;
+    if (this.sail.x < 0.5) return;
+    const b = this.boat();
+    this.doodles = this.doodles.filter(d => d.kind !== 'quack');
+    this.doodle('quack', b.x - 92 * b.k, b.y - 108 * b.k, { text: 'quack!', align: 'left', life: 1.2 });
+    this.wake();
+  }
   // what moves on an island: its light, the ripples round it, its animals, grass and box, its games with the bar
   updateIsland(dt) {
     const g = this.g, u = g.u;
@@ -1561,7 +1735,7 @@ class Scene {
       }
       if (a > (v.away ? VISIT.away : VISIT.end)) this.visit = null;
     }
-    this.updateBeam(dt);
+    this.through(() => this.updateBeam(dt));
     this.ripples = this.ripples.filter(r => this.t - r.t0 < 2.2);
     if (!this.flocked && !this.held) this.flock();
     this.updateObjs(dt);
@@ -1574,7 +1748,7 @@ class Scene {
     this.splashes = this.splashes.filter(p => this.t - p.t0 < 0.7);
   }
   updateBeam(dt) {
-    const b = this.beam, L = this.g.lamp, now = performance.now() / 1000, rm = this.reduced, wp = this.wakePath, sw = this.swap;
+    const g = this.g, b = this.beam, L = g.lamp, now = performance.now() / 1000, rm = this.reduced, wp = this.wakePath, sw = this.swap;
     if (sw && this.cur === this.w0) {
       // a new style coming in: the page's light turns once round from where it was, all the way out (see setTheme)
       b.a = sw.a = sw.a0 + TAU * smooth(0, SWAP, this.t - sw.t0); b.len = 1; b.flash = 0;
@@ -1620,6 +1794,14 @@ class Scene {
     b.a = Math.atan2(vy, vx);
     b.len = clamp(Math.hypot(vx, vy)) * this.lampOn() * this.reach();
     b.flash = Math.pow(Math.max(0, sn), 14) * (1 - b.steer) * this.lampOn();
+    // the film's (see project): its own light goes in, then it turns to the sheet, and lights that
+    if (this.screenK > 0 && this.cur === this.w0) {
+      const q = this.sheet, dx = q.x - L.x, dy = q.y - L.y, lit = this.projected(), own = 1 - smooth(0, 0.6, this.screenK);
+      b.a += angDiff(Math.atan2(dy, dx), b.a) * smooth(0.4, 1, this.screenK);
+      b.len = b.len * own + Math.hypot(dx, dy) / (this.diag * 1.05) * this.lampOn() * lit;
+      b.flash *= own;
+      g.beamHalf = lerp(BEAM_HALF, q.half, lit);
+    }
   }
   updateObjs(dt) {
     const g = this.g, u = g.u, G = 1500 * u, rm = this.reduced;
@@ -1686,7 +1868,7 @@ class Scene {
         else { const cl = this.cloudSpot(); if (cl && !this.objs.some(o => o.ride === cl)) this.ride(kind, cl, true); }
       }
     } else {
-      for (const kind of g.W >= 1200 ? ['sheep', 'cow', 'sheep', 'sheep'] : ['sheep', 'cow', 'sheep']) {
+      for (const kind of g.W >= 1200 ? ['sheep', 'cow', 'sheep', 'sheep', 'sheep', 'cow', 'sheep'] : ['sheep', 'cow', 'sheep', 'sheep']) {
         const p = this.landSpot({ gap: 64 * u, spread: true, check: 4, snug: true });
         if (p) this.spawn(p.x, p.y, kind, true);
       }
@@ -1707,8 +1889,8 @@ class Scene {
      section's props, at least `gap` from the others (the farthest of a few when `spread`), or near `near`.
      A few DOM checks at most; null when none shows. */
   landSpot({ gap = 0, spread = false, near = null, reach = 0, min = 0, check = 3, snug = false, clear = false } = {}) {
-    const g = this.g, u = g.u, R = Math.random, W = g.W, H = g.H, out = [];
-    const others = [...this.objs.filter(o => grazer(o) && o.dying == null && o !== near), ...this.meadow];
+    const g = this.g, u = g.u * g.life, R = Math.random, W = g.W, H = g.H, out = [];
+    const others = [...this.objs.filter(o => grazer(o) && o.dying == null && o !== near), ...this.meadow, ...(clear ? this.lawn : [])];
     for (let i = 0; i < 40; i++) {
       const x = near ? near.x + (R() * 2 - 1) * reach : lerp(g.land[0], g.land[1], R());
       const ry = this.ridgeY(x);
@@ -1724,7 +1906,7 @@ class Scene {
       if (clear && others.some(o => !o.blades && Math.abs(o.x - x) < 32 * u * o.sc && y > o.y - 36 * u * o.sc && y < o.y + 12 * u)) continue;
       let d = 1e9;
       for (const o of others) d = Math.min(d, Math.hypot(o.x - x, (o.y - y) * 1.6));
-      if (d < gap) continue;
+      if (d < gap * g.life) continue;
       out.push({ x, y, d });
     }
     // spread out, but not into the corners: far enough from the others, then near the middle of the pasture
@@ -1736,11 +1918,13 @@ class Scene {
     }
     return null;
   }
-  // nothing of the scene's own in the way: the lighthouse, the cottage, the key, the huts, the desk
+  // nothing of the scene's own in the way: the lighthouse, the cottage, the key, the huts, the pile of parcels
   open(x, y) {
     const g = this.g, u = g.u, T = g.lh, k = g.cot, bx = this.box;
     if (bx.gx != null && Math.abs(x - bx.gx) < 44 * u && y > bx.gy - 46 * u && y < bx.gy + 18 * u) return false;
     if (g.key && x > g.key.x0 && x < g.key.x1 && y > g.key.y0 - 30 * u) return false;
+    // (nor on the words beside it)
+    if (bx.side) { const p = this.boxAt(true), q = boxLabel(p.x, p.y, p.k, u, bx.size, bx.tw, bx.side); if (x > q.x0 - 20 * u && x < q.x1 + 20 * u && y > q.y0 && y < q.y1 + 30 * u) return false; }
     if (Math.abs(x - T.x) < T.wB * 0.9 + 20 * u && y < T.base + 42 * u) return false;
     for (const c of [k, g.cot2]) if (c && Math.abs(x - c.x) < c.w * 0.8 + 18 * u && y < c.base + 32 * u) return false;
     // (out at sea, the makers' desks and coffee corner, the slope just behind it, and the way between them)
@@ -1749,7 +1933,7 @@ class Scene {
     const sg = g.sign;
     if (sg && Math.abs(x - sg.x) < 36 * u && y > sg.y - 44 * u && y < sg.y + 18 * u) return false;
     if (this.state === 'tiling' || this.pres.tiling > 0.01) for (const q of hutSpots(this)) if (Math.abs(x - q.x) < 42 * u && y > q.y - 74 * u && y < q.y + 24 * u) return false;
-    if (this.state === 'widgets' || this.pres.widgets > 0.01) { const d = deskSpot(this); if (Math.abs(x - d.x) < 66 * u && y > d.y - 110 * u && y < d.y + 24 * u) return false; }
+    if (Math.abs(x - g.pile?.x) < 70 * u && y > g.pile.y - 40 * u && y < g.pile.y + 34 * u) return false;
     return true;
   }
   // a visible spot on the sea for the duck, clear of "the sea (wet)"
@@ -1764,11 +1948,17 @@ class Scene {
   }
   // a tuft of grass where it's seen (near `near` if it can); `grown` for the ones already there when the page opens
   sprout(grown, near) {
-    const u = this.g.u, R = Math.random;
+    const u = this.g.u;
     const p = (near && this.landSpot({ near, reach: 110 * u, min: 55 * u, gap: 30 * u, snug: true, clear: true, check: 3 }))
       || this.landSpot({ gap: 30 * u, snug: true, clear: true, spread: grown });
     if (!p) return null;
-    const sc = this.depthScale(p.y) * 0.85, n = 6 + ((R() * 4) | 0), blades = [];
+    const m = this.tuft(p.x, p.y, Math.random);
+    if (!grown && !this.reduced) m.t0 = this.t;
+    this.meadow.push(m);
+    return m;
+  }
+  tuft(x, y, R) {
+    const u = this.g.u, sc = this.depthScale(y) * 0.85, n = 6 + ((R() * 4) | 0), blades = [];
     for (let i = 0; i < n; i++) {
       const f = i / (n - 1) - 0.5;
       blades.push({
@@ -1776,9 +1966,7 @@ class Scene {
         l: (14 + R() * 7) * (1 - Math.abs(f) * 0.5) * u * sc, d: Math.abs(f) * 1.1 + R() * 0.3, cut: null,
       });
     }
-    const m = { x: p.x, y: p.y, depth: p.y - this.ridgeY(p.x), sc, blades, left: n, lastCut: -9, by: null, t0: grown || this.reduced ? -99 : this.t, ph: R() * TAU };
-    this.meadow.push(m);
-    return m;
+    return { x, y, depth: y - this.ridgeY(x), sc, blades, left: n, lastCut: -9, by: null, t0: -99, ph: R() * TAU };
   }
   updateMeadow() {
     if (!this.flocked) return;
@@ -1799,11 +1987,11 @@ class Scene {
   letGo(o) { if (o.tuft) { if (o.tuft.by === o) o.tuft.by = null; o.tuft = null; } }
   // one animal's day: idle, wander, walk to a tuft and eat it, look pleased; run from the pointer (sheep)
   live(o, dt) {
-    const g = this.g, u = g.u, t = this.t, R = Math.random, cow = o.kind === 'cow';
+    const g = this.g, u = g.u * g.life, t = this.t, R = Math.random, cow = o.kind === 'cow';
     if (o.act == null) { o.act = 'idle'; o.until = t + 0.5 + R() * 2.5; o.hungry ??= t + 3 + R() * 10; o.head = 0; o.vd = 0; o.bites = 0; }
     o.vd ??= 0;
-    const dx = o.x - this.ptr.x, dy = o.y - this.ptr.y;
-    const scared = this.ptr.on && !cow && o.dying == null && o.act !== 'home' && dx * dx + dy * dy < (110 * u) ** 2;
+    const dx = o.x - this.under.x, dy = o.y - this.under.y;
+    const scared = this.under.on && !cow && o.dying == null && !/home|fetch|carry/.test(o.act) && dx * dx + dy * dy < (110 * u) ** 2;
     let wx = 0, wd = 0, head = 0;
     if (scared) {
       this.letGo(o);
@@ -1818,13 +2006,20 @@ class Scene {
         if (!h || t > o.until) return this.hopIn(o);
         o.tx = h.x; o.td = h.d;
       }
-      if (o.act === 'walk' || o.act === 'go' || o.act === 'home') {
+      if (o.act === 'fetch' || o.act === 'carry') {
+        // down to the Store's boat for a parcel, and up to the pile with it
+        const p = o.act === 'fetch' ? { x: g.quay.x + o.berth * 26 * u, y: g.quay.y } : { x: g.pile.x - 64 * g.boat.k, y: g.pile.y + 5 * u }, ry = this.ridgeY(p.x);
+        o.tx = p.x; o.td = p.y - ry;
+        if (o.act === 'fetch' && this.state !== 'store') o.act = 'idle';
+        else if (Math.hypot(o.tx - o.x, o.td - o.depth) < 5 * u || t > o.until) this.handle(o);
+      }
+      if (/walk|go|home|fetch|carry/.test(o.act) && !(t - o.load?.t0 < TOSS)) {
         const ex = o.tx - o.x, ed = o.td - o.depth, dist = Math.hypot(ex, ed);
         if (o.act === 'home' && dist < 3 * u) return this.hopIn(o);
         if (o.act === 'go' && dist < 2.5 * u && o.tuft) { o.act = 'eat'; o.bite = t + 0.8; o.flip = o.tuft.x < o.x; }
-        else if (o.act !== 'home' && (dist < 2.5 * u || t > o.until || (o.act === 'go' && !o.tuft))) { this.letGo(o); o.act = 'idle'; o.until = t + 2 + R() * 4; }
+        else if (!/home|fetch|carry/.test(o.act) && (dist < 2.5 * u || t > o.until || (o.act === 'go' && !o.tuft))) { this.letGo(o); o.act = 'idle'; o.until = t + 2 + R() * 4; }
         else {
-          const v = (o.act === 'home' ? 30 : o.act === 'go' ? 19 : 13) * u * (cow ? 0.65 : 1) * Math.min(1, dist / (6 * u));
+          const v = ({ fetch: 78, carry: 58, home: 30, go: 19 }[o.act] || 13) * u * (cow ? 0.65 : 1) * Math.min(1, dist / (6 * u));
           wx = ex / dist * v; wd = ed / dist * v;
         }
       }
@@ -1853,9 +2048,22 @@ class Scene {
     o.y = o.ty = ry + o.depth;
     o.sc = this.depthScale(o.y);
   }
+  // by the boat, a parcel off its deck and onto the sheep's back; by the pile, off its back and onto that
+  handle(o) {
+    const t = this.t, b = this.boat();
+    if (o.act === 'fetch') {
+      const p = CARGO[--this.deck];
+      o.load = { p, t0: t, x: b.x + (p.x + p.w / 2) * b.k, y: b.y + p.y * b.k };
+      o.act = 'carry'; o.until = t + 25; o.flip = true;
+    } else {
+      this.pile.push({ p: o.load.p, t0: t, x: o.x, y: o.y - 25 * this.g.u * o.sc });
+      o.load = null; o.act = 'happy'; o.joy = t + 0.2; o.until = t + 1.6;
+    }
+  }
   // what next: grass if hungry and there's some free nearby, otherwise a short walk or a rest
   decide(o) {
     const t = this.t, R = Math.random, u = this.g.u;
+    if (o.load) { o.act = 'carry'; o.until = t + 25; return; }
     // standing where one of the section's little scenes now shows: out of its way first
     if (!this.open(o.x, o.y - 6 * u)) {
       const p = this.landSpot({ near: o, reach: 170 * u, min: 40 * u, gap: 34 * u, check: 1 });
@@ -1902,7 +2110,7 @@ class Scene {
     for (const b of m.blades) if (b.cut == null && (!pick || Math.abs(m.x + b.dx - mx) < Math.abs(m.x + pick.dx - mx))) pick = b;
     if (pick) { pick.cut = t; m.left--; m.lastCut = t; }
     o.bite = t + (o.kind === 'cow' ? 1.3 : 1) + Math.random() * 0.35;
-    if ((o.bites = (o.bites || 0) + 1) % 2 === 1) {
+    if ((o.bites = (o.bites || 0) + 1) % 2 === 1 && !this.near) {
       const words = o.kind === 'cow' ? ['crunch', 'munch', 'crunch'] : ['nom', 'nom nom', 'munch'];
       this.doodle('munch', o.x + f * 23 * u * o.sc, o.y - 31 * u * o.sc, { text: words[((o.bites - 1) / 2 | 0) % 3], align: f > 0 ? 'left' : 'right', life: 1.15, calm: true });
     }
@@ -1929,18 +2137,22 @@ class Scene {
       ...(g.key ? [[g.key.x0, g.key.y0, g.key.x1, g.key.y1]] : []),
     ];
     // a spot on the grass where it's seen, away from the animals, the tufts and the window's edges, with room
-    // for its label on the grass beside it
+    // for its label on the grass beside it, with nobody standing there if it can
     b.gx = b.gy = null;
     const k = boxK(this);
-    let first = null, pick = null;
+    let first = null, spare = null, pick = null;
     for (let i = 0; i < 14 && !pick; i++) {
       const p = this.landSpot({ gap: 56 * u, spread: i < 7, check: 3, snug: true, clear: true });
       if (!p) break;
       first ||= p;
       if (!g.portrait && (p.x < noteX + 60 * u || p.x > W * 0.9)) continue;
-      if (this.boxSide({ x: p.x, y: p.y - BOX.hh * k, k })) pick = p;
+      const y = p.y - BOX.hh * k, side = this.boxSide({ x: p.x, y, k });
+      if (!side) continue;
+      spare ||= p;
+      const q = boxLabel(p.x, y, k, u, b.size, b.tw, side);
+      if (!this.objs.some(o => grazer(o) && o.x > q.x0 - 20 * u && o.x < q.x1 + 20 * u && o.y > q.y0 && o.y < q.y1 + 30 * u)) pick = p;
     }
-    if (pick ||= first) { b.gx = pick.x; b.gy = pick.y; }
+    if (pick ||= spare || first) { b.gx = pick.x; b.gy = pick.y; }
     b.seenAt = -9; b.nextWob = this.t + 4 + Math.random() * 6;
   }
   // the box right now: standing on the grass, its wobble, and (unless `still`, as for its label) the hop with its squash
@@ -1959,9 +2171,9 @@ class Scene {
     }
     return { x: b.gx, y, rot, sq, k };
   }
-  boxHit(x, y) {
-    if (this.box.gx == null) return false;
-    const p = this.boxAt(), k = p.k, pad = this.ptr.kind === 'touch' ? 14 : 7;
+  boxHit() {
+    if (this.box.gx == null || this.near) return false;
+    const { x, y } = this.under, p = this.boxAt(), k = p.k, pad = this.ptr.kind === 'touch' ? 14 : 7;
     return x > p.x - BOX.hw * k - pad && x < p.x + (BOX.hw + BOX.dx) * k + pad && y > p.y + (BOX.dy - BOX.hh) * k - pad && y < p.y + BOX.hh * k + pad;
   }
   // the cottage whose door is there, with a little room round it (an island may have two: see ISLANDS), or null
@@ -1970,8 +2182,8 @@ class Scene {
     return [this.g.cot, this.g.cot2].find(k => { const d = k?.door; return d && x > d.x - pad && x < d.x + d.w + pad && y > d.y - pad && y < d.y + d.h + pad; }) || null;
   }
   // a knock: the door jumps and says so, a little more with each knock in a row; at the third the keeper comes to the
-  // door (see VISIT and drawVisit), unless he's out on the ridge with his tile (nobody comes) or already at the open
-  // door at night. A cottage one of the makers lives in (k.who): he goes over to see who's there (see answer)
+  // door (see VISIT and drawVisit), unless he's out on the ridge with his tile or reading (nobody comes) or already at
+  // the open door at night. A cottage one of the makers lives in (k.who): he goes over to see who's there (see answer)
   knock(k = this.g.cot) {
     const d = k.door, kn = this.knocks;
     if (this.visit || this.pair?.check) return;
@@ -1984,7 +2196,7 @@ class Scene {
     if (kn.n < 3 || this.pres.install > 0.01) return;
     kn.n = 0;
     if (k.who && this.pair) return this.answer(k);
-    this.visit = { t0: this.t, away: this.pres.edit > 0.01, huh: false };
+    this.visit = { t0: this.t, away: this.pres.edit > 0.01 || this.near > 0.5, huh: false };
   }
   // a click or a tap: it hops (not without motion) and says so, higher and louder with each knock in a row
   baa() {
@@ -2039,7 +2251,7 @@ class Scene {
     if (!o || o.dead || o.dying != null || !this.objs.includes(o)) return this.closeBox();
     // without motion nobody walks: it's simply back in
     if (this.reduced) { this.letGo(o); o.dead = true; this.objs = this.objs.filter(q => q !== o); return this.closeBox(); }
-    if (o.state === 'leap' || o.act === 'home') return;
+    if (o.state === 'leap' || o.act === 'home' || o.load) return;
     this.letGo(o);
     o.act = 'home'; o.until = this.t + 9;
     this.doodle('baa', o.x + 14 * u * o.sc, o.y - 34 * u * o.sc, { text: 'baa?', align: 'left', life: 1.2 });
@@ -2262,7 +2474,10 @@ class Scene {
     return { x: x - 180 * g.u + (raw ? 0 : cl.ox), y: cl.y + (raw ? 0 : cl.oy) };
   }
   sunPos() { const g = this.g, k = smooth(0, 0.62, this.d); return { x: g.sun.x, y: lerp(g.sun.y0, g.horizon + 30 * g.u, k), a: 1 - smooth(0.56, 0.66, this.d) }; }
-  moonPos() { const g = this.g, k = smooth(0.58, 1, this.d); return { x: g.moon.x, y: lerp(g.horizon + 24 * g.u, g.moon.y1, k), a: smooth(0.56, 0.7, this.d) }; }
+  moonPos() {
+    const g = this.g, m = g.moon, k = smooth(0.58, 1, this.d), q = smooth(0, 1, this.near);
+    return { x: lerp(m.x, m.x2, q), y: lerp(g.horizon + 24 * g.u, m.y1, k), a: smooth(0.56, 0.7, this.d) };
+  }
   waveY(x, row) {
     const g = this.g, t = this.t, u = g.u;
     let y = row.y + (row.k !== undefined
@@ -2291,7 +2506,7 @@ class Scene {
     c.setTransform(k, 0, 0, k, 0, 0);
     c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.imageSmoothingQuality = 'high';
     this.page(() => this.style.before?.(this, c));
-    DRAW.scene(this, c);
+    this.through(() => DRAW.scene(this, c));
     c.setTransform(k, 0, 0, k, 0, 0);
     this.page(() => this.style.after?.(this, c));
     // a new style coming in: the old one where the light hasn't been yet (where it was to begin with, it has)
@@ -2304,6 +2519,8 @@ class Scene {
       c.restore();
     }
     this.t = this.clock;
+    const old = 1 - smooth(0, CUT, this.t - this.cutAt);
+    if (old > 0) { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = old; c.drawImage(this.was.canvas, 0, 0); c.restore(); }
   }
   // draws in the page's theme; in a wipe (see update), in the old one outside its circle and in the new one inside it
   page(draw) {
@@ -2330,10 +2547,12 @@ class Scene {
     this.P = palStep(st, this.pstep);
     BOIL = this.boil; PW = pw * st.pen; INK = rgba(this.P.ink); REGX = st.reg[0] * pw; REGY = st.reg[1] * pw;
   }
-  /* A cached layer: one per boil state, redrawn when the hour, the theme or the layout changes, or when it's
+  // a pen k times as thick, until the next dress
+  pen(k) { PW *= k; REGX *= k; REGY *= k; }
+  /* A cached layer: one per boil state, redrawn when the hour, the theme, the layout or its place changes, or when it's
      wanted at another resolution (`res` times the screen's: islands far off are drawn small) */
   layer(c, name, rect, draw, res = 1) {
-    const key = `${this.layoutV}|${this.pstep}|${this.style.id}|${this.fontsV}|${res}`;
+    const key = `${this.layoutV}|${this.pstep}|${this.style.id}|${this.fontsV}|${res}|${rect.x}|${rect.y}|${rect.w}|${rect.h}`;
     const arr = this.layers[name] ||= [];
     let L = arr[this.boil];
     if (!L) { const cv = document.createElement('canvas'); L = arr[this.boil] = { cv, ctx: cv.getContext('2d'), key: '' }; }
@@ -2392,6 +2611,8 @@ function drawScene(s, c) {
   const g = s.g, { W, u } = g, shown = s.shown();
   c.lineCap = 'round'; c.lineJoin = 'round';
   // the page's sky and sea, the band cached in each theme it's in (see page)
+  // (the camera going in, it looks down a little: the sky goes up less than the hill comes down)
+  const sky = { s: 1 + 0.05 * s.near, x: -0.025 * s.near * W, y: 0.4 * (g.horizon - s.back.horizon) };
   s.page(() => {
     DRAW.sky(s, c);
     const bandTop = g.horizon - (g.horizon - g.top) * (g.portrait ? 0.42 : 0.36) - 20 * u;
@@ -2404,7 +2625,7 @@ function drawScene(s, c) {
       if (rip?.length || DRAW.ripples !== drawRipples) { s.enter(w); DRAW.ripples(s, c); entered = true; }
     }
     if (entered && shown.length) s.enter(shown[shown.length - 1]);
-    c.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
+    view(s, c, sky);
     DRAW.sun(s, c);
     DRAW.moon(s, c);
   });
@@ -2448,7 +2669,7 @@ function drawScene(s, c) {
     const a = lightK(w.view.s);
     if (a > 0) { s.enter(w); view(s, c, w.view); wear(w, w.g.theme, () => { c.globalAlpha = a; DRAW.halo(s, c); c.globalAlpha = a; DRAW.beam(s, c); c.globalAlpha = 1; }); }
   }
-  c.setTransform(s.dpr, 0, 0, s.dpr, 0, 0);
+  view(s, c, sky);
   s.page(() => {
     for (let i = 0; i < g.clouds.length; i++) DRAW.cloud(s, c, g.clouds[i], 'cloud' + i);
     DRAW.cloud(s, c, g.sheepCloud, 'sheepcloud', true);
@@ -2462,7 +2683,18 @@ function drawScene(s, c) {
 const lightK = sc => smooth(0.45, 0.9, sc) * (1 - smooth(1, 2.2, sc));
 
 /* an island's land and what's on it, back to front */
+// whoever stands on the grass at (x, y) hops and dives into it, `k` of the way (0 to 1)
+function dive(c, x, y, u, k, draw) {
+  if (!k) return draw();
+  if (k === 1) return;
+  c.save(); c.beginPath(); c.rect(x - 60 * u, y - 160 * u, 120 * u, 164 * u); c.clip(); c.translate(0, (150 * k * k - 62 * k) * u); draw(); c.restore();
+}
 function drawLand(s, c, w) {
+  const u = s.g.u;
+  // (the camera going in, the hill comes in front of what's on the sea)
+  const lens = w === s.w0 && s.near ? s.lens() : null, wet = o => o.state === 'float' || o.state === 'swim' || (o.state === 'fall' && s.isSea(o.x, o.ty));
+  const swim = o => { c.save(); if (afloat(s, c, o.state === 'fall' ? o.ty : o.y)) DRAW.obj(s, c, o); c.restore(); };
+  if (lens) for (const o of s.objs) if (wet(o)) swim(o);
   DRAW.front(s, c, w.view.s);
   c.globalAlpha = lightK(w.view.s); DRAW.hillLight(s, c); c.globalAlpha = 1;
   DRAW.tufts(s, c);
@@ -2475,19 +2707,39 @@ function drawLand(s, c, w) {
   // animals and the grass on the hill, back to front (a tuft in front of the one eating it), and out at sea the
   // signpost, and the office with its two makers, among them
   const sign = s.signOf() && s.g.sign, ws = s.walkers();
-  const items = [...s.objs.map(o => [o.leap ? s.box.gy + 0.25 : o.y, o]), ...s.meadow.map(m => [m.y + 0.5, m]), ...(s.box.gx != null ? [[s.box.gy, s.box]] : []),
-    ...(sign ? [[sign.y, sign]] : []), ...ws.map(o => [o.y, o]), ...s.props(ws).map(o => [o.y, o])].sort((a, b) => a[0] - b[0]);
-  const wet = o => o.state === 'float' || o.state === 'swim' || (o.state === 'fall' && s.isSea(o.x, o.ty));
+  const items = [...s.objs.map(o => [o.leap ? s.box.gy + 0.25 : o.y, o]), ...[...s.meadow, ...(w === s.w0 && s.called < 1 ? s.lawn : [])].map(m => [m.y + 0.5, m]), ...(s.box.gx != null ? [[s.box.gy, s.box]] : []),
+    ...(sign ? [[sign.y, sign]] : []), ...ws.map(o => [o.y, o]), ...s.props(ws).map(o => [o.y, o]),
+    ...(w === s.w0 ? s.pile.map((o, i) => [s.g.pile.y + i * 0.01, { pile: i, x: s.g.pile.x, y: s.g.pile.y }]) : [])].sort((a, b) => a[0] - b[0]);
+  // (the film's flock coming out, they go in one after another)
+  const one = it => {
+    const draw = () => it === s.box ? DRAW.box(s, c) : it.leap ? DRAW.leap(s, c, it) : it.pile != null ? drawPiled(s, c, it.pile) : DRAW.obj(s, c, it);
+    if (w !== s.w0 || !s.called || it !== s.box && it.pile == null && !grazer(it)) return draw();
+    const [x, y, k, from] = it.pile != null ? [it.x, it.y, u * 1.4, 0.1] : it === s.box ? [it.gx, it.gy, boxK(s), 0.15] : [it.x, it.y, u * it.sc, 0.3 * hash(it.seed)];
+    dive(c, x, y, k, clamp((s.called - from) / 0.3), draw);
+  };
   for (const [, it] of items) {
-    if (wet(it)) { c.save(); if (afloat(s, c, it.state === 'fall' ? it.ty : it.y)) DRAW.obj(s, c, it); c.restore(); }
-    else it === s.box ? DRAW.box(s, c) : it === sign ? DRAW.sign(s, c) : it.office ? DRAW.office(s, c, it) : it.chair ? DRAW.chair(s, c, it) : it.who ? DRAW.walker(s, c, it) : it.blades ? DRAW.meadow(s, c, it) : it.leap ? DRAW.leap(s, c, it) : DRAW.obj(s, c, it);
+    if (lens) {
+      if (wet(it)) continue;
+      const [x, y] = it === s.box ? [it.gx, it.gy] : [it.x, it.y], p = lens(x, y);
+      if (p.s < 0 || p.x < -90 * u * p.s || p.x > s.g.W + 90 * u * p.s || p.y > s.g.H + 60 * u * p.s) continue;
+      // (closer, its lines thicken less than it grows, as the flock's do)
+      const pen = p.s ** -0.6;
+      c.save(); c.translate(p.x, p.y); c.scale(p.s, p.s); c.translate(-x, -y); s.pen(pen);
+      if (it.blades) DRAW.meadow(s, c, it); else one(it);
+      s.pen(1 / pen); c.restore();
+      continue;
+    }
+    if (wet(it)) swim(it);
+    else it === sign ? DRAW.sign(s, c) : it.office ? DRAW.office(s, c, it) : it.chair ? DRAW.chair(s, c, it) : it.who ? DRAW.walker(s, c, it) : it.blades ? DRAW.meadow(s, c, it) : one(it);
   }
-  // the section's little scenes over them, on the page's hill: animals pass behind the desk, the huts and the keeper
+  // the section's little scenes over them, on the page's hill: animals pass behind the huts and the keeper
   if (w === s.w0) {
     DRAW.states(s, c);
     const lk = s.labelsK();
     if (s.pres.hero > 0.01 && lk > 0.01 && !s.dive) { c.globalAlpha = lk; DRAW.labels(s, c); c.globalAlpha = 1; }
   }
+  // (by the lighthouse, and as large as it is)
+  if (lens) { const T = s.back.lh, p = lens(T.x, T.base); c.translate(p.x, p.y); c.scale(p.s, p.s); c.translate(-T.x, -T.base); }
   DRAW.splashes(s, c);
   DRAW.ball(s, c);
   DRAW.doodles(s, c);
@@ -2502,13 +2754,13 @@ function asCot(g, k, draw) {
 }
 
 /* the hill with its cottage and tower: cached at about the size it's drawn (an island's in each style it's drawn in),
-   or drawn as it is when larger than life */
+   or drawn as it is when larger than life, or while the camera moves */
 function drawFront(s, c, sc) {
   const g = s.g, { W, H, u } = g, T = g.lh, x0 = g.shore ? g.ridge[0][0] - 8 : Math.max(0, g.ridge[0][0] - 10);
   const x1 = Math.min(W, g.ridge.at(-1)[0] + 8), y0 = Math.min(T.top - T.gal * 1.2, ...[g.cot, g.cot2].filter(Boolean).map(k => k.base - k.h * 4.2)) - 10 * u;
   const y1 = g.shore ? Math.max(...g.shore.map(p => p[1])) + 26 * u : H;
   const draw = x => { DRAW.hill(s, x); DRAW.cottage(s, x); if (g.cot2) asCot(g, g.cot2, () => DRAW.cottage(s, x)); DRAW.tower(s, x); };
-  if (sc > 1) draw(c);
+  if (sc > 1 || s.zooming && !g.isle) draw(c);
   else s.layer(c, 'front' + (g.theme ? g.theme + s.style.id : ''), { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, draw, 2 ** Math.ceil(Math.log2(sc)));
 }
 
@@ -2521,10 +2773,10 @@ function view(s, c, v) {
    the page (see waveScallops), and as much further as the island is, so it comes on faster. Draws from here on where
    it is, unless it has gone past. */
 function afloat(s, c, y) {
-  const g = s.g, sea = g.H - g.horizon, at = sea / (y - g.horizon), d = at + (1 / s.cur.view.s - 1) * sea / (SHORE * g.stand.sea);
+  const g = s.g, hz = s.back.horizon, sea = g.H - hz, at = sea / (y - hz), d = at + (1 / s.cur.view.s - 1) * sea / (SHORE * g.stand.sea) - ASHORE * s.near;
   if (d < 0.2) return false;
   const m = at / d;
-  view(s, c, { s: m, x: s.cur.view.cx * (1 - m), y: g.horizon * (1 - m) });
+  view(s, c, { s: m, x: s.cur.view.cx * (1 - m), y: g.horizon - hz * m });
   return true;
 }
 
@@ -2750,7 +3002,7 @@ function waveScallops(s, c, lit) {
     by0 = Math.max(hz, y0 - pad); by1 = Math.min(H + 60, y1 + pad);
   }
   // depths in rows ROW apart from where you are, 1 at the bottom of the screen; across, scallops ACROSS apart there
-  const ROW = 0.02, ACROSS = 4, go = s.dive * DIVE_GAP / SHORE, far = lit ? 0.004 : 0.0175, alpha = c.globalAlpha;
+  const ROW = 0.02, ACROSS = 4, go = s.dive * DIVE_GAP / SHORE + ASHORE * s.near, far = lit ? 0.004 : 0.0175, alpha = c.globalAlpha;
   const phBase = (s.reduced ? 0 : s.t) * 1.15, ampScale = Math.max(u, 0.66) * (0.8 + 0.5 * Math.abs(s.windTotal));
   const row = { y: 0, f: 0, seed: 0, k: 0, ph: 0, amp: 0 };
   for (let k = Math.ceil((1 + go) / ROW); ;) {
@@ -2894,17 +3146,18 @@ function drawHill(s, c) {
   }
   // hatching on the shady side: a few short groups, lightest line
   c.beginPath();
-  const R = rng(5);
+  const R = rng(5), { g: b, at } = s.plan();
   const groups = g.portrait ? 7 : 11;
   for (let i = 0; i < groups; i++) {
-    const fx = R(), x = g.portrait ? lerp(rd[0][0] + 20 * u, T.x - T.wB * 3, fx) : lerp(rd[0][0] + 30 * u, T.x - T.wB * 2.2, fx);
-    const ry = s.ridgeY(x);
+    const fx = R(), x0 = b.ridge[0][0], x = g.portrait ? lerp(x0 + 20 * u, b.lh.x - b.lh.wB * 3, fx) : lerp(x0 + 30 * u, b.lh.x - b.lh.wB * 2.2, fx);
+    const ry = s.ridgeY(x, b.ridge);
     if (ry == null) continue;
     const y = ry + (14 + R() * (g.portrait ? 26 : 70)) * u;
-    if (g.shore && y > s.shoreY(x) - 12 * u) continue;
-    const n = 3 + ((R() * 3) | 0), l = (13 + R() * 10) * u;
+    if (g.shore && y > s.shoreY(x, b.shore) - 12 * u) continue;
+    const n = 3 + ((R() * 3) | 0), q = at(x, y), v = u * q.s, l = (13 + R() * 10) * v;
+    if (v < 0) continue;
     for (let k = 0; k < n; k++) {
-      const hx = x + k * 5 * u, hy = y + k * 1.6 * u, lk = l * (1 - Math.abs(k - (n - 1) / 2) * 0.16);
+      const hx = q.x + k * 5 * v, hy = q.y + k * 1.6 * v, lk = l * (1 - Math.abs(k - (n - 1) / 2) * 0.16);
       ribbon(c, [[hx, hy], [hx + lk * 0.42, hy + lk]], TEX, i * 5 + k, { tin: 3, tout: 5, w0: 0.45, w1: 0.2, amp: 0.4, hatch: true });
     }
   }
@@ -2912,10 +3165,10 @@ function drawHill(s, c) {
   // foam where the hill meets the sea
   c.beginPath();
   const foam = g.shore || rd.filter(p => p[1] > g.horizon + 3 && p[0] < T.x);
-  for (let i = 2; i < foam.length - 2; i += 3) {
-    const [x, y] = foam[i], [x2, y2] = foam[i + 2], nx = g.shore ? 0 : -1, ny = g.shore ? 1 : 0;
+  for (let j = 2; j < foam.length - 2; j++) {
+    const [x, y, i = j] = foam[j], [x2, y2] = foam[j + 2], nx = g.shore ? 0 : -1, ny = g.shore ? 1 : 0;
     const ox = nx * 5 * u, oy = ny * 5 * u, mx = (x + x2) / 2 + ox, my = (y + y2) / 2 + oy;
-    if (mx < -10 || mx > W + 10 || my > H + 10 || hash(i * 0.7) < 0.3) continue;
+    if ((i + 60) % 3 !== 2 || mx < -10 || mx > W + 10 || my > H + 10 || hash(i * 0.7) < 0.3) continue;
     ribbon(c, [[x + ox, y + oy], [mx + nx * 2 * u - (g.shore ? 0 : 1) * u, my + (g.shore ? 3 : -2) * u], [x2 + ox, y2 + oy]], TEX * 1.1, i, { tin: 1, tout: 1, amp: 0.3 });
   }
   c.fillStyle = rgba(P.foam); c.fill();
@@ -2927,11 +3180,11 @@ function drawHill(s, c) {
   // daisies near the cottage and the tower, where the eye goes
   const D = rng(9);
   for (let i = 0; i < (g.portrait ? 6 : 11); i++) {
-    const x = lerp(T.x - T.h * 0.42, Math.min(W - 10, g.cot.x + g.cot.w * 1.6), D()), ry = s.ridgeY(x);
-    if (ry == null || Math.abs(x - T.x) < T.wB * 0.8 || Math.abs(x - g.cot.x) < g.cot.w * 0.6) { D(); continue; }
-    const y = ry + (8 + D() * (g.portrait ? 20 : 46)) * u, r = 2.2 * u;
-    for (let k = 0; k < 5; k++) { const a = k / 5 * TAU; dot(c, x + Math.cos(a) * r + REGX * 0.5, y + Math.sin(a) * r + REGY * 0.5, 1.5 * u, mul(hex('#FFFFFF'), P.paper)); }
-    dot(c, x + REGX * 0.5, y + REGY * 0.5, 1.4 * u, C.yolk);
+    const { lh, cot } = b, wx = lerp(lh.x - lh.h * 0.42, Math.min(W - 10, cot.x + cot.w * 1.6), D()), ry = s.ridgeY(wx, b.ridge);
+    if (ry == null || Math.abs(wx - lh.x) < lh.wB * 0.8 || Math.abs(wx - cot.x) < cot.w * 0.6) { D(); continue; }
+    const { x, y, s: k1 } = at(wx, ry + (8 + D() * (g.portrait ? 20 : 46)) * u), v = u * k1, r = 2.2 * v;
+    for (let k = 0; k < 5; k++) { const a = k / 5 * TAU; dot(c, x + Math.cos(a) * r + REGX * 0.5, y + Math.sin(a) * r + REGY * 0.5, 1.5 * v, mul(hex('#FFFFFF'), P.paper)); }
+    dot(c, x + REGX * 0.5, y + REGY * 0.5, 1.4 * v, C.yolk);
   }
 }
 
@@ -3187,15 +3440,14 @@ function drawTufts(s, c) {
    and away from the pointer, part for an animal walking through, and go one by one when something eats them */
 function drawMeadow(s, c, m) {
   const g = s.g, u = g.u, P = s.P, t = s.t, rm = s.reduced, age = t - m.t0;
-  // a section's props stand in front of the grass (the huts, the desk)
+  // the tiling section's huts stand in front of the grass
   let alpha = 1;
   if (s.pres.tiling > 0.01) for (const q of hutSpots(s)) if (Math.abs(m.x - q.x) < 34 * u && m.y > q.y - 64 * u && m.y < q.y + 8 * u) alpha = Math.min(alpha, 1 - s.pres.tiling);
-  if (s.pres.widgets > 0.01) { const d = deskSpot(s); if (Math.abs(m.x - d.x) < 56 * u && m.y > d.y - 100 * u && m.y < d.y + 8 * u) alpha = Math.min(alpha, 1 - s.pres.widgets); }
   if (alpha <= 0.01) return;
   // the lean: the wind and its gusts, away from the pointer, apart for a passer-by, toward the mouth eating it
   let a = rm ? 0.12 : Math.sin(t * 1.6 + m.ph) * 0.14 * (0.6 + s.windAmb) + s.windTotal * 0.36;
   if (!rm) {
-    if (s.ptr.on) { const dx = m.x - s.ptr.x, dy = m.y - 6 * u - s.ptr.y, r = 95 * u, d2 = dx * dx + dy * dy; if (d2 < r * r) a += Math.sign(dx || 1) * 1.05 * (1 - Math.sqrt(d2) / r); }
+    if (s.under.on) { const dx = m.x - s.under.x, dy = m.y - 6 * u - s.under.y, r = 95 * u, d2 = dx * dx + dy * dy; if (d2 < r * r) a += Math.sign(dx || 1) * 1.05 * (1 - Math.sqrt(d2) / r); }
     for (const o of s.objs) {
       if (!grazer(o) || o === m.by || o.state !== 'land') continue;
       const dx = m.x - o.x, w = 19 * u * o.sc;
@@ -3258,7 +3510,7 @@ function drawStates(s, c) {
   const p = s.pres;
   if (p.themes > 0.01) DRAW.washing(s, c, p.themes);
   if (p.tiling > 0.01) DRAW.huts(s, c, p.tiling);
-  if (p.widgets > 0.01) DRAW.desk(s, c, p.widgets);
+  if (s.sail.x) DRAW.boat(s, c);
   if (p.install > 0.01) DRAW.doorway(s, c, p.install);
   if (p.edit > 0.01) DRAW.editKeeper(s, c, p.edit);
 }
@@ -3654,7 +3906,7 @@ function drawTile(s, c, x, y, u) {
 
 /* edit: the keeper wanders the ridge with a widget tile ("10:30") */
 function drawEditKeeper(s, c, p) {
-  const g = s.g, u = g.u, T = g.lh, k = g.cot, sc = g.portrait ? 1.5 : 1.55;
+  const g = s.g, u = g.u, T = g.lh, k = g.cot, sc = g.portrait ? 1.2 : 1.2;
   const t = s.t - s.since.edit;
   const door = k.x - k.w * 0.5 + k.w * 0.68, xL = g.portrait ? g.W * 0.42 : g.W * 0.668, xR = T.x - T.wB * 1.6;
   const v = 32 * u;
@@ -3733,54 +3985,102 @@ function drawDoorway(s, c, p) {
   c.globalAlpha = 1;
 }
 
-/* widgets: a sheep at a tiny desk with a laptop, typing */
-function drawDesk(s, c, p) {
-  const g = s.g, P = s.P, sc = pop(p) * (g.portrait ? 1.75 : 2.1), u = g.u * sc;
-  const { x, y } = deskSpot(s);
-  if (sc < 0.05) return;
-  const typing = s.reduced ? 0 : s.t * 11, wool = mul(C.wool, P.paper), night = smooth(0.4, 0.8, s.d);
-  c.save(); c.translate(x, y);
-  // the sheep behind the desk, seen from the front
-  const bob = s.reduced ? 0 : Math.sin(s.t * 2.4) * 0.6 * u;
-  const body = [];
-  for (let i = 0; i < 36; i++) { const a = i / 36 * TAU, r = 1 + 0.12 * Math.abs(Math.sin(a * 5)); body.push([Math.cos(a) * 15 * u * r, -27 * u + Math.sin(a) * 12 * u * r]); }
-  shape(c, body, wool, DET, 3);
-  const face = ellipse(0, -36 * u + bob, 6 * u, 7.5 * u, 20);
-  poly(c, face); c.fillStyle = INK; c.fill();
-  for (const sx of [-1, 1]) { const ear = ellipse(sx * 8.5 * u, -40 * u + bob, 4.4 * u, 1.9 * u, 12, 0, TAU, sx * 0.35); poly(c, ear); c.fillStyle = INK; c.fill(); }
-  const tuft = []; for (let i = 0; i < 14; i++) { const a = Math.PI + i / 13 * Math.PI, r = 1 + 0.2 * Math.abs(Math.sin(a * 4)); tuft.push([Math.cos(a) * 6.5 * u * r, -42 * u + bob + Math.sin(a) * 3.6 * u * r]); }
-  shape(c, tuft, wool, TEX, 5);
-  // eyes on the screen, lit by it at night
-  for (const sx of [-1, 1]) { dot(c, sx * 2.6 * u, -36.5 * u + bob, 1.6 * u, '#FFFFFF'); dot(c, sx * 2.6 * u, -35.8 * u + bob, 0.8 * u, INK); }
-  // the desk
-  const top = [[-24 * u, -14 * u], [24 * u, -14 * u], [24 * u, -10.5 * u], [-24 * u, -10.5 * u]];
-  print(c, top, mul(C.wood, P.paper));
-  c.beginPath(); edges(c, top, DET, 7, true, { ov: 1 });
-  ribbon(c, [[-20 * u, -10.5 * u], [-21 * u, 0]], DET, 8, { tin: 1, tout: 1 }); ribbon(c, [[20 * u, -10.5 * u], [21 * u, 0]], DET, 9, { tin: 1, tout: 1 });
+/* store: the shop comes by boat, piled high, a duck its captain, and moors at the foot of the hill; the sheep carry some of
+   its parcels up and pile them by the lighthouse (see ship and live). All of the boat is in its own units, about 216
+   from oar to bow, from the waterline amidships. CARGO is the parcels' fronts, each at its bottom left corner, from the
+   bottom row up: the sheep take the last ones first. PILE is where each lands, from the middle of the pile's foot. */
+const CARGO = [
+  { x: -45, y: -24, w: 38 }, { x: -5, y: -24, w: 30 }, { x: 27, y: -24, w: 36 }, { x: 65, y: -24, w: 28 },
+  { x: -42, y: -52, w: 30 }, { x: -9, y: -52, w: 38 }, { x: 32, y: -52, w: 30 }, { x: 64, y: -52, w: 26 },
+  { x: -32, y: -80, w: 36 }, { x: 7, y: -80, w: 28 }, { x: 38, y: -80, w: 34 },
+  { x: -14, y: -108, w: 30 }, { x: 19, y: -108, w: 34 },
+].map((p, i) => ({ ...p, h: 26, seed: i }));
+const PILE = [[-35, 0], [0, 0], [34, 0], [-17, -26], [18, -26]], CARRIED = 0.78, TOSS = 0.45;
+const RAIL = [[-98, -37], [-60, -32], [0, -28], [60, -31], [92, -38], [110, -48]], STAKE = [138, -20];
+function drawBoat(s, c) {
+  const B = s.g.boat, { x: q, v } = s.sail, P = s.P, b = s.boat(), k = B.k, t = s.reduced ? 0 : s.t, dx = b.x - B.x;
+  const on = pts => pts.map(([x, y]) => [x * k, y * k]), white = mul(hex('#FFFFFF'), P.paper), red = mul(C.chimney, P.paper), wood = mul(C.wood, P.paper), foam = rgba(P.foam);
+  const wave = x => Math.sin(x * 0.13 + t * 1.7) * 0.9 + 1, water = (x0, x1, dy = 0) => dens(on([[x0, 0], [x1, 0]]), 4 * k).map(([x]) => [x, (wave(x / k) + dy) * k]);
+  c.save(); c.translate(B.x, B.y);
+  c.save(); c.translate(dx, 0);
+  // its shade on the water, then the boat, down to the water
+  poly(c, [...water(-94, 82), ...on([[70, 9], [20, 12], [-60, 11]])]); c.fillStyle = rgba(mul(P.sea, [190, 190, 210])); c.fill();
+  c.save(); poly(c, [...on([[-170, -190], [170, -190]]), ...water(-170, 170).reverse()]); c.clip();
+  c.translate(0, b.y - B.y); c.rotate(b.rot);
+  // the oar over the stern
+  const row = Math.sin(t * 5) * clamp(Math.abs(v) * 5) * 9, oar = on([[-76, -44], [-116, 4 + row]]), blade = on([[-107, -8 + row * 0.8], [-103, -4 + row * 0.8], [-117, 14 + row], [-122, 10 + row]]);
+  print(c, blade, wood); c.beginPath(); edges(c, blade, TEX * 1.3, 5, true, { ov: 0.3 }); ribbon(c, oar, DET * 1.6, 6, { tin: 1, tout: 1, w0: 1, w1: 1 }); c.fillStyle = INK; c.fill();
+  // the captain, under his awning
+  const joy = s.t - s.hailedAt, hop = s.reduced || joy > 0.8 ? 0 : Math.abs(Math.sin(joy / 0.8 * TAU)) * 9 * (1 - joy), posts = on([[-93, -36], [-93, -84], [-52, -32], [-52, -84]]);
+  c.beginPath(); for (const i of [0, 2]) ribbon(c, posts.slice(i, i + 2), DET * 1.5, 7 + i, { tin: 1, tout: 1, w0: 1, w1: 1 }); c.fillStyle = INK; c.fill();
+  c.save(); c.translate(-73 * k, (-29 - hop) * k); captain(s, c, k); c.restore();
+  c.save(); c.translate(-72.5 * k, 0); awning(s, c, k); c.restore();
+  // the parcels, and the hull in front of them
+  for (const p of CARGO.slice(0, s.deck)) { c.save(); c.translate(p.x * k, p.y * k); DRAW.parcel(s, c, p, k); c.restore(); }
+  const rail = curve(on(RAIL), 3 * k), hull = [...rail, ...on([[102, -20], [84, 16], [-88, 16]])], stripe = rail.map(([x, y]) => [x * 0.985, y + 7 * k]);
+  print(c, hull, white); print(c, [...rail, ...stripe.slice().reverse()], red);
+  c.beginPath(); ribbon(c, rail, SIL, 11, { tin: 2, tout: 2, w0: 0.9, w1: 0.9 }); ribbon(c, stripe, TEX, 12, { tin: 2, tout: 2 });
+  ribbon(c, on([[-98, -37], [-88, 16]]), SIL, 13, { tin: 1, tout: 1, w0: 1, w1: 1 }); ribbon(c, curve(on([[110, -48], [102, -20], [84, 16]]), 3 * k), SIL, 14, { tin: 1, tout: 1, w0: 1, w1: 1 });
   c.fillStyle = INK; c.fill();
-  // the laptop, seen from the back, with a lighthouse sticker; the screen's glow on the sheep
-  if (night > 0.05) { c.beginPath(); c.ellipse(0, -30 * u, 16 * u, 9 * u, 0, 0, TAU); c.fillStyle = rgba(hex('#BFE3FF'), 0.35 * night); c.fill(); }
-  const lid = [[-11 * u, -14.5 * u], [-12 * u, -29 * u], [12 * u, -29 * u], [11 * u, -14.5 * u]];
-  print(c, lid, mul(C.steel, P.paper));
-  c.beginPath(); edges(c, lid, DET, 11, true, { ov: 0.8 }); c.fillStyle = INK; c.fill();
-  const st = [[-1.6 * u, -18 * u], [-1.1 * u, -25 * u], [1.1 * u, -25 * u], [1.6 * u, -18 * u]];
-  print(c, st, mul(hex('#FFFFFF'), P.paper)); c.fillStyle = rgba(mul(C.chimney, P.paper)); c.fillRect(-1.4 * u + REGX, -22.5 * u + REGY, 2.8 * u, 1.6 * u);
-  // hooves on the keys, one and then the other
-  c.beginPath();
-  for (const sx of [-1, 1]) {
-    const up = s.reduced ? 0 : Math.max(0, Math.sin(typing + (sx > 0 ? Math.PI : 0))) * 2.4 * u;
-    ribbon(c, [[sx * 10 * u, -22 * u], [sx * 13 * u, -17 * u - up], [sx * 11 * u, -15.5 * u - up]], DET * 1.3, 12 + sx, { tin: 1, tout: 1 });
-  }
-  c.fillStyle = INK; c.fill();
-  // tak tak
-  if (!s.reduced) {
-    const ph = (s.t * 1.3) % 1;
-    label(c, ph < 0.5 ? 'tak' : 'tak tak', 15 * u, -34 * u - ph * 6 * u, 8 * u + 2, rgba(s.d > 0.55 ? P.paper : P.ink, 1 - ph), 'left', -0.15);
-  }
-  // a mug of something
-  const mug = [[16 * u, -14 * u], [16.5 * u, -20 * u], [21 * u, -20 * u], [20.5 * u, -14 * u]];
-  print(c, mug, mul(hex('#FF4A36'), P.paper)); c.beginPath(); edges(c, mug, TEX, 13, true, { ov: 0.6 }); ribbon(c, ellipse(21.5 * u, -17 * u, 2 * u, 2 * u, 8, -1.2, 1.2), TEX, 14, { tin: 1, tout: 1 }); c.fillStyle = INK; c.fill();
+  label(c, 'The Store', 2 * k, -9 * k, 13 * k, INK, 'center', -0.01);
   c.restore();
+  DRAW.wake(c, water, clamp(Math.abs(v) * 4), foam);
+  c.restore();
+  // the stake at the hill's edge, and the rope thrown to it as the boat comes in
+  const out = smooth(0.88, 0.99, q), stake = on([[STAKE[0] - 2, STAKE[1] + 16], [STAKE[0] - 2.4, STAKE[1] - 5], [STAKE[0] + 2, STAKE[1] - 6], [STAKE[0] + 2, STAKE[1] + 16]]);
+  if (out > 0) {
+    print(c, stake, wood); c.beginPath(); edges(c, stake, DET, 4, true, { ov: 0.4 }); c.fillStyle = INK; c.fill();
+    const cos = Math.cos(b.rot), sin = Math.sin(b.rot), bow = [dx + (104 * cos + 42 * sin) * k, b.y - B.y + (104 * sin - 42 * cos) * k], end = [lerp(bow[0], STAKE[0] * k, out), lerp(bow[1], STAKE[1] * k, out)];
+    ink(c, Array.from({ length: 13 }, (_, i) => { const f = i / 12; return [lerp(bow[0], end[0], f), lerp(bow[1], end[1], f) + Math.sin(f * Math.PI) * lerp(-14, 7, out) * k]; }), DET, 20, { tin: 1, tout: 1, w0: 1, w1: 1 });
+  }
+  c.restore();
+}
+// its captain, standing at (0, 0)
+function captain(s, c, k) {
+  const P = s.P, on = pts => pts.map(([x, y]) => [x * k, y * k]);
+  DRAW.duck(c, 1.4 * k, mul(C.duck, P.paper), P, { seed: 1 }, s.reduced ? 0 : s.t);
+  const cap = on([[2.4, -27], [0.5, -33], [8, -36], [16, -32.5], [15.4, -26.6]]), peak = on([[2, -27.4], [15.6, -27], [21, -24.6], [14, -24.2], [2.6, -24.6]]);
+  print(c, cap, mul(hex('#FFFFFF'), P.paper)); print(c, peak, mul(C.navy, P.paper));
+  c.beginPath(); loop(c, dens(cap, 2 * k, true), DET * 0.9, 3); edges(c, peak, TEX * 1.2, 4, true, { ov: 0.3 }); c.fillStyle = INK; c.fill();
+  dot(c, 9 * k, -30.4 * k, 1.4 * k, mul(C.yolk, P.paper));
+}
+// and his awning, 80 above (0, 0)
+function awning(s, c, k) {
+  const on = pts => pts.map(([x, y]) => [x * k, y * k]), n = 6, X = (i, top) => (i / n - 0.5) * (top ? 35 : 55), hem = [], cols = [C.chimney, hex('#FFFFFF')].map(v => mul(v, s.P.paper));
+  for (let i = 0; i < n; i++) {
+    const scallop = ellipse((X(i) + X(i + 1)) / 2, -80, (X(i + 1) - X(i)) / 2, 5, 8, Math.PI, 0);
+    print(c, on([[X(i, 1), -97], ...scallop, [X(i + 1, 1), -97]]), cols[i % 2]); hem.push(...scallop);
+  }
+  c.beginPath(); edges(c, on([[X(0), -80], [X(0, 1), -97], [X(n, 1), -97], [X(n), -80]]), DET, 8, false, { ov: 0.6 }); ribbon(c, on(hem), DET * 0.9, 9, { tin: 1, tout: 1, w0: 1, w1: 1 });
+  for (let i = 1; i < n; i++) ribbon(c, on([[X(i, 1), -97], [X(i), -80]]), TEX, i, { tin: 1, tout: 1 });
+  c.fillStyle = INK; c.fill();
+}
+// the water along the boat, and behind it the faster it goes (0 to 1)
+function drawWake(c, water, fast, foam) {
+  c.fillStyle = foam; c.beginPath();
+  ribbon(c, water(-92, 94, 0.6), DET, 15, { tin: 3, tout: 3 }); ribbon(c, water(-60, 40, 5), TEX, 16, { tin: 6, tout: 10 });
+  for (let i = 0; i < 3; i++) { const l = fast * (60 - i * 14); if (l > 2) ribbon(c, water(-100 - l, -100, 1 + i * 4), DET, 17 + i, { tin: 12, tout: 2, w0: 0.1 }); }
+  c.fill();
+}
+// a parcel, its front's bottom left corner at (0, 0), with tape over its top and a label
+function drawParcel(s, c, { w, h, seed }, k) {
+  const P = s.P, on = pts => pts.map(([x, y]) => [x * k, y * k]), m = w * (seed % 3 ? 0.5 : 0.36), tape = mul(C.tape, P.paper);
+  const front = on([[0, -h], [w, -h], [w, 0], [0, 0]]), side = on([[w, -h], [w + 5, -h - 6], [w + 5, -6], [w, 0]]), top = on([[0, -h], [5, -h - 6], [w + 5, -h - 6], [w, -h]]);
+  print(c, side, mul(C.kraftDark, P.paper)); print(c, top, mul(C.kraftLit, P.paper)); print(c, front, mul(C.kraft, P.paper));
+  print(c, on([[m - 3, -h], [m + 2, -h - 6], [m + 8, -h - 6], [m + 3, -h]]), tape); print(c, on([[m - 3, -h], [m + 3, -h], [m + 3, -h + 7], [m - 3, -h + 7]]), tape);
+  print(c, on([[w - 13, -10.5], [w - 3.5, -10.5], [w - 3.5, -3.5], [w - 13, -3.5]]), mul(hex('#FFFFFF'), P.paper));
+  c.beginPath(); edges(c, side, DET * 0.9, seed + 1, true, { ov: 0.3 }); edges(c, top, DET * 0.9, seed + 2, true, { ov: 0.3 }); edges(c, front, DET * 0.9, seed + 3, true, { ov: 0.5 });
+  ribbon(c, on([[w - 11.5, -7.8], [w - 5, -7.8]]), TEX, seed, { tin: 1, tout: 1 }); ribbon(c, on([[w - 11.5, -5.6], [w - 7, -5.6]]), TEX, seed + 1, { tin: 1, tout: 1 });
+  c.fillStyle = INK; c.fill();
+}
+// a parcel on the hill's pile, the last one still on its way there from a sheep's back
+function drawPiled(s, c, i) {
+  const { p, t0, x, y } = s.pile[i], k = s.g.boat.k * CARRIED, q = s.g.pile, f = s.reduced ? 1 : clamp((s.t - t0) / TOSS), [px, py] = PILE[i];
+  toss(c, x, y, q.x + px * k, q.y + py * k, f, () => { c.scale(1, 1 + 0.12 * Math.sin(clamp((s.t - t0 - TOSS) / 0.2) * Math.PI) * -1); c.translate(-p.w / 2 * k, 0); DRAW.parcel(s, c, p, k); });
+}
+// draws at (x1, y1), `f` of the way there from (x0, y0) in an arc
+function toss(c, x0, y0, x1, y1, f, draw) {
+  c.save(); c.translate(lerp(x0, x1, f), lerp(y0, y1, f) - Math.sin(f * Math.PI) * 26); draw(); c.restore();
 }
 
 /* tiling: four numbered beach huts; the focused workspace's hut is lit, its door open */
@@ -3791,7 +4091,7 @@ function hutSpots(s) {
 }
 function drawHuts(s, c, p) {
   const g = s.g, P = s.P, spots = hutSpots(s), white = mul(hex('#FFFFFF'), P.paper);
-  const k0 = pop(p) * (g.portrait ? 1.3 : 1.75);
+  const k0 = pop(p) * (g.portrait ? 1.1 : 1.3);
   // the boardwalk they share
   if (k0 > 0.05) {
     const u = g.u * k0, a = spots[0], b = spots[3], walk = [[a.x - 30 * u, a.y], [b.x + 30 * u, b.y], [b.x + 30 * u, b.y + 4 * u], [a.x - 30 * u, a.y + 4 * u]];
@@ -3801,7 +4101,7 @@ function drawHuts(s, c, p) {
     c.fillStyle = INK; c.fill();
   }
   spots.forEach((q, i) => {
-    const sc = pop(clamp(p * 1.6 - i * 0.15)) * (g.portrait ? 1.3 : 1.75), u = g.u * sc;
+    const sc = pop(clamp(p * 1.6 - i * 0.15)) * (g.portrait ? 1.1 : 1.3), u = g.u * sc;
     if (sc < 0.05) return;
     const on = s.ws === i + 1, col = mul(C.huts[i], P.paper);
     const w = 26 * u, h = 27 * u, x0 = q.x - w / 2, y0 = q.y - h;
@@ -3951,11 +4251,6 @@ function boxLabel(x, y, k, u, size, tw, side) {
   const tx = x - Lx - 20 * u, ty = y + 9 * u;
   return { tx, ty, align: 'right', arrow: [[tx + 3 * u, ty - 1 * u], [tx + 11 * u, ty - 2 * u], [x - Lx - 4 * u, y + 1 * u]], x0: tx - tw - 4, y0: ty - h, x1: x - Lx - 2, y1: ty + h };
 }
-// where the widgets section's sheep sits at its desk
-function deskSpot(s) {
-  const g = s.g, x = g.portrait ? g.W * 0.5 : g.W * 0.7, ry = s.ridgeY(x);
-  return { x, y: g.portrait ? ry + (s.shoreY(x) - ry) * 0.66 : ry + g.H * 0.2 };
-}
 function seaLabelSpot(s) {
   const g = s.g, u = g.u, wTxt = 112 * u + 10;
   if (g.portrait) { const y = g.horizon + (g.H - g.horizon) * 0.55; return { x: g.W * 0.3, y }; }
@@ -3988,7 +4283,13 @@ function drawObj(s, c, o) {
   c.scale((o.flip ? -1 : 1) * (1 + sq * 0.6), 1 - sq);
   const tint = base => mix(mul(base, P.paper), P.beam, clamp(lit) * 0.75);
   switch (o.kind) {
-    case 'sheep': DRAW.sheep(c, k, tint(C.wool), o, t); break;
+    case 'sheep':
+      DRAW.sheep(c, k, tint(C.wool), o, t);
+      if (o.load) {
+        const { p, t0, x, y } = o.load, b = g.boat.k, f = clamp((s.t - t0) / TOSS), q = b * lerp(1, CARRIED, f), step = Math.abs(o.vx) > 2 ? Math.sin(t * 14 + o.seed) * 0.8 * k : 0;
+        toss(c, (x - o.x) * (o.flip ? -1 : 1), y - o.y, 0, -24.5 * k + step, f, () => { c.translate(-p.w / 2 * q, 0); DRAW.parcel(s, c, p, q); });
+      }
+      break;
     case 'cow': DRAW.cow(c, k, tint(hex('#FFFFFF')), P, o, t); break;
     case 'gull': DRAW.gull(c, k, tint(hex('#FFFFFF')), o, t); break;
     case 'duck': DRAW.duck(c, k, tint(C.duck), P, o, t); break;
@@ -4223,8 +4524,8 @@ window.Hill = {
   style, loadStyle, felt: FELT, PAL, THEMES, BOX, STEPS, SIL, DET, TEX, DIVE_GAP, SHORE, FAR,
 
   TAU, clamp, lerp, smooth, easeOut, hash, noise, rng, hex, mix, mul, rgba, angDiff, stops, palAt,
-  curve, dens, ellipse, poly, inPoly, cloudPts, ink, loop, edges, shape, dot, label, arrow, quaver, bobble, pop,
-  hatGeom, head, napEye, joyAt, beamPoly, waveScallops, rank, lightK, view, afloat, hutSpots, deskSpot, seaLabelSpot, textW,
+  curve, dens, ellipse, poly, inPoly, cloudPts, ink, loop, edges, shape, dot, label, arrow, quaver, bobble, pop, dive,
+  hatGeom, head, napEye, joyAt, beamPoly, waveScallops, rank, lightK, view, afloat, hutSpots, seaLabelSpot, textW,
   // what the style being drawn has on
   get C() { return C; }, get INK() { return INK; }, get PW() { return PW; }, get BOIL() { return BOIL; }, get NAP() { return NAP; },
   get REGX() { return REGX; }, get REGY() { return REGY; }, get HAND() { return HAND; }, get ribbon() { return ribbon; }, get print() { return print; },

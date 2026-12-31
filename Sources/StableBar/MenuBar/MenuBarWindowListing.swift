@@ -11,8 +11,8 @@ struct MenuBarWindowListing: StateMachine {
     }
 
     enum Event {
-        /// Time to copy the items, the first one's middle at `point`; `current` holds the listed windows' frames now.
-        case refresh(point: CGPoint, current: [CGWindowID: CGRect], at: Date)
+        /// Time to copy the items, with one point per item; `current` holds the listed windows' frames now.
+        case refresh(points: [CGPoint], current: [CGWindowID: CGRect], at: Date)
         case listed([Window])
         /// A window couldn't be captured, as after MenuBarAgent restarts.
         case captureFailed
@@ -21,7 +21,7 @@ struct MenuBarWindowListing: StateMachine {
     enum Effect: Equatable {
         /// Lists the windows, then sends `listed`.
         case list
-        /// Captures these windows in order until one holds the items. A display can have a second menu bar window that
+        /// Captures windows covering any outstanding item. A display can have a second menu bar window that
         /// holds none.
         case capture([CGWindowID])
     }
@@ -31,23 +31,23 @@ struct MenuBarWindowListing: StateMachine {
 
     private(set) var windows: [Window] = []
     private var nextListing = Date.distantPast
-    private var point: CGPoint?
+    private var points: [CGPoint] = []
 
     mutating func handle(_ event: Event) -> [Effect] {
         switch event {
-        case .refresh(let point, let current, let now):
-            self.point = point
-            let containing = windows.filter { $0.frame.contains(point) }
+        case .refresh(let points, let current, let now):
+            self.points = points
+            let containing = windows.filter { w in points.contains { w.frame.contains($0) } }
             let unchanged = containing.filter { isCurrent($0.frame, current[$0.id]) }
-            if unchanged.count < containing.count || containing.isEmpty, now >= nextListing {
+            let missing = points.contains { point in !unchanged.contains { $0.frame.contains(point) } }
+            if unchanged.count < containing.count || missing, now >= nextListing {
                 nextListing = now.addingTimeInterval(Self.listingInterval)
                 return [.list]
             }
             return unchanged.isEmpty ? [] : [.capture(unchanged.map(\.id))]
         case .listed(let windows):
             self.windows = windows
-            guard let point else { return [] }
-            let containing = windows.filter { $0.frame.contains(point) }
+            let containing = windows.filter { w in points.contains { w.frame.contains($0) } }
             return containing.isEmpty ? [] : [.capture(containing.map(\.id))]
         case .captureFailed:
             windows = []

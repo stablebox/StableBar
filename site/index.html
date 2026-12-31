@@ -68,6 +68,11 @@ try {
 </script>
 <script src="scene.js" defer></script>
 <script src="springs.js" defer></script>
+<script src="film/story.js" defer></script>
+<script src="film/blanket.js" defer></script>
+<script src="film/stage.js" defer></script>
+<script src="film/cinema.js" defer></script>
+<script src="parcel.js" defer></script>
 <script src="main.js" defer></script>
 </head>
 <body>
@@ -79,7 +84,6 @@ try {
   <symbol id="i-mem" viewBox="0 0 16 16"><rect x="1.5" y="4" width="13" height="8" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4 12v1.6M8 12v1.6M12 12v1.6" stroke="currentColor" stroke-width="1.2"/></symbol>
   <symbol id="i-bat" viewBox="0 0 20 16"><rect x="1" y="4" width="16" height="8" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="2.8" y="5.8" width="10.4" height="4.4" rx="1" fill="currentColor"/><path d="M18.6 6.8v2.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
   <symbol id="i-snd" viewBox="0 0 16 16"><path d="M2.5 6h2.4L8.5 3v10L4.9 10H2.5z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M10.6 5.6a3.4 3.4 0 0 1 0 4.8M12.4 3.8a6 6 0 0 1 0 8.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></symbol>
-  <symbol id="i-disk" viewBox="0 0 16 16"><rect x="1.5" y="4.5" width="13" height="7" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="11.6" cy="8" r=".9" fill="currentColor"/><path d="M4 8h4" stroke="currentColor" stroke-width="1.2"/></symbol>
   <symbol id="i-down" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="currentColor"/><path d="M8 4.2v6.6M5.2 8.2 8 11l2.8-2.8" fill="none" stroke="var(--hi)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-apple" viewBox="0 0 15 18"><path d="M12.5 9.6c0-2 1.6-2.9 1.7-3a3.7 3.7 0 0 0-2.9-1.6c-1.2-.1-2.4.7-3 .7-.6 0-1.6-.7-2.6-.7A3.9 3.9 0 0 0 2.4 7c-1.4 2.4-.4 6 1 7.9.7 1 1.4 2 2.4 2 1 0 1.3-.6 2.5-.6s1.5.6 2.5.6c1 0 1.7-1 2.3-1.9.7-1 1-2 1-2.1 0 0-2-.8-2-3.3ZM10.6 3.6c.5-.7.9-1.6.8-2.6-.8 0-1.8.5-2.4 1.2-.5.6-1 1.6-.8 2.5.9.1 1.8-.5 2.4-1.1Z"/></symbol>
   <symbol id="i-moon" viewBox="0 0 20 20"><path d="M16.5 12.2A7 7 0 0 1 7.8 3.5a7 7 0 1 0 8.7 8.7Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
@@ -128,10 +132,14 @@ try {
   <symbol id="i-sparkles" viewBox="0 0 16 16"><path d="M6.4 2.2 7.6 5.6 11 6.8 7.6 8 6.4 11.4 5.2 8 1.8 6.8l3.4-1.2zM12 9.6l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6z" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/></symbol>
   <symbol id="i-asterisk" viewBox="0 0 16 16"><path d="M8 2.6v10.8M3.3 5.3l9.4 5.4M12.7 5.3l-9.4 5.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
   <symbol id="i-pill" viewBox="0 0 16 16"><g transform="rotate(-40 8 8)"><rect x="1.6" y="5.6" width="12.8" height="4.8" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M8 5.6v4.8" stroke="currentColor" stroke-width="1.2"/></g></symbol>
+  <symbol id="i-shield" viewBox="0 0 16 16"><path fill="currentColor" d="M8 1.2 13.8 3.300v4.300c0 3.5-2.3 6-5.8 7.3-3.5-1.3-5.8-3.8-5.8-7.300V3.300Z"/><path d="m5.5 8 1.9 1.9 3.3-3.7" fill="none" stroke="var(--w-bg)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-tunnel" viewBox="0 0 16 16"><path fill="currentColor" d="M8 1.2 13.8 3.300v4.300c0 3.5-2.3 6-5.8 7.3-3.5-1.3-5.8-3.8-5.8-7.300V3.300Z"/><path d="M5.6 7.200h4.800v3.400H5.600Zm.9 0V6a1.5 1.5 0 0 1 3 0v1.2" fill="var(--w-bg)" stroke="var(--w-bg)" stroke-width=".8" fill-rule="evenodd"/></symbol>
+  <symbol id="i-keyhole" viewBox="0 0 16 16"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M4.2 12.300a6 6 0 1 1 7.6 0"/><circle cx="8" cy="7.6" r="2" fill="currentColor"/><path fill="currentColor" d="M7 8.500h2l.7 5.700H6.300Z"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 16 16"><g fill="currentColor"><circle cx="3" cy="3" r="1.7"/><circle cx="8" cy="3" r="1.7"/><circle cx="13" cy="3" r="1.7"/><circle cx="3" cy="8" r="1.7"/><circle cx="8" cy="8" r="1.7"/><circle cx="13" cy="8" r="1.7"/><circle cx="3" cy="13" r="1.7"/><circle cx="8" cy="13" r="1.7"/><circle cx="13" cy="13" r="1.7"/></g></symbol>
+  <symbol id="i-ring" viewBox="0 0 16 16"><path fill="none" stroke="#28a745" stroke-width="1.7" stroke-linecap="round" d="M3.6 13A6.6 6.6 0 1 1 12.4 13"/><g fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M4.9 7.400a4.5 4.5 0 0 1 6.2 0M6.4 9.200a2.4 2.4 0 0 1 3.2 0"/></g><circle cx="8" cy="11" r=".9" fill="currentColor"/></symbol>
   <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3" y="7" width="10" height="7" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M5.3 7V5a2.7 2.7 0 0 1 5.4 0v2" fill="none" stroke="currentColor" stroke-width="1.2"/></symbol>
   <symbol id="i-tool" viewBox="0 0 16 16"><path d="M9.8 2.4a3.4 3.4 0 0 0-3.6 4.5L2.4 10.7a1.4 1.4 0 0 0 2 2l3.8-3.8a3.4 3.4 0 0 0 4.5-3.6l-2 2-1.8-.3-.3-1.8z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></symbol>
 
-  <symbol id="p-check" viewBox="0 0 12 12"><path d="m2 6.4 2.6 2.6L10 3.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
 
   <!-- the key's drawings, in the felt pen -->
   <symbol id="k-sheep" viewBox="0 0 32 24"><g stroke="#111" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 20v3M13 20.5v2.8M18 20.5v2.8M22 20v3" fill="none"/><path d="M6.4 16.4c-3-.4-3.6-4.4-.8-5.4-.2-3.2 3.6-4.6 5.4-2.6 1.4-3 6-3 7.2-.2 2.8-1.2 5.6 1.2 4.6 3.8 2.4 1 1.8 5-1.2 5 .2 2.6-4.4 3.4-6 1.4-1.6 2-6.4 1.8-7-.8-.8.2-1.6.1-2.2-.2Z" fill="#fff"/><path d="M23.4 9.2c1.6-1.4 4.4-1 5.4.8 1 1.8.2 4.4-1.8 5-1.8.6-3.6-.2-4.2-1.8" fill="#111"/><path d="M24 9.4c-.8-.9-2.2-1-2.8-.2" fill="none"/></g><circle cx="26.6" cy="11.2" r=".9" fill="#fff"/></symbol>
@@ -139,6 +147,7 @@ try {
   <symbol id="k-moon" viewBox="0 0 32 24"><g stroke="#111" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 3A9 9 0 1 0 24.2 15.8 7.5 7.5 0 0 1 16.5 3Z" fill="#ffe04a"/><path d="M11.6 11.4q1.4 1.2 2.8 0M12.4 16.4q1.6.9 3 0" fill="none"/></g><path d="M26.5 4.5v3M25 6h3M28.5 10.5v2M27.5 11.5h2" stroke="#111" stroke-width="1.3" stroke-linecap="round"/></symbol>
   <symbol id="k-ball" viewBox="0 0 32 24"><g stroke="#111" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 9.4h6M3.6 13.6h5.6M5.4 17.6h4.2" fill="none"/><path d="M28.7 11.6Q28.7 12.8 28.4 13.3Q28.1 13.8 27.8 14.3Q27.5 14.8 27.5 15.4Q27.4 16 27.1 16.5Q26.7 17 26.2 17.3Q25.7 17.6 25.2 17.9Q24.7 18.1 24.3 18.6Q23.9 19 23.4 19.3Q22.8 19.5 22.2 19.5Q21.6 19.5 21.1 19.4Q20.5 19.3 19.9 19.5Q19.3 19.7 18.8 19.6Q18.2 19.5 17.7 19.2Q17.2 18.8 16.8 18.5Q16.3 18.1 15.7 17.9Q15.1 17.8 14.7 17.4Q14.3 17 14 16.5Q13.8 15.9 13.6 15.4Q13.5 14.8 13.1 14.4Q12.7 13.9 12.5 13.3Q12.3 12.8 12.4 12.2Q12.5 11.6 12.7 11Q12.8 10.5 12.7 9.9Q12.7 9.3 12.8 8.7Q13 8.2 13.4 7.7Q13.8 7.3 14.2 6.9Q14.6 6.5 14.9 6Q15.1 5.4 15.6 5Q16 4.6 16.6 4.5Q17.2 4.4 17.8 4.3Q18.3 4.2 18.8 3.8Q19.3 3.5 19.9 3.4Q20.5 3.3 21.1 3.5Q21.6 3.7 22.2 3.9Q22.7 4.2 23.3 4.2Q23.9 4.2 24.4 4.4Q25 4.6 25.3 5.1Q25.7 5.6 26 6.1Q26.4 6.5 26.9 6.9Q27.4 7.2 27.7 7.7Q28 8.2 28.1 8.8Q28.1 9.4 28.2 9.9Q28.2 10.5 28.4 11Q28.7 11.6 28.7 12.2Z" fill="#fff"/><path d="M24.4 12.9A3.2 2.7 0 0 1 20.3 15M16.9 8.8A1.6 1.6 0 0 1 18.5 7.2" fill="none" stroke-width="1.3"/></g></symbol>
   <symbol id="k-cup" viewBox="0 0 32 24"><g stroke="#111" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21.6 11.4c3.4-1.2 5.6.4 5 2.8-.6 2.2-3.2 3.2-6 2.6" fill="none"/><path d="M7.2 9.8c4.8.6 10 .5 14.8-.1.4 4.6-.8 8.6-3.8 10.9-2.4.5-5 .5-7.4 0-3-2.4-4-6.2-3.6-10.8Z" fill="#ffe04a"/><path d="M5 22.4c6.2.6 13 .6 19.2-.1M11.4 6.8c-1.2-1.4 1-2.4 0-4M16.6 6.8c-1.2-1.4 1-2.4 0-4" fill="none"/></g></symbol>
+  <symbol id="k-shake" viewBox="0 0 32 24"><g stroke="#111" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.8 8.6 22 6.9l1.5 11.3-12.2 1.6Z" fill="#d6a266"/><path d="M15 7.9l.8 4.9 2.9-.5-.7-4.8" fill="#ffe04a"/><path d="M5.6 7.2c-1.7 3.8-1.5 7.4.4 11.2M2.6 9.4c-.9 2.6-.8 4.8.2 7.2M26.8 5.4c1.8 3.6 2 7.3.6 11.2M29.7 7.2c1 2.5 1.1 4.7.4 7.1" fill="none"/></g></symbol>
   <symbol id="k-star" viewBox="0 0 32 24"><path d="M16.2 2.4c1 2 1.9 3.9 2.7 5.9 2.2.1 4.3.4 6.4.8-1.5 1.6-3.1 3-4.8 4.4.6 2.1 1 4.2 1.3 6.4-1.9-1-3.8-2.1-5.6-3.3-1.8 1.3-3.6 2.4-5.6 3.4.2-2.2.6-4.3 1.2-6.4-1.7-1.3-3.4-2.7-4.9-4.3 2.1-.5 4.3-.8 6.5-.9.7-2.1 1.6-4.1 2.8-6Z" fill="#ffe04a" stroke="#111" stroke-width="1.6" stroke-linejoin="round"/></symbol>
   <symbol id="k-arrow" viewBox="0 0 160 40"><path d="M150 37C138 8 52 0 16 31" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" vector-effect="non-scaling-stroke"/><path d="M10 19.5 15.5 32l12-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></symbol>
 </svg>
@@ -344,6 +353,14 @@ try {
     </div>
   </section>
 
+  <section class="film" id="film" data-state="film" data-dusk="0.06" aria-labelledby="h-film">
+    <h2 class="vh" id="h-film">Stably Ever After, a bedtime story</h2>
+    <!-- the sheet, the flock and the keeper come from film/; the film loads when it's played -->
+    <div class="film-stage">
+      <a class="cta film-get" data-ink="pill" href="https://github.com/stablebox/StableBar/releases/download/v0.26.0/StableBar.dmg" hidden><svg aria-hidden="true"><use href="#i-apple"/></svg>Download for Mac</a>
+    </div>
+  </section>
+
   <section class="sec edit" id="edit" data-state="edit" data-dusk="0.18" aria-labelledby="h-edit">
     <div class="note taped" data-ink>
       <i class="tape2" aria-hidden="true"></i>
@@ -383,41 +400,30 @@ try {
     </div>
   </section>
 
-  <section class="sec widgets" id="widgets" data-state="widgets" data-dusk="0.6" aria-labelledby="h-widgets">
-    <div class="note notebook" data-ink="torn">
-      <h2 id="h-widgets">Any script is a widget.</h2>
-      <p>A widget can run any command that prints text or a JSON object. Refresh it on a timer or on events, and give it a popup with graphs, lists and controls.</p>
-      <div class="script">
-        <div class="code">
-          <div class="fn"><span>widgets/disk.sh</span><span>sh</span></div>
-<pre tabindex="0" aria-label="widgets/disk.sh"><span class="c">#!/bin/sh</span>
-used=$(df -h / | awk 'NR == 2 { print $5 }')
-printf '{"text":"%s","icon":"internaldrive"}' "$used"</pre>
-        </div>
-        <div class="result screen" data-theme="built-in" role="group" aria-label="The disk widget on the bar"><div class="w new"><svg><use href="#i-disk"/></svg>61%</div><div class="w"><svg style="width:19px"><use href="#i-bat"/></svg>82%</div><div class="w num clock" data-format="time">09:41</div></div>
+  <section class="sec store" id="store" data-state="store" data-dusk="0.6" aria-labelledby="h-store">
+    <div class="note stock" data-ink>
+      <h2 id="h-store">Widgets by the boatload.</h2>
+      <p>The Store has widgets and themes other people made. Add them from Settings or the bar’s <strong>+</strong>, without writing a script.</p>
+      <div class="wall">
+        <div class="pkgs" role="group" aria-label="Widgets in the Store" data-theme="built-in"></div>
+        <div class="addpop review pkg-review" id="pkg-review" role="dialog" aria-label="Review package" hidden></div>
       </div>
-      <p class="links"><a href="https://github.com/stablebox/StableBar/blob/main/docs/create-a-widget.md">Create a widget</a></p>
-
-      <div class="store" id="store">
-        <h3>Or get one from the Store.</h3>
-        <p>Add widgets other people wrote, from Settings or the bar’s <strong>+</strong>, without writing a script. Before anything runs, StableBar shows what a package does: the commands it runs, the hosts it contacts and the macOS permissions it uses.</p>
-        <div class="store-fig">
-          <div class="win store-win" data-theme="built-in" role="group" aria-label="StableBar Settings, Packages">
-            <div class="tb"><span class="tl"><i></i><i></i><i></i></span><span class="tabs" aria-hidden="true"><span>Installed</span><span class="on">Store</span></span><span class="find" aria-hidden="true">Search packages</span></div>
-            <div class="pkgs">
-              <div class="pkg" data-id="now-playing"><div class="pv"><div class="w"><i class="art"></i>Midnight City · M83</div></div><b>Now playing</b><p>Shows the playing or paused track from Music or Spotify with its artwork and bouncing bars while it plays.</p><div class="by"><span>Widget · by Seb-GRAF</span><span class="state"><svg viewBox="0 0 12 12" aria-hidden="true"><use href="#p-check"/></svg>Installed</span></div></div>
-              <div class="pkg" data-id="ai-usage"><div class="pv"><div class="w"><svg><use href="#i-asterisk"/></svg><span class="gauge"><i style="--p:42%"></i><i style="--p:64%"></i></span>42%&nbsp;&nbsp;<svg><use href="#i-term"/></svg><span class="gauge"><i style="--p:18%"></i><i style="--p:30%"></i></span>18%</div></div><b>AI usage</b><p>Shows your Claude Code and Codex limits in one widget, with reset countdowns and weekly pace.</p><div class="by"><span>Widget · by Seb-GRAF</span><button class="pkg-get" aria-label="Get AI usage">Get</button></div></div>
-              <div class="pkg" data-id="dock-badges"><div class="pv"><div class="w"><svg><use href="#i-badge"/></svg>2</div></div><b>Dock badges</b><p>Shows the total unread count from running apps’ Dock badges, with a popup that opens each app.</p><div class="by"><span>Widget · by Seb-GRAF</span><button class="pkg-get" aria-label="Get Dock badges">Get</button></div></div>
-              <div class="pkg" data-id="github-notifications"><div class="pv"><div class="w"><svg><use href="#i-bell"/></svg>3</div></div><b>GitHub notifications</b><p>Shows your unread GitHub notification count and lists the latest ones, each opening on GitHub.</p><div class="by"><span>Widget · by Seb-GRAF</span><button class="pkg-get" aria-label="Get GitHub notifications">Get</button></div></div>
-              <div class="pkg" data-id="homebrew-outdated"><div class="pv"><div class="w"><svg><use href="#i-box"/></svg>4</div></div><b>Homebrew outdated</b><p>Shows how many Homebrew formulae and casks are outdated, and lists them.</p><div class="by"><span>Widget · by Seb-GRAF</span><button class="pkg-get" aria-label="Get Homebrew outdated">Get</button></div></div>
-              <div class="pkg" data-id="weather"><div class="pv"><div class="w"><svg><use href="#i-weather"/></svg>14°</div></div><b>Weather</b><p>Shows the current temperature and conditions from wttr.in, with feels-like, humidity, wind and today’s high and low.</p><div class="by"><span>Widget · by Seb-GRAF</span><button class="pkg-get" aria-label="Get Weather">Get</button></div></div>
-            </div>
-          </div>
-          <div class="addpop review pkg-review" id="pkg-review" role="dialog" aria-label="Review package" hidden></div>
-        </div>
-        <p class="links"><a href="https://github.com/stablebox/StableBar/blob/main/docs/packages.md">Packages and the Store in the guide</a></p>
-      </div>
-      <p class="cap">This one was written by a sheep. Allegedly.</p>
+      <p class="by-roll">And themes by the roll.</p>
+      <ul class="rolls" tabindex="0" aria-label="Themes in the Store">
+        <li><img src="images/themes/city-of-angels.webp" width="520" height="144" alt="" loading="lazy" decoding="async"><span>City of Angels</span></li>
+        <li><img src="images/themes/cosmic-ranger.webp" width="520" height="144" alt="" loading="lazy" decoding="async"><span>Cosmic Ranger</span></li>
+        <li><img src="images/themes/synthwave-sunset.webp" width="520" height="144" alt="" loading="lazy" decoding="async"><span>Synthwave Sunset</span></li>
+        <li><img src="images/themes/pocket-4-shades.webp" width="520" height="144" alt="" loading="lazy" decoding="async"><span>Pocket 4 Shades</span></li>
+        <li><img src="images/themes/lcd-watch.webp" width="520" height="144" alt="" loading="lazy" decoding="async"><span>LCD Watch</span></li>
+        <li><img src="images/themes/workstation.webp" width="520" height="144" alt="" loading="lazy" decoding="async"><span>Workstation</span></li>
+        <li><img src="images/themes/neon-noir.webp" width="520" height="144" alt="" loading="lazy" decoding="async"><span>Neon Noir</span></li>
+        <li><img src="images/themes/neon-noir-arcade.webp" width="520" height="144" alt="" loading="lazy" decoding="async"><span>Neon Noir Arcade</span></li>
+        <li><img src="images/themes/neon-noir-holo.webp" width="520" height="144" alt="" loading="lazy" decoding="async"><span>Neon Noir Holo</span></li>
+        <li><img src="images/themes/neon-noir-dawn.webp" width="520" height="144" alt="" loading="lazy" decoding="async"><span>Neon Noir Dawn</span></li>
+      </ul>
+      <p>Before anything runs, StableBar shows what it does: the commands it runs, the hosts it contacts and the macOS permissions it uses.</p>
+      <p class="links"><a href="https://github.com/stablebox/stablebar-packages">Browse the Store</a><a href="https://github.com/stablebox/StableBar/blob/main/docs/packages.md">Packages in the guide</a><a href="https://github.com/stablebox/StableBar/blob/main/docs/create-a-widget.md">Write your own widget</a></p>
+      <p class="cap">The sheep do the unloading.</p>
     </div>
   </section>
 
@@ -453,20 +459,28 @@ printf '{"text":"%s","icon":"internaldrive"}' "$used"</pre>
   </section>
 
   <section class="sec install" id="install" data-state="install" data-dusk="1" aria-labelledby="h-install">
-    <div class="note recipe" data-ink>
-      <h2 id="h-install">See it on your own bar.</h2>
-      <ol class="steps">
-        <li>Download StableBar.</li>
-        <li>Open it from Applications.</li>
-        <li>Setup makes it your menu bar, then walks you through a preset and a theme, and shows each choice on your real bar.</li>
-        <li>Your bar isn’t saved until you click <strong>Done</strong>.</li>
-      </ol>
-      <div class="get">
+    <div class="parcel" id="parcel">
+      <svg class="carton" aria-hidden="true"></svg>
+      <div class="flock" aria-hidden="true"><span class="yours"></span></div>
+      <div class="note front" data-ink>
+        <h2 id="h-install">The last parcel is yours.</h2>
+        <p>Open it, and setup walks you through a preset and a theme, and shows each choice on your real bar. Nothing is saved until you click <strong>Done</strong>.</p>
         <a class="cta" data-ink="pill" href="https://github.com/stablebox/StableBar/releases/download/v0.26.0/StableBar.dmg"><svg aria-hidden="true"><use href="#i-apple"/></svg>Download for Mac <span class="ver">v0.26.0</span></a>
-        <p class="req">macOS 14 or later on Apple silicon.<br>Releases update themselves.</p>
+        <div class="fine">
+          <p class="req">macOS 14 or later on Apple silicon.<br>Free, open source, and updates itself.</p>
+          <p class="brew">Or with Homebrew:<br><code>brew install --cask stablebar</code></p>
+        </div>
+        <div class="label" aria-hidden="true">
+          <p class="addr"><span>From</span> The lighthouse<br><span>To</span> Your Mac</p>
+          <span class="stamp"><img src="images/logo.svg" width="40" height="48" alt="" loading="lazy" decoding="async"></span>
+        </div>
+        <div class="foot-row">
+          <p class="cap" aria-live="polite">This way up.</p>
+          <div class="keys"><button class="shake" type="button"><svg aria-hidden="true"><use href="#k-shake"/></svg>Shake it for another theme</button></div>
+        </div>
+        <span class="rubber" aria-hidden="true">Not fragile<b>Stable</b></span>
       </div>
-      <p class="brew">Or with Homebrew: <code>brew install --cask stablebar</code></p>
-      <p class="cap">The lamp is on. Come in.</p>
+      <svg class="carton lid-up" aria-hidden="true"></svg>
     </div>
     <div class="note support" data-ink role="group" aria-labelledby="support-t">
       <p class="key-t" id="support-t">StableBar is free. The lamp runs on coffee.</p>

@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import os
 import SwiftUI
 import Testing
 @testable import StableBar
@@ -319,6 +320,23 @@ extension KeyWindowTests {
         for _ in 0..<20 { await Task.yield() }
         #expect(menuBar.steps.isEmpty, "Without MenuBarAgent's window no click is sent")
     }
+}
+
+@Test @MainActor func theRowStillOpensWithTheLastItemsWhenAReadComesBackEmpty() async throws {
+    let dock = try #require(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first)
+    let fake = FakeMenuBarItem(owner: dock.processIdentifier)
+    let empty = OSAllocatedUnfairLock(initialState: false)
+    let appMenu = AppMenu(checkAccess: { true }, readAttribute: { name, element in
+        empty.withLock { $0 } ? nil : fake.read(name, element)
+    })
+    #expect(await appMenu.readMenuBarItems(requestingAccess: false))
+    appMenu.mirror.row = Set(appMenu.menuBarItems.map(\.key))
+    defer { appMenu.mirror.row = [] }
+
+    empty.withLock { $0 = true }
+    let popup = try #require(await appMenu.menuBarItemsPopup(leavingOut: [], order: { [] }, display: .live, requestingAccess: false))
+    guard case let .menuBarItems(row, _) = popup.layout.content else { return #expect(Bool(false)) }
+    #expect(row.items.map(\.entry.title) == ["Fake item"])
 }
 
 @Test(arguments: [(CGMouseButton.left, [CGEventType.leftMouseDown, .leftMouseUp]), (.right, [.rightMouseDown, .rightMouseUp])])

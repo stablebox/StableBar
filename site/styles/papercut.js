@@ -298,11 +298,11 @@ Hill.style('nord', {
       }
       soft(c, g.hillPoly, mul(MOSS, P.paper), 3);
       // the holes in the snow, where the grass shows: under the ridge, clear of the tower and the shore
-      const R = rng(7), holes = [];
+      const R = rng(7), holes = [], { g: b, at } = s.plan();
       for (let i = 0; i < (g.isle ? 4 : g.portrait ? 5 : 7); i++) {
-        const x = lerp(rd[0][0] + 30 * u, Math.min(W, rd.at(-1)[0]) - 20 * u, R()), y = s.ridgeY(x) + (g.isle ? 14 + R() * 18 : 26 + R() * (g.portrait ? 40 : 150)) * u;
-        const rx = (g.isle ? 10 : 18 + R() * 26) * u, hole = [];
-        if (Math.abs(x - T.x) < T.wB * 1.4 || y + rx * 0.4 > s.shoreY(x) - 6 * u) continue;
+        const wx = lerp(b.ridge[0][0] + 30 * u, Math.min(W, b.ridge.at(-1)[0]) - 20 * u, R()), wy = s.ridgeY(wx, b.ridge) + (g.isle ? 14 + R() * 18 : 26 + R() * (g.portrait ? 40 : 150)) * u;
+        const w = (g.isle ? 10 : 18 + R() * 26) * u, hole = [], { x, y, s: k1 } = at(wx, wy), rx = w * k1;
+        if (k1 < 0 || Math.abs(wx - b.lh.x) < b.lh.wB * 1.4 || wy + w * 0.4 > s.shoreY(wx, b.shore) - 6 * u) continue;
         for (let k = 0; k < 28; k++) { const a = k / 28 * TAU, rr = 1 + 0.32 * noise(k * 0.45 + i * 7) + 0.06 * noise(k * 1.7 + i); hole.push([x + Math.cos(a) * rx * rr, y + Math.sin(a) * rx * 0.45 * rr]); }
         holes.push(hole);
       }

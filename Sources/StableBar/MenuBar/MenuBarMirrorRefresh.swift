@@ -1,3 +1,5 @@
+import Foundation
+
 /// When the menu bar mirror copies its live items, and whether a finished copy still shows. One copy runs at a time,
 /// and a copy started for items that changed before it finished is dropped.
 struct MenuBarMirrorRefresh: StateMachine {
@@ -23,6 +25,7 @@ struct MenuBarMirrorRefresh: StateMachine {
         /// Copies the items, then sends `copied`.
         case copy
         case publish
+        case retry
     }
 
     private(set) var mode = Mode.off
@@ -46,9 +49,46 @@ struct MenuBarMirrorRefresh: StateMachine {
             return [.publish]
         case let (.copied, .discarding(live)):
             mode = live ? .waiting : .off
-            return []
+            return live ? [.retry] : []
         default:
             return []
+        }
+    }
+}
+
+/// A miss must never extend the lifetime of stale text or keep a removed item.
+struct MenuBarMirrorHistory {
+    private var lastSuccess: [String: TimeInterval] = [:]
+
+    mutating func update(requested: Set<String>, received: Set<String>, at now: TimeInterval) -> Set<String> {
+        lastSuccess = lastSuccess.filter { requested.contains($0.key) && now - $0.value < 5 }
+        for key in received.intersection(requested) { lastSuccess[key] = now }
+        return Set(lastSuccess.keys)
+    }
+}
+
+/// An empty AX read while displays change is inconclusive. Keep the previous
+/// snapshot briefly, without renewing its lifetime after another empty read.
+struct MenuBarSnapshotGap: StateMachine {
+    enum Event { case read(empty: Bool, at: TimeInterval) }
+    enum Effect { case publish, retry }
+
+    private var since: TimeInterval?
+    var waiting: Bool { since != nil }
+
+    mutating func handle(_ event: Event) -> [Effect] {
+        switch event {
+        case .read(false, _):
+            since = nil
+            return [.publish]
+        case let .read(true, now):
+            guard let since else {
+                since = now
+                return [.retry]
+            }
+            guard now - since >= 5 else { return [] }
+            self.since = nil
+            return [.publish]
         }
     }
 }

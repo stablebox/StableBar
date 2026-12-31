@@ -40,12 +40,22 @@ function S(method, ...args) {
     return undefined;
   }
 }
+/* The film on the bed sheet (film/cinema.js), its calls through F for the same reason, and what it says is on while
+   it's played: { playing, at, clock } */
+let film = null, filmFailed = false, story = null;
+function F(method, ...args) {
+  try { return film?.[method](...args); } catch (err) {
+    if (!filmFailed) { filmFailed = true; console.warn("The film failed:", err); }
+    return undefined;
+  }
+}
 /* The bar's height when it isn't being edited; Nord is shorter */
 const restHeight = () => parseFloat(getComputedStyle(dock).getPropertyValue("--rest-h")) || 40;
 
-/* Now playing: the track moves on while it plays */
+/* Now playing: the track moves on while it plays. While the film's on, it's what's playing. */
 const track = { at: 87, length: 243, playing: true };
 const trackAt = document.getElementById("np-at");
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s) % 60).padStart(2, "0")}`;
 const trackBar = document.getElementById("np-bar");
 /* Now playing's popup and Sound's both play and pause it */
 const playButtons = [...pop.querySelectorAll(".play")];
@@ -61,12 +71,39 @@ const paintArt = () => {
 const artLift = SP && new SP.Spring({ render: paintArt }, 1, "snap", 0.002);
 /* paused artwork at rest swaps sinking for dimming as Reduce Motion changes */
 if (artLift) reduce.addEventListener("change", paintArt);
+function paintPlaying() {
+  const on = story ? story.playing : track.playing;
+  dock.classList.toggle("paused", !on);
+  for (const p of playButtons) p.setAttribute("aria-label", on ? "Pause" : "Play");
+  artLift?.to(on ? 1 : 0);
+}
 for (const b of playButtons) b.addEventListener("click", () => {
+  if (story) return F("toggle");
   track.playing = !track.playing;
-  dock.classList.toggle("paused", !track.playing);
-  for (const p of playButtons) p.setAttribute("aria-label", track.playing ? "Pause" : "Play");
-  artLift?.to(track.playing ? 1 : 0);
+  paintPlaying();
 });
+for (const [name, by] of [["Previous", -1], ["Next", 1]]) for (const b of pop.querySelectorAll(`[aria-label="${name}"]`)) b.addEventListener("click", () => { if (story) F("skip", by); });
+const reader = () => story.reads === "lamb" ? "The lamb" : "The lighthouse keeper";
+/* The places that name the track, and what each says: the track, as the page has it, or the film */
+const NOW = [
+  [bar.querySelector(".np .track"), () => `Stably Ever After · ${mmss(story.at)}`],
+  [menu.querySelector('[data-for="np"]').lastChild, () => "Stably Ever After"],
+  ...[() => "Stably Ever After", reader, () => "A bedtime story"].map((text, i) => [pop.querySelectorAll(".np-pop .now div > *")[i], text]),
+  [pop.querySelector(".np-pop .src svg").nextSibling, () => "The bed sheet"],
+  [document.getElementById("np-at").nextElementSibling, () => mmss(window.StableStory.LENGTH)],
+  [pop.querySelector(".snd-pop .music b").firstChild, () => "Stably Ever After"],
+  [pop.querySelector(".snd-pop .music span:not(.eq)"), reader],
+].map(([node, text]) => ({ node, text, was: node.textContent }));
+const npWidget = bar.querySelector(".np"), npLabel = npWidget.getAttribute("aria-label");
+function paintNow() {
+  for (const n of NOW) { const text = story ? n.text() : n.was; if (n.node.textContent !== text) n.node.textContent = text; }
+  npWidget.setAttribute("aria-label", story ? "Now playing: Stably Ever After" : npLabel);
+}
+function paintTrack() {
+  const { at, length } = story ? { at: story.at, length: window.StableStory.LENGTH } : track;
+  trackAt.textContent = mmss(at);
+  trackBar.style.width = `${at / length * 100}%`;
+}
 
 /* A clock's changed digits roll over like an odometer's; the clock is plain text again once they've landed */
 const clockState = new WeakMap();
@@ -85,7 +122,8 @@ function paintClock(c, lead, text) {
   }
   const spans = [...text].map((ch, i) => ch === before[i] ? ch
     : `<span class="dg"><span aria-hidden="true">${before[i]}</span><span>${ch}</span></span>`).join("");
-  c.innerHTML = lead + spans;
+  // (kept together: on their own, each would take the widget's gap beside it)
+  c.innerHTML = `${lead}<span>${spans}</span>`;
   const digits = [...c.querySelectorAll(".dg")];
   const owner = {
     render() {
@@ -118,27 +156,32 @@ function tick() {
   const d = new Date(), off = d.getTimezoneOffset();
   if (off !== fmtOff) fmt = clockFormats(off);
   const hm = fmt.hm.format(d);
-  const day = `${fmt.wd.format(d)} ${fmt.day.format(d)} ${fmt.mo.format(d)}`;
+  const date = d => `${fmt.wd.format(d)} ${fmt.day.format(d)} ${fmt.mo.format(d)}`, day = date(d);
   for (const c of document.querySelectorAll(".clock")) {
-    if (c.dataset.format === "full") paintClock(c, `<span class="day">${day}&nbsp;&nbsp;</span>`, hm);
+    // while the film's on, the bar's clock keeps the story's time, past midnight too
+    if (story && bar.contains(c)) paintClock(c, `<span class="day">${story.clock.late ? date(new Date(d.getTime() + 864e5)) : day}&nbsp;&nbsp;</span>`, story.clock.hm);
+    else if (c.dataset.format === "full") paintClock(c, `<span class="day">${day}&nbsp;&nbsp;</span>`, hm);
     else if (c.dataset.format === "seconds") paintClock(c, "", fmt.hms.format(d));
     else paintClock(c, "", hm);
   }
+  if (story) return;
   if (track.playing) track.at = (track.at + 1) % track.length;
-  trackAt.textContent = `${Math.floor(track.at / 60)}:${String(track.at % 60).padStart(2, "0")}`;
-  trackBar.style.width = `${track.at / track.length * 100}%`;
+  paintTrack();
 }
 tick();
 setInterval(tick, 1000);
 
 /* Themes: the tags on the washing line restyle the bar, and the drawing: each theme draws the scene in its own style
    (styles/), which the lighthouse's light brings in as it turns once round, the lighthouse in the theme's pyjamas */
+let theme = "built-in";
 function setTheme(id, init = false) {
+  theme = id;
   barTheme(id);
   for (const b of document.querySelectorAll("[data-theme-pick]")) {
     b.classList.toggle("on", b.dataset.themePick === id);
     b.setAttribute("aria-pressed", b.dataset.themePick === id);
   }
+  window.StableParcel?.wrap(id);
   S("setTheme", id);
   if (init) return;
   requestAnimationFrame(() => {
@@ -523,16 +566,20 @@ const fill = input => {
   else fills.get(input).sync();
 };
 for (const i of soundPane.querySelectorAll(".lvl input")) { fill(i); i.addEventListener("input", () => fill(i)); }
-/* Now playing's slider and the Sound card's are one volume */
+/* Now playing's slider and the Sound card's are one volume, and the button beside that one mutes it */
 const volumes = [pop.querySelector(".np-pop .vol input"), soundPane.querySelector(".lvl input")];
-for (const v of volumes) v.addEventListener("input", () => {
-  for (const o of volumes) if (o !== v) o.value = v.value;
+const muteButton = soundPane.querySelector('[aria-label="Mute sound"]');
+function setVolume(value, from) {
+  for (const o of volumes) if (o !== from) o.value = value;
   fill(volumes[1]);
-});
+  F("volume", value / 100);
+}
+for (const v of volumes) v.addEventListener("input", () => setVolume(Number(v.value), v));
 for (const b of soundPane.querySelectorAll(".rb[aria-pressed]")) b.addEventListener("click", () => {
   const on = b.getAttribute("aria-pressed") !== "true";
   b.setAttribute("aria-pressed", on);
   b.closest(".app")?.classList.toggle("muted", on);
+  if (b === muteButton && story) F("mute", on);
 });
 /* A device list grows open and shut on a spring, the popup following its height. One lens follows the pointer from row to
    row, stretching with its speed, and a newly chosen device's check pops in. */
@@ -677,7 +724,8 @@ bar.addEventListener("transitionend", e => { if ((e.propertyName === "grid-templ
    under it, the bar becomes the page's header. While the bar is being edited it stays the demo. */
 let swapAt = 0;
 function wantHeader() {
-  const line = restHeight() + 56, bottom = heroNote.getBoundingClientRect().bottom;
+  // (the bar takes part in the film, so it waits for the film's section too)
+  const line = restHeight() + 56, bottom = (film ? film.section : heroNote).getBoundingClientRect().bottom;
   // once it's the header it stays so until the headline is well back in view, so small scrolls don't flip it
   return !editing && bottom < (dock.classList.contains("header") ? line + 120 : line);
 }
@@ -693,8 +741,10 @@ function setHeader(header) {
 /* Scrolling swaps the bar's contents in one step behind a short fade, as macOS swaps an app's menus,
    instead of letting widgets slide over one another. Editing, resizing and loading swap at once. */
 function dockState(fade = false) {
-  if (dock.classList.contains("scrolled") !== scrollY > 2) {
-    dock.classList.toggle("scrolled", scrollY > 2);
+  // (nothing passes under it while the camera is close to the sheet)
+  const scrolled = scrollY > 2 && !film?.settled;
+  if (dock.classList.contains("scrolled") !== scrolled) {
+    dock.classList.toggle("scrolled", scrolled);
     sendBar();
   }
   if (swapAt && fade) return;
@@ -1040,7 +1090,12 @@ const CHOICES = [
   { id: "github-notifications", name: "GitHub notifications", version: "1.0.2", commands: 1, hosts: ["api.github.com"], description: "Shows your unread GitHub notification count and lists the latest ones, each opening on GitHub.", html: '<div class="w"><svg><use href="#i-bell"/></svg>3</div>' },
   { id: "homebrew-outdated", name: "Homebrew outdated", version: "1.0.3", commands: 1, requires: ["brew"], description: "Shows how many Homebrew formulae and casks are outdated, and lists them.", html: '<div class="w"><svg><use href="#i-box"/></svg>4</div>' },
   { id: "now-playing", name: "Now playing", version: "1.2.2", commands: 11, hosts: ["i.scdn.co"], permissions: ["Automation"], key: "np", description: "Shows the playing or paused track from Music or Spotify with its artwork and bouncing bars while it plays, and a popup with seeking, volume, shuffle, repeat and favorites.", html: '<div class="w"><i class="art"></i>Midnight City · M83</div>' },
+  { id: "openvpn-connect", name: "OpenVPN Connect", version: "1.0.5", commands: 3, requires: ["jq"], description: "Shows whether OpenVPN Connect is connected with its own icon, or the VPN’s speeds, and connects or disconnects each profile.", html: '<div class="w"><svg><use href="#i-keyhole"/></svg></div>' },
+  { id: "proton-vpn", name: "Proton VPN", version: "1.0.1", commands: 1, permissions: ["Accessibility"], description: "Shows whether Proton VPN is connected, connecting or disconnected. Click it to open Proton VPN’s menu and connect or disconnect.", html: '<div class="w"><svg><use href="#i-shield"/></svg></div>' },
   { id: "quick-ask", name: "Quick ask", version: "1.0.0", commands: 12, hosts: ["api.anthropic.com", "chatgpt.com", "api.openai.com"], requires: ["jq"], description: "Ask Claude Code or Codex from the bar. Choose the model and effort, follow up, retry, and drag the chat anywhere to keep it on screen.", html: '<div class="w"><svg><use href="#i-sparkles"/></svg></div>' },
+  { id: "status-ring", name: "Status ring", version: "1.0.2", commands: 0, permissions: ["Location"], description: "Shows the battery, network and volume in one ring, with a card for each in its popup.", html: '<div class="w"><svg><use href="#i-ring"/></svg></div>' },
+  { id: "tailscale", name: "Tailscale", version: "1.1.2", commands: 7, permissions: ["Accessibility"], description: "Shows whether your Tailscale VPN is connected. Click it to connect or disconnect, pick an exit node or copy a device’s IP.", html: '<div class="w"><svg><use href="#i-dots"/></svg></div>' },
+  { id: "tunnelblick", name: "Tunnelblick", version: "1.0.1", commands: 1, permissions: ["Automation", "Accessibility"], description: "Shows whether Tunnelblick is connected, connecting or disconnected, and connects or disconnects each VPN.", html: '<div class="w"><svg><use href="#i-tunnel"/></svg></div>' },
   { id: "weather", name: "Weather", version: "1.0.3", commands: 1, hosts: ["wttr.in"], description: "Shows the current temperature and conditions from wttr.in, with feels-like, humidity, wind and today's high and low.", html: '<div class="w"><svg><use href="#i-weather"/></svg>14°</div>' },
   { id: "script", name: "Script", icon: "i-term", html: '<div class="w num clock" data-format="time"></div>' },
 ];
@@ -1095,7 +1150,7 @@ function showChoices(query) {
 /* A Store package's review: what it can do, before it's added */
 function reviewHTML(c, back, go) {
   const can = [
-    ["i-term", `Runs ${c.commands} command${c.commands === 1 ? "" : "s"} while it’s on your bar`],
+    ["i-term", c.commands ? `Runs ${c.commands} command${c.commands === 1 ? "" : "s"} while it’s on your bar` : "Runs no commands"],
     ["i-lock", c.permissions ? `Uses ${list(c.permissions, "and")} access` : "Needs no macOS permissions"],
     ["i-globe", c.hosts ? `Connects to ${list(c.hosts, "and")}` : "Doesn’t go online"],
     ...(c.requires || []).map(tool => ["i-tool", `Needs ${tool}`]),
@@ -1144,35 +1199,37 @@ function add(c) {
   record(before, `Added ${c.name} to ${TRAYS[i]}.`);
 }
 
-/* The Store: Get reviews a package, and Add to bar puts it on the bar at the top of the page */
+/* The Store: a parcel for each of its widgets. A click reviews one, and Add to bar puts it on the bar at the top of the page */
 const pkgReview = document.getElementById("pkg-review");
-const storeWin = document.querySelector(".store-win");
+const pkgs = document.querySelector(".pkgs");
 let reviewing = null;
+pkgs.innerHTML = CHOICES.filter(c => c.version).map(c => `<button class="pkg" data-id="${c.id}" aria-label="${c.name}"><span class="pv" aria-hidden="true">${c.html}</span><b>${c.name}</b></button>`).join("");
+installed("now-playing");
 function installed(id) {
-  const state = document.querySelector(`.pkg[data-id="${id}"] .pkg-get`);
-  state?.replaceWith(Object.assign(document.createElement("span"), { className: "state", innerHTML: '<svg viewBox="0 0 12 12" aria-hidden="true"><use href="#p-check"/></svg>Installed' }));
+  const p = pkgs.querySelector(`[data-id="${id}"]`);
+  p.setAttribute("aria-disabled", "true");
+  p.setAttribute("aria-label", `${p.querySelector("b").textContent}, on your bar`);
 }
 function closeReview() {
   if (!reviewing) return;
   const get = reviewing;
   reviewing = null;
   pkgReview.hidden = true;
-  storeWin.classList.remove("sheet");
-  storeWin.inert = false;
-  if (pkgReview.contains(document.activeElement) && get.isConnected) get.focus({ preventScroll: true });
+  pkgs.classList.remove("sheet");
+  pkgs.inert = false;
+  if (pkgReview.contains(document.activeElement)) get.focus({ preventScroll: true });
 }
-document.querySelector(".pkgs").addEventListener("click", e => {
-  const get = e.target.closest(".pkg-get");
+pkgs.addEventListener("click", e => {
+  const get = e.target.closest(".pkg:not([aria-disabled])");
   if (!get) return;
   e.stopPropagation();
-  if (reviewing === get) return closeReview();
-  const c = CHOICES.find(c => c.id === get.closest(".pkg").dataset.id);
+  const c = CHOICES.find(c => c.id === get.dataset.id);
   reviewing = get;
   pkgReview.innerHTML = reviewHTML(c, "Cancel", "Add to bar");
   pkgReview.hidden = false;
-  storeWin.classList.add("sheet");
-  // the sheet covers the window, as on the Mac: what's under it can't take focus until it closes
-  storeWin.inert = true;
+  pkgs.classList.add("sheet");
+  // the review covers the parcels: what's under it can't take focus until it closes
+  pkgs.inert = true;
   pkgReview.querySelector(".back").addEventListener("click", closeReview);
   pkgReview.querySelector(".go").addEventListener("click", () => {
     closeReview();
@@ -1190,6 +1247,7 @@ document.querySelector(".pkgs").addEventListener("click", e => {
       if (!reduce.matches) w.animate([{ opacity: 0, scale: .85 }, { opacity: 1, scale: 1 }], { duration: 260, easing: ease });
     }
     say(`Added ${c.name} to the bar.`);
+    S("hail");
   });
   pkgReview.querySelector(".go").focus({ preventScroll: true });
 });
@@ -1271,7 +1329,8 @@ addEventListener("scroll", closeMenu, { passive: true });
 const sections = [...document.querySelectorAll("main > section[data-state]")];
 let marks = [];
 function measureMarks() {
-  marks = sections.map(s => {
+  // (without the drawing, the film's isn't there)
+  marks = sections.filter(s => s.offsetHeight).map(s => {
     const r = s.getBoundingClientRect(), top = r.top + scrollY, h = r.height, pad = Math.min(h * .25, innerHeight * .4);
     return { name: s.dataset.state, d: Number(s.dataset.dusk), top, bottom: top + h, a: top + pad, b: top + h - pad };
   });
@@ -1326,19 +1385,24 @@ function lightWords(s) {
 const themeColor = document.querySelector('meta[name="theme-color"]');
 const nightSwitches = [document.getElementById("night"), document.querySelector(".key .night")];
 // (over a few seconds for the opening's sunrise: the drawing follows, and the browser's colour changes halfway)
+let colorChange;
 function setMode(mode, dur) {
   root.dataset.mode = mode;
   const color = mode === "light" ? "#86cbf2" : "#232662";
-  if (dur) setTimeout(() => { themeColor.content = color; }, dur * 500);
+  clearTimeout(colorChange);
+  if (dur) colorChange = setTimeout(() => { themeColor.content = color; }, dur * 500);
   else themeColor.content = color;
   for (const b of nightSwitches) b.setAttribute("aria-pressed", mode === "dark");
   updateDusk(dur);
 }
+// the visitor's own mode, while the film has it night
+let ownMode = null;
 for (const b of nightSwitches) b.addEventListener("click", e => {
   e.stopPropagation();
   const mode = root.dataset.mode === "light" ? "dark" : "light";
   localStorage.setItem("mode", mode);
-  setMode(mode);
+  // (the lights go on, and the story's over)
+  if (ownMode) { ownMode = mode; F("leave"); } else setMode(mode);
 });
 
 measureMarks();
@@ -1349,6 +1413,46 @@ try {
   scene = null;
 }
 root.classList.toggle("has-scene", Boolean(scene));
+
+/* The film on the bed sheet (film/): what it may ask of the page. It brings the night with it and gives the day back,
+   tries themes on the page and the bar, and is what Now playing plays, with the clock on the story's time. */
+if (scene && window.StableCinema) {
+  let demoSound = null, filmSound = { volume: 100, muted: false };
+  const sound = () => ({ volume: volumes[0].value, muted: muteButton.getAttribute("aria-pressed") === "true" });
+  const setSound = ({ volume, muted }) => { setVolume(volume); muteButton.setAttribute("aria-pressed", muted); };
+  const page = {
+    theme: () => theme,
+    volume: () => volumes[0].value / 100,
+    night(on) {
+      if (on) { ownMode ??= root.dataset.mode; setMode("dark", 1.7); }
+      else if (ownMode) { setMode(ownMode, 1.2); ownMode = null; }
+    },
+    wear(id) {
+      barTheme(id || theme);
+      S("setTheme", id || theme, true);
+      fit();
+    },
+    now(state) {
+      const was = story;
+      story = state;
+      // the demo's sound isn't the film's: that starts all the way up, and is kept for when he goes on
+      if (story && !was) { demoSound = sound(); setSound(filmSound); }
+      else if (!story && was) { filmSound = sound(); setSound(demoSound); }
+      paintNow();
+      paintTrack();
+      if (story?.playing !== was?.playing) paintPlaying();
+      if (story?.clock.hm !== was?.clock.hm) tick();
+      if (!story !== !was) fit();
+    },
+  };
+  try {
+    film = new window.StableCinema(document.getElementById("film"), scene, page);
+    root.classList.add("has-film");
+  } catch (err) {
+    console.warn("The film didn't start:", err);
+  }
+  measureMarks();
+}
 
 if (scene) {
   /* The strip behind the bar takes the colour of the sky it covers, so the bar reads over it as it does over the drawing */
@@ -1362,6 +1466,7 @@ if (scene) {
     dock.dataset.sky = lum(sky) < .18 ? "dark" : "light";
   };
   scene.onFrame = s => {
+    F("follow");
     try { if (woken) lightWords(s); else placeSnore(s); if (woken && !rose) glowBar(s); sweepGlow(s); skyStrip(s); if (lit && s.playing) hideTour(); } catch (err) {
       if (!sceneFailed) { sceneFailed = true; console.warn("The drawing failed:", err); }
     }
@@ -1374,11 +1479,12 @@ if (scene) {
   addEventListener("pointermove", e => {
     if (!landed) return;
     const hot = S("pointer", e.clientX, e.clientY, e.pointerType);
+    F("point", e.clientX, e.clientY);
     root.classList.toggle("on-board", Boolean(hot?.href) && !onPage(e.target));
   }, { passive: true });
   addEventListener("pointerdown", e => { if (landed) S("pointer", e.clientX, e.clientY, e.pointerType); }, { passive: true });
-  addEventListener("pointerup", e => { if (e.pointerType !== "mouse") S("release"); }, { passive: true });
-  addEventListener("pointercancel", () => S("release"), { passive: true });
+  addEventListener("pointerup", e => { if (e.pointerType !== "mouse") { S("release"); F("unpoint"); } }, { passive: true });
+  addEventListener("pointercancel", () => { S("release"); F("unpoint"); }, { passive: true });
   let swipe = null;
   addEventListener("touchstart", e => { const t = e.touches[0]; swipe = t && { x: t.clientX, y: t.clientY, side: null }; }, { passive: true });
   addEventListener("touchmove", e => {
@@ -1389,7 +1495,8 @@ if (scene) {
   }, { passive: true });
   addEventListener("touchend", () => { swipe = null; S("release"); }, { passive: true });
   addEventListener("touchcancel", () => { swipe = null; S("release"); }, { passive: true });
-  root.addEventListener("mouseleave", () => { root.classList.remove("on-board"); S("release"); });
+  root.addEventListener("mouseleave", () => { root.classList.remove("on-board"); S("release"); F("unpoint"); });
+  addEventListener("keydown", e => { if (!openId && !editing && !reviewing && F("key", e)) e.preventDefault(); });
   addEventListener("blur", () => { root.classList.remove("on-board"); S("release"); });
 
   /* The footer's links, on signposts out at sea: one on each island, in the footer's order (see setSigns in scene.js) */
@@ -1413,6 +1520,7 @@ if (scene) {
     if (overlay || editing || e.detail === 0 || !landed || pressedInOpening) return;
     if (onPage(e.target)) return;
     if (String(getSelection?.() || "")) return;
+    if (F("tap", e.clientX, e.clientY)) return;
     const hit = S("atSea", e.clientX, e.clientY);
     if (hit?.href) return follow(hit.href, e);
     S("tap", e.clientX, e.clientY);
@@ -1731,12 +1839,6 @@ const noise = x => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f)
 const r1 = v => Math.round(v * 10) / 10;
 const PAD = 8;
 
-/* The torn top of the notebook page: one tooth every 12 px or so, the same each time */
-function teeth(W, seed) {
-  const n = Math.max(6, Math.round(W / 12)), out = [];
-  for (let i = 0; i <= n; i++) out.push([W * i / n, 2 + 8 * hash(seed + i * 1.7) * (i % 2 ? 1 : .45)]);
-  return out;
-}
 /* The centre line of an outline, clockwise, starting a little way along the top */
 function perimeter(W, H, shape, radii, seed) {
   const pts = [], step = 6;
@@ -1750,15 +1852,6 @@ function perimeter(W, H, shape, radii, seed) {
   };
   const [tl, tr, br, bl] = radii.map(r => Math.min(r, W / 2, H / 2));
   const x0 = PAD, y0 = PAD, x1 = PAD + W, y1 = PAD + H, Q = Math.PI / 2;
-  if (shape === "torn") {
-    const top = teeth(W, seed).map(([x, y]) => [x0 + x, y0 + y]);
-    for (let i = 0; i < top.length - 1; i++) seg(...top[i], ...top[i + 1]);
-    seg(x1, top.at(-1)[1], x1, y1 - br); arc(x1 - br, y1 - br, br, 0, Q);
-    seg(x1 - br, y1, x0 + bl, y1); arc(x0 + bl, y1 - bl, bl, Q, 2 * Q);
-    seg(x0, y1 - bl, x0, top[0][1]);
-    for (let i = 0; i < 3; i++) pts.push(top[i]);
-    return pts;
-  }
   const sx = x0 + tl + (W - tl - tr) * (.12 + .2 * hash(seed));
   seg(sx, y0, x1 - tr, y0); arc(x1 - tr, y0 + tr, tr, -Q, 0);
   seg(x1, y0 + tr, x1, y1 - br); arc(x1 - br, y1 - br, br, 0, Q);
@@ -1805,7 +1898,7 @@ function outlines(W, H, shape, radii, seed, weight) {
 }
 function readInk(el, seed, W = el.offsetWidth, H = el.offsetHeight) {
   if (!W || !H || el.dataset.inkSize === `${W}x${H}`) return null;
-  const shape = el.dataset.ink === "torn" ? "torn" : el.matches(".cta, .keys > *, .w.dl") ? "pill" : "rect";
+  const shape = el.matches(".cta, .keys > *, .w.dl") ? "pill" : "rect";
   let radii;
   if (shape === "pill") radii = [H / 2, H / 2, H / 2, H / 2];
   else {
@@ -1829,7 +1922,6 @@ function applyInk(spec) {
   }
   svg.setAttribute("viewBox", `0 0 ${W + PAD * 2} ${H + PAD * 2}`);
   svg.innerHTML = `<path class="p0" d="${paths[0]}"/><path class="p1" d="${paths[1]}"/><path class="p2" d="${paths[2]}"/>`;
-  if (shape === "torn") el.style.setProperty("--torn", `polygon(${teeth(W, seed).map(([x, y]) => `${r1(x)}px ${r1(y)}px`).join(", ")}, 100% 100%, 0 100%)`);
   el.classList.add("inked");
 }
 const inked = [...document.querySelectorAll(INK)];
@@ -1893,6 +1985,7 @@ wake();
 /* ---------- Start ---------- */
 let queued = false;
 addEventListener("scroll", () => {
+  F("scroll"); // (at once: the camera is where the page is in this very frame)
   if (queued) return;
   queued = true;
   requestAnimationFrame(() => {
@@ -1921,6 +2014,7 @@ setMode(root.dataset.mode);
 setTheme("built-in", true);
 focusWorkspace(2);
 fit();
+F("scroll");
 dockState();
 updateDusk();
 })();

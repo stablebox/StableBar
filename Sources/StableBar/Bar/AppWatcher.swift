@@ -24,6 +24,7 @@ final class AppWatcher: NSObject {
     }
     private var runningAppsObservation: AnyObject?
     @ObservationIgnored private var menuBarItemsObserver: MenuBarItemsObserver?
+    @ObservationIgnored private var focusObserver: MenuBarItemsObserver?
     @ObservationIgnored private var menuBarItemsRead: Task<Void, Never>?
     @ObservationIgnored private var contextRefresh: Task<Void, Never>?
     @ObservationIgnored private var refresh = FrontAppRefreshStateMachine()
@@ -72,6 +73,8 @@ final class AppWatcher: NSObject {
         activeApp = front
         guard !returning else { return send(.returned(moving: DockedApps.shared.isMoving)) }
         if let screen = NSScreen.main { activeDisplayID = BarDisplay(screen: screen).id }
+        watchMenuBarFocus()
+        if NSScreen.screens.count > 1 { store.appMenu.refreshLiveItems() }
         store.popup.close()
         send(.activated(activeApp?.localizedName ?? "Desktop", moving: DockedApps.shared.isMoving))
     }
@@ -125,10 +128,34 @@ final class AppWatcher: NSObject {
 
     @objc private func refreshAppMenu() {
         activeApp = NSWorkspace.shared.frontmostApplication
+        watchMenuBarFocus()
         readAppMenu()
     }
 
+    /// A window in the same app can move the active menu bar to another display.
+    func watchMenuBarFocus() {
+        guard NSScreen.screens.count > 1, let store, store.configuration?.liveMenuBarItems.isEmpty == false,
+              let front = NSWorkspace.shared.frontmostApplication, front.activationPolicy == .regular,
+              front.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
+            focusObserver = nil
+            return
+        }
+        let pid = front.processIdentifier
+        guard focusObserver?.agent != pid else { return }
+        focusObserver = nil
+        guard let observer = MenuBarItemsObserver(agent: pid, changed: { [weak self] in
+            guard self?.focusObserver?.agent == pid else { return }
+            self?.store?.appMenu.refreshLiveItems()
+        }) else { return }
+        focusObserver = observer
+        Task { [weak self] in
+            if await !observer.start(notifications: [kAXFocusedWindowChangedNotification]),
+               self?.focusObserver === observer { self?.focusObserver = nil }
+        }
+    }
+
     func readMenuBarItems() {
+        watchMenuBarFocus()
         guard let store, let configuration = store.configuration,
               ([configuration] + configuration.screenLooks.values).contains(where: { look in
                   look.widgets.contains { $0.enabled && $0.drawsMenuBarItems }
@@ -161,6 +188,7 @@ final class AppWatcher: NSObject {
         menuBarAppObservation = nil
         runningAppsObservation = nil
         menuBarItemsObserver = nil
+        focusObserver = nil
         menuBarItemsRead?.cancel()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         DistributedNotificationCenter.default().removeObserver(self)

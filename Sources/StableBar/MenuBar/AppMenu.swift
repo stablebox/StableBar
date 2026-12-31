@@ -47,8 +47,18 @@ final class AppMenu: NSObject {
     @ObservationIgnored private var revealedPresses = 0
     @ObservationIgnored private var pressedItem: AXUIElement?
     private(set) var menuBarItems: [MenuBarItem] = [] {
-        didSet { if menuBarItems.map(\.key) != oldValue.map(\.key) { mirror.due() } }
+        didSet {
+            // The same commands can move to new windows without changing order.
+            if !menuBarItems.elementsEqual(oldValue, by: { $0.key == $1.key
+                && $0.entry.menuBarDisplay == $1.entry.menuBarDisplay
+                && CFEqual($0.entry.element, $1.entry.element) }) {
+                mirror.itemsChanged()
+            }
+        }
     }
+    @ObservationIgnored private var readGeneration = 0
+    @ObservationIgnored private var publishedGeneration = 0
+    @ObservationIgnored private var pendingDisplayRead: Task<Void, Never>?
     @ObservationIgnored private var usesSampleMenuBarItems = false
     @ObservationIgnored let mirror: MenuBarItemMirror
     @ObservationIgnored let tracking = AppMenuTracking()
@@ -75,6 +85,21 @@ final class AppMenu: NSObject {
         mirror = MenuBarItemMirror(readAttribute: readAttribute)
         super.init()
         mirror.items = { [weak self] in self?.menuBarItems ?? [] }
+        mirror.requestRead = { [weak self] in self?.refreshLiveItems() }
+    }
+
+    /// MenuBarAgent moves hosted buttons after activation. Reread the elements
+    /// as well as their frames, even when the list of running apps is unchanged.
+    func refreshLiveItems() {
+        guard mirror.live else { return }
+        pendingDisplayRead?.cancel()
+        pendingDisplayRead = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(140)) } catch { return }
+            guard let self, mirror.live else { return }
+            if await readMenuBarItems(requestingAccess: false), !Task.isCancelled {
+                mirror.due()
+            }
+        }
     }
 
     func read(_ app: NSRunningApplication?) {
@@ -295,12 +320,18 @@ final class AppMenu: NSObject {
             return false
         }
         guard revealedPresses == 0 else { return true }
+        readGeneration &+= 1
+        let generation = readGeneration
         let apps = runningAppsByPID(NSWorkspace.shared.runningApplications, leavingOut: ProcessInfo.processInfo.processIdentifier)
         let items = await foundMenuBarItems(apps: Array(apps.keys),
                                             agent: apps.values.first { $0.bundleIdentifier == menuBarAgentID }?.processIdentifier,
                                             readAttribute: readAttribute)
+        // Only a completed read can supersede this one. A newer request may
+        // still be waiting, or get cancelled before it publishes anything.
+        guard generation > publishedGeneration, !Task.isCancelled, revealedPresses == 0 else { return true }
+        publishedGeneration = generation
         let displayBounds = activeDisplayBounds()
-        menuBarItems = items.sorted { $0.frame.midX < $1.frame.midX }.compactMap { item in
+        let found: [MenuBarItem] = items.sorted { $0.frame.midX < $1.frame.midX }.compactMap { item in
             guard let app = menuBarItemApp(pid: item.pid, in: apps),
                   let display = menuBarDisplay(of: item.frame, in: displayBounds) else { return nil }
             // Time Machine's item has neither an identifier nor a description, and SystemUIServer, which draws it, has no other such item.
@@ -312,6 +343,7 @@ final class AppMenu: NSObject {
                                bundleID: app.bundleIdentifier, appName: app.localizedName ?? "", identifier: identifier,
                                width: item.frame.width)
         }
+        if mirror.acceptsSnapshot(found, isRunning: { apps[$0] != nil }) { menuBarItems = found }
         return true
     }
 

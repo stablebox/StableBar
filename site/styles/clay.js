@@ -48,15 +48,24 @@ function lit(c, x, y, r, col) {
   gr.addColorStop(0.5, rgba(col)); gr.addColorStop(1, rgba(mix(col, DARK, 0.42)));
   return gr;
 }
+function around(pts) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  return [x0, y0, x1, y1];
+}
+// a shape lit across its size, `at` being where the camera sees a point of it
+function litAcross(c, pts, col, at = (x, y) => ({ x, y, s: 1 })) {
+  const [x0, y0, x1, y1] = around(pts), { x, y, s } = at(lerp(x0, x1, 0.3), lerp(y0, y1, 0.26));
+  return lit(c, x, y, Math.hypot(x1 - x0, y1 - y0) * 0.72 * s, col);
+}
 /* a lump of clay: the shape, nudged a little each frame as by a hand, lit across its size; its edge rounds over,
    lighter where it turns to the light and darker where it turns away; and prints in it */
 function lump(c, pts, col) {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const [x, y] of pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  const [x0, y0, x1, y1] = around(pts);
   const j = 0.35 * H.PW, b = H.BOIL * 2.3, e = Math.min(2.4 * H.PW, (x1 - x0) * 0.1, (y1 - y0) * 0.1), p = new Path2D();
   pts.forEach(([x, y], i) => p.lineTo(x + noise(i * 0.31 + b) * j, y + noise(i * 0.31 + b + 7) * j));
   p.closePath();
-  c.fillStyle = typeof col === 'string' ? col : lit(c, lerp(x0, x1, 0.3), lerp(y0, y1, 0.26), Math.hypot(x1 - x0, y1 - y0) * 0.72, col);
+  c.fillStyle = Array.isArray(col) ? litAcross(c, pts, col) : col;
   c.fill(p);
   c.save(); c.clip(p);
   c.lineWidth = e * 2; c.lineJoin = 'round';
@@ -264,27 +273,28 @@ Hill.style('catppuccin', {
     // the hill: a big lump of green clay smoothed by thumbs, the shade on its flank toward the sea, a lip of light along
     // its top, a rolled strand of foam where it meets the water, and daisies of little balls
     hill(base, s, c) {
-      const g = s.g, { W, u } = g, P = s.P, T = g.lh, rd = g.ridge, R = rng(5);
+      const g = s.g, { W, u } = g, P = s.P, T = g.lh, rd = g.ridge, R = rng(5), { g: b, at } = s.plan();
       if (g.isle) {
         const sl = g.shore, x0 = sl[0][0], x1 = sl.at(-1)[0], deep = x => Math.sin(Math.PI * (x - x0) / (x1 - x0)) * 18 * u;
         lump(c, [...sl, ...sl.slice().reverse().map(([x, y]) => [x, y + deep(x)])], mix(P.sea, P.hill2, 0.45));
       }
-      lump(c, g.hillPoly, P.hill);
+      lump(c, g.hillPoly, g.isle ? P.hill : litAcross(c, b.hillPoly, P.hill, at));
       if (g.shore) {
         const sl = g.shore, x0 = sl[0][0];
         lump(c, [...sl, ...sl.slice().reverse().map(([x, y]) => [x + 4 * u, y - (8 + (x - x0) / W * 26) * u])], P.hill2);
       } else {
-        const fl = c.createLinearGradient(rd[0][0], g.H, T.x - T.wB * 2, s.ridgeY(T.x - T.wB * 2));
+        const { lh, ridge, close } = b, x = lh.x - lh.wB * 2, end = at(x, lh.base), k = at(close.line.x, close.line.y).s;
+        const fl = c.createLinearGradient(end.x + (ridge[0][0] - x) * k, end.y + (g.H - lh.base) * k, end.x, end.y);
         fl.addColorStop(0, rgba(P.hill2, 0.95)); fl.addColorStop(0.45, rgba(P.hill2, 0.45)); fl.addColorStop(1, rgba(P.hill2, 0));
         poly(c, g.hillPoly); c.fillStyle = fl; c.fill();
       }
       // thumb marks: a smoothed ridge of clay over a groove
       const hi = new Path2D(), lo = new Path2D();
       for (let i = 0; i < (g.portrait ? 9 : 16); i++) {
-        const x = lerp(rd[0][0] + 40 * u, W - 30 * u, R()), ry = s.ridgeY(x), l = (18 + R() * 26) * u;
+        const wx = lerp(b.ridge[0][0] + 40 * u, W - 30 * u, R()), ry = s.ridgeY(wx, b.ridge), wl = (18 + R() * 26) * u;
         if (ry == null) { R(); continue; }
-        const y = ry + (16 + R() * (g.portrait ? 40 : 160)) * u;
-        if (g.shore && y > s.shoreY(x) - 12 * u) continue;
+        const wy = ry + (16 + R() * (g.portrait ? 40 : 160)) * u, { x, y, s: k } = at(wx, wy), l = wl * k;
+        if (k < 0 || g.shore && wy > s.shoreY(wx, b.shore) - 12 * u) continue;
         hi.moveTo(x, y); hi.quadraticCurveTo(x + l / 2, y - l * 0.16, x + l, y + l * 0.08);
         lo.moveTo(x, y + 2 * u); lo.quadraticCurveTo(x + l / 2, y - l * 0.16 + 2 * u, x + l, y + l * 0.08 + 2 * u);
       }
@@ -303,11 +313,11 @@ Hill.style('catppuccin', {
       STRAND = rgba(P.foam); strand(c, foam.filter(p => p[0] < W + 20), H.DET * 1.5, 23); STRAND = null;
       const D = rng(9);
       for (let i = 0; i < (g.portrait ? 6 : 11); i++) {
-        const x = lerp(T.x - T.h * 0.42, Math.min(W - 10, g.cot.x + g.cot.w * 1.6), D()), ry = s.ridgeY(x);
-        if (ry == null || Math.abs(x - T.x) < T.wB * 0.8 || Math.abs(x - g.cot.x) < g.cot.w * 0.6) { D(); continue; }
-        const y = ry + (8 + D() * (g.portrait ? 20 : 46)) * u, r = 2.3 * u;
-        for (let k = 0; k < 5; k++) { const a = k / 5 * TAU; ball(c, x + Math.cos(a) * r, y + Math.sin(a) * r, 1.6 * u, mul(WHITE, P.paper)); }
-        ball(c, x, y, 1.5 * u, H.C.yolk);
+        const { lh, cot } = b, wx = lerp(lh.x - lh.h * 0.42, Math.min(W - 10, cot.x + cot.w * 1.6), D()), ry = s.ridgeY(wx, b.ridge);
+        if (ry == null || Math.abs(wx - lh.x) < lh.wB * 0.8 || Math.abs(wx - cot.x) < cot.w * 0.6) { D(); continue; }
+        const { x, y, s: k1 } = at(wx, ry + (8 + D() * (g.portrait ? 20 : 46)) * u), v = u * k1, r = 2.3 * v;
+        for (let k = 0; k < 5; k++) { const a = k / 5 * TAU; ball(c, x + Math.cos(a) * r, y + Math.sin(a) * r, 1.6 * v, mul(WHITE, P.paper)); }
+        ball(c, x, y, 1.5 * v, H.C.yolk);
       }
     },
     // the cottage stands on the hill; its roof is clay like the rest, not inked

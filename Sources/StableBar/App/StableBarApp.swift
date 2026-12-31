@@ -590,6 +590,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func terminalPathLoaded() { store.terminalPathLoaded() }
 
     @objc private func screensChanged() {
+        store.appWatcher.watchMenuBarFocus()
+        store.appMenu.refreshLiveItems()
         store.barEditing.screensChanged()
         themeTrial.cancel()
         store.popup.close()
@@ -828,6 +830,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Always hide keeps the macOS menu bar invisible only while a StableBar stands in for it.
     @objc private func spaceChanged() {
+        store.appMenu.refreshLiveItems()
         // An app menu takes every app's keys while it's open, and doesn't show on a full-screen app's Space.
         if store.appMenu.tracking.isOpen { store.popup.close() }
         updateHiddenMenuBar()

@@ -262,39 +262,6 @@ Hill.style('phosphor', {
         c.beginPath(); line(c, [[16.5 * u, -29.5 * u], [15 * u, -33.5 * u], [16.5 * u, -36 * u]]); line(c, [[21 * u, -31 * u], [22.5 * u, -34.5 * u], [21.5 * u, -37 * u]]); c.fillStyle = INK; c.fill();
       });
     },
-    // the sheep at its desk, its face drawn round
-    desk(base, s, c, p) {
-      const g = s.g, sc = Hill.pop(p) * (g.portrait ? 1.75 : 2.1), u = g.u * sc, INK = Hill.INK, { x, y } = Hill.deskSpot(s);
-      if (sc < 0.05) return;
-      const typing = s.reduced ? 0 : s.t * 11, bob = s.reduced ? 0 : Math.sin(s.t * 2.4) * 0.6 * u;
-      c.save(); c.translate(x, y);
-      const body = [];
-      for (let i = 0; i < 36; i++) { const a = i / 36 * TAU, r = 1 + 0.12 * Math.abs(Math.sin(a * 5)); body.push([Math.cos(a) * 15 * u * r, -27 * u + Math.sin(a) * 12 * u * r]); }
-      shape(c, body);
-      for (const sx of [-1, 1]) shape(c, ellipse(sx * 8.5 * u, -40 * u + bob, 4.4 * u, 1.9 * u, 12, 0, TAU, sx * 0.35));
-      shape(c, ellipse(0, -36 * u + bob, 6 * u, 7.5 * u, 20));
-      c.beginPath(); line(c, ellipse(0, -42 * u + bob, 6.5 * u, 3.6 * u, 12, Math.PI, TAU)); c.fillStyle = INK; c.fill();
-      for (const sx of [-1, 1]) dot(c, sx * 2.6 * u, -35.8 * u + bob, 0.9 * u, INK);
-      const top = [[-24 * u, -14 * u], [24 * u, -14 * u], [24 * u, -10.5 * u], [-24 * u, -10.5 * u]];
-      blank(c, top);
-      c.beginPath(); edges(c, top); line(c, [[-20 * u, -10.5 * u], [-21 * u, 0]]); line(c, [[20 * u, -10.5 * u], [21 * u, 0]]); c.fillStyle = INK; c.fill();
-      const lid = [[-11 * u, -14.5 * u], [-12 * u, -29 * u], [12 * u, -29 * u], [11 * u, -14.5 * u]];
-      shape(c, lid);
-      shape(c, [[-1.6 * u, -18 * u], [-1.1 * u, -25 * u], [1.1 * u, -25 * u], [1.6 * u, -18 * u]]);
-      c.beginPath();
-      for (const sx of [-1, 1]) {
-        const up = s.reduced ? 0 : Math.max(0, Math.sin(typing + (sx > 0 ? Math.PI : 0))) * 2.4 * u;
-        line(c, [[sx * 10 * u, -22 * u], [sx * 13 * u, -17 * u - up], [sx * 11 * u, -15.5 * u - up]]);
-      }
-      c.fillStyle = INK; c.fill();
-      if (!s.reduced) {
-        const ph = (s.t * 1.3) % 1;
-        Hill.label(c, ph < 0.5 ? 'tak' : 'tak tak', 15 * u, -34 * u - ph * 6 * u, 8 * u + 2, rgba(s.P.ink, 1 - ph), 'left', -0.15);
-      }
-      const mug = [[16 * u, -14 * u], [16.5 * u, -20 * u], [21 * u, -20 * u], [20.5 * u, -14 * u]];
-      blank(c, mug); c.beginPath(); edges(c, mug); line(c, ellipse(21.5 * u, -17 * u, 2 * u, 2 * u, 8, -1.2, 1.2)); c.fillStyle = INK; c.fill();
-      c.restore();
-    },
     // the other pyjamas drying, their stripes a line each
     washing(base, s, c, p) {
       const g = s.g, u = g.u, T = g.lh, sc = Hill.pop(p), INK = Hill.INK;
@@ -324,7 +291,7 @@ Hill.style('phosphor', {
     },
     // the huts: their stripes and roofs hatched, the open one's doorway full of lamplight in lines
     huts(base, s, c, p) {
-      const g = s.g, spots = Hill.hutSpots(s), INK = Hill.INK, k0 = Hill.pop(p) * (g.portrait ? 1.3 : 1.75);
+      const g = s.g, spots = Hill.hutSpots(s), INK = Hill.INK, k0 = Hill.pop(p) * (g.portrait ? 1.1 : 1.3);
       if (k0 > 0.05) {
         const u = g.u * k0, a = spots[0], b = spots[3], walk = [[a.x - 30 * u, a.y], [b.x + 30 * u, b.y], [b.x + 30 * u, b.y + 4 * u], [a.x - 30 * u, a.y + 4 * u]];
         blank(c, walk);
