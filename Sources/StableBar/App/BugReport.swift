@@ -154,9 +154,10 @@ struct ConfigurationSummary: Sendable {
 
 /// Facts about this Mac and this copy of StableBar, shared by bug reports and `StableBar triage`.
 enum MacFacts {
-    static var version: String {
-        let version = AppVersion()
-        return version.channel == .development ? version.version.map { "development build \($0)" } ?? "development build"
+    static var version: String { name(AppVersion()) }
+
+    static func name(_ version: AppVersion) -> String {
+        version.channel == .development ? version.version.map { "development build \($0)" } ?? "development build"
             : "\(version.version ?? "unknown") (\(version.channel.rawValue)\(version.build.map { ", build \($0)" } ?? ""))"
     }
 

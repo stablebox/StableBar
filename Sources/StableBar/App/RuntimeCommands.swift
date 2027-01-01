@@ -102,6 +102,7 @@ extension BarStore {
                 try configurationStore.applyEdits([ConfigurationEdit(action: .commandPalette, properties: edit.properties)], persist: request.persist)
             }
             return .array(edit.added.map(ConfigurationValue.string))
+        case .query where request.mode == "brief": return try briefSnapshot()
         case .query: break
         // AppDelegate, which owns the bar's windows, hides or shows them before passing these on.
         case .hide, .show, .toggle: break
@@ -179,6 +180,26 @@ extension BarStore {
             }
         }
         return autopilot.status
+    }
+
+    /// The bar's widgets and which file defines each, for a reader that can't take in the whole configuration.
+    func briefSnapshot() throws -> ConfigurationValue {
+        let definitions = try effectiveDocument["widgets"]?.decoded([[String: ConfigurationValue]].self) ?? []
+        let widgets = definitions.map { definition in
+            var widget = definition.filter { ["id", "type", "position"].contains($0.key) }
+            // A removed widget of a package or an include stays in the configuration, turned off.
+            if let enabled = definition["enabled"], enabled != .bool(true) { widget["enabled"] = enabled }
+            if case let .string(id)? = definition["id"] { widget["file"] = origins["widgets.\(id).id"].map { .string($0.file) } }
+            return ConfigurationValue.object(widget)
+        }
+        // The setup's own bar while it has one, which `--status` and the commands' `--config` don't name.
+        return .object(["configuration": .string(configurationStore.configurationURL.path),
+                        "widgets": .array(widgets),
+                        "theme": effectiveDocument["theme"] ?? .null,
+                        "profiles": .array(activeProfiles.map(ConfigurationValue.string)),
+                        "sessionEdits": .number(Double(configurationStore.sessionEdits.count)),
+                        "error": configurationError.map(ConfigurationValue.string) ?? .null,
+                        "warning": configurationWarning.map(ConfigurationValue.string) ?? .null].merging(AppVersion().fields) { $1 })
     }
 
     func snapshot(id: String? = nil) throws -> ConfigurationValue {

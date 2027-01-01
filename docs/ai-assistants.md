@@ -34,6 +34,19 @@ StableBar looks again each time you come back to it. It finds these tools the wa
 
 [**Coding agents**](agents.md) and **Investigate** in [Send feedback](settings.md) work with each agent you have, so the default doesn't change them.
 
+## Have your agent configure StableBar
+
+A coding agent that can run commands on your Mac, such as Claude Code or Codex, can change your bar for you. Paste this and say what you want:
+
+```text
+Configure my StableBar. First run: /Applications/StableBar.app/Contents/MacOS/StableBar guide
+I want the clock on the left, with seconds.
+```
+
+The command prints where your configuration is, how to change and check it, and this guide, all for the version you have. The agent then edits the configuration file, and the bar follows as soon as it's saved. The guide tells it to show you a script before it adds one, and to ask before it installs something from the Store or removes something you didn't mention.
+
+The agent asks for access its own way, and may need your permission to change a file outside its folder. Codex's sandbox also hides the running bar from it, so there it checks the file without asking the bar. You don't need to connect the agent in Settings or [install the command](command-line.md#install-the-command).
+
 ## Widgets from the Store
 
 Widgets such as **AI usage** and **Quick ask** use the same sign-ins, for the assistants they support: AI usage shows all three, and Quick ask asks Claude Code or Codex. They keep their own settings, such as Quick ask's model.

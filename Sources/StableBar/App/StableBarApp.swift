@@ -128,6 +128,9 @@ struct StableBarApp {
                     exit(0)
                 }
                 NSApplication.shared.run()
+            case let .guide(url, words):
+                guard let guide = AgentGuide.bundled else { throw CommandFailure(message: "The guide comes with StableBar.app. Run the command inside it.") }
+                print(try guide.text(for: words, configuration: url, barAnswers: RuntimeControl.isRunning(url: url)))
             case let .triage(url, agent, model, notes):
                 try Triage.run(configuration: url, agent: agent, model: model, notes: notes)
             case let .triageContext(url):

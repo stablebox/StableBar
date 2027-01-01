@@ -15,6 +15,8 @@ enum LaunchCommand {
     case renderScenes(output: URL, scenes: [URL])
     /// Run by scripts/compare-performance.sh, not by hand: see `Workload`.
     case measure(URL)
+    /// Run by a coding agent that configures StableBar: see `AgentGuide`.
+    case guide(URL, [String])
     case triage(URL, agent: TriageAgent?, model: String?, notes: URL?)
     case triageContext(URL)
     /// Run by a coding agent's hooks, not by hand: see `AgentHook`.
@@ -44,7 +46,7 @@ enum LaunchCommand {
            StableBar --trigger EVENT [KEY=VALUE ...]
            StableBar --reload
            StableBar [--config PATH] --customize
-           StableBar [--config PATH] --query [ID]
+           StableBar [--config PATH] --query [ID | --brief]
            StableBar [--config PATH] --set ID JSON [--persist]
            StableBar [--config PATH] --add JSON | --remove ID | --reorder ID... [--persist]
            StableBar [--config PATH] --batch JSON_ARRAY [--persist]
@@ -64,6 +66,7 @@ enum LaunchCommand {
            StableBar --build-source PACKAGES OUT [--previous FILE] [--url URL --name NAME]
            StableBar [--config PATH] --enable-package ID VERSION [--persist]
            StableBar [--config PATH] --uninstall-package ID VERSION
+           StableBar [--config PATH] guide [TOPIC [SECTION]]
            StableBar [--config PATH] triage [--agent claude|codex] [--model MODEL] [--notes FILE]
            StableBar [--config PATH] hook AGENT
            StableBar [--config PATH] agent NAME working|waiting|done|failed|ended [TEXT]
@@ -72,6 +75,9 @@ enum LaunchCommand {
            StableBar --uninstall [--remove-config] [--show-menu-bar] [--yes]
            StableBar --version
            StableBar --help
+
+    The configuration is ~/.config/stablebar/config.json, unless --config names another.
+    A coding agent that configures StableBar starts with: StableBar guide
     """
 
     init(arguments: [String]) throws {
@@ -96,6 +102,8 @@ enum LaunchCommand {
             self = .run(url)
         case "--customize" where arguments.count == 1:
             self = .control(url, RuntimeRequest(action: .customize))
+        case "--query" where arguments == ["--query", "--brief"]:
+            self = .control(url, RuntimeRequest(action: .query, mode: "brief"))
         case "--query" where arguments.count <= 2:
             self = .control(url, RuntimeRequest(action: .query, id: arguments.count == 2 ? arguments[1] : nil))
         case "--set" where arguments.count == 3:
@@ -215,6 +223,8 @@ enum LaunchCommand {
             self = .renderScenes(output: paths[0], scenes: Array(paths.dropFirst()))
         case "--measure" where arguments.count == 2:
             self = .measure(URL(filePath: (arguments[1] as NSString).expandingTildeInPath))
+        case "guide":
+            self = .guide(url, Array(arguments.dropFirst()))
         case "triage":
             self = try Self.triage(url, Array(arguments.dropFirst()))
         case "hook" where arguments.count == 2:

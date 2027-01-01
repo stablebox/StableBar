@@ -19,7 +19,7 @@ struct RuntimeRequest: Codable {
     var duration: Double?
     /// What a `dock` request does: `reveal`, `tuck`, or toggle without one; `open` or `close` for `palette`, toggle
     /// without one; `clear` or `dismiss` for `hud`; `open`, `close` or `clear` for `shelf`; `on`, `off`, `auto` or
-    /// `toggle` for a `reflex`; `on` or `off` for `sharing`.
+    /// `toggle` for a `reflex`; `on` or `off` for `sharing`; `brief` for a `query` of the widgets and where each is defined.
     var mode: String?
     var agentEvent: AgentHookRequest?
 }
