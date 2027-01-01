@@ -257,11 +257,12 @@ private struct PopupScene: View {
 
     var body: some View {
         let configuration = store.configuration!
+        let look = configuration.look(on: ScreenKind(StoreStage.display))
+        let popupWidth = popup.width(in: popup.baseStyle(widget: widget, defaults: look.popupDefaults.popupStyle(over: look.defaults)))
         let geometry = configuration.barGeometry(for: StoreStage.display)
         let distance = geometry.drawingBottom + popup.gap(below: configuration.bar)
         let upward = configuration.bar.position == .bottom
         GeometryReader { proxy in
-            let popupWidth = CGFloat(popup.style.width ?? 360)
             // It opens at least 8 points from either side.
             let scale = min(1, proxy.size.width / (popupWidth + 16), proxy.size.height / (distance + popupHeight + Self.controls))
             let width = proxy.size.width / scale

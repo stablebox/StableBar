@@ -59,7 +59,7 @@ struct QuickTogglesDetails: View {
                 }
             }
             if let error = toggles.error {
-                Label(error, systemImage: "exclamationmark.triangle").font(.system(size: 11)).opacity(0.7)
+                Label(error, systemImage: "exclamationmark.triangle").font(appearance.font(size: 11)).opacity(0.7)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -237,7 +237,7 @@ struct QuickTogglesDetails: View {
                 }
                 CollapsibleDetails(open: explainsBluetooth, radius: cardRadius, topGap: 10) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Allow StableBar under Bluetooth to connect devices or turn it on or off from here.").font(.system(size: 11)).opacity(0.6)
+                        Text("Allow StableBar under Bluetooth to connect devices or turn it on or off from here.").font(appearance.font(size: 11)).opacity(0.6)
                             .fixedSize(horizontal: false, vertical: true)
                         link("Privacy & Security…", "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")
                     }
@@ -360,7 +360,7 @@ struct QuickTogglesDetails: View {
                 Spacer(minLength: 4)
                 accessory()
             }
-            .font(.system(size: 11, weight: .medium))
+            .font(appearance.font(size: 11, weight: .medium))
             .opacity(0.7)
             slider()
         }
@@ -380,7 +380,7 @@ struct QuickTogglesDetails: View {
                         HStack(spacing: 6) {
                             Circle().fill(Color(nsColor: color)).frame(width: 12, height: 12)
                                 .overlay(Circle().pixelBorder(appearance.foreground.opacity(0.25)))
-                            Text("Copied \(QuickToggles.hex(color))").font(.system(size: 11, weight: .medium)).monospacedDigit()
+                            Text("Copied \(QuickToggles.hex(color))").font(appearance.font(size: 11, weight: .medium)).monospacedDigit()
                         }
                         .padding(.horizontal, 8).padding(.vertical, 4)
                         .background(Capsule().fill(appearance.foreground.opacity(0.1)))
@@ -456,7 +456,7 @@ struct QuickTogglesDetails: View {
                            current: true, joining: false, radius: cardRadius, appearance: appearance) {}
             }
             if fields["access"] != "granted" {
-                Text("Allow StableBar under Location Services to see the networks’ names.").font(.system(size: 11)).opacity(0.6)
+                Text("Allow StableBar under Location Services to see the networks’ names.").font(appearance.font(size: 11)).opacity(0.6)
                     .fixedSize(horizontal: false, vertical: true)
                 link("Privacy Settings…", "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices")
             } else {
@@ -469,7 +469,7 @@ struct QuickTogglesDetails: View {
                     if toggles.scanning { Spinner().padding(.top, 6) }
                 }
                 if others.isEmpty, !toggles.scanning {
-                    Text("None in range").font(.system(size: 12)).opacity(0.6).padding(.horizontal, 6).padding(.vertical, 4)
+                    Text("None in range").font(appearance.font(size: 12)).opacity(0.6).padding(.horizontal, 6).padding(.vertical, 4)
                 }
                 ForEach(others) { network(row: $0) }
             }
@@ -479,7 +479,7 @@ struct QuickTogglesDetails: View {
     }
 
     private func sectionTitle(_ title: String) -> some View {
-        Text(title).font(.system(size: 11, weight: .semibold)).opacity(0.6).padding(.horizontal, 6).padding(.top, 6)
+        Text(title).font(appearance.font(size: 11, weight: .semibold)).opacity(0.6).padding(.horizontal, 6).padding(.top, 6)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -494,7 +494,7 @@ struct QuickTogglesDetails: View {
             passwordField(wrong: wrong, known: network.known)
         }
         if case let .failed(ssid, message) = toggles.join.mode, ssid == network.ssid {
-            Text(message).font(.system(size: 11)).opacity(0.6).padding(.leading, 38).fixedSize(horizontal: false, vertical: true)
+            Text(message).font(appearance.font(size: 11)).opacity(0.6).padding(.leading, 38).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -504,10 +504,10 @@ struct QuickTogglesDetails: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(wrong ? "That password didn’t work. Try again."
                  : known ? "macOS keeps saved passwords to itself, so enter it here, or join from Wi-Fi Settings." : "Enter its password.")
-                .font(.system(size: 11)).opacity(0.6).fixedSize(horizontal: false, vertical: true)
+                .font(appearance.font(size: 11)).opacity(0.6).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 SecureField("Password", text: $password)
-                    .textFieldStyle(.plain).font(.system(size: 12))
+                    .textFieldStyle(.plain).font(appearance.font(size: 12))
                     .padding(.horizontal, 8).padding(.vertical, 5)
                     .background(RoundedRectangle(cornerRadius: min(cardRadius, 6)).fill(appearance.foreground.opacity(0.1)))
                     .focused($typesPassword)
@@ -519,7 +519,7 @@ struct QuickTogglesDetails: View {
                     password = ""
                     toggles.cancelJoin()
                 }
-                .buttonStyle(PressButtonStyle()).font(.system(size: 12, weight: .medium)).opacity(0.7)
+                .buttonStyle(PressButtonStyle()).font(appearance.font(size: 12, weight: .medium)).opacity(0.7)
             }
         }
         .padding(.leading, 38).padding(.vertical, 4)
@@ -539,16 +539,16 @@ struct QuickTogglesDetails: View {
         let extraDisconnected = Array(disconnected.dropFirst(5))
         return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-                Text("My Devices").font(.system(size: 11, weight: .semibold)).opacity(0.6)
+                Text("My Devices").font(appearance.font(size: 11, weight: .semibold)).opacity(0.6)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
                 if !disconnected.isEmpty {
-                    Text("Last used").font(.system(size: 10)).opacity(0.45)
+                    Text("Last used").font(appearance.font(size: 10)).opacity(0.45)
                 }
             }
             .padding(.horizontal, 6).padding(.bottom, 2)
             if all.isEmpty {
-                Text("No devices paired").font(.system(size: 12)).opacity(0.6)
+                Text("No devices paired").font(appearance.font(size: 12)).opacity(0.6)
                     .padding(.horizontal, 6).padding(.vertical, 4)
             }
             ForEach(connected) { device in
@@ -592,7 +592,7 @@ struct QuickTogglesDetails: View {
             if !allowed { explainsBluetooth = true }
         }
         if let failure {
-            Text(failure).font(.system(size: 11)).opacity(0.6).padding(.leading, 42)
+            Text(failure).font(appearance.font(size: 11)).opacity(0.6).padding(.leading, 42)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -630,7 +630,7 @@ struct QuickTogglesDetails: View {
                     .padding(.horizontal, -4)
             }
         }
-        .font(.system(size: 12))
+        .font(appearance.font(size: 12))
     }
 
     private func info(_ title: String, _ value: String) -> some View {
@@ -698,7 +698,7 @@ struct QuickTogglesDetails: View {
 
     private func option(_ title: String, _ on: Bool, set: @escaping (Bool) -> Void) -> some View {
         HStack {
-            Text(title).font(.system(size: 12))
+            Text(title).font(appearance.font(size: 12))
             Spacer()
             PhysicalSwitch(isOn: on, label: title, appearance: appearance, onChange: set)
         }
@@ -706,14 +706,14 @@ struct QuickTogglesDetails: View {
 
     private var trashQuestion: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Empty the Trash? Its items are deleted for good.").font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+            Text("Empty the Trash? Its items are deleted for good.").font(appearance.font(size: 12)).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 12) {
                 AccentButton(title: "Empty Trash", appearance: appearance) {
                     confirmsTrash = false
                     toggles.press(.emptyTrash)
                 }
                 Button("Cancel") { confirmsTrash = false }
-                    .buttonStyle(PressButtonStyle()).font(.system(size: 12, weight: .medium)).opacity(0.7)
+                    .buttonStyle(PressButtonStyle()).font(appearance.font(size: 12, weight: .medium)).opacity(0.7)
             }
         }
     }
@@ -795,11 +795,11 @@ private struct PillLabel: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(title).font(appearance.font(size: 13, weight: .semibold)).lineLimit(1)
                     HStack(spacing: 3) {
-                        Text(status).font(.system(size: 11)).monospacedDigit().opacity(0.6).lineLimit(1)
+                        Text(status).font(appearance.font(size: 11)).monospacedDigit().opacity(0.6).lineLimit(1)
                         if let statusSuffix {
-                            Text(statusSuffix.text).font(.system(size: 11, weight: .medium)).monospacedDigit()
+                            Text(statusSuffix.text).font(appearance.font(size: 11, weight: .medium)).monospacedDigit()
                                 .foregroundStyle(statusSuffix.color).lineLimit(1).fixedSize()
                         }
                     }
@@ -843,7 +843,7 @@ private struct Chip: View {
             HStack(spacing: 5) {
                 Image(systemName: tile.symbol).font(.system(size: 12, weight: .semibold)).frame(width: 14)
                     .foregroundStyle(on ? appearance.accent : appearance.foreground)
-                Text(tile.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                Text(tile.title).font(appearance.font(size: 12, weight: .medium)).lineLimit(1)
             }
             .padding(.horizontal, 7)
             .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
@@ -952,7 +952,7 @@ private struct KeepAwakeDurationControl: View {
         HStack(spacing: 2) {
             ForEach(Array(choices.enumerated()), id: \.offset) { i, choice in
                 Text(choice.title)
-                    .font(.system(size: 12, weight: .medium)).monospacedDigit()
+                    .font(appearance.font(size: 12, weight: .medium)).monospacedDigit()
                     .frame(maxWidth: .infinity).padding(.vertical, 5)
                     .background {
                         if hovered == i, selectedIndex != i {
@@ -1078,7 +1078,7 @@ private struct NetworkRow: View {
                 .foregroundStyle(current ? appearance.accentText : appearance.foreground)
                 .frame(width: 24, height: 24)
                 .background(Circle().fill(current ? AnyShapeStyle(appearance.accent) : AnyShapeStyle(appearance.foreground.opacity(0.1))))
-            Text(network.ssid).font(.system(size: 12, weight: current ? .semibold : .regular)).lineLimit(1)
+            Text(network.ssid).font(appearance.font(size: 12, weight: current ? .semibold : .regular)).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if joining {
                 Spinner()
@@ -1134,7 +1134,7 @@ private struct BluetoothDeviceRow: View {
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(device.name)
-                        .font(.system(size: 12, weight: device.connected ? .semibold : .regular))
+                        .font(appearance.font(size: 12, weight: device.connected ? .semibold : .regular))
                         .foregroundStyle(appearance.foreground.opacity(device.connected ? 1 : 0.86))
                         .lineLimit(1)
                     if device.connected {
@@ -1142,13 +1142,13 @@ private struct BluetoothDeviceRow: View {
                         HStack(spacing: 4) {
                             if !multiPartBattery {
                                 Text("Connected")
-                                    .font(.system(size: 10.5))
+                                    .font(appearance.font(size: 10.5))
                                     .opacity(0.6)
                                     .layoutPriority(1)
                             }
                             if device.level != nil || !device.batteryDetail.isEmpty {
                                 if !multiPartBattery {
-                                    Text("·").font(.system(size: 10.5)).opacity(0.48)
+                                    Text("·").font(appearance.font(size: 10.5)).opacity(0.48)
                                 }
                                 HStack(spacing: 4) {
                                     if let level = device.level {
@@ -1156,7 +1156,7 @@ private struct BluetoothDeviceRow: View {
                                     }
                                     if !device.batteryDetail.isEmpty {
                                         Text(device.batteryDetail)
-                                            .font(.system(size: 10.5, weight: .medium))
+                                            .font(appearance.font(size: 10.5, weight: .medium))
                                             .monospacedDigit()
                                             .lineLimit(1)
                                     }
@@ -1166,7 +1166,7 @@ private struct BluetoothDeviceRow: View {
                         }
                     } else {
                         Text("Not Connected")
-                            .font(.system(size: 10.5))
+                            .font(appearance.font(size: 10.5))
                             .opacity(0.55)
                             .lineLimit(1)
                     }
@@ -1178,7 +1178,7 @@ private struct BluetoothDeviceRow: View {
                         .padding(.horizontal, 8)
                 } else {
                     Text(actionLabel)
-                        .font(.system(size: 10.5, weight: .medium))
+                        .font(appearance.font(size: 10.5, weight: .medium))
                         .foregroundStyle(pillForeground)
                         .opacity(disabled ? 0.45 : 1)
                         .padding(.horizontal, 8)
@@ -1217,7 +1217,7 @@ struct AccentButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(appearance.accentText)
+            Text(title).font(appearance.font(size: 12, weight: .medium)).foregroundStyle(appearance.accentText)
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .background(appearance.accent, in: RoundedRectangle(cornerRadius: min(appearance.cornerRadius, 6)))
                 .contentShape(Rectangle())

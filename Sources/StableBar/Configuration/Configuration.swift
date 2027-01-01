@@ -445,7 +445,8 @@ struct WidgetAppearance {
     let accentText: Color
     let borderWidth: Double
     let cornerRadius: Double
-    let font: Font
+    private(set) var font: Font
+    private(set) var fontName: String
     let fontSize: Double
     let iconSize: Double
     let appIcons: AppIcons
@@ -488,9 +489,23 @@ struct WidgetAppearance {
         shadowOffsetY = style.shadowOffsetY ?? defaults.shadowOffsetY ?? 1
         shadowFrom = style.shadowFrom ?? defaults.shadowFrom ?? .content
         let size = style.fontSize ?? defaults.fontSize ?? 13
-        let name = style.fontName ?? defaults.fontName ?? "system"
+        fontName = style.fontName ?? defaults.fontName ?? "system"
         fontSize = size
-        font = WidgetFont.font(name: name, size: size, weight: style.fontWeight ?? defaults.fontWeight ?? "regular")
+        font = WidgetFont.font(name: fontName, size: size, weight: style.fontWeight ?? defaults.fontWeight ?? "regular")
+    }
+
+    /// The style's font at a built-in popup's own size and weight. Only the system font has `design`s.
+    func font(size: Double, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        let name = fontWeights.first { $0.weight == weight }?.name ?? "regular"
+        if let installed = WidgetFont.installed(name: fontName, size: size, weight: name) { return Font(installed) }
+        return .system(size: size, weight: weight, design: design)
+    }
+
+    var withSystemFont: WidgetAppearance {
+        var copy = self
+        copy.fontName = "system"
+        copy.font = .system(size: fontSize)
+        return copy
     }
 }
 

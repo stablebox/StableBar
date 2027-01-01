@@ -39,7 +39,7 @@ struct AgentsPillView: View {
                         .fixedSize()
                     if subagents > 0 {
                         Text("+\(subagents)")
-                            .font(.system(size: max(appearance.iconSize - 3, 8), weight: .semibold))
+                            .font(appearance.font(size: max(appearance.iconSize - 3, 8), weight: .semibold))
                             .monospacedDigit()
                             .opacity(0.6)
                     }
@@ -232,7 +232,7 @@ struct AgentSessionsDetails: View {
             }
             if agents.listed.isEmpty, approvals.isEmpty {
                 Text("No agent is running. Connect your coding agents in Settings › Coding agents, then start a session.")
-                    .font(.system(size: 12))
+                    .font(appearance.font(size: 12))
                     .opacity(0.6)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(4)
@@ -240,7 +240,7 @@ struct AgentSessionsDetails: View {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(projects, id: \.self) { project in
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(project).font(.system(size: 12, weight: .semibold)).opacity(0.6).lineLimit(1).padding(.leading, 8).padding(.bottom, 2)
+                            Text(project).font(appearance.font(size: 12, weight: .semibold)).opacity(0.6).lineLimit(1).padding(.leading, 8).padding(.bottom, 2)
                             ForEach(agents.listed.filter { $0.project == project }) { session in
                                 AgentSessionRow(session: session, appearance: appearance, hover: hover, colors: colors)
                             }
@@ -327,13 +327,13 @@ private struct AgentSessionRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 5) {
                     if let icon = appIcon { Image(nsImage: icon).resizable().frame(width: 14, height: 14) }
-                    Text(session.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(session.name).font(appearance.font(size: 13, weight: .semibold)).lineLimit(1)
                     if let branch = session.branch {
-                        Text(branch).font(.system(size: 11)).opacity(0.55).lineLimit(1).truncationMode(.middle)
+                        Text(branch).font(appearance.font(size: 11)).opacity(0.55).lineLimit(1).truncationMode(.middle)
                     }
                 }
                 if let task = session.task {
-                    Text(task).font(.system(size: 11)).opacity(0.7).lineLimit(1)
+                    Text(task).font(appearance.font(size: 11)).opacity(0.7).lineLimit(1)
                 }
                 reply(opacity: 0.55)
             }
@@ -341,13 +341,13 @@ private struct AgentSessionRow: View {
             VStack(alignment: .trailing, spacing: 2) {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     Text("\(detail) · \(Self.elapsed(from: session.since, to: fixedDate ?? context.date))")
-                        .font(.system(size: 11))
+                        .font(appearance.font(size: 11))
                         .monospacedDigit()
                         .opacity(0.6)
                         .lineLimit(1)
                 }
                 if configuration.showSource {
-                    Text(session.agent).font(.system(size: 11)).opacity(0.45).lineLimit(1)
+                    Text(session.agent).font(appearance.font(size: 11)).opacity(0.45).lineLimit(1)
                 }
             }
         }
@@ -358,21 +358,21 @@ private struct AgentSessionRow: View {
         let headline = session.title ?? session.task ?? session.agent
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(headline).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                Text(headline).font(appearance.font(size: 13, weight: .medium)).lineLimit(1)
                 if let task = session.task, task != headline {
-                    Text(task).font(.system(size: 11)).opacity(0.75).lineLimit(1)
+                    Text(task).font(appearance.font(size: 11)).opacity(0.75).lineLimit(1)
                 }
                 HStack(spacing: 4) {
                     if let icon = appIcon { Image(nsImage: icon).resizable().frame(width: 12, height: 12) }
                     Text([detail, session.branch, configuration.showSource ? session.agent : nil].compactMap { $0 }.joined(separator: " · "))
-                        .font(.system(size: 11)).opacity(0.55).lineLimit(1)
+                        .font(appearance.font(size: 11)).opacity(0.55).lineLimit(1)
                 }
                 reply(opacity: 0.75)
             }
             Spacer(minLength: 8)
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 Text(Self.elapsed(from: session.since, to: fixedDate ?? context.date))
-                    .font(.system(size: 11))
+                    .font(appearance.font(size: 11))
                     .monospacedDigit()
                     .opacity(0.5)
                     .lineLimit(1)
@@ -382,7 +382,7 @@ private struct AgentSessionRow: View {
 
     @ViewBuilder private func reply(opacity: Double) -> some View {
         if session.machine.status == .done, let reply = session.reply {
-            Text(reply).font(.system(size: 11)).opacity(opacity).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Text(reply).font(appearance.font(size: 11)).opacity(opacity).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -430,7 +430,7 @@ private struct AgentSubthreadList: View {
                         .font(.system(size: 9, weight: .semibold))
                         .rotationEffect(.degrees(expanded ? 90 : 0))
                     Text("\(count) \(count == 1 ? "subagent" : "subagents")\(working > 0 ? " · \(working) working" : "")")
-                        .font(.system(size: 11))
+                        .font(appearance.font(size: 11))
                 }
                 .opacity(0.6)
                 .padding(.vertical, 3)
@@ -446,9 +446,9 @@ private struct AgentSubthreadList: View {
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
                                 AgentStatusMark(status: subthread.status, size: 10, foreground: appearance.foreground, colors: colors)
                                     .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-                                Text(subthread.title.isEmpty ? "Starting…" : subthread.title).font(.system(size: 12)).lineLimit(1)
+                                Text(subthread.title.isEmpty ? "Starting…" : subthread.title).font(appearance.font(size: 12)).lineLimit(1)
                                 Spacer(minLength: 8)
-                                Text(subthread.status.title).font(.system(size: 11)).opacity(0.5).lineLimit(1)
+                                Text(subthread.status.title).font(appearance.font(size: 11)).opacity(0.5).lineLimit(1)
                             }
                             .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 3)
                             .contentShape(Rectangle())
@@ -491,15 +491,15 @@ private struct AgentApprovalCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     AgentStatusMark(status: .waiting, size: 11, foreground: appearance.foreground, colors: colors)
-                    Text((parent ?? session).name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    Text((parent ?? session).name).font(appearance.font(size: 12, weight: .semibold)).lineLimit(1)
                     if let branch = (parent ?? session).branch {
-                        Text(branch).font(.system(size: 11)).opacity(0.5).lineLimit(1).truncationMode(.middle)
+                        Text(branch).font(appearance.font(size: 11)).opacity(0.5).lineLimit(1).truncationMode(.middle)
                     }
                     Spacer(minLength: 6)
-                    Text(session.agent).font(.system(size: 11)).opacity(0.45)
+                    Text(session.agent).font(appearance.font(size: 11)).opacity(0.45)
                 }
                 if let task = session.delegated ? session.title ?? session.task : session.task {
-                    Text(task).font(.system(size: 11)).opacity(0.55).lineLimit(1)
+                    Text(task).font(appearance.font(size: 11)).opacity(0.55).lineLimit(1)
                 }
             }
             .padding(.horizontal, 11).padding(.vertical, 8)
@@ -525,14 +525,16 @@ private struct AgentApprovalCard: View {
         .overlay(cardShape.pixelBorder(appearance.foreground.opacity(colorScheme == .dark ? 0.12 : 0.1)))
     }
 
+    /// What an approval allows, and its buttons, stay in the system font: a theme's font could draw one button as another.
     @ViewBuilder private func tool(radius: Double) -> some View {
+        let appearance = self.appearance.withSystemFont
         let wellRadius = min(radius, 7)
         let wellShape = RoundedRectangle(cornerRadius: wellRadius, style: .continuous)
         let buttonRadius = min(appearance.cornerRadius, 6)
         VStack(alignment: .leading, spacing: 2) {
-            Text(approval.call.title).font(.system(size: 13, weight: .semibold))
+            Text(approval.call.title).font(appearance.font(size: 13, weight: .semibold))
             if let summary = approval.call.summary {
-                Text(summary).font(.system(size: 12)).opacity(0.72).fixedSize(horizontal: false, vertical: true)
+                Text(summary).font(appearance.font(size: 12)).opacity(0.72).fixedSize(horizontal: false, vertical: true)
             }
         }
         preview
@@ -542,11 +544,11 @@ private struct AgentApprovalCard: View {
             .overlay(wellShape.pixelBorder(appearance.foreground.opacity(colorScheme == .dark ? 0.09 : 0.09)))
         if !approval.rules.isEmpty {
             Text("Always Allow adds \(approval.rules.joined(separator: ", ")) to \(session.agent)’s rules.")
-                .font(.system(size: 11)).opacity(0.5).fixedSize(horizontal: false, vertical: true)
+                .font(appearance.font(size: 11)).opacity(0.5).fixedSize(horizontal: false, vertical: true)
         }
         if denying {
             TextField("What should \(session.agent) do instead? (optional)", text: $message)
-                .textFieldStyle(.plain).font(.system(size: 12))
+                .textFieldStyle(.plain).font(appearance.font(size: 12))
                 .padding(.horizontal, 9).padding(.vertical, 6)
                 .background(RoundedRectangle(cornerRadius: buttonRadius, style: .continuous).fill(Color.black.opacity(colorScheme == .dark ? 0.24 : 0.04)))
                 .overlay(RoundedRectangle(cornerRadius: buttonRadius, style: .continuous).pixelBorder(appearance.foreground.opacity(0.14)))
@@ -559,7 +561,7 @@ private struct AgentApprovalCard: View {
             AgentSecondaryButton(title: denying ? "Deny" : "Deny…", appearance: appearance, action: denying ? deny : { denying = true })
                 .keyboardShortcut(takesShortcuts ? KeyboardShortcut(.delete, modifiers: .command) : nil)
                 .help("Deny it, and tell the agent what to do instead (⌘⌫)")
-            AgentTerminalButton {
+            AgentTerminalButton(appearance: appearance) {
                 AgentSessions.shared.decide(approval.id, .release)
                 AgentSessions.shared.jump(to: session)
             }
@@ -651,7 +653,7 @@ private struct AgentSecondaryButton: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: min(appearance.cornerRadius, 6), style: .continuous)
         Button(action: action) {
-            Text(title).font(.system(size: 12, weight: .medium))
+            Text(title).font(appearance.font(size: 12, weight: .medium))
                 .padding(.horizontal, 9).padding(.vertical, 4)
                 .background(shape.fill(appearance.foreground.opacity(0.08)))
                 .overlay(shape.pixelBorder(appearance.foreground.opacity(0.1)))
@@ -663,6 +665,7 @@ private struct AgentSecondaryButton: View {
 
 /// A subtle jump link that hands an approval or question back to the agent's own window.
 private struct AgentTerminalButton: View {
+    let appearance: WidgetAppearance
     let action: () -> Void
 
     var body: some View {
@@ -671,7 +674,7 @@ private struct AgentTerminalButton: View {
                 Text("Terminal")
                 Image(systemName: "arrow.up.forward").font(.system(size: 9, weight: .semibold))
             }
-            .font(.system(size: 12, weight: .medium))
+            .font(appearance.font(size: 12, weight: .medium))
             .opacity(0.6)
             .padding(.horizontal, 4).padding(.vertical, 4)
             .contentShape(Rectangle())
@@ -717,7 +720,7 @@ private struct AgentQuestionsForm: View {
             }
             .clipped()
             HStack(spacing: 6) {
-                AgentTerminalButton(action: terminal)
+                AgentTerminalButton(appearance: appearance, action: terminal)
                     .help("Answer in the terminal instead, such as with an answer of your own")
                 Spacer(minLength: 4)
                 if stepper.isMultiStep, stepper.canGoBack {
@@ -755,7 +758,7 @@ private struct AgentQuestionsForm: View {
                                     .font(.system(size: 8, weight: .bold))
                             }
                             Text(question.header ?? "\(index + 1)")
-                                .font(.system(size: 11, weight: active ? .semibold : .medium))
+                                .font(appearance.font(size: 11, weight: active ? .semibold : .medium))
                                 .lineLimit(1)
                         }
                         .padding(.horizontal, 7).padding(.vertical, 3)
@@ -771,7 +774,7 @@ private struct AgentQuestionsForm: View {
             }
             Spacer(minLength: 4)
             Text("\(stepper.currentIndex + 1) / \(questions.count)")
-                .font(.system(size: 11))
+                .font(appearance.font(size: 11))
                 .monospacedDigit()
                 .opacity(0.45)
                 .fixedSize()
@@ -782,7 +785,7 @@ private struct AgentQuestionsForm: View {
     private func questionView(_ question: AgentToolCall.Question, radius: Double) -> some View {
         let optionShape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return VStack(alignment: .leading, spacing: 5) {
-            Text(question.question).font(.system(size: 13, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+            Text(question.question).font(appearance.font(size: 13, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 1)
             ForEach(question.options, id: \.label) { option in
                 let picked = stepper.picks[question.question, default: []].contains(option.label)
@@ -790,12 +793,12 @@ private struct AgentQuestionsForm: View {
                     HStack(alignment: .firstTextBaseline, spacing: 7) {
                         Image(systemName: question.multiSelect ? (picked ? "checkmark.square.fill" : "square")
                                                                : (picked ? "largecircle.fill.circle" : "circle"))
-                            .font(.system(size: 11))
+                            .font(appearance.font(size: 11))
                             .foregroundStyle(picked ? AnyShapeStyle(appearance.accent) : AnyShapeStyle(.primary.opacity(0.45)))
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(option.label).font(.system(size: 12, weight: .medium))
+                            Text(option.label).font(appearance.font(size: 12, weight: .medium))
                             if let description = option.description {
-                                Text(description).font(.system(size: 11)).opacity(0.58).fixedSize(horizontal: false, vertical: true)
+                                Text(description).font(appearance.font(size: 11)).opacity(0.58).fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }

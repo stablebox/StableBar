@@ -67,7 +67,7 @@ struct LaterComposer<Field: View>: View {
                 }
                 keepButton(count: parts.count).layoutPriority(2)
             }
-            .font(.system(size: appearance.fontSize - 1.5))
+            .font(appearance.font(size: appearance.fontSize - 1.5))
             .contentTransition(.identity)
             if let draft, draft.isPicking, draft.reading.when != nil {
                 LaterTimePicker(draft.reading, hours: later.configuration.hours, now: now, appearance: appearance) {
@@ -85,7 +85,7 @@ struct LaterComposer<Field: View>: View {
                     Spacer(minLength: 6)
                     Text([LaterTime.label(part.reading, now: now) ?? "Idea", part.reading.project].compactMap { $0 }.joined(separator: " · ")).opacity(0.55)
                 }
-                .font(.system(size: appearance.fontSize - 1))
+                .font(appearance.font(size: appearance.fontSize - 1))
                 .lineLimit(1)
                 .opacity(draft?.isWaiting == true ? 0.5 : 1)
                 .transition(.opacity)
@@ -239,7 +239,7 @@ struct LaterTimeChip: View {
                 .animation(.easeOut(duration: 0.1), value: hovered)
             }
         }
-        .font(.system(size: fontSize))
+        .font(appearance.font(size: fontSize))
         .offset(x: pushback.value)
         .onHover { hovered = $0 }
         .modifier(LaterScroll(isHovered: hovered, onScroll: scroll))
@@ -339,7 +339,7 @@ struct LaterProjectButton: View {
                 LaterClearButton(fontSize: fontSize, name: "project") { onChange(nil) }
             }
         }
-        .font(.system(size: fontSize))
+        .font(appearance.font(size: fontSize))
         .popover(isPresented: $choosing, arrowEdge: .bottom) {
             LaterProjectList(project: project, later: later) {
                 choosing = false

@@ -56,18 +56,18 @@ struct ClockCalendar: View {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(formatted(now, in: zone, pattern: nil))
-                        .font(.system(size: 34, weight: .medium, design: .rounded)).monospacedDigit()
+                        .font(appearance.font(size: 34, weight: .medium, design: .rounded)).monospacedDigit()
                     Text(formatted(now, in: zone, pattern: "EEEE, d MMMM yyyy")
                          + (weekNumbers ? "  ·  Week \(month.calendar.component(.weekOfYear, from: now))" : ""))
-                        .font(.system(size: 12)).opacity(0.6)
+                        .font(appearance.font(size: 12)).opacity(0.6)
                     if timeZone != nil {
                         Text(zone.identifier.replacingOccurrences(of: "_", with: " "))
-                            .font(.system(size: 11, weight: .medium)).foregroundStyle(appearance.accent)
+                            .font(appearance.font(size: 11, weight: .medium)).foregroundStyle(appearance.accent)
                     }
                 }
                 Divider().overlay(appearance.foreground.opacity(0.12))
                 HStack {
-                    Text(formatted(month.month, in: zone, pattern: "MMMM yyyy")).font(.system(size: 13, weight: .semibold))
+                    Text(formatted(month.month, in: zone, pattern: "MMMM yyyy")).font(appearance.font(size: 13, weight: .semibold))
                     Spacer()
                     Button { swipeDirection = -1; offset -= 1 } label: { Image(systemName: "chevron.left").frame(width: 24, height: 24).contentShape(Rectangle()) }
                         .buttonStyle(PressButtonStyle(depth: 0.08))
@@ -83,7 +83,7 @@ struct ClockCalendar: View {
                         if weekNumbers { Color.clear.frame(width: Self.weekColumnWidth, height: 1) }
                         ForEach(0..<7) { index in
                             Text(month.calendar.veryShortStandaloneWeekdaySymbols[(month.calendar.firstWeekday - 1 + index) % 7])
-                                .font(.system(size: 10, weight: .medium)).opacity(0.45).frame(maxWidth: .infinity)
+                                .font(appearance.font(size: 10, weight: .medium)).opacity(0.45).frame(maxWidth: .infinity)
                         }
                     }
                     VStack(spacing: 3) {
@@ -133,7 +133,7 @@ struct ClockCalendar: View {
                     Button(action: openCalendar) { Label("Open Calendar", systemImage: "arrow.up.right") }
                         .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
                 }
-                .buttonStyle(.borderless).font(.system(size: 12, weight: .medium)).imageScale(.small)
+                .buttonStyle(.borderless).font(appearance.font(size: 12, weight: .medium)).imageScale(.small)
             }
         }
     }
@@ -142,7 +142,7 @@ struct ClockCalendar: View {
 
     private func weekNumber(_ week: Int?, current: Bool) -> some View {
         Text(week.map(String.init) ?? "")
-            .font(.system(size: 10, weight: current ? .semibold : .medium)).monospacedDigit()
+            .font(appearance.font(size: 10, weight: current ? .semibold : .medium)).monospacedDigit()
             .foregroundStyle(current ? appearance.accent : appearance.foreground)
             .opacity(current ? 1 : 0.4)
             .frame(width: Self.weekColumnWidth, height: 28)
@@ -154,7 +154,7 @@ struct ClockCalendar: View {
         if let date {
             let today = month.calendar.isDate(date, inSameDayAs: now)
             Text(String(month.calendar.component(.day, from: date)))
-                .font(.system(size: 12, weight: today ? .semibold : .regular)).monospacedDigit()
+                .font(appearance.font(size: 12, weight: today ? .semibold : .regular)).monospacedDigit()
                 .foregroundStyle(today ? appearance.accentText : appearance.foreground)
                 .frame(width: 28, height: 28)
                 .background(today ? appearance.accent : .clear, in: Circle())

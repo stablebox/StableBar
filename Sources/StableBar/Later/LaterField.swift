@@ -6,6 +6,7 @@ import SwiftUI
 struct LaterField: NSViewRepresentable {
     let draft: LaterStateMachine.Draft?
     let placeholder: String
+    let fontName: String
     let fontSize: Double
     let foreground: Color
     let accent: Color
@@ -51,7 +52,8 @@ struct LaterField: NSViewRepresentable {
 
     private func update(_ view: LaterFieldTextView, context: Context) {
         let text = draft?.text ?? ""
-        let font = NSFont.systemFont(ofSize: fontSize), color = NSColor(cgColor: foreground.resolve(in: context.environment).cgColor)!
+        let font = WidgetFont.installed(name: fontName, size: fontSize, weight: "regular") ?? .systemFont(ofSize: fontSize)
+        let color = NSColor(cgColor: foreground.resolve(in: context.environment).cgColor)!
         view.field = self
         // Setting either again would take the underline off what an input method is composing.
         if view.font != font { view.font = font }
@@ -116,6 +118,7 @@ struct LaterField: NSViewRepresentable {
 struct LaterFieldPicture: View {
     let draft: LaterStateMachine.Draft?
     let placeholder: String
+    let fontName: String
     let fontSize: Double
     let foreground: Color
     let accent: Color
@@ -123,7 +126,7 @@ struct LaterFieldPicture: View {
     var body: some View {
         let isEmpty = draft?.text.isEmpty != false
         Text(isEmpty ? AttributedString(placeholder) : text(draft!))
-            .font(.system(size: fontSize))
+            .font(WidgetFont.font(name: fontName, size: fontSize, weight: "regular"))
             .foregroundStyle(foreground.opacity(isEmpty ? 0.4 : 1))
             .lineLimit(6)
             .frame(maxWidth: .infinity, alignment: .leading)
