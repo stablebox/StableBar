@@ -200,9 +200,9 @@ struct StableBarApp {
 
 extension NSWindow.CollectionBehavior {
     /// The bar's, and that of the panels opening from it: on every Space, and on full-screen Spaces only with
-    /// `bar.showOnFullScreen`.
+    /// `bar.showOnFullScreen`. Mission Control reveals the native menu bar, so let it hide ours.
     static func bar(showOnFullScreen: Bool) -> Self {
-        [.canJoinAllSpaces, .stationary, .ignoresCycle, showOnFullScreen ? .fullScreenAuxiliary : .fullScreenNone]
+        [.canJoinAllSpaces, .transient, .ignoresCycle, showOnFullScreen ? .fullScreenAuxiliary : .fullScreenNone]
     }
 }
 
