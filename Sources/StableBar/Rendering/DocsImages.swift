@@ -154,7 +154,7 @@ enum DocsImages {
         let style = popup.baseStyle(widget: widget, defaults: configuration.popupDefaults.popupStyle(over: configuration.defaults))
         return PopupView(popup: popup, style: style, store: store, widget: widget)
             .environment(\.screenKind, .monitor)
-            .frame(width: CGFloat(popup.style.width ?? 360))
+            .frame(width: popup.width(in: style))
             .fixedSize(horizontal: false, vertical: true)
             .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
     }
@@ -169,11 +169,11 @@ enum DocsImages {
         let configuration = store.configuration!
         let widget = configuration.widgets.first { $0.id == id }!
         let popup = widgetPopup(widget, store: store)!
+        let style = popup.baseStyle(widget: widget, defaults: configuration.popupDefaults.popupStyle(over: configuration.defaults))
         VStack(alignment: .leading, spacing: 8) {
             Text(WidgetDisplayName.title(for: widget.content, providers: configuration.providers)).font(.system(size: 12, weight: .semibold))
-            PopupView(popup: popup, style: popup.baseStyle(widget: widget, defaults: configuration.popupDefaults.popupStyle(over: configuration.defaults)),
-                      store: store, widget: widget)
-                .frame(width: popup.style.width!)
+            PopupView(popup: popup, style: style, store: store, widget: widget)
+                .frame(width: popup.width(in: style))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

@@ -103,7 +103,7 @@ struct LaterTimePicker: View {
                 let day = Self.calendar.date(byAdding: .day, value: week * 7 + index, to: first)!
                 LaterChoice(isChosen: Self.calendar.isDate(day, inSameDayAs: date), appearance: appearance) { choose(day, quarter: quarter) } label: {
                     VStack(spacing: 1) {
-                        Text(day == today ? "Today" : LaterTime.weekday(day)).font(.system(size: appearance.fontSize - 4)).opacity(0.7)
+                        Text(day == today ? "Today" : LaterTime.weekday(day)).font(appearance.font(size: appearance.fontSize - 4)).opacity(0.7)
                         Text("\(Self.calendar.component(.day, from: day))").monospacedDigit()
                     }
                 }
@@ -167,7 +167,7 @@ private struct LaterChoice<Label: View>: View {
             choose()
         } label: {
             label
-                .font(.system(size: appearance.fontSize - 2, weight: isChosen ? .semibold : .medium))
+                .font(appearance.font(size: appearance.fontSize - 2, weight: isChosen ? .semibold : .medium))
                 .lineLimit(1)
                 .opacity(isChosen || hovered ? 1 : 0.72)
                 .frame(maxWidth: .infinity)
@@ -219,7 +219,7 @@ private struct LaterRuler: View {
                 context.fill(Path(roundedRect: CGRect(x: x - 0.5, y: 3, width: 1, height: text == nil ? 6 : 11), cornerRadius: 0.5),
                              with: .color(appearance.foreground.opacity((text == nil ? 0.4 : 0.75) * strength)))
                 if let text {
-                    context.draw(Text(text).font(.system(size: appearance.fontSize - 4)).monospacedDigit()
+                    context.draw(Text(text).font(appearance.font(size: appearance.fontSize - 4)).monospacedDigit()
                         .foregroundStyle(appearance.foreground.opacity(0.75 * strength)), at: CGPoint(x: x, y: 24))
                 }
             }

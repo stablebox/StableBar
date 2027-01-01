@@ -102,8 +102,8 @@ struct BatteryDetails: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(present ? "\(fields["percent"] ?? "—")%" : "Power adapter")
-                        .font(.system(size: 28, weight: .semibold, design: .rounded)).monospacedDigit()
-                    Text(stateSubtitle).font(.system(size: 12)).opacity(0.6).lineLimit(1)
+                        .font(appearance.font(size: 28, weight: .semibold, design: .rounded)).monospacedDigit()
+                    Text(stateSubtitle).font(appearance.font(size: 12)).opacity(0.6).lineLimit(1)
                 }
             }
             Spacer(minLength: 4)
@@ -115,16 +115,16 @@ struct BatteryDetails: View {
                                 Image(systemName: rateSymbol).font(.system(size: 10, weight: .semibold))
                             }
                             RollingText(text: Self.displaySignedWatts(watts),
-                                        fontSpec: RollingFontSpec(name: "system", size: 15, weight: "semibold", monospacedDigits: true),
+                                        fontSpec: RollingFontSpec(name: appearance.fontName, size: 15, weight: "semibold", monospacedDigits: true),
                                         foreground: rateColor, alignment: .trailing,
                                         transition: reduceMotion ? .fade : .numeric,
                                         animation: WidgetAnimation(curve: .snappy, duration: 0.25))
-                                .font(.system(size: 15, weight: .semibold)).monospacedDigit()
+                                .font(appearance.font(size: 15, weight: .semibold)).monospacedDigit()
                         }
                         .foregroundStyle(rateColor)
                     }
                     if let rateSubtitle {
-                        Text(rateSubtitle).font(.system(size: 10.5)).monospacedDigit().opacity(0.6).lineLimit(1)
+                        Text(rateSubtitle).font(appearance.font(size: 10.5)).monospacedDigit().opacity(0.6).lineLimit(1)
                     }
                 }
             }
@@ -145,7 +145,7 @@ struct BatteryDetails: View {
                     }
                     .monospacedDigit().lineLimit(1)
                 }
-                .font(.system(size: 11))
+                .font(appearance.font(size: 11))
             }
             if let minutes = fields["timeRemaining"].flatMap(Int.init), minutes > 0 {
                 let label = fields["state"] == "charging" && acDrain == nil ? "Until full" : "Time remaining"
@@ -166,14 +166,14 @@ struct BatteryDetails: View {
         HStack(spacing: 8) {
             Button { context.open(OpenTarget("x-apple.systempreferences:com.apple.preference.battery")!) } label: {
                 Label("Battery settings", systemImage: "battery.100percent")
-                    .font(.system(size: 12, weight: .medium)).foregroundStyle(appearance.accent)
+                    .font(appearance.font(size: 12, weight: .medium)).foregroundStyle(appearance.accent)
                     .padding(.vertical, 3).contentShape(Rectangle())
             }
             .buttonStyle(PressButtonStyle())
             .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             Spacer(minLength: 8)
             if present, let cycles = fields["cycles"], !cycles.isEmpty {
-                Text("\(cycles) cycles").font(.system(size: 11)).monospacedDigit().opacity(0.55).lineLimit(1)
+                Text("\(cycles) cycles").font(appearance.font(size: 11)).monospacedDigit().opacity(0.55).lineLimit(1)
             }
         }
     }
@@ -184,7 +184,7 @@ struct BatteryDetails: View {
             Spacer(minLength: 4)
             Text(value).monospacedDigit().lineLimit(1)
         }
-        .font(.system(size: 11))
+        .font(appearance.font(size: 11))
     }
 
     /// Formats signed watts for display using a typographic minus sign (`−`), such as `+58.4 W`, `−12.8 W`, `0.0 W`.
@@ -244,16 +244,17 @@ private struct BatteryHistorySection: View {
     var body: some View {
         let points = plotted
         let hovered = hoveredIndex.flatMap { points.indices.contains($0) ? points[$0] : nil }
+        let levelRoom = BatteryChartGeometry.levelRoom(fontName: appearance.fontName)
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
                 HStack(spacing: 5) {
-                    Text("Charge history · \(zoom.windowLabel)").font(.system(size: 11, weight: .medium)).opacity(0.6)
+                    Text("Charge history · \(zoom.windowLabel)").font(appearance.font(size: 11, weight: .medium)).opacity(0.6)
                     if zoom.isZoomed {
                         Button("Reset") {
                             for effect in zoom.handle(.reset) where effect == .snappedToFull { Haptic.detent() }
                         }
                         .buttonStyle(.plain)
-                        .font(.system(size: 9.5, weight: .semibold))
+                        .font(appearance.font(size: 9.5, weight: .semibold))
                         .foregroundStyle(appearance.accent)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
@@ -266,19 +267,20 @@ private struct BatteryHistorySection: View {
             .frame(minHeight: 15)
 
             BatteryChartCanvas(samples: points, now: now, window: zoom.window, endOffset: zoom.endOffset,
-                               foreground: appearance.foreground, accent: appearance.accent, warning: warningColor)
+                               foreground: appearance.foreground, accent: appearance.accent, warning: warningColor,
+                               levelFont: appearance.font(size: 8.8), timeFont: appearance.font(size: 9), levelRoom: levelRoom)
                 .equatable()
                 .frame(height: BatteryChartGeometry.height)
                 .background {
                     if trackpadSettings.enabled {
                         TrackpadMagnifyCapture { magnification, location, size, phase in
-                            let plot = BatteryChartGeometry.plotRect(in: size)
+                            let plot = BatteryChartGeometry.plotRect(in: size, levelRoom: levelRoom)
                             let fraction = Double((location.x - plot.minX) / max(plot.width, 1))
                             let effects = zoom.handle(.magnify(delta: magnification, anchorFraction: fraction, phase: phase))
                             for effect in effects where effect == .snappedToFull { Haptic.detent() }
                         }
                         GeometryReader { proxy in
-                            let plotWidth = Double(BatteryChartGeometry.plotRect(in: proxy.size).width)
+                            let plotWidth = Double(BatteryChartGeometry.plotRect(in: proxy.size, levelRoom: levelRoom).width)
                             TrackpadScrollCapture(
                                 accepts: { event in
                                     guard zoom.isZoomed else { return false }
@@ -303,7 +305,7 @@ private struct BatteryHistorySection: View {
                     BatteryChartScrubOverlay(samples: points, now: now, window: zoom.window, endOffset: zoom.endOffset,
                                              hoveredIndex: $hoveredIndex,
                                              foreground: appearance.foreground, accent: appearance.accent,
-                                             warning: warningColor)
+                                             warning: warningColor, levelRoom: levelRoom)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibilitySummary(for: points))
@@ -323,15 +325,15 @@ private struct BatteryHistorySection: View {
                         .foregroundStyle(BatteryChartGeometry.color(for: hovered.state, accent: appearance.accent, warning: warningColor))
                 }
             }
-            .font(.system(size: 10.5)).monospacedDigit().lineLimit(1)
+            .font(appearance.font(size: 10.5)).monospacedDigit().lineLimit(1)
         } else if samples.count >= 2 {
             HStack(spacing: 3) {
                 Text("\(Int((currentPercent * 100).rounded()))%").fontWeight(.semibold)
                 Text("now").opacity(0.6)
             }
-            .font(.system(size: 10.5)).monospacedDigit().lineLimit(1)
+            .font(appearance.font(size: 10.5)).monospacedDigit().lineLimit(1)
         } else if historyLoaded {
-            Text("Collecting history").font(.system(size: 10.5)).opacity(0.55).lineLimit(1)
+            Text("Collecting history").font(appearance.font(size: 10.5)).opacity(0.55).lineLimit(1)
         }
     }
 
@@ -352,14 +354,19 @@ enum BatteryChartGeometry {
     static let padTop: CGFloat = 8
     static let padBottom: CGFloat = 18
     static let padLeading: CGFloat = 2
-    static let padTrailing: CGFloat = 28
     static let window: TimeInterval = BatteryHistory.window
     /// Only dash a run-start transition when the unrecorded pause is at least 10 minutes.
     static let dashedGapThreshold: TimeInterval = 10 * 60
 
-    static func plotRect(in size: CGSize) -> CGRect {
+    /// The room right of the plot for its percentages, in the font `fontName`.
+    @MainActor static func levelRoom(fontName: String) -> CGFloat {
+        guard let font = WidgetFont.installed(name: fontName, size: 8.8, weight: "regular") else { return 28 }
+        return max(28, ceil(("100%" as NSString).size(withAttributes: [.font: font]).width) + 6)
+    }
+
+    static func plotRect(in size: CGSize, levelRoom: CGFloat) -> CGRect {
         CGRect(x: padLeading, y: padTop,
-               width: max(size.width - padLeading - padTrailing, 1),
+               width: max(size.width - padLeading - levelRoom, 1),
                height: max(size.height - padTop - padBottom, 1))
     }
 
@@ -398,10 +405,13 @@ private struct BatteryChartCanvas: View, Equatable {
     let foreground: Color
     let accent: Color
     let warning: Color
+    let levelFont: Font
+    let timeFont: Font
+    let levelRoom: CGFloat
 
     var body: some View {
         Canvas { context, size in
-            let plot = BatteryChartGeometry.plotRect(in: size)
+            let plot = BatteryChartGeometry.plotRect(in: size, levelRoom: levelRoom)
             let end = now - endOffset
             let start = end - window
             let isFullWindow = abs(window - BatteryChartGeometry.window) < 1 && endOffset < 1
@@ -415,7 +425,7 @@ private struct BatteryChartCanvas: View, Equatable {
                 let style = dashed ? StrokeStyle(lineWidth: 0.75, dash: [2, 3]) : StrokeStyle(lineWidth: 0.75)
                 context.stroke(guide, with: .color(foreground.opacity(dashed ? 0.1 : 0.08)), style: style)
 
-                let text = context.resolve(Text(label).font(.system(size: 8.8)).monospacedDigit()
+                let text = context.resolve(Text(label).font(levelFont).monospacedDigit()
                     .foregroundStyle(foreground.opacity(0.42)))
                 context.draw(text, at: CGPoint(x: size.width, y: y), anchor: .trailing)
             }
@@ -439,7 +449,7 @@ private struct BatteryChartCanvas: View, Equatable {
             }
             for (fraction, label, anchor) in ticks {
                 let x = plot.minX + plot.width * CGFloat(fraction)
-                let text = context.resolve(Text(label).font(.system(size: 9)).monospacedDigit()
+                let text = context.resolve(Text(label).font(timeFont).monospacedDigit()
                     .foregroundStyle(foreground.opacity(0.44)))
                 context.draw(text, at: CGPoint(x: x, y: tickY), anchor: anchor)
             }
@@ -486,12 +496,13 @@ private struct BatteryChartScrubOverlay: View {
     let foreground: Color
     let accent: Color
     let warning: Color
+    let levelRoom: CGFloat
     @State private var pointerX: CGFloat?
 
     var body: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            let plot = BatteryChartGeometry.plotRect(in: size)
+            let plot = BatteryChartGeometry.plotRect(in: size, levelRoom: levelRoom)
             Canvas { context, _ in
                 guard let hoveredIndex, samples.indices.contains(hoveredIndex) else { return }
                 let sample = samples[hoveredIndex]

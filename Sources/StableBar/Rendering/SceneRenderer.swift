@@ -857,7 +857,7 @@ enum SceneRenderer {
         } else if let popup = widgetPopup(widget, store: store) {
             open = AnyView(OpenedPopup(popup: popup, widget: widget, store: store))
             gap = popup.gap(below: look.bar)
-            let popupWidth = CGFloat(popup.style.width ?? 360)
+            let popupWidth = popup.width(in: popup.baseStyle(widget: widget, defaults: defaults))
             center = { popup.x(width: popupWidth, under: $0, on: CGRect(x: 0, y: 0, width: width, height: 0)) + popupWidth / 2 }
         } else if widget.hoverLayout != nil
                     || widget.layout == nil && configuration.providerType(of: widget) == DataSourceType.audio.name

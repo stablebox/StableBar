@@ -182,9 +182,9 @@ struct OpenedPopup: View {
 
     var body: some View {
         let look = store.configuration!.look(on: screenKind)
-        PopupView(popup: popup, style: popup.baseStyle(widget: widget, defaults: look.popupDefaults.popupStyle(over: look.defaults)),
-                  store: store, widget: widget)
-            .frame(width: CGFloat(popup.style.width ?? 360), height: popup.height.map { CGFloat($0) })
+        let style = popup.baseStyle(widget: widget, defaults: look.popupDefaults.popupStyle(over: look.defaults))
+        PopupView(popup: popup, style: style, store: store, widget: widget)
+            .frame(width: popup.width(in: style), height: popup.height.map { CGFloat($0) })
             .fixedSize(horizontal: false, vertical: popup.height == nil)
     }
 }

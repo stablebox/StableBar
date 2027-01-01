@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 struct PopupConfiguration: Decodable, Sendable {
     let height: Double?
@@ -44,11 +44,23 @@ struct PopupConfiguration: Decodable, Sendable {
         resolveStyle([Self.defaultPadding, defaults, widget.style.withoutSpacing, style, WidgetStyle(background: widget.popupBackground)])
     }
 
-    /// The popup's width with `style`, its resolved base style: an app's menu is as wide as its entries need in its font.
+    /// The popup's width with `style`, its resolved base style: an app's menu is as wide as its entries need in its font,
+    /// and a built-in popup grows for a font wider than the system's.
     @MainActor func width(in style: WidgetStyle) -> CGFloat {
-        guard case let .appMenu(menu) = layout.content else { return CGFloat(self.style.width ?? 360) }
-        return AppMenuList.width(of: menu.entries, font: RollingFontSpec(style: style, monospacedDigits: false).makeNSFont())
-            + CGFloat(self.style.paddingHorizontal! * 2)
+        let width = CGFloat(self.style.width ?? 360)
+        switch layout.content {
+        case let .appMenu(menu):
+            return AppMenuList.width(of: menu.entries, font: RollingFontSpec(style: style, monospacedDigits: false).makeNSFont())
+                + CGFloat(self.style.paddingHorizontal! * 2)
+        case .essentials, .quickToggles, .agentSessions, .later:
+            guard let font = WidgetFont.installed(name: style.fontName ?? "system", size: 12, weight: "medium") else { return width }
+            let sample = "Notifications Night Shift 100%" as NSString
+            let ratio = sample.size(withAttributes: [.font: font]).width
+                / sample.size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium)]).width
+            return (width * min(max(ratio, 1), 1.3)).rounded()
+        default:
+            return width
+        }
     }
 
     /// The gap below what the popup opens from: the bar, or with `inPopup` a row of another popup.

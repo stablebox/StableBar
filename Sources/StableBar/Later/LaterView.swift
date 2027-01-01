@@ -164,7 +164,7 @@ struct LaterPillView: View {
                 Image(systemName: "bell.fill").font(.system(size: appearance.iconSize)).foregroundStyle(colors.waiting)
                 Text(first.title).font(appearance.font).lineLimit(1).frame(maxWidth: 160).fixedSize()
                 if due.count > 1 {
-                    Text("+\(due.count - 1)").font(.system(size: max(appearance.iconSize - 3, 8), weight: .semibold)).monospacedDigit().opacity(0.6)
+                    Text("+\(due.count - 1)").font(appearance.font(size: max(appearance.iconSize - 3, 8), weight: .semibold)).monospacedDigit().opacity(0.6)
                 }
             } else if let reminder = shown, reminder.kind == .reminder {
                 Image(systemName: "bell").font(.system(size: appearance.iconSize))
@@ -320,10 +320,10 @@ struct LaterDetails: View {
         let placeholder = later.draft.map { $0.reading.kind == .timer ? "What’s it for? Optional" : "What about?" } ?? "Write anything, or “tom 9 invoice”"
         return Group {
             if preview || offscreen {
-                LaterFieldPicture(draft: later.draft, placeholder: placeholder, fontSize: appearance.fontSize + 1, foreground: appearance.foreground,
+                LaterFieldPicture(draft: later.draft, placeholder: placeholder, fontName: appearance.fontName, fontSize: appearance.fontSize + 1, foreground: appearance.foreground,
                                   accent: appearance.accent)
             } else {
-                LaterField(draft: later.draft, placeholder: placeholder, fontSize: appearance.fontSize + 1, foreground: appearance.foreground,
+                LaterField(draft: later.draft, placeholder: placeholder, fontName: appearance.fontName, fontSize: appearance.fontSize + 1, foreground: appearance.foreground,
                            accent: appearance.accent, focus: focus, canUndoDone: later.undoable != nil,
                            onChange: {
                                selected = nil
@@ -359,7 +359,7 @@ struct LaterDetails: View {
             Button("Undo", action: undo).fontWeight(.semibold)
         }
         .buttonStyle(PressButtonStyle())
-        .font(.system(size: appearance.fontSize - 1))
+        .font(appearance.font(size: appearance.fontSize - 1))
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(appearance.foreground.opacity(0.05), in: RoundedRectangle(cornerRadius: radius - 2, style: .continuous))
@@ -383,7 +383,7 @@ struct LaterDetails: View {
             }
         }
         .buttonStyle(PressButtonStyle())
-        .font(.system(size: appearance.fontSize - 1.5, weight: .medium))
+        .font(appearance.font(size: appearance.fontSize - 1.5, weight: .medium))
         .opacity(0.55)
         .padding(.horizontal, 8)
     }
@@ -530,7 +530,7 @@ private struct LaterExamples: View {
                         Text(LaterTime.label(reading, now: now) ?? "Idea")
                             .opacity(0.45 + strength)
                     }
-                    .font(.system(size: appearance.fontSize - 1))
+                    .font(appearance.font(size: appearance.fontSize - 1))
                     .lineLimit(1)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 5)
@@ -561,14 +561,14 @@ private struct LaterHistory: View {
         let groups = Dictionary(grouping: done) { Calendar.autoupdatingCurrent.startOfDay(for: $0.date) }.sorted { $0.key > $1.key }
         if groups.isEmpty {
             Text(days == 0 ? "History is off in this widget’s settings." : "Nothing done yet.")
-                .font(.system(size: appearance.fontSize - 1)).opacity(0.5).padding(.horizontal, 8).padding(.vertical, 6)
+                .font(appearance.font(size: appearance.fontSize - 1)).opacity(0.5).padding(.horizontal, 8).padding(.vertical, 6)
         } else {
             CappedScrollLayout(maxHeight: 340) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(groups, id: \.key) { day, done in
                             Text(LaterTime.day(day, now: now))
-                                .font(.system(size: appearance.fontSize - 2, weight: .semibold))
+                                .font(appearance.font(size: appearance.fontSize - 2, weight: .semibold))
                                 .opacity(0.5)
                                 .padding(.horizontal, 8)
                                 .padding(.top, day == groups[0].key ? 0 : 8)
@@ -594,12 +594,12 @@ private struct LaterHistoryRow: View {
         let size = appearance.fontSize
         HStack(spacing: 9) {
             Image(systemName: "checkmark").font(.system(size: size - 3, weight: .semibold)).opacity(0.45).frame(width: 17)
-            Text(done.item.title).font(.system(size: size - 0.5, weight: .medium)).lineLimit(1).opacity(0.8)
+            Text(done.item.title).font(appearance.font(size: size - 0.5, weight: .medium)).lineLimit(1).opacity(0.8)
             if let project = done.item.project, project != done.item.title {
-                Text(project).font(.system(size: size - 2.5)).lineLimit(1).opacity(0.45)
+                Text(project).font(appearance.font(size: size - 2.5)).lineLimit(1).opacity(0.45)
             }
             Spacer(minLength: 6)
-            Text(LaterTime.time(done.date)).font(.system(size: size - 1.5)).monospacedDigit().opacity(hovered ? 0 : 0.5).fixedSize()
+            Text(LaterTime.time(done.date)).font(appearance.font(size: size - 1.5)).monospacedDigit().opacity(hovered ? 0 : 0.5).fixedSize()
                 .frame(minWidth: 44, alignment: .trailing)
                 .overlay(alignment: .trailing) {
                     HStack(spacing: 4) {
@@ -660,7 +660,7 @@ private struct LaterRow: View {
                     title(edit).transition(.identity)
                     open(edit).transition(.opacity)
                 } else {
-                    Text(item.title).font(.system(size: size, weight: .semibold)).lineLimit(2).strikethrough(finished).transition(.identity)
+                    Text(item.title).font(appearance.font(size: size, weight: .semibold)).lineLimit(2).strikethrough(finished).transition(.identity)
                     subtitle.transition(.opacity)
                 }
             }
@@ -746,7 +746,7 @@ private struct LaterRow: View {
                 if let project {
                     LaterProjectButton(project: project, later: later, fontSize: size - 2.5, appearance: appearance) { later.file(item.id, under: $0) }.fixedSize()
                 }
-                Text(words).font(.system(size: size - 1)).opacity(0.56).lineLimit(1)
+                Text(words).font(appearance.font(size: size - 1)).opacity(0.56).lineLimit(1)
             }
         }
     }
@@ -794,7 +794,7 @@ private struct LaterRow: View {
     private func action(_ title: String, color: Color? = nil, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
             Text(title)
-                .font(.system(size: size - 1.5, weight: color == nil ? .medium : .semibold))
+                .font(appearance.font(size: size - 1.5, weight: color == nil ? .medium : .semibold))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(color?.opacity(0.24) ?? appearance.foreground.opacity(0.09), in: Capsule())
@@ -808,7 +808,7 @@ private struct LaterRow: View {
     private func title(_ edit: LaterStateMachine.Edit) -> some View {
         TextField("Title", text: Binding { edit.title } set: { title in change { $0.title = title } }, axis: .vertical)
             .textFieldStyle(.plain)
-            .font(.system(size: size, weight: .semibold))
+            .font(appearance.font(size: size, weight: .semibold))
             .lineLimit(1...4)
             .focused($titleFocused)
             .onAppear { titleFocused = true }
@@ -828,7 +828,7 @@ private struct LaterRow: View {
         let now = fixedDate ?? .now, reading = reading(edit, now: now)
         VStack(alignment: .leading, spacing: 9) {
             if !words.isEmpty {
-                Text(item.text).font(.system(size: size - 1)).opacity(0.7).lineLimit(12).textSelection(.enabled)
+                Text(item.text).font(appearance.font(size: size - 1)).opacity(0.7).lineLimit(12).textSelection(.enabled)
             }
             HStack(spacing: 6) {
                 HStack(spacing: 6) {
@@ -853,7 +853,7 @@ private struct LaterRow: View {
                 .buttonStyle(PressButtonStyle(depth: 0.08))
                 .layoutPriority(2)
             }
-            .font(.system(size: size - 1.5))
+            .font(appearance.font(size: size - 1.5))
             if edit.isPicking, reading.when != nil {
                 LaterTimePicker(reading, hours: later.configuration.hours, now: now, appearance: appearance) {
                     choose($0, as: edit.kind)

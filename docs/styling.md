@@ -10,6 +10,8 @@ Each widget can override any of these styles:
 
 `fontName` is `system` or an installed font name. `fontWeight` is `regular`, `medium`, `semibold` or `bold`. Unset, text uses the system font at 13 points, regular, like the macOS menu bar. Set `width` on frequently changing widgets to keep their footprint stable. Without a `width`, the active app widget animates to fit each app's name, and the widgets beside it slide along. The workspace highlight uses `accent` and `accentText`; its motion respects Reduce Motion. Set `bar.motion` to `none` to remove animation.
 
+The built-in popups, such as the calendar and the battery, draw their text in `fontName` at their own sizes, and widen for a font wider than the system's. Set `popupDefaults.fontName` to `system` to keep them in the system font. What a coding agent asks to do, and the buttons that allow or deny it, always use the system font.
+
 Styles also accept `hoverForeground`, `height`, `paddingLeading`, `paddingTrailing`, `paddingTop`, `paddingBottom`, `offsetX`, `offsetY`, `opacity`, `shadowOffsetX`, `shadowOffsetY`, `shadowFrom`, `appIcons` and `appIconColors`. Side-specific padding overrides horizontal/vertical padding. `ultralight`, `thin` and `light` font weights are available too. Offsets move the drawing without moving its neighbours.
 
 `shadowOffsetX` and `shadowOffsetY` move the `shadowColor` shadow right and down by that many points, or left and up when negative. Unset, a shadow drops 1 point. Widgets, [groups](layout.md#adaptive-layout-and-groups), popups and tooltips draw it, and so do [workspace cells](widgets.md#workspace-appearance) with the `cells` indicator.

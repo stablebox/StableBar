@@ -50,8 +50,8 @@ struct SoundDetails: View {
 
     private func title(_ text: String, detail: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(text).font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
-            if let detail, !detail.isEmpty { Text(detail).font(.system(size: 11)).opacity(0.6).lineLimit(1) }
+            Text(text).font(appearance.font(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            if let detail, !detail.isEmpty { Text(detail).font(appearance.font(size: 11)).opacity(0.6).lineLimit(1) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -147,10 +147,10 @@ struct SoundDetails: View {
                     NowPlayingArtwork(path: fields["artwork"], playing: playing, radius: min(cardRadius, 8), appearance: appearance)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                            Text(title).font(appearance.font(size: 13, weight: .semibold)).lineLimit(1)
                             Equalizer(playing: playing, height: 10).foregroundStyle(appearance.accent).fixedSize()
                         }
-                        if let artist = fields["artist"], !artist.isEmpty { Text(artist).font(.system(size: 11)).opacity(0.6).lineLimit(1) }
+                        if let artist = fields["artist"], !artist.isEmpty { Text(artist).font(appearance.font(size: 11)).opacity(0.6).lineLimit(1) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -183,7 +183,7 @@ struct SoundDetails: View {
                 if mixer.isDucking {
                     HStack(spacing: 4) {
                         Image(systemName: "waveform.badge.minus").font(.system(size: 10, weight: .semibold))
-                        Text("Ducking").font(.system(size: 10.5, weight: .semibold))
+                        Text("Ducking").font(appearance.font(size: 10.5, weight: .semibold))
                     }
                     .foregroundStyle(appearance.accent)
                     .padding(.horizontal, 7).padding(.vertical, 2.5)
@@ -192,17 +192,17 @@ struct SoundDetails: View {
                 }
             }
             .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOutCubic(duration: 0.24), value: mixer.isDucking)
-            if state.shown.isEmpty { Text("No app is playing sound").font(.system(size: 12)).opacity(0.6) }
+            if state.shown.isEmpty { Text("No app is playing sound").font(appearance.font(size: 12)).opacity(0.6) }
             ForEach(state.shown) { app in
                 appRow(app, state: state)
             }
             switch state.permission {
             case .denied:
-                Text("Allow StableBar under System Audio Recording to change each app’s sound.").font(.system(size: 11)).opacity(0.6)
+                Text("Allow StableBar under System Audio Recording to change each app’s sound.").font(appearance.font(size: 11)).opacity(0.6)
                     .fixedSize(horizontal: false, vertical: true)
                 link("Privacy Settings…", "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")
             case .unknown where !state.shown.isEmpty:
-                Text("Changing an app asks for System Audio Recording.").font(.system(size: 11)).opacity(0.6)
+                Text("Changing an app asks for System Audio Recording.").font(appearance.font(size: 11)).opacity(0.6)
                     .fixedSize(horizontal: false, vertical: true)
             default: EmptyView()
             }
@@ -220,7 +220,7 @@ struct SoundDetails: View {
             HStack(spacing: 6) {
                 Image(nsImage: icon).resizable().frame(width: 18, height: 18)
                     .styledAppIcon(appearance.appIcons, image: icon, palette: appearance.appIconColors, color: appearance.foreground)
-                Text(app.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                Text(app.name).font(appearance.font(size: 12, weight: .medium)).lineLimit(1)
                 if app.playing {
                     Equalizer(playing: true, height: 9).foregroundStyle(appearance.accent).fixedSize()
                 }
@@ -240,9 +240,9 @@ struct SoundDetails: View {
                 }
                 Spacer(minLength: 4)
                 if state.fallsBack(app.id) {
-                    Text("Output not connected").font(.system(size: 11)).opacity(0.6).lineLimit(1)
+                    Text("Output not connected").font(appearance.font(size: 11)).opacity(0.6).lineLimit(1)
                 } else if let output {
-                    Text(output.name).font(.system(size: 11)).opacity(0.6).lineLimit(1)
+                    Text(output.name).font(appearance.font(size: 11)).opacity(0.6).lineLimit(1)
                 }
             }
             .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeInOutCubic(duration: 0.22), value: [setting.boost > 1.01, setting.normalize, isDucked, tempMuted])
@@ -303,7 +303,7 @@ struct SoundDetails: View {
                     .frame(width: atUnity ? 2 : 1, height: height * (atUnity ? 0.7 : 0.5))
                     .offset(x: x - (atUnity ? 1 : 0.5), y: height * (atUnity ? 0.15 : 0.25))
                 Text("\(Int(((muted ? 0 : setting.volume * setting.boost) * 100).rounded()))%")
-                    .font(.system(size: 9.5, weight: .semibold)).monospacedDigit()
+                    .font(appearance.font(size: 9.5, weight: .semibold)).monospacedDigit()
                     .foregroundStyle(atUnity ? appearance.accent : appearance.foreground.opacity(boosted ? 0.9 : 0.45))
                     .frame(width: geometry.size.width - 6, height: height, alignment: .trailing)
             }
@@ -321,7 +321,7 @@ struct SoundDetails: View {
     private func appBadge(_ text: String, symbol: String) -> some View {
         HStack(spacing: 3) {
             Image(systemName: symbol).font(.system(size: 8.5, weight: .semibold))
-            Text(text).font(.system(size: 9.5, weight: .semibold)).monospacedDigit()
+            Text(text).font(appearance.font(size: 9.5, weight: .semibold)).monospacedDigit()
         }
         .foregroundStyle(appearance.accent)
         .padding(.horizontal, 5.5).padding(.vertical, 1.5)
@@ -339,10 +339,10 @@ struct SoundDetails: View {
                     let elapsed = min(mixer.replayElapsed ?? 0, seconds)
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 4) {
-                            Text("Replaying the last \(Int(seconds.rounded())) s").font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+                            Text("Replaying the last \(Int(seconds.rounded())) s").font(appearance.font(size: 11.5, weight: .medium)).lineLimit(1)
                             Spacer(minLength: 4)
                             Text("\(Int(elapsed.rounded())) / \(Int(seconds.rounded())) s")
-                                .font(.system(size: 10.5, weight: .medium)).monospacedDigit().opacity(0.6)
+                                .font(appearance.font(size: 10.5, weight: .medium)).monospacedDigit().opacity(0.6)
                         }
                         GeometryReader { geometry in
                             ZStack(alignment: .leading) {
@@ -360,9 +360,9 @@ struct SoundDetails: View {
                 } else {
                     let buffered = mixer.rewindSeconds(of: app.id)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Missed something?").font(.system(size: 11.5, weight: .medium)).lineLimit(1)
+                        Text("Missed something?").font(appearance.font(size: 11.5, weight: .medium)).lineLimit(1)
                         Text(buffered < 1 ? "Nothing kept yet" : "Last \(Int(buffered.rounded())) s kept")
-                            .font(.system(size: 10.5)).monospacedDigit().opacity(0.6)
+                            .font(appearance.font(size: 10.5)).monospacedDigit().opacity(0.6)
                             .contentTransition(.numericText())
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -421,7 +421,7 @@ struct ReplayButton: View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Image(systemName: "gobackward").font(.system(size: 10.5, weight: .bold))
-                Text("\(seconds) s").font(.system(size: 11.5, weight: .semibold)).monospacedDigit()
+                Text("\(seconds) s").font(appearance.font(size: 11.5, weight: .semibold)).monospacedDigit()
             }
             .foregroundStyle(ready ? appearance.accentText : appearance.foreground.opacity(0.45))
             .padding(.horizontal, 9)
@@ -676,7 +676,7 @@ struct SoundLink: View {
 
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(appearance.accent).underline(hovered)
+            Text(title).font(appearance.font(size: 12, weight: .medium)).foregroundStyle(appearance.accent).underline(hovered)
                 .padding(.vertical, 2).padding(.horizontal, 4).contentShape(Rectangle())
         }
         .buttonStyle(PressButtonStyle())
@@ -710,7 +710,7 @@ struct SoundDeviceRow: View {
                         .background(Circle().fill(selected ? AnyShapeStyle(appearance.accent) : AnyShapeStyle(appearance.foreground.opacity(0.12))))
                         .animation(.easeOut(duration: 0.2), value: selected)
                 }
-                Text(name).font(.system(size: 12, weight: selected ? .semibold : .medium)).lineLimit(1)
+                Text(name).font(appearance.font(size: 12, weight: selected ? .semibold : .medium)).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 DrawnCheckmark(selected: selected, style: appearance.accent, size: 15, lineWidth: 2)
             }

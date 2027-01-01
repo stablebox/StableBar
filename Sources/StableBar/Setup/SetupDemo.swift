@@ -249,7 +249,7 @@ struct SetupDemo: View {
     private func box(_ click: Int) -> CGRect? {
         let (kind, part) = Self.clicks[click]
         guard let widget = frames[part], let height = popupHeights[kind] else { return nil }
-        let width = kind.popup(timeZone: nil).style.width!
+        let width = kind.popup(timeZone: nil).width(in: ThemeSampleBar(look: look).popupStyle(kind))
         let left = min(max(widget.midX - width / 2, 8), size.width - width - 8)
         return CGRect(x: left, y: size.height - look.bar.verticalMargin + look.bar.popupOffset, width: width, height: height)
     }

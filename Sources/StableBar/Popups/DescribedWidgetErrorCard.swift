@@ -21,7 +21,7 @@ struct DescribedWidgetErrorCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("\(name) stopped updating").fontWeight(.semibold)
                     TimelineView(.everyMinute) { context in
-                        Text(status(at: fixedDate ?? context.date)).font(.system(size: 12)).foregroundStyle(appearance.foreground.opacity(0.7))
+                        Text(status(at: fixedDate ?? context.date)).font(appearance.font(size: 12)).foregroundStyle(appearance.foreground.opacity(0.7))
                     }
                 }
             }
@@ -33,7 +33,7 @@ struct DescribedWidgetErrorCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(appearance.foreground.opacity(0.08), in: RoundedRectangle(cornerRadius: min(appearance.cornerRadius, 6)))
             Text("The error goes to \(writer.name), without your saved tokens. Your bar changes only when you say so.")
-                .font(.system(size: 11)).foregroundStyle(appearance.foreground.opacity(0.7))
+                .font(appearance.font(size: 11)).foregroundStyle(appearance.foreground.opacity(0.7))
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 8) { actions }
                 VStack(alignment: .leading, spacing: 8) { actions }
@@ -49,7 +49,7 @@ struct DescribedWidgetErrorCard: View {
             failuresBefore = script.diagnostics.failureCount
             store.widgetScripts.refresh(widget, event: ScriptEvent(sender: "mouse.clicked"))
         } label: {
-            Text("Try again").font(.system(size: 12, weight: .medium))
+            Text("Try again").font(appearance.font(size: 12, weight: .medium))
                 .padding(.horizontal, 10).padding(.vertical, 4)
                 .background(appearance.foreground.opacity(0.1), in: RoundedRectangle(cornerRadius: min(appearance.cornerRadius, 6)))
                 .contentShape(Rectangle())

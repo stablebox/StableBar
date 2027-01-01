@@ -80,7 +80,7 @@ struct EssentialsDetails: View {
                     Text("CPU").frame(width: 38, alignment: .trailing)
                     Color.clear.frame(width: 18, height: 1)
                 }
-                .font(.system(size: 11)).opacity(0.6)
+                .font(appearance.font(size: 11)).opacity(0.6)
                 VStack(spacing: 9) {
                     ForEach(Array(apps.enumerated()), id: \.offset) { _, app in
                         HStack(spacing: 8) {
@@ -102,11 +102,11 @@ struct EssentialsDetails: View {
                         }
                     }
                 }
-                .font(.system(size: 12)).monospacedDigit()
+                .font(appearance.font(size: 12)).monospacedDigit()
             }
             Divider().overlay(appearance.foreground.opacity(0.12))
             HStack {
-                Text("Up \(fields["uptime"] ?? "—")").font(.system(size: 11)).opacity(0.6)
+                Text("Up \(fields["uptime"] ?? "—")").font(appearance.font(size: 11)).opacity(0.6)
                 Spacer()
                 open("Activity Monitor", "com.apple.ActivityMonitor", symbol: "arrow.up.right")
             }
@@ -120,7 +120,7 @@ struct EssentialsDetails: View {
                 metric("Upload", value: fields["uploadRate"] ?? "—", symbol: "arrow.up")
             }
             Divider().overlay(appearance.foreground.opacity(0.12))
-            Text("Interfaces").font(.system(size: 12, weight: .semibold)).opacity(0.6)
+            Text("Interfaces").font(appearance.font(size: 12, weight: .semibold)).opacity(0.6)
             if (context.lists["interfaces"] ?? []).isEmpty {
                 Text("No active network interfaces").opacity(0.6)
             }
@@ -132,7 +132,7 @@ struct EssentialsDetails: View {
                         Spacer()
                         Text("↑ \(interface["uploadRate"] ?? "—")")
                     }
-                    .font(.system(size: 12)).monospacedDigit().opacity(0.65)
+                    .font(appearance.font(size: 12)).monospacedDigit().opacity(0.65)
                 }
             }
             Divider().overlay(appearance.foreground.opacity(0.12))
@@ -155,21 +155,21 @@ struct EssentialsDetails: View {
                                 Text(countdown).opacity(0.6)
                             }
                         }
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(appearance.font(size: 10, weight: .semibold))
                         if let remaining { meter(remaining, height: 3).padding(.top, 6) }
-                        Text(fields["title"] ?? "").font(.system(size: 19, weight: .semibold))
+                        Text(fields["title"] ?? "").font(appearance.font(size: 19, weight: .semibold))
                             .fixedSize(horizontal: false, vertical: true).padding(.top, remaining == nil ? 4 : 10)
                         if let start = fields["start"], let end = fields["end"] {
-                            Text("\(start) – \(end)").font(.system(size: 12)).opacity(0.65).padding(.top, 2)
+                            Text("\(start) – \(end)").font(appearance.font(size: 12)).opacity(0.65).padding(.top, 2)
                         }
                         if let link = fields["link"] { open("Join meeting", link, symbol: "video").padding(.top, 8) }
                     }
                 } else if later.isEmpty {
-                    Text("No upcoming meetings").font(.system(size: 19, weight: .semibold))
+                    Text("No upcoming meetings").font(appearance.font(size: 19, weight: .semibold))
                 }
                 if !later.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("LATER TODAY").font(.system(size: 10, weight: .semibold)).tracking(1).opacity(0.6)
+                        Text("LATER TODAY").font(appearance.font(size: 10, weight: .semibold)).tracking(1).opacity(0.6)
                             .padding(.bottom, 4)
                         ForEach(Array(later.enumerated()), id: \.offset) { _, event in
                             Button {
@@ -192,7 +192,7 @@ struct EssentialsDetails: View {
                     open("Open Calendar", "com.apple.iCal", symbol: "calendar")
                 }
             } else {
-                Label("Calendar access", systemImage: "calendar.badge.exclamationmark").font(.system(size: 17, weight: .semibold))
+                Label("Calendar access", systemImage: "calendar.badge.exclamationmark").font(appearance.font(size: 17, weight: .semibold))
                 Text("Allow Calendar access to see your next meeting and today’s agenda.").opacity(0.65)
                 open("Calendar privacy settings", "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars", symbol: "arrow.up.right")
             }
@@ -202,10 +202,10 @@ struct EssentialsDetails: View {
     /// A start time with its day period, such as AM, set smaller so a 12-hour time fits the agenda's time column.
     private func agendaTime(_ time: String) -> Text {
         var text = AttributedString(time)
-        text.font = .system(size: 12).monospacedDigit()
+        text.font = appearance.font(size: 12).monospacedDigit()
         if let first = time.firstIndex(where: \.isLetter), let last = time.lastIndex(where: \.isLetter),
            let period = text.range(of: time[first...last]) {
-            text[period].font = .system(size: 9, weight: .medium)
+            text[period].font = appearance.font(size: 9, weight: .medium)
         }
         return Text(text)
     }
@@ -225,10 +225,10 @@ struct EssentialsDetails: View {
                 HStack(spacing: 8) {
                     Label(fields["volume"] ?? "—", systemImage: "internaldrive").fontWeight(.medium).lineLimit(1)
                     Spacer(minLength: 4)
-                    Text(fields["format"] ?? "").font(.system(size: 12)).opacity(0.6).lineLimit(1)
+                    Text(fields["format"] ?? "").font(appearance.font(size: 12)).opacity(0.6).lineLimit(1)
                 }
                 Text("\(fields["percent"] ?? "—")%")
-                    .font(.system(size: 28, weight: .semibold, design: .rounded)).monospacedDigit()
+                    .font(appearance.font(size: 28, weight: .semibold, design: .rounded)).monospacedDigit()
                 EssentialsMeter(value: context.values["disk"] ?? 0,
                                 color: stateAccent(context.dataState, context: context, appearance: appearance), appearance: appearance)
             }
@@ -239,7 +239,7 @@ struct EssentialsDetails: View {
             }
             if let volumes = context.lists["volumes"], !volumes.isEmpty {
                 Divider().overlay(appearance.foreground.opacity(0.12))
-                Text("Other volumes").font(.system(size: 12, weight: .semibold)).opacity(0.6)
+                Text("Other volumes").font(appearance.font(size: 12, weight: .semibold)).opacity(0.6)
                     .accessibilityAddTraits(.isHeader)
                 ForEach(volumes, id: \.["path"]) { row in
                     DiskVolumeRow(row: row, context: context, appearance: appearance)
@@ -252,8 +252,8 @@ struct EssentialsDetails: View {
 
     private func metric(_ title: String, value: String, symbol: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(title, systemImage: symbol).font(.system(size: 11, weight: .medium)).opacity(0.6)
-            Text(value).font(.system(size: kind == .system ? 28 : 19, weight: .semibold, design: .rounded)).monospacedDigit().lineLimit(1)
+            Label(title, systemImage: symbol).font(appearance.font(size: 11, weight: .medium)).opacity(0.6)
+            Text(value).font(appearance.font(size: kind == .system ? 28 : 19, weight: .semibold, design: .rounded)).monospacedDigit().lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -264,7 +264,7 @@ struct EssentialsDetails: View {
             Spacer(minLength: 4)
             Text(value).monospacedDigit().lineLimit(1)
         }
-        .font(.system(size: 11))
+        .font(appearance.font(size: 11))
     }
 
     private func meter(_ value: Double, height: CGFloat = 5) -> some View {
@@ -273,7 +273,7 @@ struct EssentialsDetails: View {
 
     private func open(_ title: String, _ target: String, symbol: String) -> some View {
         Button { context.open(OpenTarget(target)!) } label: {
-            Label(title, systemImage: symbol).font(.system(size: 12, weight: .medium)).foregroundStyle(appearance.accent)
+            Label(title, systemImage: symbol).font(appearance.font(size: 12, weight: .medium)).foregroundStyle(appearance.accent)
                 .padding(.vertical, 3).contentShape(Rectangle())
         }
         .buttonStyle(PressButtonStyle())
@@ -327,7 +327,7 @@ struct DiskVolumeRow: View {
             HStack(spacing: 8) {
                 Image(systemName: row["symbol"] ?? "externaldrive").frame(width: 18)
                 Text(name).lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity, alignment: .leading)
-                Text("\(row["free"] ?? "—") free").font(.system(size: 12)).monospacedDigit().opacity(0.65).lineLimit(1)
+                Text("\(row["free"] ?? "—") free").font(appearance.font(size: 12)).monospacedDigit().opacity(0.65).lineLimit(1)
                 if row["ejectable"] == "true" { ejectButton }
             }
             EssentialsMeter(value: row["fraction"].flatMap(Double.init) ?? 0,
@@ -336,7 +336,7 @@ struct DiskVolumeRow: View {
                 .padding(.leading, 26)
             if asking { question.padding(.leading, 26) }
             if let error {
-                Text(error).font(.system(size: 11)).opacity(0.6).fixedSize(horizontal: false, vertical: true)
+                Text(error).font(appearance.font(size: 11)).opacity(0.6).fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, 26)
             }
         }
@@ -360,7 +360,7 @@ struct DiskVolumeRow: View {
 
     private var question: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Also ejects \(driveVolumes) on this drive").font(.system(size: 11)).opacity(0.6)
+            Text("Also ejects \(driveVolumes) on this drive").font(appearance.font(size: 11)).opacity(0.6)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 12) {
                 Button { eject(.drive) } label: {
@@ -386,7 +386,7 @@ struct DiskVolumeRow: View {
                 .accessibilityLabel("Cancel")
                 .modifier(FocusRing(cornerRadius: appearance.cornerRadius))
             }
-            .font(.system(size: 12, weight: .medium))
+            .font(appearance.font(size: 12, weight: .medium))
         }
     }
 
