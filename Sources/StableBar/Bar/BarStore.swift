@@ -120,6 +120,7 @@ final class BarStore: NSObject {
         builtInWidgetIDs = loader.builtInWidgetIDs
         contributions = loader.contributions
         configurationWarning = loader.newerVersionWarning
+        if PackageFonts.use(loader.packageFonts, for: self) { barPresentation.redrawText() }
     }
 
     /// Shows `next` as `loader` read it for `context`, in `setup`, without starting its scripts,

@@ -52,9 +52,10 @@ struct WidgetPackageManifest: Codable, Sendable {
     let requires: [String]
     let permissions: [Permission]
     let hosts: [String]
+    let fonts: [PackageFont]
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case id, name, version, kind, entry, settings, description, author, repository, screenshot, minimumVersion, requires, permissions, hosts
+        case id, name, version, kind, entry, settings, description, author, repository, screenshot, minimumVersion, requires, permissions, hosts, fonts
     }
 
     init(from decoder: Decoder) throws {
@@ -77,6 +78,8 @@ struct WidgetPackageManifest: Codable, Sendable {
         requires = try values.decodeIfPresent([String].self, forKey: .requires) ?? []
         permissions = try values.decodeIfPresent([Permission].self, forKey: .permissions) ?? []
         hosts = try values.decodeIfPresent([String].self, forKey: .hosts) ?? []
+        fonts = try values.decodeIfPresent([PackageFont].self, forKey: .fonts) ?? []
+        guard fonts.count <= PackageFonts.maximumCount else { throw WidgetPackageError.tooManyFonts }
         try validatePackageComponent(id)
         try validatePackageComponent(version)
         for (name, setting) in settings where !setting.accepts(setting.default) {
@@ -160,6 +163,9 @@ enum WidgetPackageError: LocalizedError {
     case invalidComponent(String)
     case outsidePackage(String)
     case missingFile(String)
+    case invalidFont(String)
+    case tooManyFonts
+    case systemFont(String)
     case alreadyInstalled(String, String)
     case unknownSetting(String)
     case invalidSetting(String)
@@ -191,6 +197,9 @@ enum WidgetPackageError: LocalizedError {
         case let .invalidComponent(value): "Invalid package id or version: \(value). Use letters, numbers, dots, dashes, and underscores."
         case let .outsidePackage(path): "Package path escapes its directory: \(path)."
         case let .missingFile(path): "Package file does not exist: \(path)."
+        case let .invalidFont(path): "Package file is not a font macOS can read, or is larger than 32 MB: \(path)."
+        case .tooManyFonts: "A package can bring at most \(PackageFonts.maximumCount) font files."
+        case let .systemFont(name): "\(name) comes with macOS, so a package can't bring a font with that name."
         case let .alreadyInstalled(id, version): "Package \(id) \(version) is already installed. Choose a new version to replace it."
         case let .unknownSetting(name): "Unknown package setting: \(name)."
         case let .invalidSetting(name): "Invalid type, choice or default for package setting: \(name)."
@@ -405,6 +414,7 @@ struct WidgetPackageStore: Sendable {
         }
         try validateContents(at: source)
         let screenshot = try manifest.screenshot.map { try packageFile($0, inside: source) }
+        try PackageFonts.validate(manifest.fonts, in: source)
         var loader = ConfigurationLoader()
         loader.referenceExpansionBudget = referenceExpansionBudget
         let layer = try loader.readPackage(at: source, manifest: manifest, settings: settings)

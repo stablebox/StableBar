@@ -32,7 +32,7 @@ final class ThemeLinkCandidate {
             let manifest = try JSONDecoder().decode([String: ConfigurationValue].self, from: link.manifest)
             let document = try JSONDecoder().decode([String: ConfigurationValue].self, from: link.configuration)
             guard manifest["kind"] == .string("theme") else { throw ThemeLinkError.notATheme }
-            if manifest["screenshot"] != nil { throw ThemeLinkError.extraFiles }
+            if manifest["screenshot"] != nil || manifest["fonts"] != nil { throw ThemeLinkError.extraFiles }
             var profileCount = 0
             let numericReferences = Self.numericReferences(in: document, manifest: manifest)
             try Self.checkDocument(document, profileCount: &profileCount,

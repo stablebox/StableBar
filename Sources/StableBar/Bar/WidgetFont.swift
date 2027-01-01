@@ -8,6 +8,8 @@ enum WidgetFont {
         let name: String
         let size: Double
         let weight: String
+        /// A package's font can be replaced by another with its name.
+        let generation: Int
     }
 
     private static let cache = OSAllocatedUnfairLock(uncheckedState: [Key: NSFont]())
@@ -21,7 +23,8 @@ enum WidgetFont {
     /// of its faces. Nil for `system` and for a font that isn't installed, which draw in the system font.
     static func installed(name: String, size: Double, weight: String) -> NSFont? {
         guard name != "system" else { return nil }
-        let key = Key(name: name, size: size, weight: weight)
+        let (size, generation) = PackageFonts.size(size, in: name)
+        let key = Key(name: name, size: size, weight: weight, generation: generation)
         if let cached = cache.withLockUnchecked({ $0[key] }) { return cached }
         // A missing font isn't cached, so text takes it once it's installed.
         guard let named = NSFont(name: name, size: size) else { return nil }

@@ -24,6 +24,8 @@ final class BarPresentation {
     private(set) var presentations: [String: WidgetPresentation] = [:]
     private(set) var barStyle = WidgetStyle()
     private(set) var screenBarStyles: [String: WidgetStyle] = [:]
+    /// Changes when text has to be drawn again though no style changed.
+    private(set) var textGeneration = 0
     /// Precomputed from `store.configuration` in `preparePresentations()`, which must be called whenever `configuration` changes.
     @ObservationIgnored private var prepared: PreparedConfiguration?
     @ObservationIgnored private var cachedOverrides = OrderedStyleOverrides(widgets: [], output: { _ in nil })
@@ -35,6 +37,9 @@ final class BarPresentation {
     init(store: BarStore) {
         self.store = store
     }
+
+    /// Draws the bar's text again, as a package's font was replaced by another with its name.
+    func redrawText() { textGeneration += 1 }
 
     /// Keeps one presentation per configured widget and has every running script re-resolve
     /// styles when it updates. A script reports to the first store that prepares it, so a store

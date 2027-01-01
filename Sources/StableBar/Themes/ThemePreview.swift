@@ -18,6 +18,7 @@ struct ThemePreview: Sendable {
         }
         if !choice.isBuiltIn || themesDirectory == nil {
             try layer.merge(loader.readPackage(at: choice.directory, manifest: choice.manifest, settings: [:]))
+            PackageFonts.preview(choice.fonts)
         }
         func drawn(_ appearance: String) throws -> (Configuration, [String: ConfigurationValue]) {
             let context = ConfigurationContext(appearance: appearance, theme: choice.manifest.id)

@@ -230,6 +230,8 @@ struct RollingFontSpec: Hashable, Sendable {
     let size: Double
     let weight: String
     let monospacedDigits: Bool
+    /// Glyphs are kept as pictures, which a package's new font with the same name must not reuse.
+    private let generation = PackageFonts.generation
 
     init(style: WidgetStyle, monospacedDigits: Bool) {
         name = style.fontName ?? "system"
@@ -275,7 +277,7 @@ struct RollingFontSpec: Hashable, Sendable {
         }
         guard !attributes.isEmpty else { return base }
         let descriptor = base.fontDescriptor.addingAttributes(attributes)
-        return NSFont(descriptor: descriptor, size: cgSize) ?? base
+        return NSFont(descriptor: descriptor, size: base.pointSize) ?? base
     }
 }
 

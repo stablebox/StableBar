@@ -36,6 +36,6 @@ struct PaletteLook: Equatable {
     /// The theme's typeface at the palette's own size and weight.
     func font(size: CGFloat, weight: Font.Weight = .regular) -> Font {
         guard let name = style.fontName, name != "system" else { return .system(size: size, weight: weight) }
-        return .custom(name, size: size).weight(weight)
+        return .custom(name, size: PackageFonts.size(size, in: name).size).weight(weight)
     }
 }
