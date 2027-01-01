@@ -76,7 +76,7 @@ enum LaunchCommand {
            StableBar --version
            StableBar --help
 
-    The configuration is ~/.config/stablebar/config.json, unless --config names another.
+    The configuration is ~/.config/stablebar/config.json, unless --config, or else STABLEBAR_CONFIG, names another.
     A coding agent that configures StableBar starts with: StableBar guide
     """
 

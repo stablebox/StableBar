@@ -113,6 +113,14 @@ private func text(_ words: String..., configuration: URL = LaunchCommand.configu
     #expect(brief["configuration"] == .string(url.path))
     #expect(brief["error"] == .null)
     #expect(brief["origins"] == nil)
+
+    try store.configurationStore.applyEdits([ConfigurationEdit(action: .add, properties: [
+        "id": .string("unsaved"), "type": .string("text"), "position": .string("left"), "text": .string("Later")
+    ])], persist: false)
+    let edited = try store.briefSnapshot().decoded([String: ConfigurationValue].self)
+    let unsaved = try #require(edited["widgets"]?.decoded([[String: ConfigurationValue]].self).first { $0["id"] == .string("unsaved") })
+    #expect(unsaved["file"] == time["file"])
+    #expect(edited["sessionEdits"] == .number(1))
 }
 
 @Test @MainActor func briefQueryNamesAScreenSetupsOwnFile() throws {

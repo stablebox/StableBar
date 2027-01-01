@@ -12,7 +12,7 @@ StableBar draws a bar on this Mac, and you're changing it for the person who use
    - A combination of screens can have a bar of its own, in a file such as `setup-laptop+monitor.json` beside the configuration. While it does, the bar follows that file instead: `configuration` in the list names the file in use.
 2. **Look it up.** `{{command}} guide TOPIC` prints one of the [topics](#topics), `{{command}} guide TOPIC SECTION` a section of it, and `{{command}} guide schema NAME` the properties of one part of the configuration, such as `widget`, `bar` or `rule`. A link in a page works too: `{{command}} guide styling.md#states`.
 3. **Edit the file.** Change only what they asked for and leave the rest as it is, including its order. Never edit a package's own files: change its widgets with `widgetOverrides` in the configuration.
-4. **Check it.** `{{command}} --validate` exits with status 1 and names what's wrong. It reads the configuration above, so add the path when you edited a `setup-….json`.
+4. **Check it.** `{{command}} --validate` exits with status 0 when the file is valid. Otherwise it exits with status 1 and names what's wrong. It reads the configuration above, so add the path when you edited a `setup-….json`.
 5. **Say what you changed** and where on the bar to look. A valid file can still look wrong.
 
 StableBar applies the file as soon as you save it. While it has an error, the last working bar stays.
