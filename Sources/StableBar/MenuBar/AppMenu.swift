@@ -771,10 +771,10 @@ func menuBarAgentItems(agent: pid_t, readAttribute: @escaping @Sendable (String,
     return found.filter { $0.window == window }.map(\.item)
 }
 
-/// The item in one of MenuBarAgent's slots: one of macOS's own items inside its hosting view, another app's button, or a
-/// Live Activity, such as the camera's video controls, which is the slot itself. Time Machine's item, which SystemUIServer
-/// draws, reports its role as unknown. An app that never finishes launching its `NSApplication` rejects Accessibility
-/// immediately, so it falls back to MenuBarAgent's own slot frame.
+/// The item in one of MenuBarAgent's slots: one of macOS's own items inside its hosting view, another app's button or
+/// menu button, or a Live Activity, such as the camera's video controls, which is the slot itself. Time Machine's item,
+/// which SystemUIServer draws, reports its role as unknown. An app that never finishes launching its `NSApplication` rejects
+/// Accessibility immediately, so it falls back to MenuBarAgent's own slot frame.
 private func menuBarAgentItem(in slot: AXUIElement, agent: pid_t, _ readAttribute: @escaping @Sendable (String, AXUIElement) -> CFTypeRef?,
                               _ hasNoAccessibility: (pid_t, (String, AXUIElement) -> CFTypeRef?) -> Bool) -> (item: FoundMenuBarItem, isFallback: Bool)? {
     AXUIElementSetMessagingTimeout(slot, 0.1)
@@ -793,7 +793,7 @@ private func menuBarAgentItem(in slot: AXUIElement, agent: pid_t, _ readAttribut
     switch role {
     case kAXMenuBarItemRole:
         return (FoundMenuBarItem(element, pid: agent, readAttribute), false)
-    case kAXButtonRole, kAXUnknownRole:
+    case kAXButtonRole, kAXMenuButtonRole, kAXUnknownRole:
         var pid: pid_t = 0
         AXUIElementGetPid(element, &pid)
         return (FoundMenuBarItem(element, pid: pid, readAttribute), false)

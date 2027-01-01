@@ -501,6 +501,24 @@ private final class AccessibilityTree: @unchecked Sendable {
     #expect(items.map(\.description) == ["Wi‑Fi", nil, nil, "Timesheet"])
 }
 
+/// Mole's item is a menu button that lists no menu, so a click opens what the app shows.
+@Test func macOS27ReadsAppsItemsThatAreMenuButtons() async {
+    let tree = AccessibilityTree()
+    let panel = tree.add(983, role: kAXMenuButtonRole, [kAXDescriptionAttribute: "Mole" as CFString])
+    let quit = tree.add(9001, role: kAXMenuItemRole, [kAXTitleAttribute: "Quit" as CFString])
+    let menu = tree.add(984, role: kAXMenuButtonRole, children: [tree.add(9000, role: kAXMenuRole, children: [quit])])
+    let window = tree.add(5002, role: kAXWindowRole, children: [
+        tree.add(6011, role: kAXGroupRole, children: [panel]), tree.add(6012, role: kAXGroupRole, children: [menu]),
+    ])
+    tree.add(721, role: kAXApplicationRole, [kAXWindowsAttribute: [window] as CFArray])
+
+    let items = await foundMenuBarItems(apps: [721, 983, 984], agent: 721, readAttribute: tree.read).sorted { $0.pid < $1.pid }
+    #expect(items.map(\.pid) == [983, 984])
+    #expect(items.map(\.element) == [panel, menu])
+    #expect(items.map(\.description) == ["Mole", nil])
+    #expect(items.map(\.hasMenu) == [false, true])
+}
+
 /// A Live Activity, such as the camera's video controls, is a slot of its own rather than an item inside one.
 @Test func macOS27ReadsLiveActivitiesThatAreMenuBarAgentSlotsThemselves() async throws {
     let tree = AccessibilityTree()
