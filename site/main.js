@@ -192,7 +192,9 @@ function setTheme(id, init = false) {
 // the bar alone; out at sea it takes the theme of the island ahead (see onBar)
 function barTheme(id) {
   dock.dataset.theme = id;
-  bar.className = `bar ${THEMES.find(t => t[0] === id)[2]}`;
+  // (the rest of what it wears stays, such as the editor's gray)
+  bar.classList.remove(...THEMES.map(t => t[2]));
+  bar.classList.add(THEMES.find(t => t[0] === id)[2]);
 }
 for (const b of document.querySelectorAll("[data-theme-pick]")) {
   const preload = () => window.Hill?.loadStyle?.(b.dataset.themePick);
@@ -300,21 +302,26 @@ function popRect(id) {
 function place(animate = false) {
   if (!openId) return;
   const r = popRect(openId);
+  pop.classList.toggle("morph", animate && !springy());
   if (!popFrame) {
     pop.style.left = `${r.left}px`;
     pop.style.top = `${r.top}px`;
     pop.style.width = `${r.right - r.left}px`;
     pop.style.height = `${r.bottom - r.top}px`;
-  } else if (morph || animate || popFrame.moving) {
+  } else if (springy() && (morph || animate || popFrame.moving)) {
     if (morph) morph.to = r;
     popFrame.to(r, animate && !popFrame.moving && !morph ? { role: "morph" } : {});
-  } else popFrame.jump(r);
+  } else {
+    endMorph();
+    popFrame.jump(r);
+  }
 }
 
 /* The popup is one frame on four edge springs. A widget's popup grows out of the widget, and another widget's popup out
    of the one that is open, the far edge trailing. The old contents fade as the frame leaves, and the new ones once it
-   mostly covers them (the app's MorphFade). */
-const popFrame = SP && new SP.EdgeFrame();
+   mostly covers them (the app's MorphFade). On a phone, a popup takes up most of the screen: it fades in at its place
+   instead, and the stylesheet eases its frame. */
+const popFrame = SP && new SP.EdgeFrame(), springy = () => popFrame && innerWidth >= 720;
 let morph = null;
 if (popFrame) {
   popFrame.onUpdate = f => {
@@ -362,20 +369,18 @@ function open(id) {
   hideTour();
   closeMenu();
   const from = openId;
-  const alphas = popFrame && !SP.reduced() && panes.map(p => [p, Number(getComputedStyle(p).opacity)]);
+  const alphas = springy() && !SP.reduced() && panes.map(p => [p, Number(getComputedStyle(p).opacity)]);
   openId = openId === id ? null : id;
-  if (!popFrame) pop.classList.toggle("morph", Boolean(from && openId));
   pop.classList.toggle("open", Boolean(openId));
   for (const p of panes) p.classList.toggle("on", p.dataset.id === openId);
   for (const w of bar.querySelectorAll("[data-pop]")) {
     w.classList.toggle("open", w.dataset.pop === openId || Boolean(openId && anchorFor(openId) === w));
     popButton(w)?.setAttribute("aria-expanded", w.classList.contains("open"));
   }
-  if (!popFrame) return place();
-  if (!openId) return endMorph();
-  const to = popRect(openId);
   endMorph();
-  if (!alphas) return popFrame.jump(to);
+  if (!openId) return;
+  if (!alphas) return place(Boolean(from));
+  const to = popRect(openId);
   let start = popFrame.rect;
   if (!from) {
     const dr = dock.getBoundingClientRect(), a = anchorFor(openId).getBoundingClientRect();
@@ -385,12 +390,13 @@ function open(id) {
   beginMorph(start, to, panes.find(p => p.dataset.id === openId), alphas);
   popFrame.to(to, { from: start });
 }
-for (const w of bar.querySelectorAll("[data-pop]")) w.addEventListener("click", e => {
+function popUp(e) {
   if (e.target.closest("a")) return;
   e.stopPropagation();
-  open(w.dataset.pop);
-});
-for (const b of menu.querySelectorAll("[data-open]")) b.addEventListener("click", e => { e.stopPropagation(); open(b.dataset.open); });
+  open(e.currentTarget.dataset.pop);
+}
+for (const w of bar.querySelectorAll("[data-pop]")) w.addEventListener("click", popUp);
+menu.addEventListener("click", e => { const b = e.target.closest("[data-open]"); if (b) { e.stopPropagation(); open(b.dataset.open); } });
 document.addEventListener("click", e => { if (openId && !e.target.closest(".pop, .win, .tag, .w")) open(openId); });
 /* Escape closes the popup and returns focus to its widget */
 document.addEventListener("keydown", e => {
@@ -809,6 +815,8 @@ function tile(w) {
 
 function beginEditing(from) {
   if (editing) return;
+  wear("sheep");
+  if (job !== "sheep") hire("sheep");
   if (openId) open(openId);
   closeMenu();
   opener = from || (bar.contains(document.activeElement) ? document.activeElement : null);
@@ -873,7 +881,8 @@ function endEditing() {
   editing = false;
   dock.classList.remove("editing", "dragging");
   updateControls();
-  requestAnimationFrame(() => { fit(); slide(); dockState(); });
+  // (and a job picked meanwhile)
+  requestAnimationFrame(() => { fit(); slide(); dockState(); wear(job); mute(); });
   say("Finished editing the bar.");
 }
 /* Done and Escape hand focus back to whatever started editing */
@@ -1066,6 +1075,10 @@ bar.addEventListener("keydown", e => {
   else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); remove(t); }
 });
 
+/* AI usage as its package draws it: for each service what's left of its session over what's left of its week, which has a
+   mark where it would be on pace */
+const USAGE = [["claude", 62, 54, 45.8], ["codex", 78, 42, 32.7]].map(([who, session, week, at]) => `<span class="${who}"><i class="logo"></i><span class="ms"><i style="--p:${session}%"></i><i style="--p:${week}%;--at:${at}%"></i></span><span class="ps">${session}%<br>${week}%</span></span>`).join("");
+
 /* Add here: the app's list of widgets, then a review for a Store package before it's added */
 const CHOICES = [
   { id: "clock", name: "Clock & date", icon: "i-clock", key: "clock", html: '<div class="w num clock" data-format="time"></div>' },
@@ -1082,7 +1095,7 @@ const CHOICES = [
   { id: "workspaces", name: "Workspaces", icon: "i-group", key: "ws", html: '<div class="w ws copy"><span class="wsi on">1</span><span class="wsi">2</span><span class="wsi">3</span></div>' },
   { id: "text", name: "Text", icon: "i-text", html: '<div class="w">New widget</div>' },
   { id: "spacer", name: "Spacer", icon: "i-spacer", html: '<div class="w spacer"></div>' },
-  { id: "ai-usage", name: "AI usage", version: "1.2.5", commands: 1, hosts: ["api.anthropic.com", "chatgpt.com"], description: "Shows your Claude Code and Codex limits in one widget, with reset countdowns and weekly pace, using the sign-ins those tools already keep.", html: '<div class="w"><svg><use href="#i-asterisk"/></svg><span class="gauge"><i style="--p:42%"></i><i style="--p:64%"></i></span>42%&nbsp;&nbsp;<svg><use href="#i-term"/></svg><span class="gauge"><i style="--p:18%"></i><i style="--p:30%"></i></span>18%</div>' },
+  { id: "ai-usage", name: "AI usage", version: "1.2.5", commands: 1, hosts: ["api.anthropic.com", "chatgpt.com"], description: "Shows your Claude Code and Codex limits in one widget, with reset countdowns and weekly pace, using the sign-ins those tools already keep.", html: `<div class="w usage">${USAGE}</div>` },
   { id: "agent-status", name: "Agent status", version: "1.0.4", commands: 1, requires: ["jq"], description: "Shows Claude Code waiting or finishing and Codex finishing.", html: '<div class="w"><svg><use href="#i-term"/></svg>1</div>' },
   { id: "amphetamine", name: "Amphetamine", version: "1.1.1", commands: 5, permissions: ["Automation"], description: "Toggle Amphetamine from the bar, adjust its timer with an inline hover slider, and see the time remaining.", html: '<div class="w"><svg><use href="#i-pill"/></svg>Off</div>' },
   { id: "dev-servers", name: "Development servers", version: "1.0.2", commands: 2, requires: ["jq"], description: "Lists your listening TCP ports and their processes, with actions to open localhost or stop a process.", html: '<div class="w"><svg><use href="#i-server"/></svg>3</div>' },
@@ -1322,6 +1335,341 @@ document.addEventListener("keydown", e => {
 });
 addEventListener("scroll", closeMenu, { passive: true });
 
+/* ---------- Dressed for the job ----------
+   In its section, the sheep at its computer dresses for the job that's picked (hire in scene.js), and the bar at the top
+   changes as it does on a Mac with that job's file from examples/jobs: as the sheep sits down again, what the job brings
+   flies out of its computer up into the bar, and the rest makes way. Nobody has to click: the first time the section is
+   there, it goes through the jobs once. */
+const work = document.getElementById("work");
+const jobLines = [...work.querySelectorAll("[data-for]")], jobButtons = [...work.querySelectorAll("button[data-job]")];
+const siteName = bar.querySelector(".site .name"), siteEntry = menu.querySelector('[data-for="site"]');
+const glyph = id => `<svg aria-hidden="true"><use href="#${id}"/></svg>`;
+const MIC = ["mic", `${glyph("i-mic")}72%`, "Microphone 72%"], IN_USE = ["privacy", glyph("i-mic-o") + glyph("i-video"), "Microphone and camera in use"];
+/* A graph as the app draws one: 60 samples from 0 to 1, the newest at the right edge. The share wanders about the day it was
+   having, between that day's lowest and highest, and one more sheep on the hill is good for it (see onBar). The upload takes
+   off as the stream starts, on the app's scale: 17 doublings from 1 KiB/s. */
+const PLOT = '<svg class="plot" viewBox="0 0 59 1" preserveAspectRatio="none" aria-hidden="true"><polyline/></svg>';
+const DAY = [.3, .8, 1.2, .8, 1, 1.5, 1.7, 1.2, 1.1, 1.8, 2, 2.6, 2.4];
+const plots = {
+  market: {
+    now: Array.from({ length: 60 }, (_, i) => { const a = i / 5 | 0, f = i / 5 - a; return DAY[a] * (1 - f) + DAY[a + 1] * f + .09 * Math.sin(i * 2.3) + .05 * Math.sin(i * 5.1); }),
+    next: v => clamp(v + (Math.random() - .5) * .22 + (2.4 - v) * .04, .1, 9.9),
+    scale(all) { const low = Math.min(...all), high = Math.max(...all); return v => high > low ? (v - low) / (high - low) : .5; },
+    text: v => `+${v.toFixed(1)}%`,
+    name: text => `WOOL, up ${text.slice(1)} today`,
+  },
+  up: {
+    start: () => Array.from({ length: 60 }, (_, i) => i < 34 ? .05 + .02 * Math.sin(i * i) : i < 36 ? 2.5 : 6.2 + .5 * Math.sin((59 - i) * 1.9)),
+    next: () => 6.2 + Math.random() - .5,
+    scale: () => v => Math.log2(v * 1e6 / 8 / 1024) / 17,
+    text: v => `${v.toFixed(1)} Mbit/s`,
+    name: text => `Uploading ${text}`,
+  },
+};
+function plot(key, next) {
+  const here = dock.querySelectorAll(`.came.${key}`), p = plots[key];
+  if (!here.length) return;
+  if (next != null) p.now = [...p.now.slice(1), next];
+  const y = p.scale(p.now), points = p.now.map((v, i) => `${i},${(1 - y(v)).toFixed(3)}`).join(" "), text = p.text(p.now.at(-1));
+  for (const w of here) {
+    w.querySelector("polyline").setAttribute("points", points);
+    w.querySelector("b").textContent = text;
+    w.setAttribute("aria-label", p.name(text));
+  }
+}
+/* A new sample, as long as the job has a graph (see wear) */
+let sampling = 0;
+const sample = () => { if (!document.hidden && !reduce.matches) for (const key in plots) plot(key, plots[key].next(plots[key].now.at(-1))); };
+function rally() {
+  if (worn !== "manager") return;
+  plot("market", Math.min(9.9, plots.market.now.at(-1) + .7));
+  onBar("bump", "job-market");
+}
+/* The app in front, the widgets that go, those that come and the one they come before; `live` goes beside the app's name.
+   A widget that comes is its key, what it shows, its name and the popup it has. A graph's own name comes with its number
+   (see plot). */
+const JOBS = {
+  sheep: {},
+  streamer: {
+    app: "OBS Studio", off: ["ws", "meeting", "system", "sound"], live: ["live", `${glyph("i-live")}Live`, "Live"],
+    on: [["up", `${glyph("i-up")}${PLOT}<b></b>`], IN_USE, MIC], before: "battery",
+  },
+  editor: { app: "Final Cut Pro", off: ["ws", "np", "meeting"], gray: true, on: [["disk", `${glyph("i-disk")}412 GB free`, "412 GB free"]], before: "system" },
+  developer: {
+    app: "VSCodium", ws: 3, off: ["np", "meeting"],
+    on: [
+      ["usage", USAGE, "AI usage: 62% left of Claude’s session and 54% of its week, 78% of Codex’s session and 42% of its week", "usage"],
+      ["agents", `<i class="mark"></i>shop<i class="mark api">${glyph("i-check-c")}</i>api`, "", "agents"],
+    ], before: "sound",
+  },
+  manager: {
+    app: "Microsoft Teams", off: ["ws", "np", "system", "sound"], left: "· 12m left",
+    on: [["market", `WOOL${PLOT}<b></b>`], IN_USE, MIC], before: "battery",
+  },
+};
+let job = "sheep", worn = "sheep", hiredAt = 0, shift = 0, shown = false;
+/* The covers are printed once the section is a screen away, and again at another size or, with `again`, in another theme */
+const covers = jobButtons.map(b => b.querySelector("canvas"));
+let atStand = false;
+function printCovers(again) {
+  if (again) for (const cv of covers) delete cv.dataset.w;
+  if (!scene || !atStand) return;
+  for (const cv of covers) {
+    // (sharp at the size it has once it's picked)
+    const w = Math.round(cv.offsetWidth * 1.22);
+    if (!w || cv.dataset.w === String(w)) continue;
+    cv.dataset.w = w;
+    S("cover", cv, cv.parentElement.dataset.job, w, Math.round(w * 4 / 3));
+  }
+}
+if (typeof IntersectionObserver === "function") new IntersectionObserver(([e]) => { atStand = e.isIntersecting; printCovers(); }, { rootMargin: "100% 0px" }).observe(work);
+function hire(name) {
+  job = name;
+  hiredAt = performance.now();
+  for (const p of jobLines) p.classList.toggle("on", p.dataset.for === name);
+  for (const b of jobButtons) b.setAttribute("aria-pressed", b.dataset.job === name);
+  // (with the drawing, the bar changes once the sheep has: see onBar)
+  if (scene) S("hire", name); else wear(name);
+}
+/* What the bar has on. The widgets that left keep their place in it, so a bar rearranged by hand comes back as it was */
+function wear(name, from) {
+  if (name === worn || editing) return;
+  const was = JOBS[worn], m = JOBS[name], of = key => bar.querySelector(`:scope > .g > [data-key="${key}"]`);
+  worn = name;
+  if (openId) open(openId);
+  hideTour();
+  clearTimeout(asking);
+  refit(() => {
+    for (const w of [...bar.querySelectorAll(".came"), ...menu.querySelectorAll(".came")]) w.remove();
+    for (const w of bar.querySelectorAll(".gone")) w.classList.remove("gone");
+    for (const key of m.off ?? []) of(key)?.classList.add("gone");
+    bar.classList.toggle("at-work", Boolean(m.app));
+    bar.classList.toggle("coding", Boolean(m.ws));
+    bar.classList.toggle("counting", Boolean(m.left));
+    siteName.textContent = siteEntry.textContent = m.app ?? "StableBar";
+    // (on a narrow bar, what the job is about stays longer than the rest)
+    bar.querySelector(".site").dataset.pri = m.app ? "5" : "8";
+    const meeting = of("meeting"), live = Boolean(m.left);
+    if (meeting && live !== Boolean(was.left)) {
+      const when = m.left ?? "· in 49m", pop = document.querySelector(".cal-pop .next");
+      for (const e of [meeting, menu.querySelector('[data-for="meeting"]')]) e.lastChild.data = e.lastChild.data.replace(/·.*/, when);
+      meeting.querySelector(".vh").textContent = live ? "Meeting now: " : "Next meeting: ";
+      meeting.dataset.pri = live ? "7" : "1";
+      pop.classList.toggle("live", live);
+      pop.querySelector(".ph b").textContent = live ? "HAPPENING NOW" : "UP NEXT";
+      pop.querySelector(".ph span").textContent = when;
+    }
+    const come = ([key, html, label = "", id]) => {
+      const w = document.createElement(id ? "button" : "div");
+      w.className = `w came ${key}`;
+      w.dataset.key = `job-${key}`;
+      w.dataset.pri = key === "usage" ? "4" : "6";
+      w.setAttribute("aria-label", label);
+      w.innerHTML = html;
+      if (id) { w.dataset.pop = id; w.setAttribute("aria-expanded", "false"); w.addEventListener("click", popUp); } else w.setAttribute("role", "img");
+      return w;
+    };
+    if (m.live) bar.querySelector(".site").after(come(m.live));
+    // (on the right, even on a bar whose widgets were moved by hand)
+    const next = [m.before, "battery", "clock", "dl"].map(key => gr.querySelector(`:scope > [data-key="${key}"]`)).find(Boolean);
+    for (const w of m.on ?? []) next.before(come(w));
+    // (and in More widgets, for a bar without the room)
+    for (const [key, html, label = "", id] of [m.live, ...m.on ?? []].filter(Boolean)) menu.querySelector('[data-for="battery"]').insertAdjacentHTML("beforebegin", `<button class="came ${key}" data-for="job-${key}"${id ? ` data-open="${id}"` : ""} aria-label="${label}">${html}</button>`);
+    if (name === "developer") { agent("working", "4m"); request.hidden = true; asking = setTimeout(ask, 1800); }
+    plots.up.now = plots.up.start();
+    for (const key in plots) plot(key);
+    clearInterval(sampling);
+    if (m.on?.some(([key]) => plots[key])) sampling = setInterval(sample, 1500);
+    fit();
+  }, from);
+  bar.classList.toggle("gray", Boolean(m.gray));
+  // (the editor in front is on another workspace)
+  const at = bar.querySelector(".wsi.on[data-ws]").dataset.ws;
+  if (m.ws) { wasAt = at; focusWorkspace(m.ws); }
+  else if (was.ws && at === String(was.ws)) focusWorkspace(wasAt);
+}
+let wasAt = 2;
+/* The developer's coding agents. A little after they come, one waits for an answer, which its mark in the bar says. The
+   buttons of their popup do what the app's do: an answer sends the agent back to work, and then it's done. */
+const agents = document.querySelector(".ag-pop"), request = agents.querySelector(".wants"), instead = agents.querySelector("input"), deny = agents.querySelector(".no");
+const STATUS = { working: "Working", waiting: "Waiting for you", done: "Done" };
+let asking = 0;
+function agent(status, since = "now", said = "") {
+  bar.dataset.api = status;
+  for (const m of dock.querySelectorAll(".came.agents .api, .ses.api > .mark")) m.className = `mark api ${status}`;
+  for (const w of dock.querySelectorAll(".came.agents")) w.setAttribute("aria-label", `Coding agents: shop, working; api, ${STATUS[status].toLowerCase()}`);
+  agents.querySelector(".st").textContent = `${STATUS[status]} · ${since}`;
+  const reply = agents.querySelector(".reply");
+  reply.textContent = said;
+  reply.hidden = !said;
+}
+/* Changes the popup as the app does: a part that comes, the card or its field, opens up and pushes down what's under it,
+   and one that goes closes up */
+function restack(change) {
+  const parts = [request, instead], was = parts.map(e => e.offsetHeight && e.cloneNode(true));
+  change();
+  if (openId !== "agents") return;
+  place(true);
+  const i = parts.findIndex((e, i) => !was[i] !== !e.offsetHeight);
+  if (i < 0 || reduce.matches) return;
+  const came = !was[i], e = came ? parts[i] : was[i];
+  if (!came) {
+    e.inert = true;
+    parts[i].before(e);
+  }
+  const frames = [{ height: "0px", marginTop: "0px", marginBottom: "0px", paddingTop: "0px", paddingBottom: "0px", opacity: 0 }, { height: `${e.offsetHeight}px` }];
+  const done = () => { if (!came) e.remove(); place(true); };
+  e.animate(came ? frames : frames.reverse(), { ...springy() ? { duration: 600, easing: SPRING } : { duration: 280, easing: ease }, fill: came ? "none" : "forwards" }).finished.then(done, done);
+}
+function ask() {
+  restack(() => {
+    agent("waiting");
+    request.hidden = false;
+    instead.hidden = true;
+    instead.value = "";
+    deny.textContent = "Deny…";
+  });
+}
+function answer(said, word) {
+  const held = request.contains(document.activeElement);
+  restack(() => { agent("working"); request.hidden = true; });
+  if (held) anchorFor("agents").focus({ preventScroll: true });
+  say("api is working");
+  S("remark", word);
+  clearTimeout(asking);
+  asking = setTimeout(() => { restack(() => agent("done", "now", said)); say(`api is done. ${said}`); }, 3200);
+}
+agents.querySelector(".yes").addEventListener("click", () => answer("All 24 tests pass, and the totals are right again.", "sheep it!"));
+function denied() { answer("I left the tests alone. The totals are fixed.", "baaad robot"); }
+deny.addEventListener("click", () => {
+  if (!instead.hidden) return denied();
+  restack(() => { instead.hidden = false; deny.textContent = "Deny"; });
+  instead.focus({ preventScroll: true });
+});
+instead.addEventListener("keydown", e => {
+  // (kept from the widget that takes the focus, which Safari would press with it)
+  if (e.key === "Enter") { e.preventDefault(); denied(); }
+  else if (e.key === "Escape") { e.stopPropagation(); restack(() => { instead.hidden = true; deny.textContent = "Deny…"; }); deny.focus({ preventScroll: true }); }
+});
+/* The microphone in the bar follows the call's mute button, here a click on the sheep */
+let muted = false;
+function mute() {
+  for (const w of dock.querySelectorAll(".came:is(.privacy, .mic)")) {
+    const mic = w.matches(".mic");
+    w.querySelector("use").setAttribute("href", muted ? "#i-mic-o-off" : mic ? "#i-mic" : "#i-mic-o");
+    w.setAttribute("aria-label", mic ? muted ? "Microphone muted" : MIC[2] : muted ? "Microphone muted, camera in use" : IN_USE[2]);
+  }
+}
+
+/* A spring as an easing, for what glides to a place the stylesheet gives it. Without linear() it eases. */
+const SPRING = (() => {
+  const w = 2 * Math.PI / .4, z = .74, wd = w * Math.sqrt(1 - z * z), at = t => 1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + z * w / wd * Math.sin(wd * t));
+  const text = `linear(${Array.from({ length: 31 }, (_, i) => i < 30 ? at(i / 30 * .6).toFixed(3) : 1).join(", ")})`;
+  return globalThis.CSS?.supports?.("transition-timing-function", text) ? text : ease;
+})();
+const middle = r => [r.left + r.width / 2, r.top + r.height / 2];
+/* Changes the bar's widgets, each from where it is on screen, even mid-way: those that stay glide, those that go shrink
+   away, and those that come fly in from `from` on the page, or grow in place */
+function refit(change, from) {
+  const all = () => [...bar.querySelectorAll(":scope > .g > .w")], front = siteName.textContent, still = reduce.matches;
+  const was = new Map(all().map(w => [w, { r: w.getBoundingClientRect(), copy: still || !w.offsetWidth ? null : w.cloneNode(true), seen: getComputedStyle(w).opacity, wide: w.offsetWidth, gray: bar.classList.contains("gray") }]));
+  // (the folding menus and the theme's easing would move the places measured here)
+  dock.classList.add("measure");
+  change();
+  const now = new Map(all().map(w => { for (const a of w.getAnimations()) if (a.id === "glide") a.cancel(); return [w, w.getBoundingClientRect()]; }));
+  dock.classList.remove("measure");
+  const play = (w, frames, duration, easing, delay = 0) => w.animate(frames, { id: "glide", duration, easing, delay, fill: "backwards" });
+  let n = 0;
+  for (const [w, r] of now) {
+    const old = was.get(w);
+    if (!r.width) continue;
+    const renamed = w.matches(".site") && siteName.textContent !== front;
+    if (still) { if (!old?.r.width || renamed) play(w, [{ opacity: 0 }, { opacity: 1 }], 200, "ease-out"); continue; }
+    if (!old?.r.width && from && w.matches(".came")) { fly(w, r, from, 70 * n++); continue; }
+    if (!old?.r.width || renamed) { play(w, [{ opacity: 0, transform: "scale(.7)" }, { opacity: 1, transform: "none" }], 420, SPRING, 60); continue; }
+    const [x0, y0] = middle(old.r), [x1, y1] = middle(r);
+    if (Math.abs(x0 - x1) + Math.abs(y0 - y1) > .5) play(w, [{ transform: `translate(${x0 - x1}px, ${y0 - y1}px)` }, { transform: "none" }], 600, SPRING);
+  }
+  if (still) return;
+  const d = dock.getBoundingClientRect();
+  for (const [w, { r, copy, seen, wide, gray }] of was) {
+    // (one still waiting to fly in was never there)
+    if (!copy || seen < .05 || w.isConnected && now.get(w)?.width && !(w.matches(".site") && siteName.textContent !== front)) continue;
+    // a copy of it, over the bar where it was
+    const [x, y] = middle(r), k = r.width / wide;
+    for (const a of ["data-key", "data-pop", "data-pri", "id"]) copy.removeAttribute(a);
+    // (its pictures in its very first frame)
+    for (const i of copy.querySelectorAll("img")) i.decoding = "sync";
+    copy.inert = true;
+    copy.ariaHidden = "true";
+    copy.classList.add("going");
+    copy.classList.toggle("gray", gray);
+    Object.assign(copy.style, { left: `${x - wide / 2 - d.left}px`, top: `${y - d.top}px`, width: `${wide}px` });
+    dock.append(copy);
+    copy.animate([{ opacity: seen, transform: `translateY(-50%) scale(${k})` }, { opacity: 0, transform: `translateY(-50%) scale(${k * .6})` }], { duration: 190, easing: "ease-in", fill: "forwards" }).finished.then(() => copy.remove(), () => copy.remove());
+  }
+}
+/* Thrown up from a place on the page, slower and slower, so it's still as it reaches the bar and never goes past the
+   window's edge */
+function fly(w, r, from, delay) {
+  const [x, y] = middle(r), dx = from.x - x, dy = from.y - y, turn = (dx > 0 ? -1 : 1) * 26;
+  const frames = Array.from({ length: 25 }, (_, i) => {
+    const t = i / 24, left = 1 - t, size = t < .55 ? .15 + .95 * (t / .55) : 1.1 - .1 * (t - .55) / .45;
+    return { transform: `translate(${dx * left ** 1.7}px, ${dy * left ** 2}px) rotate(${turn * left ** 1.5}deg) scale(${size})`, opacity: Math.min(1, t * 9) };
+  });
+  w.style.zIndex = "2";
+  w.animate(frames, { id: "glide", duration: 720, delay, fill: "backwards" }).finished.then(() => { w.style.zIndex = ""; }, () => {});
+}
+/* It changes jobs by itself until somebody picks one or turns on Reduce Motion, and waits while somebody is at the
+   bar: a menu would go from under their pointer */
+function workThrough(names, wait) {
+  shift = setTimeout(() => {
+    if (reduce.matches) return;
+    if (document.hidden || editing || openId || dock.matches(":hover") || dock.contains(document.activeElement)) return workThrough(names, 1200);
+    hire(names[0]);
+    // (the time to read a job's line)
+    if (names.length > 1) workThrough(names.slice(1), 5200);
+    else shown = true;
+  }, wait);
+}
+function atWork(here) {
+  clearTimeout(shift);
+  if (!here) {
+    // (the next section has the bar as it was)
+    wear("sheep");
+    if (job !== "sheep") hire("sheep");
+  } else if (reduce.matches) { if (job === "sheep") hire("streamer"); }
+  else if (!shown) workThrough([...jobButtons.map(b => b.dataset.job), "sheep"], 3000);
+}
+/* The shelf can still be used from beside its section: that job is over once the shelf is out of sight. So is the focus on
+   a magazine, as the space bar scrolls on then */
+const stand = work.querySelector(".stand");
+let standSeen = true;
+if (typeof IntersectionObserver === "function") new IntersectionObserver(([e]) => {
+  standSeen = e.isIntersecting;
+  if (standSeen) return;
+  if (lastState !== "work" && job !== "sheep") atWork(false);
+  if (stand.contains(document.activeElement)) document.activeElement.blur();
+}).observe(stand);
+for (const b of jobButtons) b.addEventListener("click", () => {
+  // (a screen reader can still press one from further on)
+  if (!standSeen) stand.scrollIntoView({ block: "center" });
+  clearTimeout(shift);
+  shown = true;
+  // the job it has already: back to being a sheep, unless it only just got it, by itself or from the first of two quick clicks
+  if (b.dataset.job !== job) hire(b.dataset.job);
+  else if (performance.now() - hiredAt > 1000) hire("sheep");
+  say(jobLines.find(p => p.classList.contains("on")).textContent);
+});
+/* It types when you do, and the flock knows one word */
+let word = "";
+document.addEventListener("keydown", e => {
+  if (e.key.length !== 1 || e.metaKey || e.ctrlKey || e.target.closest?.("input, textarea")) return;
+  S("typed");
+  word = (word + e.key.toLowerCase()).slice(-3);
+  if (word === "baa") { S("chorus"); rally(); }
+});
+
 /* ---------- The drawing ---------- */
 
 /* Scrolling brings the evening: each section holds its own hour, and the hours blend in between.
@@ -1357,7 +1705,7 @@ function updateDusk(dur) {
   const { d, name } = hour();
   const dusk = root.dataset.mode === "dark" ? 1 : d;
   if (Math.abs(dusk - lastDusk) > .001) { lastDusk = dusk; S("setDusk", dusk, dur); }
-  if (name !== lastState) { lastState = name; S("setState", name); }
+  if (name !== lastState) { const was = lastState; lastState = name; S("setState", name); if (was === "work" || name === "work") atWork(name === "work"); }
 }
 
 /* Words in the headline light up when the beam crosses them */
@@ -1474,13 +1822,14 @@ if (scene) {
 
   /* The pointer and a finger steer the light and stir the grass, clouds and water, once the opening is over.
      On touch only a sideways drag steers; the page keeps its vertical scrolling (touch-action: pan-y).
-     Over a signpost's board out at sea, the pointer shows it's a link (see the footer below). */
+     Over a signpost's board out at sea, the pointer shows it's a link (see the footer below), and over the sheep at its
+     computer that it answers a click. */
   const onPage = el => Boolean(el.closest?.("a, button, input, label, pre, .note, .dock, [role='dialog']"));
   addEventListener("pointermove", e => {
     if (!landed) return;
     const hot = S("pointer", e.clientX, e.clientY, e.pointerType);
     F("point", e.clientX, e.clientY);
-    root.classList.toggle("on-board", Boolean(hot?.href) && !onPage(e.target));
+    root.classList.toggle("on-board", (Boolean(hot?.href) || Boolean(S("overDesk", e.clientX, e.clientY))) && !onPage(e.target));
   }, { passive: true });
   addEventListener("pointerdown", e => { if (landed) S("pointer", e.clientX, e.clientY, e.pointerType); }, { passive: true });
   addEventListener("pointerup", e => { if (e.pointerType !== "mouse") { S("release"); F("unpoint"); } }, { passive: true });
@@ -1530,6 +1879,7 @@ if (scene) {
   for (const b of document.querySelectorAll("[data-drop]")) b.addEventListener("click", () => S("surprise", b.dataset.drop));
   for (const b of document.querySelectorAll("[data-play]")) b.addEventListener("click", () => { hideTour(); S("play"); });
   scene.onBar = onBar;
+  printCovers();
 
   /* Past the last note the page goes on: once it has gone, scrolling takes you on over the sea, past the far island
      and the ones beyond it (see ISLANDS in scene.js), through day and night (see hour). Well into the second round
@@ -1568,6 +1918,16 @@ function unshove(quick) {
 }
 function onBar(event, key, info = {}) {
   if (event === "release") return unshove(info.caught);
+  // the sheep has dressed for its job (see wear), or was muted
+  if (event === "hired" || event === "mute") {
+    muted = info.muted;
+    if (event === "hired") wear(key, info.from);
+    mute();
+    if (event === "mute") for (const k of ["job-privacy", "job-mic"]) onBar("bump", k);
+    return;
+  }
+  if (event === "joined") return rally();
+  if (event === "themed") return printCovers(true);
   // out at sea, the bar goes over to the next island's theme as the drawing's does, the visitor's pick left alone
   if (event === "theme") { barTheme(key); return fit(); }
   const el = !editing && widgetFor(key);
@@ -1746,7 +2106,9 @@ if (!landed) {
 
 /* The lamp-lit tour, for pointers that hover: the widget under the pointer takes the lamp's glow (the beam
    already follows the pointer) and a paper tag hangs under it on a string. Keyboard focus shows it too.
-   It waits while the ball is in play, and never shows while editing, dragging or a popup is open. */
+   It waits while the ball is in play, and never shows while editing, dragging or a popup is open. A popup hangs in the
+   same place, so a widget that was clicked has no tag until the pointer has left it, and the developer's two, which
+   only their popup explains, just glow. */
 const tag = document.getElementById("lamp-tag");
 const tagPaper = tag.querySelector(".lt-p"), tagText = tag.querySelector(".lt-t"), tagString = [...tag.querySelectorAll(".lt-s path")];
 const TAGS = {
@@ -1754,22 +2116,25 @@ const TAGS = {
   np: "the lighthouse hums along", meeting: "the keeper is late", system: "all calm", sound: "shh, the sheep are asleep",
   battery: "the lamp runs on oil", clock: "always on time, unlike the keeper", dl: "the only serious button",
   moon: "the lamp’s favourite", more: "the ones that didn’t fit",
+  "job-live": "hi mum", "job-up": "mostly baa", "job-market": "shear profit", "job-privacy": "it sees you too", "job-mic": "baa, one two, baa",
+  "job-disk": "room for final_final_2", "job-usage": "", "job-agents": "",
 };
 const canHover = matchMedia("(hover: hover)");
-let lit = null, tourShow = 0, tourHide = 0;
-const tourWidget = el => { const w = el?.closest?.(".w[data-key]"); return w && bar.contains(w) && !w.closest(".lane") && TAGS[w.dataset.key] ? w : null; };
+let lit = null, clicked = null, tourShow = 0, tourHide = 0;
+const tourWidget = el => { const w = el?.closest?.(".w[data-key]"); return w && bar.contains(w) && !w.closest(".lane") && w.dataset.key in TAGS ? w : null; };
 const tourOK = () => scene && !editing && !openId && !drag && !adding && ctx.hidden && !scene.playing && !bar.classList.contains("swap");
 function showTour(w) {
   clearTimeout(tourShow);
   clearTimeout(tourHide);
   if (!tourOK()) return;
-  const again = Boolean(lit);
+  const again = !tag.hidden, text = w.dataset.key === "site" && worn !== "sheep" ? "this website, dressed for work" : TAGS[w.dataset.key];
   lit?.classList.remove("lamp");
   lit = w;
   w.classList.add("lamp");
-  tagText.textContent = TAGS[w.dataset.key];
+  tag.hidden = !text;
+  if (!text) return;
+  tagText.textContent = text;
   tagPaper.style.setProperty("--r", `${(w.dataset.key.length * 7 % 5 - 2) * .7}deg`);
-  tag.hidden = false;
   placeTag();
   if (!reduce.matches) tag.animate(again
     ? [{ transform: "rotate(7deg)" }, { transform: "rotate(-3deg)", offset: .45 }, { transform: "none" }]
@@ -1802,7 +2167,7 @@ bar.addEventListener("pointerover", e => {
   const w = tourWidget(e.target);
   if (!w) return;
   clearTimeout(tourHide);
-  if (w === lit) return;
+  if (w === lit || w === clicked) return;
   clearTimeout(tourShow);
   if (lit) showTour(w);
   else tourShow = setTimeout(() => showTour(w), 240);
@@ -1810,9 +2175,11 @@ bar.addEventListener("pointerover", e => {
 bar.addEventListener("pointerout", e => {
   const w = tourWidget(e.target);
   if (!w || w.contains(e.relatedTarget)) return;
+  clicked = null;
   clearTimeout(tourShow);
   if (w === lit) tourHide = setTimeout(hideTour, 140);
 });
+bar.addEventListener("click", e => { clicked = tourWidget(e.target); }, true);
 bar.addEventListener("focusin", e => { const w = tourWidget(e.target); if (w && e.target.matches(":focus-visible")) showTour(w); });
 bar.addEventListener("focusout", e => { if (lit && !lit.contains(e.relatedTarget) && !lit.matches(":hover")) hideTour(); });
 
@@ -2003,8 +2370,10 @@ addEventListener("resize", () => {
   updateDusk();
   lumRects = null;
   S("setTopInset", restHeight());
+  printCovers();
 });
 document.fonts.ready.then(() => {
+  printCovers(true);
   fit();
   measureMarks();
   updateDusk();

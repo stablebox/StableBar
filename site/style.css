@@ -241,7 +241,7 @@ main { position: relative; z-index: 1; overflow-x: clip; }
 }
 .w[data-pop], .w.app, .w.more, .w.moon { cursor: pointer; }
 .w[data-pop]:hover, .w.more:hover, .w.moon:hover { background: var(--raised); }
-.w.over, .w[hidden] { display: none !important; }
+.w.over, .w.gone, .w[hidden] { display: none !important; }
 .w svg { width: 15px; height: 15px; flex: none; }
 .w.apple { padding: 0 9px; font-size: 15px; }
 .w.ws { position: relative; padding: 0 10px; gap: 6px; }
@@ -263,6 +263,7 @@ main { position: relative; z-index: 1; overflow-x: clip; }
 .menus > span > :first-child { margin-left: 6px; }
 .menus a { text-decoration: none; }
 .app.expand .menus { grid-template-columns: 1fr; }
+.w.app .name { font-weight: 700; }
 .w.more { padding: 0 9px; letter-spacing: .08em; }
 /* The night switch: a script widget with an icon and an action, as the app can draw one */
 .w.moon { padding: 0 9px; }
@@ -371,10 +372,8 @@ main { position: relative; z-index: 1; overflow-x: clip; }
 .tile .spacer::before { content: "Spacer"; }
 .ghost { position: fixed; z-index: 200; pointer-events: none; color: var(--fg); font: var(--bar-font); -webkit-font-smoothing: auto; opacity: .9; scale: 1.04; filter: drop-shadow(0 10px 18px #00000059); }
 #bar .ws.copy .wsi.on { background: var(--ws-ind); }
-.gauge { display: grid; gap: 2px; width: 20px; }
-.gauge i { height: 5px; border-radius: 3px; background: linear-gradient(currentColor 0 0) 0 / var(--p) 100% no-repeat, var(--track); }
-.gauge i + i { height: 3px; }
 /* System as label, value and meter, like the app's display of that name: a label and value over a meter */
+#bar .w .tt { margin-right: -3px; overflow: hidden; text-overflow: ellipsis; }
 .w.met, .theme-preview .preview-tile.met { gap: 14px; }
 .mc { display: grid; grid-template-columns: minmax(36px, auto) minmax(37px, auto); row-gap: 3px; min-width: 73px; }
 .mc b { font-weight: 500; }
@@ -461,7 +460,7 @@ main { position: relative; z-index: 1; overflow-x: clip; }
 .pop.open { opacity: 1; visibility: visible; transform: none; transition: opacity .16s, transform .22s var(--ease); }
 /* The bar's popup is one frame: switching widgets moves and resizes it while the contents cross-fade */
 #pop { padding: 0; overflow: hidden; }
-/* Without springs.js (main.js then adds .morph) the stylesheet eases the frame; with it the frame's edges are springs. */
+/* Without springs.js, and on a phone, main.js adds .morph and the stylesheet eases the frame; otherwise its edges are springs. */
 #pop.morph { transition: opacity .16s, transform .22s var(--ease), left .28s var(--ease), top .28s var(--ease), width .28s var(--ease), height .28s var(--ease); }
 /* A clock digit that is rolling to the next */
 .dg { display: inline-grid; overflow: hidden; vertical-align: bottom; }
@@ -505,6 +504,10 @@ main { position: relative; z-index: 1; overflow-x: clip; }
 .cal-pop .next .ph b { font-weight: inherit; color: var(--accent); }
 .cal-pop .ph span, .cal-pop .later .ph { color: var(--muted); }
 .cal-pop .tt { margin-top: 4px; font-size: 19px; line-height: 23px; font-weight: 600; }
+/* (of a meeting that's on, the time left) */
+.cal-pop .meter { height: 3px; }
+.cal-pop .next:not(.live) .meter { display: none; }
+.cal-pop .live .tt { margin-top: 10px; }
 .cal-pop .tm { margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 15px; }
 .cal-pop .next .lnk { margin-top: 11px; }
 .cal-pop .later { margin-top: 20px; }
@@ -559,6 +562,71 @@ main { position: relative; z-index: 1; overflow-x: clip; }
 .snd-pop .lvl:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .snd-pop .devs { position: relative; display: grid; gap: 2px; margin-top: -2px; }
 .snd-pop .devs[hidden] { display: none; }
+/* Coding agents, as the app draws them: what an agent waits for on a card, then every session */
+.ag-pop { --well: #00000042; width: min(380px, 100vw - 16px); padding: 16px; font-size: 13px; line-height: 16px; }
+[data-mode="light"] .ag-pop { --well: #0000000a; }
+.ag-pop p { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.ag-pop p + p { margin-top: 2px; font-size: 11px; line-height: 14px; opacity: .7; }
+.ag-pop b { font-weight: 600; }
+.ag-pop p span { font-size: 11px; opacity: .55; font-variant-numeric: tabular-nums; }
+.ag-pop p span:nth-of-type(2) { margin-left: auto; opacity: .6; }
+.ag-pop .wants {
+  --r: max(calc(var(--pop-radius) - 2px), 6px); --edge: color-mix(in srgb, var(--fg) 11%, transparent);
+  margin-bottom: 10px; border-radius: var(--r); background: color-mix(in srgb, var(--fg) 5%, transparent); box-shadow: inset 0 0 0 1px var(--edge);
+}
+/* (as it opens up, it slides in from under the popup's edge, like the app's) */
+.ag-pop .wants { display: grid; align-content: end; overflow: clip; }
+.ag-pop .who { padding: 8px 11px; border-bottom: 1px solid var(--edge); }
+.ag-pop .who b { font-size: 12px; }
+.ag-pop .who p + p { opacity: .55; }
+.ag-pop .tool { display: grid; padding: 11px; }
+.ag-pop .tool > * + * { margin-top: 8px; }
+.ag-pop .tool p { display: grid; gap: 2px; }
+.ag-pop .tool p span { margin: 0; font-size: 12px; opacity: .72; }
+.ag-pop code { padding: 7px 9px; border-radius: min(var(--r), 7px); background: var(--well); box-shadow: inset 0 0 0 1px var(--edge); font: 11px/14px ui-monospace, "SF Mono", Menlo, monospace; }
+.ag-pop input { width: 100%; padding: 6px 9px; border: 0; border-radius: min(var(--r), 6px); background: var(--well); box-shadow: inset 0 0 0 1px var(--edge); color: inherit; font: 12px/15px var(--mac); }
+.ag-pop input::placeholder { color: inherit; opacity: .5; }
+/* (iOS zooms in on a field with smaller text) */
+@media (pointer: coarse) { .ag-pop input { font-size: 16px; } }
+.ag-pop .acts { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 15px; font-weight: 500; }
+.ag-pop .acts button { padding: 4px 9px; border-radius: min(var(--pop-radius), 6px); font: inherit; transition: scale .15s var(--ease), background .15s; }
+.ag-pop .acts button:active { scale: .96; }
+.ag-pop .no { background: color-mix(in srgb, var(--fg) 11%, transparent); box-shadow: inset 0 0 0 1px var(--edge); }
+.ag-pop .no:hover { background: color-mix(in srgb, var(--fg) 18%, transparent); }
+.ag-pop .yes { margin-left: auto; background: var(--accent); color: var(--accent-text); }
+.ag-pop .acts span { display: flex; align-items: center; gap: 2px; padding: 0 4px; opacity: .6; }
+.ag-pop .acts svg { width: 13px; height: 13px; }
+.ag-pop .ses { display: grid; grid-template-columns: 13px 1fr; gap: 8px; padding: 6px 8px; }
+.ag-pop .ses + .ses { margin-top: 2px; }
+.ag-pop .ses > .mark { margin-top: 4px; justify-self: center; }
+.ag-pop .ses > .done { margin-top: 2px; }
+.ag-pop .reply { white-space: normal; opacity: .55; }
+.ag-pop [hidden] { display: none; }
+/* AI usage: what's left of each plan in its service's color, with a mark where a week's use would be on pace */
+.usage, .use-pop { --rail: linear-gradient(var(--track) 0 0), var(--track); }
+.claude { --tone: #d97757; --logo: url(images/apps/claude.png); }
+.codex { --tone: #10a37f; --logo: url(images/apps/codex.png); }
+.logo { flex: none; width: 14px; height: 14px; background: var(--tone); -webkit-mask: var(--logo) center / contain no-repeat; mask: var(--logo) center / contain no-repeat; }
+.w.usage { gap: 10px; }
+.usage > span { display: flex; align-items: center; gap: 6px; }
+.usage .ms { display: grid; gap: 8px; }
+.usage .ms i { position: relative; width: 20px; height: 3px; border-radius: 1.5px; background: linear-gradient(var(--tone) 0 0) 0 / var(--p) 100% no-repeat, var(--rail); }
+.usage .ms i + i::after, .use-pop .paced::after { content: ""; position: absolute; left: var(--at); top: -2px; width: 1.5px; height: 7px; translate: -50% 0; background: var(--fg); }
+.usage .ps { font-size: 9.5px; font-weight: 500; line-height: 12px; }
+.use-pop { padding: 16px 18px; font-size: 13px; line-height: 16px; }
+.use-pop .plan { display: grid; gap: 12px; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid color-mix(in srgb, var(--fg) 12%, transparent); }
+.use-pop .plan + .plan { margin-top: -7px; }
+.use-pop .who { display: flex; align-items: center; gap: 7px; font-size: 15px; line-height: 18px; }
+.use-pop .who .logo { width: 16px; height: 16px; }
+.use-pop .who span { margin-left: auto; font-size: 13px; }
+.use-pop .plan > div { display: grid; gap: 5px; }
+.use-pop .plan > div b { font-weight: 600; }
+.use-pop .meter { position: relative; height: 6px; margin: 0; border-radius: 3px; background: var(--rail); overflow: visible; }
+.use-pop .meter i { border-radius: 3px; background: var(--tone); }
+.use-pop .paced::after { top: -3px; width: 2px; height: 12px; border-radius: 1px; }
+.use-pop .kv { margin: 0; }
+.use-pop .mu, .use-pop .who span, .use-pop .kv span + span { color: var(--muted); }
+.use-pop .go { padding: 4px 6px; }
 .snd-pop .devs button { position: relative; display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: var(--card-r); font-size: 12px; line-height: 15px; text-align: left; transition: background .15s ease-out; }
 .snd-pop .devs button:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); transition-duration: .08s; }
 /* With the springs, one lens under the rows follows the pointer instead of each row filling */
@@ -748,6 +816,7 @@ h3 { font: 800 22px/1.2 var(--display); font-variation-settings: "INFM" 70, "BNC
 .sec .note { width: min(44vw, 620px); }
 .sec .stock { width: min(40.5vw, 600px); }
 .edit { --left: 7vw; }
+.work { --left: 5.5vw; }
 .themes { --left: 4.5vw; }
 .store { --left: 4vw; }
 .tiling { --left: 7.5vw; }
@@ -804,6 +873,78 @@ h3 { font: 800 22px/1.2 var(--display); font-variation-settings: "INFM" 70, "BNC
 .try::after { content: "↑"; font-family: var(--body); font-weight: 700; }
 .try:hover { background: #fff6c2; }
 .try:active { translate: 2px 2px; box-shadow: 0 0 0 2.2px var(--pen), 1px 1px 0 2.2px var(--pen); }
+
+/* Dressed for the job: a line for each job, all in one place, so the note keeps its height */
+.work .note { --rot: -.5deg; width: min(45vw, 620px); }
+.lines { display: grid; }
+.lines > p { grid-area: 1 / 1; opacity: 0; visibility: hidden; transition: opacity .2s, visibility .2s; }
+.lines > .on { opacity: 1; visibility: visible; }
+/* A newsstand: the sheep on a cover for each job (drawn by scene.js), and the names on the shelf's edge. The one that's
+   picked comes out of the rack, and the others make room for it. */
+.stand { position: relative; container-type: inline-size; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 15px; padding: 0 20px; }
+.note .stand { margin: calc(12px + 8%) -10px 0; }
+.stand::after {
+  content: ""; position: absolute; z-index: 1; inset: auto 0 0; height: 40px; border-radius: 3px 5px 4px 6px;
+  background: linear-gradient(var(--kraft-lit) 5px, var(--pen) 5px 6.6px, var(--kraft) 6.6px); box-shadow: 0 0 0 2.2px var(--pen);
+}
+.stand button { --aside: 0cqw; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; -webkit-tap-highlight-color: transparent; }
+.stand [aria-pressed="true"] ~ button { --aside: 1.8cqw; }
+.stand button:has(~ [aria-pressed="true"]) { --aside: -1.8cqw; }
+.stand canvas {
+  position: relative; z-index: 0; width: 100%; aspect-ratio: 3 / 4; border-radius: 2px 4px 3px 2px; background: var(--cover); box-shadow: 0 0 0 2.2px var(--pen), 3px 2px 0 2.2px var(--pen);
+  translate: var(--aside) 0; transform-origin: 50% 100%; transition: scale .45s var(--spring), rotate .45s var(--spring), translate .45s var(--spring), z-index 0s;
+}
+.stand [data-job="streamer"] { --cover: #8650f5; } .stand [data-job="editor"] { --cover: #ffd21f; }
+.stand [data-job="developer"] { --cover: #262a35; } .stand [data-job="manager"] { --cover: #ffc9a6; }
+.stand span {
+  position: relative; z-index: 2; display: grid; place-items: center; min-height: 24px; margin: 1px -8px 4px; padding: 0 8px; border-radius: 3px 5px 4px 3px; color: #111; text-align: center;
+  font: 600 clamp(min(13px, 3.95cqw), 3.1cqw, 16.5px)/1 var(--hand); font-variation-settings: "INFM" 100, "BNCE" 60; transition: background-color .15s, rotate .35s var(--spring);
+}
+.stand button:is(:hover, :focus-visible) canvas { translate: var(--aside) -10px; }
+.stand button:focus-visible { outline: none; }
+.stand button:focus-visible span { outline: 2.5px solid var(--ring); outline-offset: 3px; }
+/* (in front of the shelf once it's out of it) */
+.stand [aria-pressed="true"] canvas, .stand [aria-pressed="true"]:is(:hover, :focus-visible) canvas { z-index: 2; translate: 0 -8px; scale: 1.22; rotate: -2deg; transition-delay: 0s, 0s, 0s, .1s; }
+.stand button:nth-child(even)[aria-pressed="true"] canvas { rotate: 1.8deg; }
+.stand [aria-pressed="true"] span { background: var(--hi); box-shadow: 0 0 0 1.8px var(--pen); rotate: -2deg; }
+/* (on a phone, fewer words: the sheep's desk is right above the card) */
+@media (max-width: 699px) { .stand { gap: 10px; padding: 0 14px; } .work .wide { display: none; } }
+:root:not(.js) :is(.stand, .lines span) { display: none; }
+/* What comes to the bar with a job */
+.w.live { background: #e5484d; color: #fff; }
+.w.up, .w.market { gap: 6px; }
+.came b { font-weight: inherit; font-variant-numeric: tabular-nums; }
+.came .plot { width: 40px; height: 12px; overflow: visible; }
+.plot polyline { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.market .plot polyline { stroke: #30a46c; }
+.menu button:hover .plot polyline { stroke: currentColor; }
+.w.privacy { gap: 9px; }
+.came.privacy svg:first-child { color: #ff9500; }
+.came.privacy svg:last-child { color: #28a745; }
+.w.agents { gap: 7px; }
+.came.agents .mark ~ .mark { margin-left: 4px; }
+/* An agent's mark breathes while it works, beats in orange while it waits for you, and is a check once it's done */
+.mark { flex: none; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.mark.waiting { background: #ff9f0a; }
+.mark.done { width: 13px; height: 13px; background: none; color: #28a745; }
+.mark svg { display: none; }
+.mark.done svg { display: block; width: 100%; height: 100%; }
+@keyframes agent { to { opacity: .25; } }
+@media (prefers-reduced-motion: no-preference) { .mark:not(.done) { animation: agent 1.2s ease-in-out infinite alternate; } .mark.waiting { animation-duration: .45s; } }
+/* (the workspaces its agents are on: one in the terminal, one in the editor) */
+.bar.coding .wsi:is([data-ws="1"], [data-ws="3"])::before { content: ""; position: absolute; top: 2px; right: 0; width: 6px; height: 6px; border-radius: 50%; background: #6e6e73; }
+.bar.coding[data-api="waiting"] .wsi[data-ws="1"]::before { background: #ff9f0a; }
+.bar.coding[data-api="done"] .wsi[data-ws="1"]::before { background: #28a745; }
+/* the app in front has its own menus: the site's stay folded until they're wanted */
+.header .at-work .site:not(:hover, :focus-within) .menus { grid-template-columns: 0fr; }
+/* the gray bar of examples/jobs/video-editor.json, in every theme */
+.gray {
+  --strip-bg: #3a3a3c; --strip-edge: none; --w-bg: #48484a; --w-border: transparent; --w-shadow: transparent; --w-glow: none; --raised: #5a5a5c;
+  --fg: #d1d1d6; --ws-off: #d1d1d6; --ws-on: #f2f2f7; --ws-ind: #8e8e93; --accent: #8e8e93; --track: #ffffff26;
+}
+.gray .dl { filter: grayscale(1); }
+/* a widget on its way out (see refit) */
+.w.going { position: absolute; z-index: 1; margin: 0; pointer-events: none; }
 
 /* Themes: seven tags pegged on a washing line, each a miniature bar in its theme */
 .line-note { --rot: -.9deg; }
@@ -993,6 +1134,7 @@ h3 { font: 800 22px/1.2 var(--display); font-variation-settings: "INFM" 70, "BNC
   .key { width: auto; max-width: 680px; margin-top: 28px; }
   .sec { display: block; min-height: 0; padding-top: 34vh; padding-bottom: 6vh; }
   .store { padding-top: 58vh; padding-top: 58svh; }
+  .work { padding-top: 42vh; padding-top: 42svh; }
   .install { padding-bottom: 12vh; }
   .parcel { width: auto; max-width: 620px; margin: 150px 44px 6px 0; }
   .sec .support { margin-top: 30px; }
@@ -1026,6 +1168,10 @@ h3 { font: 800 22px/1.2 var(--display); font-variation-settings: "INFM" 70, "BNC
   .line { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #bar .ws .ai, #bar [data-key="app"], #bar [data-key="meeting"], #bar [data-key="system"], #bar [data-key="sound"], #bar [data-key="battery"], #bar .np .track, #bar .clock .day,
   .header [data-key="clock"], .site .menus { display: none; }
+  /* the minutes left of the call stay, and Download makes room */
+  #bar.counting [data-key="meeting"] { display: flex; }
+  #bar.counting .tt { max-width: 2.6em; }
+  #bar.at-work .dl > span { gap: 0; padding: 0 9px; font-size: 0; }
 }
 @media (max-width: 380px) {
   .keys > * { padding-right: 11px; font-size: 14.5px; }

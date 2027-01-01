@@ -1,0 +1,106 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Seb-GRAF/StableBar/main/stablebar.schema.json",
+  "workspaceSource": "spaces",
+  "widgets": [
+    { "id": "apple", "type": "appleMenu", "position": "left" },
+    { "id": "workspaces", "type": "workspaces", "position": "left" },
+    { "id": "app-menu", "type": "appMenu", "position": "left", "expandOnHover": true },
+    {
+      "id": "now-playing", "type": "nowPlaying", "position": "right",
+      "layout": {
+        "type": "row", "hideWhenEmpty": "title",
+        "children": [
+          {
+            "type": "image", "source": "artwork", "fit": "fill", "hideWhenEmpty": "artwork",
+            "style": { "width": 16, "height": 16, "cornerRadius": 3 }
+          },
+          {
+            "type": "row",
+            "style": { "spacing": 3 },
+            "children": [
+              { "type": "field", "field": "title", "style": { "maxWidth": 180 } },
+              { "type": "text", "text": "·", "hideWhenEmpty": "artist" },
+              { "type": "field", "field": "artist", "hideWhenEmpty": "artist", "style": { "maxWidth": 120 } }
+            ]
+          },
+          { "type": "equalizer", "source": "playing" }
+        ]
+      }
+    },
+    { "id": "calendar", "type": "calendar", "position": "right", "details": true },
+    {
+      "id": "system-monitor", "type": "system", "position": "right", "details": true, "enabled": false,
+      "layout": {
+        "type": "row",
+        "children": [
+          {
+            "type": "row",
+            "style": { "spacing": 14 },
+            "children": [
+              {
+                "type": "column",
+                "style": { "spacing": 1, "minWidth": 73 },
+                "children": [
+                  {
+                    "type": "row",
+                    "style": { "spacing": 0 },
+                    "children": [
+                      { "type": "text", "text": "CPU", "role": "key", "alignment": "leading", "style": { "fontWeight": "medium", "minWidth": 36 } },
+                      { "type": "field", "field": "text", "alignment": "trailing", "style": { "minWidth": 37 } }
+                    ]
+                  },
+                  { "type": "column", "style": { "paddingTop": 2 }, "children": [{ "type": "progress", "source": "cpu", "height": 4, "role": "meter" }] }
+                ]
+              },
+              {
+                "type": "column",
+                "style": { "spacing": 1, "minWidth": 73 },
+                "children": [
+                  {
+                    "type": "row",
+                    "style": { "spacing": 0 },
+                    "children": [
+                      { "type": "text", "text": "MEM", "role": "key", "alignment": "leading", "style": { "fontWeight": "medium", "minWidth": 36 } },
+                      {
+                        "type": "row", "alignment": "trailing",
+                        "style": { "spacing": 0, "minWidth": 37 },
+                        "children": [{ "type": "field", "field": "memory" }, { "type": "text", "text": "%" }]
+                      }
+                    ]
+                  },
+                  { "type": "column", "style": { "paddingTop": 2 }, "children": [{ "type": "progress", "source": "memory", "height": 4, "role": "meter" }] }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    { "id": "agents", "type": "agents", "position": "right", "enabled": false },
+    { "id": "sound", "type": "audio", "position": "right", "details": true },
+    {
+      "id": "battery", "type": "battery", "position": "right", "details": true,
+      "layout": { "type": "row", "children": [{ "type": "battery" }, { "type": "field", "field": "text" }] }
+    },
+    { "id": "clock", "type": "clock", "position": "right", "format": "EEE d MMM  HH:mm", "details": true }
+  ],
+  "profiles": [
+    {
+      "name": "Coding",
+      "when": {
+        "apps": [
+          "com.apple.dt.Xcode", "com.microsoft.VSCode", "com.vscodium", "com.todesktop.230313mzl4w4u92", "dev.zed.Zed",
+          "com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty"
+        ]
+      },
+      "configuration": {
+        "widgetOverrides": {
+          "now-playing": { "enabled": false },
+          "calendar": { "enabled": false },
+          "agents": { "enabled": true },
+          "system-monitor": { "enabled": true }
+        }
+      }
+    }
+  ]
+}

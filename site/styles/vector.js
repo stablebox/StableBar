@@ -84,6 +84,8 @@ Hill.style('phosphor', {
   // the colours the felt pen fills with are the pen's own ink here
   C: Object.fromEntries([...['wool', 'duck', 'pink', 'monster', 'chimney', 'door', 'skin', 'navy', 'wood', 'steel', 'kraft', 'kraftLit', 'kraftDark', 'tape', 'sprout'].map(k => [k, hex('#FFFFFF')]), ...['yolk', 'beak', 'lamp'].map(k => [k, hex('#FFB000')]), ['huts', Array(4).fill(hex('#FFFFFF'))]]),
   ribbon: line, print: blank, boil: 0, reg: [0, 0],
+  // no shape is filled, so what's solid black elsewhere is its outline here (see pens)
+  hollow: true,
   // labels and doodles in capitals, as the vector games lettered them
   hand: '"Monaco", "Menlo", ui-monospace, monospace', caps: true,
   before(s) { screen = rgba(s.P.sky); },

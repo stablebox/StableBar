@@ -634,7 +634,12 @@ private func schemaProperties(_ definition: ConfigurationValue?) throws -> Set<S
                 validate("modules/\(module.lastPathComponent)", [module], contents: #"{"includes":["\#(module.lastPathComponent)"],"widgets":[]}"#)
             }
         } else if try example.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true {
-            validate(name, try files.contentsOfDirectory(at: example, includingPropertiesForKeys: nil, options: .skipsHiddenFiles))
+            let sources = try files.contentsOfDirectory(at: example, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+            let names = sources.map(\.lastPathComponent)
+            // Without a config.json, each of its JSON files is a whole bar.
+            let bars = names.contains("config.json") ? ["config.json"] : names.filter { $0.hasSuffix(".json") }
+            #expect(!bars.isEmpty, "\(name) has no configuration")
+            for bar in bars { validate("\(name)/\(bar)", sources, configuration: bar) }
         } else if example.pathExtension == "json" {
             validate(name, [example], configuration: name)
         }

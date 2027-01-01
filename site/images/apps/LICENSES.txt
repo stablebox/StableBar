@@ -7,6 +7,9 @@ workspace.
 finder.svg is drawn for this page after the Finder icon in macOS. Finder and macOS are trademarks of
 Apple Inc.
 
+claude.png and codex.png are the logos in the Store's AI usage widget. They belong to Anthropic and
+OpenAI.
+
 
 chromium.webp, from
 https://chromium.googlesource.com/chromium/src/+/195c30006270e47fdcab85253c4b23be6b535dfe/chrome/app/theme/chromium/mac/app.icns
@@ -57,7 +60,11 @@ https://github.com/VSCodium/vscodium/blob/be70704abf84fc6c7721f94478dfcccd2dc616
 Copyright (c) 2018-present The VSCodium contributors
 Copyright (c) 2018-present Peter Squicciarini
 
-These four are used under the MIT License:
+claude.png and codex.png, drawn from the provider icons of
+https://github.com/steipete/CodexBar
+Copyright (c) 2026 Peter Steinberger
+
+These are used under the MIT License:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
