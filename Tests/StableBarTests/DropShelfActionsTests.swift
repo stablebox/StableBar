@@ -280,6 +280,7 @@ private func makeSampleVideo(in folder: URL, name: String = "clip.mov") async th
     let fileB = session.appending(path: "b.png")
     try Data("b".utf8).write(to: fileB)
     let store = DropShelfStore(folder: session, persistenceFolder: persist)
+    store.undoTime = .seconds(3600)
     store.add([ShelfItem(.text("A")), ShelfItem(.file(fileB))], owned: [fileB])
     let idA = try #require(store.items.first { $0.textValue == "A" }?.id)
     let idB = try #require(store.items.first { $0.fileURL?.lastPathComponent == "b.png" }?.id)
@@ -1161,6 +1162,7 @@ func reducePDFAddsACopyThatIsSmaller(quality: DropShelfSettings.PDFQuality) asyn
     try Data("notes".utf8).write(to: file)
 
     let store = DropShelfStore(folder: temp)
+    store.undoTime = .seconds(3600)
     store.add([ShelfItem(.file(file))], owned: [file])
     let id = try #require(store.items.first?.id)
 
@@ -1192,6 +1194,7 @@ func reducePDFAddsACopyThatIsSmaller(quality: DropShelfSettings.PDFQuality) asyn
     try Data("hello".utf8).write(to: file)
 
     let store = DropShelfStore(folder: temp)
+    store.undoTime = .seconds(3600)
     store.add([ShelfItem(.file(file))], owned: [file])
     let originalID = try #require(store.items.first?.id)
     store.remove(originalID, allowUndo: true)

@@ -25,14 +25,14 @@ private struct RiftWorkspace: Decodable {
     struct ID: Decodable { let pid: Int32; let idx: UInt32 }
 }
 
-func riftSnapshot(_ executable: String, screenIDs: [UInt32]) async throws -> [Workspace] {
+func riftSnapshot(_ executable: String, screenIDs: [UInt32], timeout: Double = 10) async throws -> [Workspace] {
     let decoder = JSONDecoder()
     decoder.keyDecodingStrategy = .convertFromSnakeCase
-    let displays = try decoder.decode([RiftDisplay].self, from: await runCommand(executable, arguments: ["query", "displays"]))
+    let displays = try decoder.decode([RiftDisplay].self, from: await runCommand(executable, arguments: ["query", "displays"], timeout: timeout))
     var snapshot: [Workspace] = []
     for display in displays {
         guard display.isActiveSpace, let monitor = screenIDs.firstIndex(of: display.screenId) else { continue }
-        let data = try await runCommand(executable, arguments: ["query", "workspaces", "--display", display.uuid])
+        let data = try await runCommand(executable, arguments: ["query", "workspaces", "--display", display.uuid], timeout: timeout)
         snapshot += try decoder.decode([RiftWorkspace].self, from: data).map { space in
             var apps: [WorkspaceApp] = []
             var seen = Set<String>()

@@ -208,6 +208,8 @@ final class DropShelfStore {
     @ObservationIgnored private var retainedUntilQuitFiles: Set<URL> = []
     /// Pinned file records whose volume/path wasn't available at launch, preserved across saves so they aren't lost.
     @ObservationIgnored private var unavailablePinnedRecords: [PersistedShelfItem] = []
+    /// How long a removal can be undone. Tests that wait before they undo raise it.
+    @ObservationIgnored var undoTime: Duration = .seconds(8)
     @ObservationIgnored private var undoSnapshot: UndoSnapshot?
     @ObservationIgnored private var undoCommitTask: Task<Void, Never>?
     @ObservationIgnored private var promotionTasks: [UUID: Task<Void, Never>] = [:]
@@ -738,8 +740,8 @@ final class DropShelfStore {
         undoSnapshot = UndoSnapshot(label: label, removedEntries: removedEntries, deferredOwned: deferred,
                                     retainedUntilQuit: retained, removedUnavailablePinned: removedUnavailablePinned)
         undoState = UndoState(label: label)
-        undoCommitTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(8))
+        undoCommitTask = Task { [weak self, undoTime] in
+            try? await Task.sleep(for: undoTime)
             guard !Task.isCancelled else { return }
             self?.commitUndo()
         }

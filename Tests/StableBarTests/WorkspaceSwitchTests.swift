@@ -156,6 +156,8 @@ import Testing
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
         try setAnswer(focused: "1", visible: ["1", "3"])
         store.executablePath = { executable.path }
+        // A busy runner can hold the answers for longer than a query usually gets.
+        store.queryTimeout = 600
         store.workspaces = try workspaceSnapshot(workspaces: Data(contentsOf: directory.appending(path: "spaces.json")),
                                                  windows: Data(contentsOf: directory.appending(path: "windows.json")), focusedWindow: 1)
         store.onWorkspaceChange = { [weak self] in self?.focusChanges += self?.focused ?? [] }

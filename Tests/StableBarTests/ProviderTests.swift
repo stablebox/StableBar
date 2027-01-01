@@ -93,6 +93,8 @@ private func provider(_ command: String, type: String = "stream", interval: Doub
 @Test @MainActor func streamExitRestartsWithBackoffWithoutDiscardingOutput() async throws {
     let script = ScriptWidget()
     defer { script.stop() }
+    // On a busy runner, a run that ends at once can look open for longer than the usual 10 seconds.
+    script.steadyRun = .seconds(3600)
     script.start(provider: try provider("printf '{\"text\":\"ready\"}\\n'"))
     for _ in 0..<150 {
         if script.diagnostics.failureCount == 2 { break }

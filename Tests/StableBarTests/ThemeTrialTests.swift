@@ -620,27 +620,29 @@ final class ThemeTrialTests: XCTestCase {
 
 /// The strip is a window behind the bar, so trying another theme has to take that window away and bring it back after.
 @Test @MainActor func tryingAnotherThemeTakesMeltsStripOffTheBar() async throws {
+    _ = NSApplication.shared
     let fixture = try ThemeGalleryFixture(#"{"theme":{"id":"melt"},"widgets":[]}"#)
     defer { fixture.close() }
     let store = BarStore(configurationURL: fixture.url, themesDirectory: fixture.themes)
     defer { store.stop() }
     store.configurationStore.reloadConfiguration()
     let app = AppDelegate(store: store)
-    let earlier = Set(NSApp.windows.map(ObjectIdentifier.init))
-    let windows = { (title: String) in NSApp.windows.filter { !earlier.contains(ObjectIdentifier($0)) && $0.title == title && $0.isVisible } }
+    // Tests that run beside this one open bars of their own.
+    let bars = { NSApp.windows.compactMap { $0 as? BarPanel }.filter { $0.barEditing === store.barEditing && $0.isVisible } }
+    let strips = { bars().flatMap { $0.childWindows ?? [] }.filter { $0.title == "Melt" && $0.isVisible } }
     store.onConfigurationChange = { app.updatePanels() }
     app.updatePanels()
     defer {
         store.onConfigurationChange = nil
-        for bar in windows("StableBar") { bar.close() }
+        for bar in bars() { bar.close() }
     }
-    let bars = windows("StableBar").count
-    #expect(bars > 0)
-    #expect(windows("Melt").count == bars)
+    let count = bars().count
+    #expect(count > 0)
+    #expect(strips().count == count)
 
     let trial = ThemeTrial(store: store)
     while trial.choice?.key != "clear" { trial.next() }
-    try await awaitCondition { windows("Melt").isEmpty }
+    try await awaitCondition { strips().isEmpty }
     trial.cancel()
-    #expect(windows("Melt").count == bars)
+    #expect(strips().count == count)
 }
