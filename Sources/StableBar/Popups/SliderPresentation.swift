@@ -25,7 +25,7 @@ extension WidgetStyle {
     /// A line of the style's text.
     @MainActor var lineHeight: Double {
         let size = fontSize ?? 13
-        let font = fontName.flatMap { NSFont(name: $0, size: size) } ?? NSFont.systemFont(ofSize: size)
+        let font = fontName.flatMap { WidgetFont.installed(name: $0, size: size, weight: "regular") } ?? NSFont.systemFont(ofSize: size)
         return ceil(NSLayoutManager().defaultLineHeight(for: font))
     }
 

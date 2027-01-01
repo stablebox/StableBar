@@ -244,7 +244,7 @@ enum ThemeLinkError: LocalizedError, Equatable {
         case .tooManyProfiles: "This theme has more than 16 profiles, which a theme link can't carry."
         case .notATheme: "This link doesn't hold a theme."
         case .needsReview: "This theme asks for hosts, permissions, tools or secrets, which a theme link can't carry."
-        case .extraFiles: "This theme refers to other files, such as a screenshot or an include, which a theme link can't carry."
+        case .extraFiles: "This theme refers to other files, such as a screenshot, a font or an include, which a theme link can't carry."
         case .indirectBar: "A theme link must set the bar's settings directly, not through a token or setting."
         case .tooManyReferences:
             "This theme refers to its own values too many times to open from a link. Install the theme's folder instead, with Open a folder… in the Store."

@@ -501,6 +501,7 @@ final class PackageLibrary {
                 return try ThemePreview(choice: ThemeChoice(manifest: inspection.manifest, directory: inspection.directory, isBundled: false),
                                         themesDirectory: themesDirectory)
             }
+            PackageFonts.preview(PackageFonts.Source(fonts: inspection.manifest.fonts, directory: inspection.directory))
             return nil
         }
         return PackagePreviewData(inspection, theme: theme)

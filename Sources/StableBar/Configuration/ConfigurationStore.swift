@@ -642,7 +642,7 @@ final class ConfigurationStore {
         let settings = try themeSettings(for: choice, in: configurationLoader.document)
         let layer = try loader.readPackage(at: choice.directory, manifest: choice.manifest, settings: settings)
         let next = try loader.load(configurationURL, data: configurationData(editedMainDocument(replaying: customizationEdits + sessionEdits + edits)),
-                                   context: context, previewTheme: PreviewTheme(id: choice.manifest.id, layer: layer))
+                                   context: context, previewTheme: PreviewTheme(id: choice.manifest.id, layer: layer, fonts: choice.fonts))
         return (next, loader)
     }
 }

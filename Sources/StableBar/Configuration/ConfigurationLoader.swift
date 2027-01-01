@@ -336,6 +336,7 @@ struct ConfigurationOrigin: Equatable, Sendable, CustomStringConvertible {
 struct PreviewTheme {
     let id: String
     let layer: ConfigurationLayer
+    let fonts: PackageFonts.Source
 }
 
 struct ConfigurationLayer {
@@ -588,6 +589,8 @@ struct ConfigurationLoader: Sendable {
     /// The stored templates that make up each template name, in merge order (see `templateParts`).
     private var templateLayers: [String: [String]] = [:]
     private var packageHosts: [String: [String]] = [:]
+    /// The fonts of the packages and themes read, for the bar that shows the configuration to use.
+    private(set) var packageFonts: [PackageFonts.Source] = []
     private var essentialsPopupNames: [String: String] = [:]
 
     /// What the bar warns about when it skipped properties of a configuration written for a newer release.
@@ -638,6 +641,7 @@ struct ConfigurationLoader: Sendable {
                 loader.screenDocuments[kind.rawValue] = document
                 loader.screenProfiles.append((screenLoader.pinnedProfile, screenLoader.profiles))
                 loader.dependencies.formUnion(screenLoader.dependencies)
+                loader.packageFonts = screenLoader.packageFonts.filter { !loader.packageFonts.contains($0) } + loader.packageFonts
             }
             return configuration
         }
@@ -684,6 +688,7 @@ struct ConfigurationLoader: Sendable {
         packageIDs = [:]
         packageOrder = []
         packageHosts = [:]
+        packageFonts = []
         widgetPackageNames = [:]
         widgetPackageIDs = [:]
         builtInWidgetIDs = []
@@ -716,6 +721,7 @@ struct ConfigurationLoader: Sendable {
         if let previewTheme {
             themeFiles.formUnion(previewTheme.layer.origins.values.map(\.file))
             try layer.merge(previewTheme.layer)
+            useFonts(previewTheme.fonts)
             context.theme = previewTheme.id
         } else if let theme = try theme?.decoded(WidgetPackageSelection.self, at: "theme"), theme.enabled {
             let themeLayer = try theme.version == nil ? readBundledTheme(theme) : readSelectedPackage(theme, from: packageStore, theme: true)
@@ -742,6 +748,7 @@ struct ConfigurationLoader: Sendable {
         }
         try packageStore.validateContents(at: directory)
         let layer = try readPackage(at: directory, manifest: manifest, settings: selection.settings)
+        useFonts(PackageFonts.Source(fonts: manifest.fonts, directory: directory))
         guard !theme, WidgetAddCatalog.builtIns.contains(where: { $0.replacesPackage == manifest.id }) else { return layer }
         guard WidgetAddCatalog.includes(manifest, record: try packageStore.record(id: manifest.id)) else { return layer }
         builtInWidgetIDs.insert(manifest.id)
@@ -750,12 +757,20 @@ struct ConfigurationLoader: Sendable {
         return try upgradedEssentialsPackage(layer, manifest: manifest, settings: selection.settings)
     }
 
+    /// Keeps `source` for the bar, and watches its files, as one can still be on its way from iCloud.
+    private mutating func useFonts(_ source: PackageFonts.Source) {
+        guard !source.fonts.isEmpty else { return }
+        packageFonts.append(source)
+        dependencies.formUnion(source.fonts.map { source.directory.appending(path: $0.file) })
+    }
+
     private mutating func readBundledTheme(_ selection: WidgetPackageSelection) throws -> ConfigurationLayer {
         guard let themesDirectory, FileManager.default.fileExists(atPath: themesDirectory.appending(path: "\(selection.id)/package.json").path) else {
             throw WidgetPackageError.unknownTheme(selection.id)
         }
         let directory = themesDirectory.appending(path: selection.id)
         let manifest = try WidgetPackageStore(directory: themesDirectory).manifest(at: directory)
+        useFonts(PackageFonts.Source(fonts: manifest.fonts, directory: directory))
         return try readPackage(at: directory, manifest: manifest, settings: selection.settings)
     }
 

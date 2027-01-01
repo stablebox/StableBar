@@ -31,6 +31,7 @@ struct ThemeChoice: Sendable {
     let directory: URL
     let isBundled: Bool
 
+    var fonts: PackageFonts.Source { PackageFonts.Source(fonts: manifest.fonts, directory: directory) }
     var key: String { isBundled ? manifest.id : manifest.versionKey }
     /// A bundled theme that still loads for a configuration that selects it, but no longer shows in the gallery.
     var isLegacy: Bool { isBundled && !includedThemeIDs.contains(manifest.id) }

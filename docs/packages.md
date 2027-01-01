@@ -121,8 +121,23 @@ These optional `package.json` keys describe a package, and the review shows them
 | `requires` | Command-line tools needed on the terminal's `PATH`, such as `jq` or `gh`. The review names the ones it cannot find. |
 | `permissions` | macOS permissions: `calendars`, `automation`, `accessibility`, `bluetooth` or `location` |
 | `hosts` | Hostnames the package contacts, such as `api.github.com` |
+| `fonts` | [Fonts the package brings](#fonts) |
 
 StableBar shows `requires`, `permissions` and `hosts`. It enforces `hosts` only for [`http` providers](providers.md#http), whose `url` and redirects must stay on listed hosts; commands can contact any host. For store packages that run commands, a maintainer checks all three against the code.
+
+### Fonts
+
+A package can bring its own fonts, so its text looks the same on a Mac that doesn't have them:
+
+```json
+{ "fonts": [{ "file": "fonts/Tiny5.ttf", "sizeStep": 8 }] }
+```
+
+`file` is the path of a TrueType or OpenType font inside the package. A style then names the font in `fontName`, by its family or one of its faces, like an installed one. Only StableBar sees it: nothing is installed on the Mac. List each file of a family that has several, such as its regular and bold. A package can bring up to 16 files of at most 32 MB each, and none with the name of a font that comes with macOS. Add the font's license to the package, and check that it allows sharing the file.
+
+`sizeStep`, from 1 to 40, is for pixel fonts, which are sharp at only some sizes. Text in the font rounds up to a multiple of it, so with 8, text at 13 points draws at 16.
+
+Set `minimumVersion` to the first release with `fonts`: an older StableBar refuses to install the package.
 
 ### Linking to a package
 

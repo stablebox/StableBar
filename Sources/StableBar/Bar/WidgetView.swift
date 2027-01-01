@@ -315,6 +315,9 @@ struct WidgetView: View {
                 content(resolution, open: isOpen, padding: padding)
             }
         }
+            // Only what it draws starts over: the popup it opened stays with it.
+            .id(store.barPresentation.textGeneration)
+            .transition(.identity)
             .overlay(alignment: .topTrailing) {
                 if widget.id == AppUpdate.widgetID {
                     Circle()
@@ -367,6 +370,8 @@ struct WidgetView: View {
                     WidgetBlocks(widget: widget, store: store, style: resolution.layoutStyle(configured: true, hovered: hovered, open: isOpen),
                                  block: overlay, date: date, fillsWidth: true, motion: motion, runAction: blockAction)
                 }
+                .id(store.barPresentation.textGeneration)
+                .transition(.identity)
                 .allowsHitTesting(false)
             }
         }
