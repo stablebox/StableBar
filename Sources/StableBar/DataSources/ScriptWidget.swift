@@ -293,7 +293,7 @@ final class ScriptWidget {
     /// Whether sources with optional detail reads (such as `system` process lists) should include them.
     @ObservationIgnored private var detailedReads = true
     /// A continuous run open this long is steady: an update it sends, or the failure that ends it,
-    /// starts a new failure streak. Tests shorten it.
+    /// starts a new failure streak. Tests change it.
     @ObservationIgnored var steadyRun: Duration = .seconds(10)
     /// For described widgets, whose code nobody may have read: the least number of seconds from one run to the next, unless
     /// someone waits for it. Runs are also far enough apart to use at most 5% of one processor core on average.

@@ -255,6 +255,8 @@ final class WorkspaceStore {
     }
     private(set) var connectionError: String?
     var reconnectDelay = 2.0
+    /// The seconds a refresh gives each of its queries. Tests that hold an answer back raise it.
+    var queryTimeout = 10.0
     var onWorkspaceChange: (() -> Void)?
     var onVisibleWorkspacesChange: (([Workspace]) -> Void)?
     var onModeChange: ((String?) -> Void)?
@@ -511,14 +513,14 @@ final class WorkspaceStore {
             async let spaces = runCommand(executable, arguments: [
                 "list-workspaces", "--all", "--format",
                 "%{workspace} %{workspace-is-focused} %{workspace-is-visible} %{monitor-appkit-nsscreen-screens-id}", "--json"
-            ])
+            ], timeout: queryTimeout)
             async let windows = runCommand(executable, arguments: [
                 "list-windows", "--all", "--format", "%{workspace} %{app-name} %{app-bundle-id} %{window-id} %{window-title}", "--json"
-            ])
+            ], timeout: queryTimeout)
             // AeroSpace fails --focused when no window has focus, as on an empty workspace.
             async let focused = try? runCommand(executable, arguments: [
                 "list-windows", "--focused", "--format", "%{window-id}", "--json"
-            ])
+            ], timeout: queryTimeout)
             let focusedWindow = await focused.flatMap { try? JSONDecoder().decode([[String: Int]].self, from: $0).first?["window-id"] }
             snapshot = try await workspaceSnapshot(workspaces: spaces, windows: windows, focusedWindow: focusedWindow)
         case .yabai:
@@ -526,13 +528,13 @@ final class WorkspaceStore {
             let bundleIDs = NSWorkspace.shared.runningApplications.reduce(into: [Int32: String]()) { result, app in
                 result[app.processIdentifier] = app.bundleIdentifier
             }
-            snapshot = try await readYabaiWorkspaces(executable, screenIDs: screenIDs, bundleIDs: bundleIDs)
+            snapshot = try await readYabaiWorkspaces(executable, screenIDs: screenIDs, bundleIDs: bundleIDs, timeout: queryTimeout)
         case .omniwm:
-            snapshot = try await readOmniWMWorkspaces(executable(), screenIDs: screenIDs)
+            snapshot = try await readOmniWMWorkspaces(executable(), screenIDs: screenIDs, timeout: queryTimeout)
         case .rift:
-            snapshot = try await riftSnapshot(executable(), screenIDs: screenIDs)
+            snapshot = try await riftSnapshot(executable(), screenIDs: screenIDs, timeout: queryTimeout)
         case .kiwidesk:
-            snapshot = try await readKiwiDeskWorkspaces(executable(), screenIDs: screenIDs)
+            snapshot = try await readKiwiDeskWorkspaces(executable(), screenIDs: screenIDs, timeout: queryTimeout)
         case .spaces:
             snapshot = try readSpaces()
         }
