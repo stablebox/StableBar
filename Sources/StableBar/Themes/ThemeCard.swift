@@ -277,6 +277,7 @@ struct ThemeSampleBar: View {
             .padding(.horizontal, appearance.paddingHorizontal)
             .padding(.vertical, appearance.paddingVertical)
             .frame(width: popup.style.width.map { CGFloat($0) })
+            .environment(\.offscreenSnapshot, true)
     }
 
     func tile<Content: View>(role: PresentationRole, @ViewBuilder content: () -> Content) -> some View {

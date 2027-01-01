@@ -55,8 +55,8 @@ enum CommandLineTool {
         do {
             try FileManager.default.removeItem(at: command)
         } catch let error as CocoaError where error.code == .fileWriteNoPermission {
-            try await runWithPrivileges(removeCommand(command),
-                                        prompt: "StableBar wants to remove the \(name) command from \(command.deletingLastPathComponent().path).")
+            try await runWithAdministratorPrivileges(removeCommand(command),
+                                                     prompt: "StableBar wants to remove the \(name) command from \(command.deletingLastPathComponent().path).")
         }
     }
 
@@ -97,21 +97,8 @@ enum CommandLineTool {
         let source = FileManager.default.temporaryDirectory.appending(path: "\(name)-\(UUID().uuidString)")
         try data.write(to: source)
         defer { try? FileManager.default.removeItem(at: source) }
-        try await runWithPrivileges(installCommand(from: source, to: command),
-                                    prompt: "StableBar wants to install the \(name) command in \(command.deletingLastPathComponent().path).")
-    }
-
-    private static func runWithPrivileges(_ script: String, prompt: String) async throws {
-        do {
-            _ = try await runCommand("/usr/bin/osascript", arguments: [
-                "-e", "on run argv",
-                "-e", "do shell script (item 1 of argv) with prompt (item 2 of argv) with administrator privileges",
-                "-e", "end run",
-                script, prompt
-            ], timeout: 600)
-        } catch let failure as CommandFailure where String(decoding: failure.stderr, as: UTF8.self).contains("(-128)") {
-            throw CancellationError()
-        }
+        try await runWithAdministratorPrivileges(installCommand(from: source, to: command),
+                                                 prompt: "StableBar wants to install the \(name) command in \(command.deletingLastPathComponent().path).")
     }
 
     private static func isCommand(_ url: URL) -> Bool {

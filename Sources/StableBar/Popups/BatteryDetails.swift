@@ -86,6 +86,9 @@ struct BatteryDetails: View {
                                       appearance: appearance, warningColor: warningColor,
                                       formatTime: Self.formatScrubTime)
                 details
+                BatteryEnergyModes(fields: fields, appearance: appearance) {
+                    context.refreshProvider(DataSourceType.battery.name)
+                }
             }
             Divider().overlay(appearance.foreground.opacity(0.12))
             footer

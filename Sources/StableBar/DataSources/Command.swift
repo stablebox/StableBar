@@ -135,6 +135,20 @@ func runCommand(_ executable: String, arguments: [String], timeout: Double = 10,
     try await runCommandResult(executable, arguments: arguments, timeout: timeout, environment: environment, directory: directory).stdout
 }
 
+/// macOS asks the user to approve the command with administrator privileges.
+func runWithAdministratorPrivileges(_ script: String, prompt: String) async throws {
+    do {
+        _ = try await runCommand("/usr/bin/osascript", arguments: [
+            "-e", "on run argv",
+            "-e", "do shell script (item 1 of argv) with prompt (item 2 of argv) with administrator privileges",
+            "-e", "end run",
+            script, prompt
+        ], timeout: 600)
+    } catch let failure as CommandFailure where String(decoding: failure.stderr, as: UTF8.self).contains("(-128)") {
+        throw CancellationError()
+    }
+}
+
 func runCommandResult(_ executable: String, arguments: [String], timeout: Double = 10,
                       environment: [String: String] = [:], directory: String? = nil) async throws -> CommandResult {
     let command = CommandProcess()

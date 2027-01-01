@@ -43,8 +43,8 @@ final class AppWatcher: NSObject {
             self, selector: #selector(refreshAppMenu), name: Notification.Name("com.apple.screenIsUnlocked"), object: nil)
     }
 
-    /// The apps macOS shows its permission prompts from: System Audio Recording's and Location's.
-    static let permissionPrompts: Set = ["com.apple.UserNotificationCenter", "com.apple.CoreLocationAgent"]
+    /// The apps macOS shows its permission prompts from: System Audio Recording, Location and administrator approval.
+    static let permissionPrompts: Set = ["com.apple.UserNotificationCenter", "com.apple.CoreLocationAgent", "com.apple.SecurityAgent"]
 
     /// Whether the pointer is over a permission prompt. The Location prompt takes a click before its app comes to the
     /// front, so the window under the pointer tells, not the front app.
