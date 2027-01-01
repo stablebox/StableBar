@@ -97,6 +97,7 @@
       },
       {
         "name": "DELL U3423WE",
+        "hdr": true,
         "level": 0.12,
         "modes": [
           "1280x536",

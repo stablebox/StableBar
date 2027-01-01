@@ -488,6 +488,7 @@ struct SceneFile: Decodable {
         struct Display: Equatable {
             var name: String
             var builtIn: Bool
+            var hdr: Bool? = nil
             var level: Double
             /// Whether the slider sets the display's own brightness, as DDC/CI does when the display answers.
             var ownBrightness: Bool
@@ -1144,13 +1145,14 @@ extension SceneFile.QuickToggles: Decodable {
 }
 
 extension SceneFile.QuickToggles.Display: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case name, builtIn, level, ownBrightness, modes, current, defaultMode }
+    enum CodingKeys: String, CodingKey, CaseIterable { case name, builtIn, hdr, level, ownBrightness, modes, current, defaultMode }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
         let values = try decoder.container(keyedBy: CodingKeys.self)
         name = try values.decode(String.self, forKey: .name)
         builtIn = try values.decodeIfPresent(Bool.self, forKey: .builtIn) ?? false
+        hdr = try values.decodeIfPresent(Bool.self, forKey: .hdr)
         level = try values.decode(Double.self, forKey: .level)
         ownBrightness = try values.decodeIfPresent(Bool.self, forKey: .ownBrightness) ?? true
         modes = try values.decodeIfPresent([String].self, forKey: .modes) ?? []

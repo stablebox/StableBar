@@ -5,6 +5,28 @@ import SwiftUI
 @testable import StableBar
 import Testing
 
+@Test func hdrStatesIncludeOnlyDisplaysWithHDRSupport() {
+    let output = Data("""
+    ID\tUUID\tSupports HDR\tHDR Enabled\tName
+    1\tinternal\tfalse\tfalse\tBuilt-in Display
+    5\texternal\ttrue \tfalse \tAW3426DW
+    9\tother\ttrue\ttrue\tHDR Monitor
+    10\tinvalid\ttrue\tunknown\tUnknown
+    11\t\ttrue\tfalse\tHDR Monitor
+    """.utf8)
+    #expect(DisplayControls.hdrStates(output) == [5: false, 9: true, 11: false])
+}
+
+@MainActor @Test func hdrInASceneNeverChangesTheDisplay() async throws {
+    let display = DisplayControls.Display(id: 4, name: "Monitor", builtIn: false, level: 1,
+                                          ownBrightness: true, modes: [], mode: nil, hdr: true)
+    let controls = DisplayControls(sample: [display], mirrored: false, expanded: nil)
+    controls.read(includeHDR: true)
+    try await controls.setHDR(false, of: display.id)
+    #expect(controls.displays == [display])
+    #expect(controls.changingHDR == nil)
+}
+
 private let now = Date(timeIntervalSince1970: 1_000_000)
 
 @Test func keepAwakeHoldsItsAssertionUntilItsTimeRunsOut() {

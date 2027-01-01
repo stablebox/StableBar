@@ -393,6 +393,7 @@
             "properties": {
               "name": { "type": "string" },
               "builtIn": { "type": "boolean" },
+              "hdr": { "description": "Omit for a display without an HDR switch.", "type": "boolean" },
               "level": { "description": "The brightness slider, from 0 to 1.", "type": "number", "minimum": 0, "maximum": 1 },
               "ownBrightness": { "description": "Whether the slider sets the display's own brightness, as DDC/CI does when the display answers. True by default.", "type": "boolean" },
               "modes": { "description": "Sizes in points, such as 1512x982, drawn at twice as many pixels, from larger text to more space.", "type": "array", "items": { "type": "string", "pattern": "^[1-9][0-9]{0,4}x[1-9][0-9]{0,4}$" } },

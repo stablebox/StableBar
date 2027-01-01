@@ -1204,7 +1204,7 @@ enum SceneRenderer {
             }
             return DisplayControls.Display(id: CGDirectDisplayID(index + 1), name: display.name, builtIn: display.builtIn, level: display.level,
                                            ownBrightness: display.ownBrightness, modes: modes,
-                                           mode: display.current.flatMap { display.modes.firstIndex(of: $0) }.map { modes[$0] })
+                                           mode: display.current.flatMap { display.modes.firstIndex(of: $0) }.map { modes[$0] }, hdr: display.hdr)
         }
         let expandedDisplay = samples.firstIndex { $0.name == sample?.expandedDisplay }.map { CGDirectDisplayID($0 + 1) }
         let network = sample?.network

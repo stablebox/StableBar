@@ -16,10 +16,15 @@ final class DisplayControls {
         /// The resolutions to choose from, and the one in use.
         var modes: [DisplayModeOption]
         var mode: DisplayModeOption?
+        var hdr: Bool? = nil
     }
 
     private(set) var displays: [Display] = []
     private(set) var mirrored = false
+    private(set) var changingHDR: CGDirectDisplayID?
+    @ObservationIgnored private var hdrRead: Task<Void, Never>?
+    nonisolated private static let hdrTool = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/StableBar/ToggleHDR").path
     @ObservationIgnored private let dimmer = DisplayDimmer()
     @ObservationIgnored private var ddc: [CGDirectDisplayID: DDC] = [:]
     /// Each external display's own maximum brightness, as it reported it.
@@ -49,7 +54,7 @@ final class DisplayControls {
 
     /// Reads the displays as the panel opens and as they change while it's open, and asks each external one for its
     /// brightness, which takes a moment.
-    func read() {
+    func read(includeHDR: Bool = false) {
         guard acts else { return }
         var ids = [CGDirectDisplayID](repeating: 0, count: 16)
         var count: UInt32 = 0
@@ -67,8 +72,10 @@ final class DisplayControls {
                 .map(Self.option)
             return Display(id: id, name: DisplayDimmer.screen(of: id)?.localizedName ?? (builtIn ? "Built-in Display" : "Display"),
                            builtIn: builtIn, level: level, ownBrightness: builtIn ? own != nil : known?.ownBrightness ?? false,
-                           modes: current.map { DisplayModeOption.choices(all, current: $0) } ?? [], mode: current)
+                           modes: current.map { DisplayModeOption.choices(all, current: $0) } ?? [], mode: current,
+                           hdr: known?.hdr)
         }
+        if includeHDR { readHDR() }
         let external = online.filter { CGDisplayIsBuiltin($0) == 0 }
         guard !external.isEmpty else { return }
         let started = moves
@@ -102,6 +109,59 @@ final class DisplayControls {
             let level = BrightnessScale.level(brightness: own, dim: dimmer.dim(of: display.id))
             if abs(level - display.level) > 0.001 { update(display.id) { $0.level = level } }
         }
+    }
+
+    func clearHDR() {
+        guard acts else { return }
+        hdrRead?.cancel()
+        applyHDRStates([:])
+    }
+
+    private func readHDR() {
+        guard changingHDR == nil else { return }
+        clearHDR()
+        hdrRead = Task {
+            let installed = try? await BlockingWork.run { FileManager.default.isExecutableFile(atPath: Self.hdrTool) }
+            guard installed == true, !Task.isCancelled else { return }
+            let output = try? await runCommand(Self.hdrTool, arguments: ["--help"])
+            guard !Task.isCancelled else { return }
+            applyHDRStates(output.map(Self.hdrStates) ?? [:])
+        }
+    }
+
+    func setHDR(_ on: Bool, of id: CGDirectDisplayID) async throws {
+        guard acts, changingHDR == nil, displays.contains(where: { $0.id == id && $0.hdr != nil }) else { return }
+        changingHDR = id
+        hdrRead?.cancel()
+        defer { changingHDR = nil }
+        let states: [CGDirectDisplayID: Bool]
+        do {
+            _ = try await runCommand(Self.hdrTool, arguments: [String(id), on ? "on" : "off"])
+            states = try await Self.hdrStates(runCommand(Self.hdrTool, arguments: ["--help"]))
+        } catch {
+            clearHDR()
+            throw error
+        }
+        applyHDRStates(states)
+        guard states[id] == on else { throw CommandFailure(message: "macOS didn't change HDR.") }
+    }
+
+    private func applyHDRStates(_ states: [CGDirectDisplayID: Bool]) {
+        for display in displays where display.hdr != states[display.id] {
+            update(display.id) { $0.hdr = states[display.id] }
+        }
+    }
+
+    nonisolated static func hdrStates(_ output: Data) -> [CGDirectDisplayID: Bool] {
+        var states: [CGDirectDisplayID: Bool] = [:]
+        for line in String(decoding: output, as: UTF8.self).split(separator: "\n") {
+            let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            guard fields.count >= 5, let id = CGDirectDisplayID(fields[0]), fields[2] == "true",
+                  let enabled = Bool(fields[3]) else { continue }
+            states[id] = enabled
+        }
+        return states
     }
 
     func setLevel(_ level: Double, of id: CGDirectDisplayID) {

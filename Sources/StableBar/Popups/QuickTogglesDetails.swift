@@ -71,7 +71,7 @@ struct QuickTogglesDetails: View {
                 context.refreshProvider(DataSourceType.bluetooth.name)
                 toggles.showBluetoothDevices()
             }
-            await toggles.follow(includeBluetooth: tiles.contains(.bluetooth))
+            await toggles.follow(includeBluetooth: tiles.contains(.bluetooth), includeHDR: tiles.contains(.brightness))
         }
         .onChange(of: bluetooth) { _, output in
             guard tiles.contains(.bluetooth) else { return }
@@ -311,7 +311,8 @@ struct QuickTogglesDetails: View {
         if !members.isEmpty {
             // Up to three in a row, four in two.
             rows(members, columns: members.count == 4 ? 2 : min(members.count, 3), spacing: 6) { tile in
-                Chip(tile: tile, on: isOn(tile), radius: min(cardRadius, 8), appearance: appearance) { toggle(tile) }
+                Chip(title: tile.title, symbol: tile.symbol, help: tile.help,
+                     on: isOn(tile), radius: min(cardRadius, 8), appearance: appearance) { toggle(tile) }
             }
         }
     }
@@ -329,6 +330,17 @@ struct QuickTogglesDetails: View {
                         expandedDisplay = expandedDisplay == display.id ? nil : display.id
                     }
                 }
+            }
+            if let hdr = display.hdr {
+                Chip(title: "HDR", symbol: "sun.max", help: "High Dynamic Range for \(display.name)",
+                     on: hdr, radius: min(cardRadius, 8), appearance: appearance) {
+                    toggles.setHDR(!hdr, of: display.id)
+                }
+                .disabled(toggles.displays.changingHDR != nil)
+                .overlay(alignment: .trailing) {
+                    if toggles.displays.changingHDR == display.id { Spinner(size: 14).padding(.trailing, 8) }
+                }
+                .padding(.top, 6)
             }
             CollapsibleDetails(open: expandedDisplay == display.id, radius: cardRadius, topGap: 6) {
                 VStack(spacing: 2) {
@@ -831,7 +843,9 @@ private struct PillLabel: View {
 /// A setting as a switch: its symbol and one-line name, tinted with the theme's accent while it's on. A tint keeps the
 /// name in the theme's text color, which a light accent such as yellow would wash out.
 private struct Chip: View {
-    let tile: QuickTile
+    let title: String
+    let symbol: String
+    let help: String
     let on: Bool
     let radius: Double
     let appearance: WidgetAppearance
@@ -841,9 +855,9 @@ private struct Chip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: tile.symbol).font(.system(size: 12, weight: .semibold)).frame(width: 14)
+                Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).frame(width: 14)
                     .foregroundStyle(on ? appearance.accent : appearance.foreground)
-                Text(tile.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1)
             }
             .padding(.horizontal, 7)
             .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
@@ -856,7 +870,7 @@ private struct Chip: View {
         .buttonStyle(PressButtonStyle())
         .tileTilt()
         .onHover { hovered = $0 }
-        .accessibilityLabel(tile.help).accessibilityValue(on ? "On" : "Off").accessibilityAddTraits(.isToggle)
+        .accessibilityLabel(help).accessibilityValue(on ? "On" : "Off").accessibilityAddTraits(.isToggle)
         .modifier(FocusRing(cornerRadius: radius))
     }
 }
