@@ -641,7 +641,10 @@ struct ConfigurationLoader: Sendable {
                 loader.screenDocuments[kind.rawValue] = document
                 loader.screenProfiles.append((screenLoader.pinnedProfile, screenLoader.profiles))
                 loader.dependencies.formUnion(screenLoader.dependencies)
-                loader.packageFonts = screenLoader.packageFonts.filter { !loader.packageFonts.contains($0) } + loader.packageFonts
+                // Only the theme differs on a screen. Its fonts go after the widgets' and before the main theme's, as later ones win.
+                let screenFonts = screenLoader.packageFonts.filter { !loader.packageFonts.contains($0) }
+                let mainTheme = loader.packageFonts.firstIndex { !screenLoader.packageFonts.contains($0) } ?? loader.packageFonts.endIndex
+                loader.packageFonts.insert(contentsOf: screenFonts, at: mainTheme)
             }
             return configuration
         }

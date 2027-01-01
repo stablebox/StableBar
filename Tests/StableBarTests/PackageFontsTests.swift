@@ -25,6 +25,10 @@ private func manifest(_ fonts: String, version: String = "1") -> String {
 
 /// Each test names a font of its own, as what one registers stays available to the others.
 @Suite struct PackageFontsTests {
+    private final class Bar: Sendable {}
+    /// Each test's own, as tests run at the same time.
+    private let bar = Bar()
+
     private func directory() throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -54,7 +58,7 @@ private func manifest(_ fonts: String, version: String = "1") -> String {
         var loader = ConfigurationLoader()
         #expect(try loader.load(fixture.url).defaults.fontName == "Siloa")
         #expect(WidgetFont.installed(name: "Siloa", size: 13, weight: "regular") == nil, "reading a configuration doesn't either")
-        PackageFonts.use(loader.packageFonts)
+        PackageFonts.use(loader.packageFonts, for: bar)
         let sizes = [3.0, 8, 9, 13, 16, 21].map { WidgetFont.installed(name: "Siloa", size: $0, weight: "regular")?.pointSize }
         #expect(sizes == [8, 8, 16, 16, 16, 24])
         #expect(WidgetFont.installed(name: "Siloa", size: 13, weight: "bold")?.familyName == "Siloa")
@@ -65,7 +69,7 @@ private func manifest(_ fonts: String, version: String = "1") -> String {
         let directory = try directory()
         defer { try? FileManager.default.removeItem(at: directory) }
         try writeFont(named: "Silob", to: directory.appending(path: "a.ttf"))
-        PackageFonts.use([try fonts(#"[{"file":"a.ttf"}]"#, in: directory)])
+        PackageFonts.use([try fonts(#"[{"file":"a.ttf"}]"#, in: directory)], for: bar)
         #expect(WidgetFont.installed(name: "Silob", size: 13, weight: "regular")?.pointSize == 13)
         #expect(WidgetFont.installed(name: "Helvetica", size: 13, weight: "regular")?.pointSize == 13)
     }
@@ -78,8 +82,8 @@ private func manifest(_ fonts: String, version: String = "1") -> String {
             let package = directory.appending(path: version)
             try writeFont(named: "Siloc", to: package.appending(path: "a.ttf"))
             let source = try fonts(#"[{"file":"a.ttf","sizeStep":\#(7 + index)}]"#, in: package)
-            #expect(PackageFonts.use([source]), "text in the old font, or in the system font before it, is drawn again")
-            #expect(!PackageFonts.use([source]))
+            #expect(PackageFonts.use([source], for: bar), "text in the old font, or in the system font before it, is drawn again")
+            #expect(!PackageFonts.use([source], for: bar))
             #expect(try file(of: "Siloc") == package.appending(path: "a.ttf").resolvingSymlinksInPath())
             #expect(WidgetFont.installed(name: "Siloc", size: 5, weight: "regular")?.pointSize == CGFloat(7 + index))
             specs.insert(RollingFontSpec(name: "Siloc", size: 5))
@@ -95,7 +99,7 @@ private func manifest(_ fonts: String, version: String = "1") -> String {
         }
         let source = try fonts(#"[{"file":"a.ttf","sizeStep":8},{"file":"a Bold.ttf","sizeStep":10}]"#, in: directory)
         for _ in 1...2 {
-            PackageFonts.use([source])
+            PackageFonts.use([source], for: bar)
             #expect(try file(of: "Pixelfont MS").lastPathComponent == "a.ttf")
             #expect(try file(of: "Pixelfont MS", weight: "bold").lastPathComponent == "a Bold.ttf")
             #expect(WidgetFont.installed(name: "Pixelfont MS", size: 7, weight: "regular")?.pointSize == 10)
@@ -110,7 +114,7 @@ private func manifest(_ fonts: String, version: String = "1") -> String {
             return try fonts(#"[{"file":"a.ttf"}]"#, in: directory.appending(path: name))
         }
         for isNew in [true, false] {
-            #expect(PackageFonts.use(sources) == isNew)
+            #expect(PackageFonts.use(sources, for: bar) == isNew)
             #expect(try file(of: "Siloh").path.hasSuffix("/theme/a.ttf"))
         }
     }
@@ -122,7 +126,7 @@ private func manifest(_ fonts: String, version: String = "1") -> String {
             try writeFont(named: "Siloi", to: directory.appending(path: "\(name)/a.ttf"))
             return try fonts(#"[{"file":"a.ttf"}]"#, in: directory.appending(path: name))
         }
-        PackageFonts.use([sources[0]])
+        PackageFonts.use([sources[0]], for: bar)
         PackageFonts.preview(sources[1])
         #expect(try file(of: "Siloi").path.hasSuffix("/used/a.ttf"))
         PackageFonts.preview(try fonts(#"[{"file":"a.ttf","sizeStep":20}]"#, in: sources[0].directory))
@@ -130,6 +134,43 @@ private func manifest(_ fonts: String, version: String = "1") -> String {
         try FileManager.default.removeItem(at: sources[0].directory)
         PackageFonts.preview(sources[1])
         #expect(try file(of: "Siloi").path.hasSuffix("/previewed/a.ttf"), "a package that is gone keeps no name")
+    }
+
+    @Test func aPackageTheBarLeftKeepsNoName() throws {
+        let directory = try directory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let sources = try ["left", "previewed"].map { name in
+            try writeFont(named: "Silol", to: directory.appending(path: "\(name)/a.ttf"))
+            return try fonts(#"[{"file":"a.ttf"}]"#, in: directory.appending(path: name))
+        }
+        PackageFonts.use([sources[0]], for: bar)
+        #expect(!PackageFonts.use([], for: bar))
+        #expect(try file(of: "Silol").path.hasSuffix("/left/a.ttf"), "text that still fades out keeps its font")
+        PackageFonts.preview(sources[1])
+        #expect(try file(of: "Silol").path.hasSuffix("/previewed/a.ttf"))
+    }
+
+    /// Of fonts with the same name, a theme's wins over a widget's, and the main theme's over a screen's.
+    @Test(arguments: [false, true]) func aScreensThemeComesBetweenTheWidgetsAndTheMainTheme(hasMainTheme: Bool) throws {
+        let main = hasMainTheme ? #""theme":{"id":"main-theme","version":"1"},"# : ""
+        let fixture = try ThemeGalleryFixture(#"""
+            {\#(main)"packages":[{"id":"widget","version":"1"}],"widgets":[],
+             "screens":{"monitor":{"theme":{"id":"screen-theme","version":"1"}}}}
+            """#)
+        defer { fixture.close() }
+        for (id, kind) in [("widget", "widgets"), ("screen-theme", "theme"), ("main-theme", "theme")] {
+            let source = fixture.directory.appending(path: "sources/\(id)")
+            try writeFont(named: "Silon", to: source.appending(path: "a.ttf"))
+            try fixture.write(#"{"id":"\#(id)","name":"T","version":"1","kind":"\#(kind)","entry":"config.json","fonts":[{"file":"a.ttf"}]}"#,
+                              to: source.appending(path: "package.json"))
+            try fixture.write(kind == "theme" ? "{}" : #"{"widgets":[{"id":"w","type":"text","text":"A","position":"left"}]}"#,
+                              to: source.appending(path: "config.json"))
+            _ = try fixture.packages.install(source)
+        }
+        var loader = ConfigurationLoader()
+        _ = try loader.load(fixture.url)
+        let packages = loader.packageFonts.map { $0.directory.deletingLastPathComponent().lastPathComponent }
+        #expect(packages == ["widget", "screen-theme"] + (hasMainTheme ? ["main-theme"] : []))
     }
 
     @Test @MainActor func endingAThemeTrialBringsTheFontBack() async throws {
@@ -234,7 +275,9 @@ private func manifest(_ fonts: String, version: String = "1") -> String {
         defer { fixture.close() }
         let source = fixture.directory.appending(path: "sources/test-theme")
         try writeFont(named: "Siloe", to: source.appending(path: "fonts/pixel.ttf"))
-        try fixture.write(manifest(#"[{"file":"fonts/pixel.ttf","sizeStep":8}]"#), to: source.appending(path: "package.json"))
+        // Both paths name the same file.
+        let listed = manifest(#"[{"file":"fonts/pixel.ttf","sizeStep":8},{"file":"./fonts/pixel.ttf","sizeStep":8}],"minimumVersion":"0.1.0""#)
+        try fixture.write(listed, to: source.appending(path: "package.json"))
         try fixture.write(#"{"defaults":{"fontName":"Siloe"}}"#, to: source.appending(path: "config.json"))
         let installed = try fixture.packages.install(source)
         let store = BarStore(configurationURL: fixture.url, themesDirectory: fixture.themes)
@@ -246,6 +289,7 @@ private func manifest(_ fonts: String, version: String = "1") -> String {
         #expect(gallery.errors.isEmpty)
         let saved = try fixture.packages.directory(id: "my-pixels", version: "1.0.0")
         #expect(try fixture.packages.manifest(at: saved).fonts == installed.manifest.fonts)
+        #expect(try fixture.packages.manifest(at: saved).minimumVersion == "0.1.0")
         #expect(FileManager.default.contentsEqual(atPath: saved.appending(path: "fonts/pixel.ttf").path,
                                                   andPath: source.appending(path: "fonts/pixel.ttf").path))
     }

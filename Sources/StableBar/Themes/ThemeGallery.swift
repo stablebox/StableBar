@@ -311,8 +311,11 @@ final class ThemeGallery {
             let main = try store.configurationStore.editedMainDocument(replaying: store.configurationStore.customizationEdits)
             // The pictures and fonts come along, at the same paths inside the new theme.
             var files: [String: URL] = [:]
-            for font in current.manifest.fonts { files[font.file] = try packageFile(font.file, inside: current.directory) }
             let folder = current.directory.standardizedFileURL.path + "/"
+            for font in current.manifest.fonts {
+                let url = try packageFile(font.file, inside: current.directory)
+                files[String(url.path.dropFirst(folder.count))] = url
+            }
             theme = try mappingPicturePaths(in: theme) { path in
                 guard path.hasPrefix(folder) else { throw WidgetPackageError.outsidePackage(path) }
                 try validatePackagePath(URL(filePath: path), inside: current.directory)
@@ -360,6 +363,7 @@ final class ThemeGallery {
                                                           "description": .string("Based on \(current.manifest.name).")]
             if !current.manifest.fonts.isEmpty {
                 manifest["fonts"] = try JSONDecoder().decode(ConfigurationValue.self, from: JSONEncoder().encode(current.manifest.fonts))
+                manifest["minimumVersion"] = current.manifest.minimumVersion.map(ConfigurationValue.string)
             }
             try configurationData(manifest).write(to: source.appending(path: "package.json"))
             try configurationData(saved.theme).write(to: source.appending(path: "config.json"))

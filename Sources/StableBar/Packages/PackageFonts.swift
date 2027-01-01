@@ -44,8 +44,8 @@ enum PackageFonts {
         let changed: Date?
         let names: Names
         var sizeStep: Double?
-        /// Whether a bar draws in it as it is now, and not only a preview.
-        var isInUse = false
+        /// The bars that draw in it as it is now; none when only a preview does.
+        var bars: Set<ObjectIdentifier> = []
     }
 
     private struct Lookup {
@@ -92,23 +92,23 @@ enum PackageFonts {
         for font in fonts { _ = try names(in: packageFile(font.file, inside: directory), file: font.file) }
     }
 
-    /// Makes the fonts of the packages a bar shows available to styles until StableBar quits, in place of others with
+    /// Makes the fonts of the packages `bar` shows available to styles until StableBar quits, in place of others with
     /// the same names; of two packages in `sources`, the later one's. Text in one that can't be read, such as a file still
-    /// in iCloud, uses the system font. Returns whether text has to be drawn again, as the bar didn't draw in one of them yet
-    /// or one changed.
+    /// in iCloud, uses the system font. Returns whether text has to be drawn again, as the bar didn't draw in one of them
+    /// before this or one changed.
     @discardableResult
-    static func use(_ sources: [Source]) -> Bool {
-        guard !sources.isEmpty else { return false }
+    static func use(_ sources: [Source], for bar: AnyObject) -> Bool {
+        let bar = ObjectIdentifier(bar)
         return files.withLock { files in
             var used: Set<URL> = [], redraws = false
             for source in sources.reversed() {
                 for font in source.fonts {
                     guard let url = register(font, in: source.directory, files: &files, unless: { url, _ in used.contains(url) }) else { continue }
                     used.insert(url)
-                    redraws = redraws || !files[url]!.isInUse
-                    files[url]!.isInUse = true
+                    redraws = files[url]!.bars.insert(bar).inserted || redraws
                 }
             }
+            for url in files.keys where !used.contains(url) { files[url]!.bars.remove(bar) }
             return redraws
         }
     }
@@ -119,7 +119,7 @@ enum PackageFonts {
         files.withLock { files in
             for font in source.fonts {
                 _ = register(font, in: source.directory, files: &files,
-                             unless: { url, known in known.isInUse && FileManager.default.fileExists(atPath: url.path) })
+                             unless: { url, known in !known.bars.isEmpty && FileManager.default.fileExists(atPath: url.path) })
             }
         }
     }
@@ -134,7 +134,7 @@ enum PackageFonts {
             guard known.sizeStep != font.sizeStep else { return url }
             guard !keeps(url, known) else { return nil }
             known.sizeStep = font.sizeStep
-            known.isInUse = false
+            known.bars = []
             files[url] = known
             publish(files)
             return url
