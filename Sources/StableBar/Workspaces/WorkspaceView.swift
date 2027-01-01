@@ -155,12 +155,15 @@ struct WorkspaceView: View {
                                               iconSize: CGSize(width: glyph.width ?? 14, height: glyph.height ?? 14), enabled: canDragWindows))
                 .overlay(alignment: .bottom) {
                     if indicator == .underline && workspace.isVisible && styles.underline.placement != .belowBar {
+                        let id = WorkspaceUnderlineID(widget: widgetID, workspace: workspace, among: workspaces)
                         RoundedRectangle(cornerRadius: styles.underline.cornerRadius ?? 0)
                             .fill(styles.underline.background?.shapeStyle ?? AnyShapeStyle(appearance.accent))
                             .frame(width: styles.underline.width.map { CGFloat($0) }, height: styles.underline.height ?? 2)
                             .magnified(.background, by: magnifier, upTo: magnification)
-                            .matchedGeometryEffect(id: "workspace-underline", in: selection)
+                            .matchedGeometryEffect(id: id, in: selection)
                             .offset(x: styles.underline.offsetX ?? 0, y: (styles.underline.offsetY ?? 0) - padding.bottom)
+                            // A matched view slides only as it appears, so a cell whose underline changes replaces it.
+                            .id(id)
                     }
                 }
                 .background {
@@ -196,8 +199,8 @@ struct WorkspaceView: View {
                     guard !measuring, indicator == .underline, workspace.isVisible, styles.underline.placement == .belowBar else {
                         return BarAnchors()
                     }
-                    // One visible selection per widget/display keeps its identity as focus moves.
-                    return BarAnchors(underlines: [widgetID: WorkspaceUnderlineAnchor(widget: widgetID, cell: anchor,
+                    let id = WorkspaceUnderlineID(widget: widgetID, workspace: workspace, among: workspaces)
+                    return BarAnchors(underlines: [id: WorkspaceUnderlineAnchor(widget: widgetID, cell: anchor,
                         selection: workspace.name,
                         style: styles.underline, color: styles.underline.background?.firstColor.color ?? appearance.accent,
                         animation: animation)])

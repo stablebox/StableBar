@@ -103,6 +103,26 @@ struct BarWidgetAnchor {
     let unit: String
 }
 
+/// Which of a widget's underlines one is. The focused workspace's, or the only one, has no `workspace`, so it slides as
+/// focus moves; any other belongs to its workspace and stays under it.
+struct WorkspaceUnderlineID: Hashable, Comparable {
+    let widget: String
+    let workspace: String?
+
+    init(widget: String, workspace: Workspace, among workspaces: [Workspace]) {
+        self.widget = widget
+        let isOnlyOne = !workspaces.contains { $0.isVisible && $0.id != workspace.id }
+        self.workspace = workspace.isFocused || isOnlyOne ? nil : workspace.name
+    }
+
+    /// The sliding underline comes last, so it passes over the others.
+    static func < (a: Self, b: Self) -> Bool {
+        if a.widget != b.widget { return a.widget < b.widget }
+        guard let first = a.workspace else { return false }
+        return b.workspace.map { first < $0 } ?? true
+    }
+}
+
 struct WorkspaceUnderlineAnchor {
     let widget: String
     let cell: Anchor<CGRect>
@@ -115,7 +135,7 @@ struct WorkspaceUnderlineAnchor {
 struct BarAnchors {
     var widgets: [String: BarWidgetAnchor] = [:]
     var viewports: [String: Anchor<CGRect>] = [:]
-    var underlines: [String: WorkspaceUnderlineAnchor] = [:]
+    var underlines: [WorkspaceUnderlineID: WorkspaceUnderlineAnchor] = [:]
 }
 
 struct BarAnchorPreference: PreferenceKey {
@@ -144,7 +164,7 @@ extension EnvironmentValues {
 }
 
 struct WorkspaceUnderline: Identifiable {
-    let id: String
+    let id: WorkspaceUnderlineID
     let selection: String
     let rect: CGRect
     let style: WidgetStyle

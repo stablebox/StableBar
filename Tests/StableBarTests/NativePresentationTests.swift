@@ -887,6 +887,51 @@ private func indicatorConfiguration(gap: Int, scale: Double = 1, placement: Stri
     }
 }
 
+/// A KiwiDesk screen split into areas shows a Space in each.
+@Test(arguments: ["cell", "belowBar"])
+@MainActor func eachVisibleWorkspaceDrawsItsOwnUnderline(placement: String) async throws {
+    let configuration = try JSONDecoder().decode(Configuration.self, from: Data(##"""
+    {"bar":{"height":38,"inset":12,"style":{"background":"#101010"}},
+      "defaults":{"foreground":"#ffffff","paddingHorizontal":0,"paddingVertical":0,"spacing":6},
+      "widgets":[{"id":"spaces","type":"workspaces","position":"left","workspace":{
+        "showEmpty":true,"showApps":false,"indicator":"underline","style":{"height":22,"width":36},
+        "indicatorStyle":{"placement":"\##(placement)","height":2,"background":"#ff00ff","states":{"visible":{"background":"#00ffff"}}}
+      }}]}
+    """##.utf8))
+    func workspaces(focused: Int?, visible: Set<Int>) -> [Workspace] {
+        (1...3).map { Workspace(name: String($0), isFocused: $0 == focused, isVisible: visible.contains($0), monitor: 1) }
+    }
+    let fixture = OffscreenBar(configuration: configuration, display: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil),
+                               width: 300, workspaces: workspaces(focused: 1, visible: [1, 2]))
+    defer { fixture.close() }
+
+    /// The color of the underline below each workspace's cell, "" where there is none.
+    func underlines() throws -> [String] {
+        let bitmap = try fixture.bitmap()
+        return (0..<3).map { cell in
+            var colors = Set<String>()
+            for x in (12 + cell * 42) * 2..<(48 + cell * 42) * 2 {
+                for y in 0..<bitmap.pixelsHigh {
+                    guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB), color.blueComponent > 0.9 else { continue }
+                    if color.redComponent > 0.9 && color.greenComponent < 0.1 { colors.insert("focused") }
+                    if color.greenComponent > 0.9 && color.redComponent < 0.1 { colors.insert("visible") }
+                }
+            }
+            return colors.sorted().joined(separator: " and ")
+        }
+    }
+
+    for (focused, visible, expected) in [
+        (1, [1, 2], ["focused", "visible", ""]), (2, [1, 2], ["visible", "focused", ""]), (3, [1, 3], ["visible", "", "focused"]),
+        (nil, [1, 3], ["visible", "", "visible"]), (nil, [3], ["", "", "visible"]), (2, [2], ["", "focused", ""]),
+    ] as [(Int?, Set<Int>, [String])] {
+        fixture.store.workspaceStore.workspaces = workspaces(focused: focused, visible: visible)
+        await fixture.settle()
+        let drawn = try underlines()
+        #expect(drawn == expected)
+    }
+}
+
 @Test func decorationBoundsReserveNestedStateCombinationsAndRespectMarginsAndViewports() throws {
     let style = try JSONDecoder().decode(WidgetStyle.self, from: Data(#"""
     {"placement":"cell","height":2,"states":{

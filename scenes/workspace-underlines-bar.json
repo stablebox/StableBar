@@ -1,0 +1,23 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "workspaceSource": "kiwidesk",
+    "workspaceDefaults": {
+      "indicator": "underline",
+      "indicatorStyle": { "height": 3, "background": "#ff3b30", "states": { "visible": { "background": "#34c759" } } }
+    },
+    "widgets": [
+      { "id": "cell", "type": "workspaces", "position": "left", "workspace": { "showEmpty": true } },
+      { "id": "below", "type": "workspaces", "position": "right",
+        "workspace": { "showEmpty": true, "indicatorStyle": { "placement": "belowBar" } } }
+    ]
+  },
+  "workspaces": [
+    { "workspace": "1", "workspace-is-focused": false, "workspace-is-visible": true, "monitor-appkit-nsscreen-screens-id": 1 },
+    { "workspace": "2", "workspace-is-focused": true, "workspace-is-visible": true, "monitor-appkit-nsscreen-screens-id": 1 },
+    { "workspace": "3", "workspace-is-focused": false, "workspace-is-visible": false, "monitor-appkit-nsscreen-screens-id": 1 }
+  ],
+  "appearances": ["dark"],
+  "draw": "bar",
+  "width": 500
+}
