@@ -1433,6 +1433,14 @@
           "$ref": "#/definitions/boolean",
           "description": "In a popup: make the block as wide as its content, up to its maxWidth, and place it by its alignment, as a chat bubble."
         },
+        "fill": {
+          "$ref": "#/definitions/boolean",
+          "description": "For graph blocks without a mirrorSource: fill the area under the line with a lighter shade of the accent color."
+        },
+        "pointed": {
+          "type": "string",
+          "description": "For graph blocks without a mirrorSource: mark the sample under the pointer and set fields for the popup's other blocks, such as NAME.percent, NAME.time and NAME.timestamp, where NAME is this text."
+        },
         "shimmer": {
           "$ref": "#/definitions/boolean",
           "description": "For text and field blocks: sweep light across the text, as while something works."

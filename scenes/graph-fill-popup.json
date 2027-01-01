@@ -1,0 +1,72 @@
+{
+  "$schema": "../scene.schema.json",
+  "configuration": {
+    "widgets": [
+      {
+        "id": "load",
+        "type": "script",
+        "position": "right",
+        "command": "true",
+        "popup": {
+          "style": {
+            "width": 280,
+            "paddingHorizontal": 16,
+            "paddingVertical": 14
+          },
+          "layout": {
+            "type": "column",
+            "style": {
+              "spacing": 10
+            },
+            "children": [
+              {
+                "type": "text",
+                "text": "Line"
+              },
+              {
+                "type": "graph",
+                "height": 48,
+                "source": "full"
+              },
+              {
+                "type": "text",
+                "text": "Filled"
+              },
+              {
+                "type": "graph",
+                "height": 48,
+                "source": "full",
+                "fill": true,
+                "pointed": "load"
+              },
+              {
+                "type": "text",
+                "text": "Filled, still collecting"
+              },
+              {
+                "type": "graph",
+                "height": 48,
+                "source": "short",
+                "fill": true
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "outputs": {
+    "load": {
+      "text": "42%",
+      "series": {
+        "full": [0.08, 0.1, 0.12, 0.16, 0.24, 0.35, 0.48, 0.6, 0.72, 0.8, 0.76, 0.68, 0.56, 0.44, 0.32, 0.22, 0.16, 0.14, 0.18, 0.26, 0.36, 0.46, 0.54, 0.58, 0.52, 0.44, 0.38, 0.34, 0.38, 0.48, 0.62, 0.74, 0.84, 0.88, 0.82, 0.7, 0.58, 0.46, 0.36, 0.3, 0.28, 0.34, 0.44, 0.56, 0.66, 0.72, 0.68, 0.6, 0.54, 0.5, 0.54, 0.62, 0.68, 0.7, 0.64, 0.58, 0.56, 0.6, 0.62, 0.6],
+        "short": [0.08, 0.1, 0.12, 0.16, 0.24, 0.35, 0.48, 0.6, 0.72, 0.8, 0.76, 0.68, 0.56, 0.44, 0.32, 0.22, 0.16, 0.14, 0.18, 0.26]
+      }
+    }
+  },
+  "appearances": [
+    "dark"
+  ],
+  "draw": "popup",
+  "widget": "load"
+}

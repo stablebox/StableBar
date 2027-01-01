@@ -120,7 +120,7 @@ Commands inherit your login shell's environment, then top-level `environment`, t
 | `MODIFIER` | Space-separated `shift`, `ctrl`, `alt`, `cmd`, `fn` for pointer actions |
 | `SCROLL_DELTA` | Signed vertical scroll delta for scroll actions |
 
-Script output can also set `onClick` for a state-dependent click action; popups and menus still take precedence. Named graph data goes in `series`, a dictionary of arrays; only the latest 60 samples of each graph are retained.
+Script output can also set `onClick` for a state-dependent click action; popups and menus still take precedence. Named graph data goes in `series`, a dictionary of arrays; only the latest 60 samples of each graph are retained. `points` can describe those samples: for each name in `series`, an array with one object of text per sample, such as `{"timestamp": "2026-12-31T14:05:00+01:00", "rate": "4.2 MB/s"}`, the newest last. StableBar makes a `time` to show from an ISO 8601 `timestamp`. A popup's `graph` block with `pointed` shows them under the pointer.
 
 ## Composing widgets
 

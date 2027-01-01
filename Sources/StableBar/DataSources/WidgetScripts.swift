@@ -96,6 +96,10 @@ final class WidgetScripts {
                 script.start(schedule: SourceSchedule(continuous: true)) { [weak self] in
                     MergeSource(inputs: provider.providers) { self?.providers[$0] }
                 }
+                script.mergedPoints = { [weak self] series in
+                    guard let name = provider.providers.first(where: { series.hasPrefix("\($0).") }) else { return nil }
+                    return self?.providers[name]?.points(String(series.dropFirst(name.count + 1)))
+                }
             } else {
                 script.setDetailedReads(wantsDetailedReads(for: name, in: next))
                 script.leastInterval = package.map { leastInterval(of: provider.type, in: $0) }

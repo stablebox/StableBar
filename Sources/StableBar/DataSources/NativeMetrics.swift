@@ -486,6 +486,8 @@ final class NativeMetrics: Sendable {
         var cpuHistory: [Double] = []
         var memoryHistory: [Double] = []
         var gpuHistory: [Double] = []
+        var systemPoints: [[String: String]] = []
+        var gpuPoints: [[String: String]] = []
         var disk: Double?
         var diskReadAt: ContinuousClock.Instant?
         var strain: String?
@@ -495,6 +497,8 @@ final class NativeMetrics: Sendable {
         var lastNetworkRates: [String: (download: Double, upload: Double)]?
         var downloadHistory: [Double] = []
         var uploadHistory: [Double] = []
+        var downloadPoints: [[String: String]] = []
+        var uploadPoints: [[String: String]] = []
     }
 
     /// Floor in bytes/second shared by the activity graph and idle dimming so background chatter stays quiet at rest.
@@ -561,13 +565,15 @@ final class NativeMetrics: Sendable {
         let percent = { (fraction: Double) in String(Int((fraction * 100).rounded())) }
         let bytes = { (count: Double) in ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .memory) }
         let uptime = Duration.seconds(Date.now.timeIntervalSince1970 - Double(boot.tv_sec))
-        let (split, usage, cpuHistory, memoryHistory) = state.withLock { state in
+        let point = ["timestamp": pointTimestamp(.now)]
+        let (split, usage, cpuHistory, memoryHistory, points) = state.withLock { state in
             let split = ticks.usage(since: state.cpu ?? CPUTicks(user: 0, system: 0, idle: 0, nice: 0))
             let usage = split.user + split.system
             state.cpu = ticks
             state.cpuHistory = Array((state.cpuHistory + [usage]).suffix(60))
             state.memoryHistory = Array((state.memoryHistory + [used / total]).suffix(60))
-            return (split, usage, state.cpuHistory, state.memoryHistory)
+            state.systemPoints = Array((state.systemPoints + [point]).suffix(60))
+            return (split, usage, state.cpuHistory, state.memoryHistory, state.systemPoints)
         }
         var output = ScriptOutput(text: "\(percent(usage))%", icon: "cpu", value: usage,
                             fields: ["cpu": percent(usage), "cpuUser": percent(split.user), "cpuSystem": percent(split.system),
@@ -577,13 +583,15 @@ final class NativeMetrics: Sendable {
                                      "uptime": uptime.formatted(shortDuration)],
                             values: ["cpu": usage, "cpuUser": split.user, "cpuSystem": split.system, "memory": used / total,
                                      "memoryUsed": used, "memoryTotal": total],
-                            series: ["cpu": cpuHistory, "memory": memoryHistory])
+                            series: ["cpu": cpuHistory, "memory": memoryHistory],
+                            points: ["cpu": points, "memory": points])
         if let gpu = gpuUsage() {
             output.fields!["gpu"] = String(Int((gpu * 100).rounded()))
             output.values!["gpu"] = gpu
-            output.series!["gpu"] = state.withLock { state in
+            (output.series!["gpu"], output.points!["gpu"]) = state.withLock { state in
                 state.gpuHistory = Array((state.gpuHistory + [gpu]).suffix(60))
-                return state.gpuHistory
+                state.gpuPoints = Array((state.gpuPoints + [point]).suffix(60))
+                return (state.gpuHistory, state.gpuPoints)
             }
         }
         if let disk = cachedStartupDiskUsage() {
@@ -703,6 +711,9 @@ final class NativeMetrics: Sendable {
                 state.lastNetworkRates = perInterface
                 state.downloadHistory = Array((state.downloadHistory + [Self.networkActivity(download)]).suffix(60))
                 state.uploadHistory = Array((state.uploadHistory + [Self.networkActivity(upload)]).suffix(60))
+                let point = ["timestamp": pointTimestamp(.now)]
+                state.downloadPoints = Array((state.downloadPoints + [point.merging(["rate": units.rate(download)]) { $1 }]).suffix(60))
+                state.uploadPoints = Array((state.uploadPoints + [point.merging(["rate": units.rate(upload)]) { $1 }]).suffix(60))
                 return (download, upload, perInterface, state.downloadHistory, state.uploadHistory)
             }
             // First read establishes a baseline only; skipping history avoids seeding the graph with a synthetic zero.
@@ -710,6 +721,7 @@ final class NativeMetrics: Sendable {
             state.networkTime = now
             return (0, 0, [:], state.downloadHistory, state.uploadHistory)
         }
+        let (downloadPoints, uploadPoints) = state.withLock { ($0.downloadPoints, $0.uploadPoints) }
         let sortedNames = current.keys.sorted()
         let interfaces = sortedNames.map { name in
             let rates = interfaceRates[name] ?? (download: 0.0, upload: 0.0)
@@ -725,6 +737,7 @@ final class NativeMetrics: Sendable {
                                      "uploadValue": compactUpload.value, "uploadUnit": compactUpload.unit],
                             lists: ["interfaces": interfaces],
                             values: ["download": download, "upload": upload],
-                            series: ["downloadActivity": downloadHistory, "uploadActivity": uploadHistory])
+                            series: ["downloadActivity": downloadHistory, "uploadActivity": uploadHistory],
+                            points: ["downloadActivity": downloadPoints, "uploadActivity": uploadPoints])
     }
 }

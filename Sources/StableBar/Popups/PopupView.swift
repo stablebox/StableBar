@@ -12,6 +12,8 @@ struct PopupView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.barPreview) private var preview
     @Environment(\.pointedWidget) private var pointedWidget
+    /// The fields of the graph samples under the pointer, by each graph's `pointed` name.
+    @State private var pointed: [String: [String: String]] = [:]
 
     private var mode: ModePresentation {
         let roles = store.configuration?.look(on: screenKind).roles ?? [:]
@@ -26,7 +28,9 @@ struct PopupView: View {
         let script = store.widgetScripts.scripts[widget.id]
         let states = StyleStates(mode: mode)
         let appearance = WidgetAppearance(presentationStyle, defaults: WidgetStyle(spacing: PopupConfiguration.blockSpacing))
-        let fields = script?.output.fields ?? [:]
+        let fields = (script?.output.fields ?? [:]).merging(pointed.flatMap { name, fields in
+            fields.map { ("\(name).\($0.key)", $0.value) }
+        }) { $1 }
         let lists = script?.output.lists ?? [:]
         let samples = script?.samples ?? []
         let menu = script?.output.menu ?? widget.menu ?? []
@@ -45,6 +49,8 @@ struct PopupView: View {
                                        context: BlockContext(lists: lists, samples: samples, menu: menu,
                                                              values: script?.output.values ?? [:], targets: script?.output.targets ?? [:],
                                                              styles: script?.output.styles ?? [:], series: script?.output.series ?? [:],
+                                                             points: { script?.points($0) ?? [] }, sampleTimes: { script?.sampleTimes ?? [] },
+                                                             pointAt: { pointed[$0] = $1 },
                                                              roles: store.configuration?.look(on: screenKind).roles ?? [:], open: { target in
                             guard store.barEditing.allowsWidgetActions else { return }
                             if popup.dismissOnAction { store.popup.close() }

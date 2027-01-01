@@ -892,11 +892,22 @@ struct Sparkline: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
         for (index, value) in samples.enumerated() {
-            let point = CGPoint(x: rect.width * Double(60 - samples.count + index) / 59,
-                                y: rect.height * (1 - min(max(value, 0), 1)))
+            let point = Self.point(index, of: samples.count, value: value, in: rect.size)
             if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
         }
         return path
+    }
+
+    /// Where a sample is drawn: a full history has 60, and a shorter one ends at the right edge.
+    static func point(_ index: Int, of count: Int, value: Double, in size: CGSize) -> CGPoint {
+        CGPoint(x: size.width * Double(60 - count + index) / 59, y: size.height * (1 - min(max(value, 0), 1)))
+    }
+
+    /// The sample nearest to `x`, or nil where a short history has none yet.
+    static func index(at x: Double, width: Double, count: Int) -> Int? {
+        guard width > 0 else { return nil }
+        let index = Int((min(max(x / width, 0), 1) * 59).rounded()) - (60 - count)
+        return (0..<count).contains(index) ? index : nil
     }
 }
 

@@ -42,6 +42,17 @@ func secretAccount(_ value: String) -> String? {
     value.hasPrefix("@secret.") ? String(value.dropFirst("@secret.".count)) : nil
 }
 
+/// When a graph sample was measured, in ISO 8601, to match it with other data.
+func pointTimestamp(_ date: Date) -> String {
+    date.formatted(Date.ISO8601FormatStyle(timeZoneSeparator: .colon, timeZone: .current))
+}
+
+/// A graph sample's fields with the `time` to show, made from its `timestamp` unless the sample has one of its own.
+func withPointTime(_ point: [String: String]) -> [String: String] {
+    guard point["time"] == nil, let timestamp = point["timestamp"], let date = try? Date(timestamp, strategy: .iso8601) else { return point }
+    return point.merging(["time": date.formatted(date: .omitted, time: .standard)]) { $1 }
+}
+
 struct WidgetMenuItem: Decodable, Equatable, Sendable {
     let title: String
     var detail: String?
@@ -76,6 +87,8 @@ struct ScriptOutput: Decodable, Equatable, Sendable {
     var animation: WidgetAnimation?
     var display: DisplaySelection?
     var series: [String: [Double]]?
+    /// What belongs to each sample of the series of the same name, such as its `time`, the newest last.
+    var points: [String: [[String: String]]]?
     var onClick: String?
     var widgetStyles: [String: WidgetStyle]?
     var interval: Double?
@@ -242,6 +255,12 @@ final class ScriptWidget {
     /// What the last run printed, when that's what couldn't be read.
     private(set) var unreadOutput: String?
     var samples: [Double] = []
+    /// What the newest output said of each sample of its `series`. Read only as the pointer moves over a graph, so it updates no views.
+    @ObservationIgnored private var points: [String: [[String: String]]] = [:]
+    /// Finds the points of a series that a `merge` provider passes on, in the provider they come from.
+    @ObservationIgnored var mergedPoints: ((String) -> [[String: String]]?)?
+    /// When each of `samples` arrived, read like `points`.
+    @ObservationIgnored private(set) var sampleTimes: [Date] = []
     var diagnostics = ScriptDiagnostics()
     @ObservationIgnored private let slices = ScriptOutputSlices(ScriptOutput(text: "…"))
 
@@ -263,6 +282,9 @@ final class ScriptWidget {
     func value(_ name: String) -> Double? { slices.value(name) }
     func target(_ name: String) -> Double? { slices.target(name) }
     func series(_ name: String) -> [Double]? { slices.series(name) }
+
+    /// What belongs to each sample of a series, such as its `time`, the newest last.
+    func points(_ name: String) -> [[String: String]] { mergedPoints?(name) ?? points[name] ?? [] }
     func list(_ name: String) -> [[String: String]]? { slices.list(name) }
     /// Called when the output or the error changes, so the store can re-resolve the styles it affects,
     /// and for each output with a `temporary`, which the store shows again after it ran out.
@@ -481,12 +503,16 @@ final class ScriptWidget {
         }
         var next = next
         next.series = next.series?.mapValues { Array($0.suffix(60)) }
+        // Kept apart from the output, which a new time would otherwise change on every update of a resting graph.
+        points = (next.points ?? [:]).mapValues { Array($0.suffix(60)) }
+        next.points = nil
         let previous = diagnostics.lastUpdated == nil ? nil : output
         let outputChanged = next != output
         let changed = outputChanged || error != nil
         if outputChanged { output = next }
         if let value = next.value, !schedule.distinctSamplesOnly || samples.last != value {
             let history = Array((samples + [value]).suffix(60))
+            sampleTimes = Array((sampleTimes + [Date()]).suffix(60))
             if history != samples { samples = history }
         }
         if error != nil { error = nil }
