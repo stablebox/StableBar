@@ -71,6 +71,8 @@ struct BlockContext {
     /// False when the inherited style already has the widget's hover and open states, as in default
     /// layouts, so blocks don't add their own hover.
     var tracksHover = true
+    /// The hover text color of the nearest block around this one that sets one, while the pointer is in that block.
+    var hoverForeground: HexColor?
     /// The frontmost app's icon, for an active-app widget's default layout.
     var appIcon: NSImage?
     /// The update on offer, for the update tile's popup.
@@ -290,7 +292,8 @@ struct PopupBlockView: View {
     }
 
     private func resolvedStyle(states: StyleStates) -> BlockStyle {
-        let style = block.resolvedStyle(inherited: inheritedStyle, styles: context.styles, fields: fields, states: states, roles: context.roles)
+        var style = block.resolvedStyle(inherited: inheritedStyle, styles: context.styles, fields: fields, states: states, roles: context.roles)
+        if let foreground = context.hoverForeground, style.box.foreground == nil { style.text.foreground = foreground }
         let limit = [context.inlineControlHeight, context.tooltipLineHeight].compactMap(\.self).min()
         return block.automaticallyFillsSlider(roles: context.roles) ? style.limitingSliderHeight(to: limit) : style
     }
@@ -315,6 +318,11 @@ struct PopupBlockView: View {
     /// A child block, built as a concrete view so SwiftUI diffs it without type erasure.
     private func child(_ block: PopupBlock, at index: Int = 0, of style: BlockStyle, fields: [String: String], listRow: Bool = false) -> PopupBlockView {
         var context = context
+        if hovered, let foreground = style.hoverForeground {
+            context.hoverForeground = foreground
+        } else if style.box.foreground != nil {
+            context.hoverForeground = nil
+        }
         context.path = context.path.flatMap { $0.root == .tile ? nil : BlockPath(root: $0.root, steps: $0.steps + [index]) }
         if listRow {
             context.liveScript = nil

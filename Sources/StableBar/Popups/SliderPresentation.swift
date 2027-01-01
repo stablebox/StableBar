@@ -45,7 +45,7 @@ extension WidgetStyle {
 
 extension BlockStyle {
     func limitingSliderHeight(to limit: Double?) -> BlockStyle {
-        BlockStyle(inherited: inherited, text: text, box: box.limitingSliderHeight(to: limit))
+        BlockStyle(inherited: inherited, text: text, box: box.limitingSliderHeight(to: limit), hoverForeground: hoverForeground)
     }
 }
 

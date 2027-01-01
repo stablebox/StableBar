@@ -220,9 +220,11 @@ struct BlockStyle: Equatable, Sendable {
     /// The block's style over the inherited one, without states: what its child blocks inherit.
     let inherited: WidgetStyle
     /// Fonts, colors, accent and spacing, inherited and own, with the active states.
-    let text: WidgetStyle
+    var text: WidgetStyle
     /// Background, border, padding, size, offset and opacity: the block's own, with the active states.
     let box: WidgetStyle
+    /// The text color the block itself sets for its hover, which it passes on to the blocks inside it.
+    let hoverForeground: HexColor?
 }
 
 extension PopupBlock {
@@ -249,7 +251,8 @@ extension PopupBlock {
         // Preserve the legacy cascade for unannotated blocks. Only the new role's box
         // properties are excluded from child inheritance; explicit styles retain their behavior.
         let children = resolveStyle([inherited, role.inheritedByBlocks, style, output])
-        return BlockStyle(inherited: children, text: merged.resolved(for: states), box: own.resolved(for: states))
+        return BlockStyle(inherited: children, text: merged.resolved(for: states), box: own.resolved(for: states),
+                          hoverForeground: own.hoverForeground)
     }
 }
 

@@ -462,6 +462,28 @@ func listEntriesDrawInOrderWithTheirSpacing(direction: (property: String, type: 
             "A default layout's block keeps the hover and open style it inherited")
 }
 
+@Test @MainActor func aHoveredBlockColorsTheBlocksInsideItThatSetNoColor() throws {
+    func column(_ style: String, date: String = "{}") throws -> PopupBlock {
+        try decode(PopupBlock.self, ##"{"type":"column","style":\##(style),"children":[{"type":"text","text":"09:41"},{"type":"row","children":[{"type":"text","text":"Monday","style":\##(date)}]}]}"##)
+    }
+    let inherited = try decode(WidgetStyle.self, ##"{"foreground":"#2255cc","states":{"critical":{"foreground":"#22aa44"}}}"##)
+    func drawing(_ block: PopupBlock, pointerInside: Bool, state: String? = nil) throws -> Drawing {
+        let context = BlockContext(fillsWidth: false, open: { _ in }, states: StyleStates(data: state), runAction: { _, _ in })
+        return try draw(PopupBlockView(block: block, inheritedStyle: inherited, fields: [:], context: context, pointerInside: pointerInside))
+    }
+    let hovering = ##"{"hoverForeground":"#cc2222"}"##
+    let red = try drawing(column(##"{"foreground":"#cc2222"}"##), pointerInside: false)
+    #expect(try drawing(column(hovering), pointerInside: true).difference(from: red) <= tolerance)
+    #expect(try drawing(column(hovering), pointerInside: true, state: "critical").difference(from: red) <= tolerance,
+            "Hover applies over the data state")
+    #expect(try drawing(column(hovering), pointerInside: false).difference(from: red) > tolerance)
+
+    let green = ##"{"foreground":"#22aa44"}"##
+    #expect(try drawing(column(hovering, date: green), pointerInside: true)
+        .difference(from: drawing(column(##"{"foreground":"#cc2222"}"##, date: green), pointerInside: false)) <= tolerance,
+            "A block's own color stays")
+}
+
 @Test @MainActor func transitionsDrawTextFieldAndSymbolBlocksLikeNoneAtRest() throws {
     let style = WidgetStyle(foreground: HexColor(0x2255ccff), fontSize: 13)
     let blocks = try [#"{"type":"text","text":"Ready 12"}"#, #"{"type":"field","field":"text"}"#, #"{"type":"symbol","name":"bolt.fill"}"#]
