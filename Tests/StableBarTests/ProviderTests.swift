@@ -820,3 +820,21 @@ private func provider(_ command: String, type: String = "stream", interval: Doub
     output.fields!["thermal"] = "critical"
     #expect(state(2, output) == "critical")
 }
+
+@Test func nativeSystemMetricsIncludeStartupDiskUsage() async throws {
+    let metrics = NativeMetrics()
+    let provider = try ConfigurationValue.object(["type": .string("system")]).decoded(ProviderConfiguration.self)
+    let output = try await BlockingWork.run { try metrics.system(provider) }
+    let disk = try #require(output.values?["disk"])
+    #expect((0...1).contains(disk))
+    #expect(output.fields?["disk"] == String(Int((disk * 100).rounded())))
+}
+
+@Test func nativeSystemMetricsKeepGPUHistoryWhenMacOSReportsGPU() async throws {
+    let metrics = NativeMetrics()
+    let provider = try ConfigurationValue.object(["type": .string("system")]).decoded(ProviderConfiguration.self)
+    let first = try await BlockingWork.run { try metrics.system(provider) }
+    let second = try await BlockingWork.run { try metrics.system(provider) }
+    let readings = [first, second].compactMap { $0.values?["gpu"] }
+    #expect(second.series?["gpu"] == (second.values?["gpu"] == nil ? nil : readings))
+}

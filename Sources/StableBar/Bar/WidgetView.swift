@@ -198,15 +198,11 @@ struct WidgetView: View {
 
     /// What VoiceOver reads after the widget's name: the text it shows at `date`, or the latest value of a graph shown
     /// without text.
-    func accessibilityValue(date: Date) -> String {
+    private func accessibilityValue(date: Date) -> String {
         switch widget.content {
         case .script, .provider:
             let temporary = store.barPresentation.presentations[widget.id]?.temporaryFields
             let script = store.widgetScripts.scripts[widget.id]
-            if let layout = widget.layout, layout.systemHaloSources != nil, let script,
-               let halo = visibleSystemHalo(in: layout, script: script, temporaryFields: temporary) {
-                return systemHaloAccessibilityValue(halo, script: script, temporaryFields: temporary)
-            }
             return scriptAccessibilityValue(
                 isNetwork: store.configuration?.providerType(of: widget) == DataSourceType.network.name,
                 connection: temporary?["connection"] ?? script?.field("connection"),
@@ -737,9 +733,9 @@ struct WidgetBlocks: View {
                     blockView
                         .accessibilityElement(children: .combine)
                         .accessibilityLabel(accessibilityName)
-                        .modifier(WidgetScriptAccessibilityValue(script: script, temporaryFields: temporaryFields,
+                        .modifier(WidgetScriptAccessibilityValue(script: script, temporaryText: temporaryFields?["text"],
                                                                  isNetwork: providerType == DataSourceType.network.name,
-                                                                 haloLayout: layout.systemHaloSources != nil ? layout : nil))
+                                                                 temporaryConnection: temporaryFields?["connection"]))
                 } else {
                     blockView
                 }
@@ -817,33 +813,6 @@ private extension WidgetConfiguration {
     }
 }
 
-@MainActor
-func visibleSystemHalo(in layout: PopupBlock, script: ScriptWidget,
-                       temporaryFields: [String: String]?) -> (cpu: String, disk: String, memory: String)? {
-    let needs = layout.systemHaloVisibilityNeeds
-    var fields: [String: String] = [:]
-    for key in needs.fields {
-        if let value = temporaryFields?[key] ?? script.labelField(key) { fields[key] = value }
-    }
-    var values: [String: Double] = [:]
-    for key in needs.values {
-        if let value = script.value(key) { values[key] = value }
-    }
-    return layout.visibleSystemHaloSources(fields: fields, values: values)
-}
-
-@MainActor
-func systemHaloAccessibilityValue(_ sources: (cpu: String, disk: String, memory: String), script: ScriptWidget,
-                                  temporaryFields: [String: String]?) -> String {
-    func percent(_ key: String) -> Int {
-        let fraction = script.value(key) ?? Double(temporaryFields?[key] ?? script.labelField(key) ?? "") ?? 0
-        return SystemHaloGlyph.percent(from: fraction)
-    }
-    return SystemHaloGlyph.accessibilityLabel(cpu: percent(sources.cpu),
-                                              disk: percent(sources.disk),
-                                              memory: percent(sources.memory))
-}
-
 /// `connection` and `fallback` are read only when they count, so a view doesn't observe a value it doesn't use.
 func scriptAccessibilityValue(isNetwork: Bool, connection: @autoclosure () -> String?, text: String,
                               fallback: @autoclosure () -> String) -> String {
@@ -853,21 +822,18 @@ func scriptAccessibilityValue(isNetwork: Bool, connection: @autoclosure () -> St
 
 private struct WidgetScriptAccessibilityValue: ViewModifier {
     let script: ScriptWidget
-    let temporaryFields: [String: String]?
+    let temporaryText: String?
     var isNetwork = false
-    var haloLayout: PopupBlock?
+    var temporaryConnection: String?
 
     func body(content: Content) -> some View {
-        if let haloLayout, let halo = visibleSystemHalo(in: haloLayout, script: script, temporaryFields: temporaryFields) {
-            content.accessibilityValue(systemHaloAccessibilityValue(halo, script: script, temporaryFields: temporaryFields))
-        } else {
-            content.accessibilityValue(scriptAccessibilityValue(
-                isNetwork: isNetwork,
-                connection: temporaryFields?["connection"] ?? script.field("connection"),
-                text: temporaryFields?["text"] ?? script.text,
-                fallback: script.valuePercent
-            ))
-        }
+        let value = scriptAccessibilityValue(
+            isNetwork: isNetwork,
+            connection: temporaryConnection ?? script.field("connection"),
+            text: temporaryText ?? script.text,
+            fallback: script.valuePercent
+        )
+        content.accessibilityValue(value)
     }
 }
 

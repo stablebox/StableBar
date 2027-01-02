@@ -1089,7 +1089,7 @@ struct ConfigurationLoader: Sendable {
             throw ConfigurationCompositionError.includeCycle(path + [canonical])
         }
         var values = try JSONDecoder().decode([String: ConfigurationValue].self, from: data ?? Data(contentsOf: url))
-        do { values = try movingCustomization(values) }
+        do { values = try movingCustomization(values).mapValues(replacingSystemHalo) }
         catch { throw CommandFailure(message: "\(url.lastPathComponent): \(errorMessage(error))") }
         if let release = ConfigurationSchema.release(values["$schema"]) { NewerConfiguration.current?.written(for: release) }
         values = try resolvingPicturePaths(in: values, of: url, package: boundary)

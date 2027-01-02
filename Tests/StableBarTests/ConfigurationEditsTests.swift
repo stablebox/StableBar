@@ -256,3 +256,67 @@ final class ConfigurationEditsTests: XCTestCase {
         #expect(try Data(contentsOf: url) == customized)
     }
 }
+
+/// StableBar 0.26 drew a `systemHalo` block, and its Settings wrote the first two layouts.
+@Test func systemHaloLayoutsInAFileBecomeRings() throws {
+    let fixture = try ThemeGalleryFixture(#"""
+    {
+      "bar": { "height": 40, "inset": 12 },
+      "widgets": [
+        { "id": "plain", "type": "system", "position": "right", "layout": { "type": "row", "children": [{ "type": "systemHalo" }] } },
+        { "id": "textured", "type": "system", "position": "right",
+          "layout": { "type": "row", "children": [{ "type": "systemHalo", "texture": true }] } },
+        { "id": "written", "type": "system", "position": "right",
+          "layout": { "type": "systemHalo", "source": "memory", "leftSource": "storage", "rightSource": "cpu", "texture": true,
+                      "style": { "iconSize": 28 }, "onClick": "open -a 'Activity Monitor'" },
+          "popup": { "style": {}, "layout": { "type": "column", "children": [{ "type": "systemHalo", "leftSource": "storage" }, { "type": "divider" }] } } },
+        { "id": "clock", "type": "clock", "position": "right" }
+      ],
+      "profiles": [{ "name": "work", "configuration": { "widgetOverrides": {
+        "clock": { "enabled": false }, "plain": { "layout": { "type": "row", "children": [{ "type": "systemHalo", "texture": true }] } } } } }]
+    }
+    """#)
+    defer { fixture.close() }
+    try migrateConfigurationFile(fixture.url)
+    let migrated = try Data(contentsOf: fixture.url)
+    let text = String(decoding: migrated, as: UTF8.self)
+    #expect(!text.contains("systemHalo") && !text.contains("leftSource") && !text.contains("texture\""))
+    #expect(text.contains(#""bar": { "height": 40, "inset": 12 }"#) && text.contains(#"{ "id": "clock", "type": "clock", "position": "right" }"#))
+
+    let document = try ConfigurationValue.object(fixture.document())
+    for layout in ["/widgets/0/layout", "/widgets/1/layout", "/profiles/0/configuration/widgetOverrides/plain/layout"] {
+        #expect(WidgetMetricDisplay.current(document.value(at: layout), sources: ["cpu"]) == .ring, "\(layout)")
+    }
+    var loader = ConfigurationLoader()
+    let written = try #require(loader.load(fixture.url).widgets.first { $0.id == "written" })
+    let layout = try #require(written.layout)
+    guard case let .ring(source, _, _, children) = layout.content else { Issue.record("Expected a ring"); return }
+    #expect(source == "memory" && children.isEmpty)
+    #expect(layout.style.iconSize == 28 && layout.onClick == "open -a 'Activity Monitor'")
+    guard case let .column(blocks)? = written.popup?.layout.content, case let .ring(popupSource, _, _, _) = blocks[0].content else {
+        Issue.record("Expected a ring in the popup"); return
+    }
+    #expect(popupSource == "cpu" && blocks.count == 2)
+
+    try migrateConfigurationFile(fixture.url)
+    #expect(try Data(contentsOf: fixture.url) == migrated, "A converted file isn't written again")
+}
+
+/// Only the files Settings edits are converted on disk, so included files and shared bars convert as they're read.
+@Test func systemHaloLayoutsLoadFromIncludedFilesAndBarLinks() throws {
+    let widgets = #"[{"id":"sys","type":"system","position":"right","layout":{"type":"row","children":[{"type":"systemHalo","texture":true}]}}]"#
+    let fixture = try ThemeGalleryFixture(#"{"includes":["shared.json"]}"#)
+    defer { fixture.close() }
+    let included = fixture.directory.appending(path: "shared.json")
+    try fixture.write(#"{"widgets":\#(widgets)}"#, to: included)
+    var loader = ConfigurationLoader()
+    let configuration = try loader.load(fixture.url)
+    #expect(WidgetMetricDisplay.current(loader.document["widgets"]?.value(at: "/0/layout"), sources: ["cpu"]) == .ring)
+    guard case .row? = configuration.widgets.first?.layout?.content else { Issue.record("Expected a row"); return }
+    #expect(try String(contentsOf: included, encoding: .utf8).contains("systemHalo"), "An included file stays as it is")
+
+    let link = try BarLink(payload: Data(#"""
+    {"package":"{}","config":"{}","widgets":\#(widgets),"packages":[],"widgetOverrides":{},"widgetOrder":["sys"]}
+    """#.utf8))
+    #expect(WidgetMetricDisplay.current(link.widgets.first?["layout"], sources: ["cpu"]) == .ring)
+}

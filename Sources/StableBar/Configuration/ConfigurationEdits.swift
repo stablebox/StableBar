@@ -295,11 +295,37 @@ func movingCustomization(_ document: [String: ConfigurationValue]) throws -> [St
     return root
 }
 
-/// Saves the moved keys into a file Settings edits: an edit to `bar` would otherwise lose to the `customization` beside it.
+/// The `children` Settings wrote for its System halo display, without and with its texture.
+private let systemHaloDisplays: [ConfigurationValue] = [
+    .array([.object(["type": .string("systemHalo")])]),
+    .array([.object(["type": .string("systemHalo"), "texture": .bool(true)])])
+]
+
+/// Replaces the `systemHalo` blocks of 0.26, a gauge of disk, CPU and memory that no release draws now. The display Settings
+/// wrote becomes its Ring and value, and a block written by hand a `ring` of its `source` that keeps its style and actions.
+func replacingSystemHalo(in value: ConfigurationValue) -> ConfigurationValue {
+    switch value {
+    case let .array(items): return .array(items.map(replacingSystemHalo))
+    case var .object(fields):
+        if let children = fields["children"], systemHaloDisplays.contains(children),
+           case let .object(ring)? = WidgetMetricDisplay.ring.layout(for: ["cpu"]) {
+            fields["children"] = ring["children"]
+        } else if fields["type"] == .string("systemHalo") {
+            fields["type"] = .string("ring")
+            if (fields["source"] ?? .null) == .null { fields["source"] = .string("cpu") }
+            for key in ["leftSource", "rightSource", "texture"] { fields[key] = nil }
+        }
+        return .object(fields.mapValues(replacingSystemHalo))
+    default: return value
+    }
+}
+
+/// Saves the moved keys and replaced blocks into a file Settings edits: an edit to `bar` would otherwise lose to the
+/// `customization` beside it.
 func migrateConfigurationFile(_ url: URL, savedBy release: String? = AppVersion.release) throws {
     let original = try Data(contentsOf: url)
     let root = try JSONDecoder().decode([String: ConfigurationValue].self, from: original)
-    let migrated = try movingCustomization(root)
+    let migrated = try movingCustomization(root).mapValues(replacingSystemHalo)
     guard migrated != root else { return }
     try writeConfiguration(configurationData(migrated, editing: original, savedBy: release), to: url)
 }
