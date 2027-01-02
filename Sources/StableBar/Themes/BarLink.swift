@@ -85,7 +85,7 @@ struct BarLink: Equatable, Sendable {
             self.init(theme: ThemeLink(manifest: Data(try payload["package"]!.decoded(String.self).utf8),
                                        configuration: Data(try payload["config"]!.decoded(String.self).utf8)))
             let order = try payload["widgetOrder"]!.decoded([String].self)
-            widgets = try payload["widgets"]!.decoded([[String: ConfigurationValue]].self).compactMap(Self.carried)
+            widgets = try replacingSystemHalo(in: payload["widgets"]!).decoded([[String: ConfigurationValue]].self).compactMap(Self.carried)
                 .filter { widget in order.contains { widget["id"] == .string($0) } }
             packages = try payload["packages"]!.decoded([WidgetPackageSelection].self).map { selection in
                 guard let version = selection.version else { throw BarLinkError.damaged }

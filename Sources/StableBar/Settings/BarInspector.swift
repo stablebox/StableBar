@@ -378,7 +378,7 @@ struct BarInspector: View {
             let current = WidgetMetricDisplay.current(layout, sources: sources)
             let reportsGPU = store.widgetScripts.scripts[widget.id]?.value("gpu") != nil
             SettingsGroup("Display") {
-                if let metrics, current != .custom, current != .halo {
+                if let metrics, current != .custom {
                     SettingRow(title: "Shows") {
                         Picker("Shows", selection: Binding(get: { metrics }, set: { metrics in
                             editor.set(["layout": current.layout(for: metrics.sources)!], for: widget.id)
@@ -399,14 +399,6 @@ struct BarInspector: View {
                         }
                     }
                     .labelsHidden().frame(width: 180)
-                }
-                if current == .halo {
-                    SettingRow(title: "Colorblind contrast", hint: "Add texture to warning (85%+) and critical (96%+) levels with /// stripes and cross-hatching") {
-                        Toggle("Colorblind contrast", isOn: Binding(get: { WidgetMetricDisplay.haloTextured(layout) }, set: { textured in
-                            editor.set(["layout": WidgetMetricDisplay.haloLayout(textured: textured)], for: widget.id)
-                        }))
-                        .toggleStyle(.switch).labelsHidden().controlSize(.small)
-                    }
                 }
             }
         }

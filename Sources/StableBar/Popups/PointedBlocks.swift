@@ -60,7 +60,6 @@ private extension PopupBlock {
         case .ring: "Ring"
         case .divider: "Line"
         case .battery: "Battery"
-        case .systemHalo: "System halo"
         case .networkRates: "Network rates"
         default: nil
         }
