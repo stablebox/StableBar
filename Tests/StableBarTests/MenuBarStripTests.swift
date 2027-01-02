@@ -222,3 +222,80 @@ private func checkInterval(_ levels: MenuBarStripLevels) -> TimeInterval? {
     #expect(MenuBarStripState(windows: windows, displays: stacked, pointer: onBand).pointerOnMenuBar == 1)
     #expect(MenuBarStripState(windows: windows, displays: stacked, pointer: CGPoint(x: -900, y: 50)).pointerOnMenuBar == nil)
 }
+
+@Test func menuBarStripSeparatesPersistentRowsUntilTheMenuHides() {
+    var levels = MenuBarStripLevels()
+    let shown = [menuBar(at: 0), bar]
+    _ = raisesBar(shown, &levels)
+    _ = raisesBar(shown, &levels, pointer: onBand, at: 9)
+    _ = raisesBar(shown, &levels, at: 10)
+    _ = raisesBar(shown, &levels, at: 19)
+    #expect(levels.reservedDepths.isEmpty)
+    _ = raisesBar(shown, &levels, at: 20)
+    #expect(levels.reservedDepths == [1: 39])
+    _ = raisesBar(shown, &levels, pointer: topEdge, at: 21)
+    #expect(levels.reservedDepths == [1: 39])
+    _ = raisesBar([strip, bar], &levels, at: 22)
+    #expect(levels.reservedDepths.isEmpty)
+}
+
+@Test func menuBarStripDoesNotReserveSlidingMenusOrFullScreenBands() {
+    var levels = MenuBarStripLevels()
+    for time in [0.0, 11, 22] {
+        _ = raisesBar([menuBar(at: -10)], &levels, at: time)
+        #expect(levels.reservedDepths.isEmpty)
+    }
+    for time in [23.0, 34, 45] {
+        _ = raisesBar([menuBar(at: 0), strip], &levels, at: time)
+        #expect(levels.reservedDepths.isEmpty)
+    }
+}
+
+@Test func persistentMenuUsesItsActualDepthOnlyForOverlappingTopBars() {
+    var settings = BarSettings()
+    let screen = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+    func frame() -> CGRect { settings.frame(height: 40, on: screen, menuBar: 32, reservedDepth: 33) }
+    #expect(frame().maxY == 1084)
+    settings.offset = 50
+    #expect(frame().maxY == 1067)
+    settings.belowMenuBar = true
+    #expect(frame().maxY == 1035)
+    settings.belowMenuBar = false
+    settings.offset = 0
+    settings.hideMenuBar = true
+    #expect(frame().maxY == 1117)
+    settings.hideMenuBar = false
+    settings.position = .bottom
+    #expect(frame().minY == 0)
+}
+
+@Test func persistentMenuReadsTheSameDepthFromWindowServerAndClearsOnDisconnect() {
+    let windows = [menuBar(at: 0), bar]
+    let state = MenuBarStripState(rawWindows: windows as CFArray, displays: displays, pointer: away)
+    #expect(state == MenuBarStripState(windows: windows, displays: displays, pointer: away))
+    var levels = MenuBarStripLevels()
+    _ = levels.handle(.read(state, displays: [1, 2], at: 0))
+    _ = levels.handle(.read(state, displays: [1, 2], at: 10))
+    #expect(levels.reservedDepths == [1: 39])
+    _ = levels.handle(.read(state, displays: [2], at: 11))
+    #expect(levels.reservedDepths.isEmpty)
+}
+
+@Test func anotherAppsMenuLevelWindowCannotMoveTheBar() {
+    var levels = MenuBarStripLevels()
+    let overlay = window("Overlay", layer: 24, CGRect(x: -1800, y: 0, width: 1800, height: 39))
+    _ = raisesBar([overlay], &levels)
+    _ = raisesBar([overlay], &levels, at: 12)
+    #expect(levels.reservedDepths.isEmpty)
+    _ = raisesBar([menuBar(at: 0)], &levels, at: 13)
+    #expect(levels.reservedDepths.isEmpty)
+}
+
+@Test func menuBarStripKeepsAnElapsedReservationWhenTheNextPollFindsThePointerBack() {
+    var levels = MenuBarStripLevels()
+    let shown = [menuBar(at: 0), bar]
+    _ = raisesBar(shown, &levels)
+    _ = raisesBar(shown, &levels, at: 9)
+    _ = raisesBar(shown, &levels, pointer: onBand, at: 11)
+    #expect(levels.reservedDepths == [1: 39])
+}

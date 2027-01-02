@@ -221,6 +221,7 @@ class BarPanel: NSPanel, Observable {
     var hover: BarHover? {
         willSet { hover?.stop() }
     }
+    var reservedMenuDepth: Double?
     var isEditingBar = false {
         didSet {
             guard oldValue, !isEditingBar, isKeyWindow else { return }
@@ -397,7 +398,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let themeTrial = ThemeTrialPanel()
     private let editingControls = BarEditControls()
     private let editingKeyboard = BarEditingKeyboard()
-    private let menuBarStrip = MenuBarStrip()
+    private lazy var menuBarStrip: MenuBarStrip = {
+        let strip = MenuBarStrip()
+        strip.onReservationChange = { [weak self] in self?.updatePanels() }
+        return strip
+    }()
     private var control: RuntimeControl?
     private var quitSignals: QuitSignals?
     private var systemContext: SystemContext?
@@ -628,10 +633,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func sessionResigned() { store.widgetScripts.setPaused(true, because: .sessionInactive) }
     @objc private func sessionBecameActive() { store.widgetScripts.setPaused(false, because: .sessionInactive) }
 
-    func clearanceDisplay(frame: CGRect, visibleFrame: CGRect, display: BarDisplay, desktopTop: CGFloat) -> WindowClearanceDisplay? {
+    func clearanceDisplay(frame: CGRect, visibleFrame: CGRect, display: BarDisplay, desktopTop: CGFloat,
+                          reservedDepth: Double? = nil) -> WindowClearanceDisplay? {
         guard let configuration = store.configurationStore.clearanceConfiguration else { return nil }
         return WindowClearanceDisplay(frame: frame, visibleFrame: visibleFrame, configuration: configuration,
-                                      display: display, desktopTop: desktopTop)
+                                      display: display, desktopTop: desktopTop, reservedDepth: reservedDepth)
     }
 
     private func activeHoverDisplay() -> Int {
@@ -735,6 +741,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if panel.isEditingBar { panel.setDecorations(nil) }
             panel.barGeometry = geometry
             let autoHide = bar.revealOnHover.includes(display, uuid: screen.displayUUID, activeID: activeHoverDisplay())
+            let reservedDepth = !autoHide && !panel.isEditingBar && MenuBarAutoHide.isOn() ? menuBarStrip.reservedDepths[id] : nil
             let frame: CGRect
             if autoHide && !panel.isEditingBar {
                 let menuBar = menuBars[index]
@@ -752,13 +759,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if bar.position == .top && !bar.hideMenuBar { pushBars[index] = panel.hover }
             } else {
                 panel.hover = nil
-                frame = bar.frame(height: geometry.inputHeight, on: screen.frame, menuBar: screen.menuBarHeight)
+                frame = bar.frame(height: geometry.inputHeight, on: screen.frame, menuBar: screen.menuBarHeight, reservedDepth: reservedDepth)
             }
+            let movedForMenu = panel.reservedMenuDepth != reservedDepth && panel.isVisible && !autoHide && panel.frame != frame
+            panel.reservedMenuDepth = reservedDepth
+            let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             // Always through the animator: a frame set directly loses to a glide still under way.
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = wasEditing && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? bar.animation.duration : 0
+                context.duration = (wasEditing || movedForMenu) && !reduceMotion ? bar.animation.duration : 0
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 panel.animator().setFrame(frame, display: true)
+            }
+            if movedForMenu && reduceMotion {
+                panel.alphaValue = 0.75
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.12
+                    panel.animator().alphaValue = 1
+                }
             }
             let fadesIn = returning.contains(id) && panel.hover == nil
             // Melt's sheet comes with the bar, or fades in as another theme's strip fades out. The edit bar draws one of its own.
@@ -801,7 +818,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             visibleFrames[id] = screen.visibleFrame
             if var clearance = clearanceDisplay(frame: screen.frame, visibleFrame: screen.visibleFrame,
-                                                display: display, desktopTop: screens[0].frame.maxY) {
+                                                display: display, desktopTop: screens[0].frame.maxY, reservedDepth: reservedDepth) {
                 clearance.autoHides = autoHide
                 clearanceDisplays.append(clearance)
             }

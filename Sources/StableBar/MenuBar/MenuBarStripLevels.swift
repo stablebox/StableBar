@@ -45,6 +45,8 @@ struct MenuBarStripLevels: StateMachine {
     /// How long to look closely at a menu bar that shows where a strip was. It shows for good once hiding is turned off.
     static let shownTime: TimeInterval = 10
 
+    private var unattendedSince: [CGDirectDisplayID: TimeInterval] = [:]
+    private(set) var reservedDepths: [CGDirectDisplayID: Double] = [:]
     private(set) var places: [CGDirectDisplayID: Place] = [:]
     /// Displays with a strip, kept while their menu bar shows, since the strip goes meanwhile, or while it's missing.
     private(set) var strips: Set<CGDirectDisplayID> = []
@@ -70,6 +72,20 @@ struct MenuBarStripLevels: StateMachine {
             places = displays.reduce(into: [:]) { $0[$1] = place(after: places[$1], reading: state, on: $1, at: now) }
             shownMenuBars = displays.filter { state.showsMenuBar(on: $0) && places[$0] != .aboveStrip && places[$0] != .aboveBand }
             shownSince = shownMenuBars.reduce(into: [:]) { $0[$1] = previous[$1] == places[$1] ? shownSince[$1] ?? now : now }
+            // A transparent desktop menu can stay over the bar after the pointer leaves.
+            // Once the rows separate, keep them apart while the user works in the menu.
+            let resting = shownMenuBars.filter {
+                places[$0] == .underMenuBar && state.menuDepths[$0] != nil && !state.slidingMenuBars.contains($0)
+            }
+            unattendedSince = resting.reduce(into: [:]) { times, id in
+                let elapsed = now - (unattendedSince[id] ?? now)
+                if elapsed >= Self.shownTime || (state.pointerAtTop != id && state.pointerOnMenuBar != id) {
+                    times[id] = unattendedSince[id] ?? now
+                }
+            }
+            reservedDepths = unattendedSince.reduce(into: [:]) { depths, entry in
+                if now - entry.value >= Self.shownTime { depths[entry.key] = state.menuDepths[entry.key] }
+            }
             missingStrips = displays.reduce(into: [:]) { missing, id in
                 guard !state.strips.contains(id), !shownMenuBars.contains(id) else { return }
                 if let since = missingStrips[id] {
