@@ -89,6 +89,7 @@ const CAPTIONS = {
   hero: '“He’s very stable. He hasn’t moved in forty years.”',
   film: '', // (its words are on the sheet)
   edit: '“A little to the left. No, my left.”',
+  work: '“On the internet, nobody knows you’re a sheep.”',
   themes: '“He changes every evening. It’s always stripes.”',
   store: '“He reads me all it does before he’ll sell it. Every time.”',
   tiling: '“We each have our own workspace now. It’s done wonders for the marriage.”',

@@ -1,0 +1,128 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Seb-GRAF/StableBar/main/stablebar.schema.json",
+  "workspaceSource": "spaces",
+  "widgets": [
+    { "id": "apple", "type": "appleMenu", "position": "left" },
+    { "id": "workspaces", "type": "workspaces", "position": "left" },
+    { "id": "app-menu", "type": "appMenu", "position": "left", "expandOnHover": true },
+    {
+      "id": "now-playing", "type": "nowPlaying", "position": "right",
+      "layout": {
+        "type": "row", "hideWhenEmpty": "title",
+        "children": [
+          {
+            "type": "image", "source": "artwork", "fit": "fill", "hideWhenEmpty": "artwork",
+            "style": { "width": 16, "height": 16, "cornerRadius": 3 }
+          },
+          {
+            "type": "row",
+            "style": { "spacing": 3 },
+            "children": [
+              { "type": "field", "field": "title", "style": { "maxWidth": 180 } },
+              { "type": "text", "text": "·", "hideWhenEmpty": "artist" },
+              { "type": "field", "field": "artist", "hideWhenEmpty": "artist", "style": { "maxWidth": 120 } }
+            ]
+          },
+          { "type": "equalizer", "source": "playing" }
+        ]
+      }
+    },
+    { "id": "calendar", "type": "calendar", "position": "right", "details": true },
+    {
+      "id": "disk", "type": "disk", "position": "right", "details": true, "enabled": false,
+      "layout": {
+        "type": "row",
+        "style": { "spacing": 5 },
+        "children": [
+          { "type": "symbol", "name": "internaldrive" },
+          { "type": "field", "field": "free" },
+          { "type": "text", "text": "free" }
+        ]
+      }
+    },
+    {
+      "id": "system-monitor", "type": "system", "position": "right", "details": true, "enabled": false,
+      "layout": {
+        "type": "row",
+        "children": [
+          {
+            "type": "row",
+            "style": { "spacing": 14 },
+            "children": [
+              {
+                "type": "column",
+                "style": { "spacing": 1, "minWidth": 73 },
+                "children": [
+                  {
+                    "type": "row",
+                    "style": { "spacing": 0 },
+                    "children": [
+                      { "type": "text", "text": "CPU", "role": "key", "alignment": "leading", "style": { "fontWeight": "medium", "minWidth": 36 } },
+                      { "type": "field", "field": "text", "alignment": "trailing", "style": { "minWidth": 37 } }
+                    ]
+                  },
+                  { "type": "column", "style": { "paddingTop": 2 }, "children": [{ "type": "progress", "source": "cpu", "height": 4, "role": "meter" }] }
+                ]
+              },
+              {
+                "type": "column",
+                "style": { "spacing": 1, "minWidth": 73 },
+                "children": [
+                  {
+                    "type": "row",
+                    "style": { "spacing": 0 },
+                    "children": [
+                      { "type": "text", "text": "MEM", "role": "key", "alignment": "leading", "style": { "fontWeight": "medium", "minWidth": 36 } },
+                      {
+                        "type": "row", "alignment": "trailing",
+                        "style": { "spacing": 0, "minWidth": 37 },
+                        "children": [{ "type": "field", "field": "memory" }, { "type": "text", "text": "%" }]
+                      }
+                    ]
+                  },
+                  { "type": "column", "style": { "paddingTop": 2 }, "children": [{ "type": "progress", "source": "memory", "height": 4, "role": "meter" }] }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    { "id": "sound", "type": "audio", "position": "right", "details": true },
+    {
+      "id": "battery", "type": "battery", "position": "right", "details": true,
+      "layout": { "type": "row", "children": [{ "type": "battery" }, { "type": "field", "field": "text" }] }
+    },
+    { "id": "clock", "type": "clock", "position": "right", "format": "EEE d MMM  HH:mm", "details": true }
+  ],
+  "profiles": [
+    {
+      "name": "Cutting",
+      "when": {
+        "apps": [
+          "com.apple.FinalCut", "com.apple.FinalCutApp", "com.blackmagic-design.DaVinciResolve",
+          "com.blackmagic-design.DaVinciResolveLite", "com.blackmagic-design.DaVinciResolveAppStore"
+        ]
+      },
+      "configuration": {
+        "bar": {
+          "flow": false, "glass": { "enabled": false }, "picture": null, "divider": null,
+          "style": { "background": "#3a3a3c", "borderColor": null, "states": null }
+        },
+        "defaults": {
+          "background": "#48484a", "hoverBackground": "#5a5a5c", "foreground": "#d1d1d6", "hoverForeground": null,
+          "accent": "#8e8e93", "borderColor": null, "shadowColor": null, "states": null
+        },
+        "roles": { "key": { "foreground": "#d1d1d6" }, "meter": { "background": "#636366", "accent": "#8e8e93" } },
+        "themeMembers": false,
+        "widgetOverrides": {
+          "workspaces": { "enabled": false },
+          "now-playing": { "enabled": false },
+          "calendar": { "enabled": false },
+          "disk": { "enabled": true },
+          "system-monitor": { "enabled": true }
+        }
+      }
+    }
+  ]
+}

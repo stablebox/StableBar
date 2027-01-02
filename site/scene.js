@@ -120,7 +120,7 @@ const THEMES = {
   notch: { stripes: ['#111111'], hat: '#111111' },
   phosphor: { stripes: ['#FFB000'], hat: '#FFB000' },
 };
-const STATES = ['hero', 'film', 'edit', 'themes', 'store', 'tiling', 'install'];
+const STATES = ['hero', 'film', 'edit', 'work', 'themes', 'store', 'tiling', 'install'];
 // half the angle of the lighthouse's light
 const BEAM_HALF = 0.1;
 const KINDS = ['sheep', 'cow', 'duck', 'monster', 'gull'];
@@ -402,7 +402,7 @@ const FELT = {
     cottage: drawCottage, tower: drawTower, hillLight: drawHillLight, tufts: drawTufts, visit: drawVisit, smoke: drawSmoke,
     eye: drawEye, hat: drawHat, box: drawBox, leap: drawLeap, meadow: drawMeadow, obj: drawObj, sheep: drawSheep,
     cow: drawCow, gull: drawGull, duck: drawDuck, monster: drawMonster, states: drawStates, washing: drawWashing,
-    huts: drawHuts, boat: drawBoat, wake: drawWake, parcel: drawParcel, doorway: drawDoorway, editKeeper: drawEditKeeper, keeper: drawKeeper, tile: drawTile,
+    huts: drawHuts, boat: drawBoat, desk: drawDesk, wake: drawWake, parcel: drawParcel, doorway: drawDoorway, editKeeper: drawEditKeeper, keeper: drawKeeper, tile: drawTile,
     labels: drawLabels, splashes: drawSplashes, ball: drawBall, doodles: drawDoodles, sign: drawSign, walker: drawWalker,
     chair: drawChair, office: drawOffice,
   },
@@ -454,10 +454,11 @@ class Scene {
     cv.setAttribute('aria-hidden', 'true');
     cv.style.cssText = 'position:absolute;left:0;top:0;display:block;pointer-events:none';
     host.appendChild(cv);
-    this.ctx = cv.getContext('2d');
+    // (the page does without the drawing then)
+    if (!(this.ctx = cv.getContext('2d'))) throw new Error('no canvas to draw on');
     this.fade = null;
     this.top = Math.max(0, +this.o.topInset || 0);
-    this.t = 0; this.d = this.dTarget = clamp(+this.o.dusk || 0); this.dTween = null; this.labelsAt = -9;
+    this.t = 0; this.d = this.dTarget = clamp(+this.o.dusk || 0); this.pstep = Math.round(this.d * STEPS); this.dTween = null; this.labelsAt = -9;
     // the visitor's theme, and the one the page's sky, sea and clouds are in: out at sea, the next island's (see update)
     this.state = 'hero'; this.theme = this.shows = 'built-in'; this.ws = 1;
     this.pres = Object.fromEntries(STATES.map(k => [k, k === 'hero' ? 1 : 0]));
@@ -467,6 +468,9 @@ class Scene {
     this.vel = { x: 0, y: 0 };
     // the Store's boat, how far in it is (0 to 1) and its speed; the parcels still on deck, and the ones on the hill
     this.sail = { x: 0, v: 0 }; this.deck = CARGO.length; this.pile = []; this.sendAt = 0; this.hailedAt = -9;
+    // the sheep at its computer (see hire): who it is and who it's about to be, when it leapt and changed, its hooves on
+    // the keys, where its eyes are, who bothered it, and how long a cut still holds everything
+    this.desk = { job: 'sheep', next: 'sheep', told: 'sheep', leapt: -99, at: -99, keys: [-9, -9], side: 0, keyAt: 0, eyes: [0, 1], calm: 0, poked: -99, pokes: 0, says: '', muted: false, cut: 0 };
     this.wind = 0; this.windAmb = 0.3; this.windTotal = 0.3; this.drift = 0;
     this.blink = { next: 2.5, at: -9, wink: -9 };
     this.layers = {};
@@ -519,8 +523,15 @@ class Scene {
     if (name !== this.state) {
       this.state = name; this.since[name] = this.t;
       if (name === 'install') loadStyle(ISLANDS[0].theme);
-      // a new little scene may stand where an animal rests: resting ones look around again shortly
-      for (const o of this.objs) if (grazer(o) && o.act === 'idle') o.until = Math.min(o.until, this.t + 0.6 + Math.random() * 1.2);
+      // a new little scene may stand where an animal rests: resting ones look around again shortly, and one where the
+      // desk comes up, or on its way there, at once
+      const taken = (x, y) => name === 'work' && this.inWay(x, y);
+      for (const o of this.objs) if (grazer(o)) {
+        if (/idle|walk|go|eat|happy/.test(o.act) && (taken(o.x, o.y) || /walk|go/.test(o.act) && taken(o.tx, this.ridgeY(o.tx) + o.td))) { this.letGo(o); o.act = 'idle'; o.until = 0; }
+        else if (o.act === 'idle') o.until = Math.min(o.until, this.t + 0.6 + Math.random() * 1.2);
+      }
+      this.clearDesk();
+      if (name !== 'work') this.desk.clap = this.desk.cut = 0;
     }
     this.wake();
   }
@@ -544,6 +555,7 @@ class Scene {
     }
     this.theme = id;
     if (!this.dive && id !== this.shows) this.show(id);
+    this.emit('themed', id);
     this.wake();
   }
   // the last frame, to go on showing while the next ones come in
@@ -834,6 +846,7 @@ class Scene {
     Object.assign(this.cursor, { x: x - this.ox, y: y - this.oy });
     // (the Store's boat is in front of the ones on the horizon: its captain says hello)
     if (this.boatHit(x - this.ox, y - this.oy)) { this.hail(); return false; }
+    if (this.deskHit(x - this.ox, y - this.oy)) { this.bother(); return false; }
     const w = this.shown().reverse().find(w => { this.enter(w); const p = this.ptr; return this.through(() => this.isLand(p.x, p.y) || this.onTower(p.x, p.y)) || this.boxHit(); }) || this.focus();
     this.enter(w);
     const p = this.ptr, hit = this.through(() => this.tapAt(p.x, p.y));
@@ -1377,6 +1390,10 @@ class Scene {
     g.quay = { x: qx, y: portrait ? this.shoreY(qx) - 16 * u : by + 6 * u };
     g.pile = { x: px, y: portrait ? lerp(row, this.shoreY(px), 0.42) : row + 46 * u };
 
+    // the sheep's desk, among the flock: where it stands, and its unit (see drawDesk)
+    const dx = W * (portrait ? 0.5 : 0.7), dy = this.ridgeY(dx);
+    g.desk = { x: dx, y: portrait ? lerp(dy, this.shoreY(dx), 0.66) : dy + H * 0.2, k: (portrait ? 2.5 : 1.95) * u };
+
     // the sea: how many rows of scallops down to the bottom on the page (see waveScallops)
     g.rows = portrait ? Math.round(clamp((H - g.horizon) / 11, 26, 60)) : Math.round(18 + 14 * Math.min(1, u));
     g.tufts = this.tufts(R);
@@ -1558,6 +1575,7 @@ class Scene {
     this.objs.push(o);
     const live = this.objs.filter(q => q.dying == null);
     if (live.length > MAX_OBJS) live[0].dying = this.t;
+    if (!settled) this.joined(o);
     return o;
   }
   ride(kind, cl, settled) {
@@ -1592,6 +1610,7 @@ class Scene {
     this.wakePath = this.gaze = this.visit = null; this.waking = false;
     this.regrowAt = this.hatKick = -9;
     this.doodles = []; this.splashes = []; this.look = null;
+    this.atOnce(); this.clearDesk();
   }
   settle(o) {
     // after a resize, put land animals back on the ground and sea animals back in the water
@@ -1628,6 +1647,9 @@ class Scene {
     if (this.zooming || this.called > 0 && this.called < 1 || this.t - this.cutAt < CUT || this.screenK > 0 && this.screenK < 1 || this.litK > 0 && this.litK < 1 || this.screen?.on && !this.litK) return true;
     if (this.d !== (this.dEff ?? this.dTarget) || (this.state === 'install') !== (this.pres.install > 0.999)) return true;
     for (const k of STATES) { const p = this.pres[k]; if (p > 0.001 && p < 0.999) return true; }
+    const dk = this.desk;
+    // (and until its words have come or gone, for a scene that sleeps with reduced motion)
+    if (dk.cut || dk.clap || dk.next !== dk.job || this.t - Math.max(dk.leapt, dk.at) < LEAP + 0.7 || dk.says && this.t - dk.poked < 1.7) return true;
     if (this.sail.v || this.objs.some(o => o.load || o.act === 'fetch') || this.t - this.pile.at(-1)?.t0 < TOSS) return true;
     if (this.ripples.length) return true;
     // (the grazing and its "nom"s are slow: they carry on at the idle rate)
@@ -1639,8 +1661,11 @@ class Scene {
     this.raf = 0;
     if (this.dead || document.hidden) return;
     this.kick--;
-    const dt = this.last == null ? 1 / 60 : Math.min(0.1, Math.max(0, (now - this.last) / 1000));
+    let dt = this.last == null ? 1 / 60 : Math.min(0.1, Math.max(0, (now - this.last) / 1000));
     this.last = now;
+    // cut! (see bother): nobody moves until it's over
+    const d = this.desk;
+    if (d.cut) { d.cut = Math.max(0, d.cut - dt); dt = 0; if (!d.cut) { d.poked = this.t; d.says = 'and… action'; } }
     // frozen, only the very first frame moves anything (it puts everyone in their place); after it only the hour does
     if (!this.frozen || this.t === 0) this.update(dt);
     else this.stepDusk(dt);
@@ -1672,6 +1697,7 @@ class Scene {
     this.litK = go(this.litK, lit, lit ? 1.5 : 2.6);
     this.stepDusk(dt);
     this.ship(dt);
+    this.updateDesk(dt);
     if (this.swap && this.t - this.swap.t0 > SWAP) this.swap = null;
     // out at sea, the page goes over to the theme of the island you're heading to as the one before it goes past (the
     // far island's as soon as the dive begins), and back on the page to the visitor's: the new theme opens out in a
@@ -1760,6 +1786,128 @@ class Scene {
     this.doodles = this.doodles.filter(d => d.kind !== 'quack');
     this.doodle('quack', b.x - 92 * b.k, b.y - 108 * b.k, { text: 'quack!', align: 'left', life: 1.2 });
     this.wake();
+  }
+  /* ----- the sheep at its computer -----
+     In its section it has the job the page gives it (see JOBS): it leaps off its seat, turns round in the air and comes down
+     dressed for it. It types when the visitor does, looks up at the bar after a change and at the pointer near it, answers
+     a click, and left alone for NOD seconds it falls asleep, counting humans. */
+  hire(job) {
+    const d = this.desk;
+    if (!JOBS[job]) return;
+    // (the page is told again even if it ends up in the clothes it has)
+    Object.assign(d, { next: job, told: '', calm: this.t, poked: -99, pokes: 0, clap: 0, cut: 0 });
+    // (nobody sees it change before it's there)
+    if (this.pres.work < 0.05) this.atOnce();
+    this.wake();
+  }
+  // dressed for its next job without the leap
+  atOnce() {
+    const d = this.desk;
+    if (d.next !== d.job) Object.assign(d, { job: d.next, muted: false });
+    d.at = d.leapt = -99; d.clap = d.cut = 0;
+    this.dressed();
+  }
+  // tells the page it's ready for its job, whether it's muted, and where on the page its computer is if it's in the picture
+  dressed() {
+    const d = this.desk, D = this.g.desk;
+    d.told = d.job;
+    this.emit('hired', d.job, { muted: d.muted, from: this.pres.work > 0.5 ? { x: this.ox + D.x, y: this.oy + D.y - 30 * D.k } : null });
+  }
+  // a key pressed on the page
+  typed() {
+    if (this.state !== 'work') return;
+    this.key(); this.desk.calm = this.t; this.desk.keyAt = this.t + 0.7;
+    this.wake();
+  }
+  key() { const d = this.desk; d.keys[d.side ^= 1] = this.t; }
+  nodding() { return !this.reduced && this.t - this.desk.calm > NOD; }
+  // where its desk stands, and with `all` what it covers on the hill behind it and where its words go
+  atDesk(x, y, all) {
+    const D = this.g.desk, dx = (x - D.x) / D.k, dy = (y - D.y) / D.k;
+    return Math.abs(dx) < 40 && dy > (all ? -62 : -24) && dy < 12 || all && dx > 0 && dx * D.k < wordsEnd(D.k) && dy > -62 && dy < -32;
+  }
+  // whether a word from x0 to x1 would touch the desk, or what the sheep says beside it, however long that gets
+  overWords(x0, x1, y) {
+    const D = this.g.desk, over = (a, b, top, foot) => x1 > D.x + a && x0 < D.x + b && y > D.y + top && y < D.y + foot;
+    return this.state === 'work' && (over(-32 * D.k, 32 * D.k, -62 * D.k, 8) || over(0, wordsEnd(D.k), -58 * D.k - 16, -34 * D.k + 16));
+  }
+  // whether an animal standing there is in the way of the desk or of those words
+  inWay(x, y) { const w = 26 * this.g.u * this.depthScale(y); return this.atDesk(x, y, this.state === 'work' || this.pres.work > 0.01) || this.overWords(x - w, x + w, y - 0.7 * w); }
+  // without motion nobody walks out of it: whoever stands there is somewhere else from the start
+  clearDesk() {
+    if (!this.reduced || this.state !== 'work') return;
+    const u = this.g.u;
+    for (const o of this.objs) for (let i = 0; i < 12 && grazer(o) && this.inWay(o.x, o.y); i++) {
+      const p = this.landSpot({ near: o, reach: 420 * u, gap: 34 * u, check: 1 });
+      if (p && !this.inWay(p.x, p.y)) { o.x = p.x; o.y = o.ty = p.y; o.depth = p.y - this.ridgeY(p.x); o.sc = this.depthScale(p.y); }
+    }
+  }
+  deskHit(x, y) { const D = this.g.desk; return this.pres.work > 0.5 && !this.near && Math.abs(x - D.x) < 32 * D.k && y > D.y - 62 * D.k && y < D.y + 2 * D.k; }
+  // baa, typed on the page: the whole flock answers, and the one at its computer
+  chorus() {
+    const u = this.g.u, d = this.desk;
+    for (const o of this.objs) if (o.kind === 'sheep' && o.state === 'land') {
+      const f = o.x > this.g.W - 80 * u ? -1 : 1;
+      this.doodle('baa', o.x + f * 14 * u * o.sc, o.y - 34 * u * o.sc, { text: 'baa', align: f > 0 ? 'left' : 'right', life: 1.2, on: [o.x, o.y] });
+      this.doodles.at(-1).t0 += Math.random() * 0.8;
+    }
+    if (!d.cut) { d.says = 'BAA!'; d.poked = this.t; }
+    this.wake();
+  }
+  overDesk(x, y) { return this.deskHit(x - this.ox, y - this.oy); }
+  // prints the magazine with the sheep dressed for `job` on its cover on a canvas of the page's own, w by h pixels (see
+  // COVERS): in the page's theme, and by day at every hour, like the paper it stands on
+  cover(canvas, job, w, h) {
+    const k = Math.max(2, this.dpr), c = canvas.getContext('2d'), { pstep: hour, t } = this;
+    if (!c) return;
+    canvas.width = Math.round(w * k); canvas.height = Math.round(h * k);
+    this.pstep = 0; this.clock = t; this.dress(this.theme);
+    if (this.style.hollow) this.style.before(this);
+    c.setTransform(k, 0, 0, k, w / 2 * k, h / 2 * k); c.lineCap = c.lineJoin = 'round';
+    drawCover(this, c, job, w, h);
+    this.pstep = hour; this.dress(this.shows); this.t = t;
+  }
+  // somebody clicked it
+  bother() {
+    const d = this.desk, { quips } = JOBS[d.job];
+    d.pokes = this.t - d.poked < 4 ? d.pokes + 1 : 0;
+    d.poked = d.calm = this.t;
+    if (d.job === 'editor') { d.says = this.reduced ? 'cut!' : ''; if (!this.reduced && !d.clap && !d.cut) d.clap = this.t; }
+    else if (d.job === 'manager') { d.muted = !d.muted; d.says = d.muted ? 'you’re on mute' : 'BAA!'; this.emit('mute', 'mic', { muted: d.muted }); }
+    else d.says = quips[d.pokes % quips.length];
+    this.wake();
+  }
+  // one more sheep on the hill, of somebody's doing: it has a word for that, unless it's on mute, and the bar hears of it
+  joined(o) {
+    const d = this.desk, { joined } = JOBS[d.job];
+    if (o.kind !== 'sheep' || o.state !== 'land' || this.state !== 'work' || !joined) return;
+    this.remark(joined);
+    this.emit('joined', d.job);
+  }
+  // what it has to say about something on the page
+  remark(text) {
+    const d = this.desk;
+    if (this.state !== 'work' || d.cut || d.clap || d.muted) return;
+    d.says = text; d.poked = d.calm = this.t;
+    this.wake();
+  }
+  updateDesk(dt) {
+    const d = this.desk, D = this.g.desk, t = this.t, rm = this.reduced, R = Math.random;
+    if (!this.pres.work) { if (d.next !== d.job || d.told !== d.job) this.atOnce(); d.calm = t; return; }
+    // the next clothes, halfway through the leap, as it's edge on; picked during one, they wait until it has landed (and
+    // once it's given back the job it has before that, it has only leapt)
+    if (d.next === d.job) { if (d.leapt > d.at && t - d.leapt > LEAP + 0.6) d.leapt = -99; }
+    else if (rm || d.leapt > d.at && t - d.leapt > LEAP / 2) { d.job = d.next; d.at = t; d.clap = 0; d.muted = false; }
+    else if (t - d.leapt > LEAP) d.leapt = t;
+    if (d.told !== d.job && d.next === d.job && (rm || t - d.leapt > LEAP * 0.9)) this.dressed();
+    // it types in bursts, and reads in between
+    if (!rm && t > d.keyAt && !this.nodding()) { this.key(); d.burst = d.burst > 0 ? d.burst - 1 : 5 + R() * 14; d.keyAt = t + (d.burst > 0 ? 0.08 + R() * 0.09 : 0.5 + R() * 1.2); }
+    // the clapper's shut: cut (see frame)
+    if (d.clap && t - d.clap > 0.2) { d.clap = 0; d.cut = 1.3; }
+    const p = this.cursor, near = p.on && performance.now() / 1000 - p.last < 2.5, dx = p.x - D.x, dy = p.y - D.y + 46 * D.k, l = Math.hypot(dx, dy);
+    if (near) d.calm = t;
+    const e = t - d.poked < 1.4 ? [0, 0.1] : t - d.at > 0.15 && t - d.at < 1.7 ? [-0.3, -1] : near && l < 130 * D.k ? [dx, dy].map(v => v / Math.max(l, 9 * D.k)) : [0, 1];
+    d.eyes = d.eyes.map((v, i) => rm ? e[i] : lerp(v, e[i], Math.min(1, dt * 14)));
   }
   // what moves on an island: its light, the ripples round it, its animals, grass and box, its games with the bar
   updateIsland(dt) {
@@ -1869,6 +2017,7 @@ class Scene {
           o.y = o.ty; o.vy = 0; o.land = this.t;
           o.state = o.kind === 'duck' ? 'float' : 'land';
           if (o.kind === 'duck') this.ripples.push({ x: o.x, y: o.ty, t0: this.t, a: 1 });
+          this.joined(o);
         }
       } else if (rm) {
         // reduced motion: everything holds still where it appeared
@@ -1925,6 +2074,7 @@ class Scene {
     this.objs.filter(grazer).sort((a, b) => near(a) - near(b)).forEach((o, k) => {
       o.hungry = this.t + (k ? 6 + k * (6 + R() * 5) : 0); o.act = 'idle'; o.until = this.t + (k ? 1 + R() * 3 : 1); o.head = 0; o.vd = 0;
     });
+    this.clearDesk();
   }
   /* A visible spot on the hill for an animal or a tuft, clear of the lighthouse, the cottage, the key and the
      section's props, at least `gap` from the others (the farthest of a few when `spread`), or near `near`.
@@ -1975,6 +2125,7 @@ class Scene {
     if (sg && Math.abs(x - sg.x) < 36 * u && y > sg.y - 44 * u && y < sg.y + 18 * u) return false;
     if (this.state === 'tiling' || this.pres.tiling > 0.01) for (const q of hutSpots(this)) if (Math.abs(x - q.x) < 42 * u && y > q.y - 74 * u && y < q.y + 24 * u) return false;
     if (Math.abs(x - g.pile?.x) < 70 * u && y > g.pile.y - 40 * u && y < g.pile.y + 34 * u) return false;
+    if (this.inWay(x, y)) return false;
     return true;
   }
   // a visible spot on the sea for the duck, clear of "the sea (wet)"
@@ -1992,7 +2143,7 @@ class Scene {
     const u = this.g.u;
     const p = (near && this.landSpot({ near, reach: 110 * u, min: 55 * u, gap: 30 * u, snug: true, clear: true, check: 3 }))
       || this.landSpot({ gap: 30 * u, snug: true, clear: true, spread: grown });
-    if (!p) return null;
+    if (!p || this.atDesk(p.x, p.y, true)) return null;
     const m = this.tuft(p.x, p.y, Math.random);
     if (!grown && !this.reduced) m.t0 = this.t;
     this.meadow.push(m);
@@ -2060,7 +2211,9 @@ class Scene {
         if (o.act === 'go' && dist < 2.5 * u && o.tuft) { o.act = 'eat'; o.bite = t + 0.8; o.flip = o.tuft.x < o.x; }
         else if (!/home|fetch|carry/.test(o.act) && (dist < 2.5 * u || t > o.until || (o.act === 'go' && !o.tuft))) { this.letGo(o); o.act = 'idle'; o.until = t + 2 + R() * 4; }
         else {
-          const v = ({ fetch: 78, carry: 58, home: 30, go: 19 }[o.act] || 13) * u * (cow ? 0.65 : 1) * Math.min(1, dist / (6 * u));
+          // (at a trot over the ground of the desk and its words)
+          const pace = Math.max({ fetch: 78, carry: 58, home: 30, go: 19 }[o.act] || 13, this.state === 'work' && this.inWay(o.x, o.y) ? 64 : 0);
+          const v = pace * u * (cow ? 0.65 : 1) * Math.min(1, dist / (6 * u));
           wx = ex / dist * v; wd = ed / dist * v;
         }
       }
@@ -2107,7 +2260,7 @@ class Scene {
     if (o.load) { o.act = 'carry'; o.until = t + 25; return; }
     // standing where one of the section's little scenes now shows: out of its way first
     if (!this.open(o.x, o.y - 6 * u)) {
-      const p = this.landSpot({ near: o, reach: 170 * u, min: 40 * u, gap: 34 * u, check: 1 });
+      const spot = reach => this.landSpot({ near: o, reach, min: 40 * u, gap: 34 * u, check: 1 }), p = spot(170 * u) || spot(420 * u);
       if (p) { o.act = 'walk'; o.tx = p.x; o.td = p.y - this.ridgeY(p.x); o.until = t + 14; return; }
     }
     if (t > o.hungry && this.feed(o)) return;
@@ -2137,6 +2290,7 @@ class Scene {
       if (ry == null || x > g.W - 14 * u) continue;
       const d = best.y - ry, room = Math.min(g.H - 10 * u, this.shoreY(x) - 12 * u) - ry;
       if (d < 3 * u || d > room || (Math.abs(x - g.lh.x) < g.lh.wB * 0.6 && d < 30 * u)) continue;
+      if (this.inWay(x, best.y)) continue;
       // not where another animal already stands
       if (this.objs.some(q => q !== o && grazer(q) && Math.abs(q.x - x) < 30 * u * sc && Math.abs(q.y - best.y) < 14 * u * sc)) continue;
       best.by = o; o.tuft = best; o.act = 'go'; o.tx = x; o.td = d; o.until = this.t + 45;
@@ -2152,8 +2306,8 @@ class Scene {
     if (pick) { pick.cut = t; m.left--; m.lastCut = t; }
     o.bite = t + (o.kind === 'cow' ? 1.3 : 1) + Math.random() * 0.35;
     if ((o.bites = (o.bites || 0) + 1) % 2 === 1 && !this.near) {
-      const words = o.kind === 'cow' ? ['crunch', 'munch', 'crunch'] : ['nom', 'nom nom', 'munch'];
-      this.doodle('munch', o.x + f * 23 * u * o.sc, o.y - 31 * u * o.sc, { text: words[((o.bites - 1) / 2 | 0) % 3], align: f > 0 ? 'left' : 'right', life: 1.15, calm: true });
+      const words = o.kind === 'cow' ? ['crunch', 'munch', 'crunch'] : ['nom', 'nom nom', 'munch'], x = o.x + f * 23 * u * o.sc, y = o.y - 31 * u * o.sc;
+      if (!this.overWords(Math.min(x, x + f * 50), Math.max(x, x + f * 50), y)) this.doodle('munch', x, y, { text: words[((o.bites - 1) / 2 | 0) % 3], align: f > 0 ? 'left' : 'right', life: 1.15, calm: true });
     }
   }
 
@@ -2182,9 +2336,10 @@ class Scene {
     b.gx = b.gy = null;
     const k = boxK(this);
     let first = null, spare = null, pick = null;
-    for (let i = 0; i < 14 && !pick; i++) {
+    for (let i = 0; i < 24 && !pick; i++) {
       const p = this.landSpot({ gap: 56 * u, spread: i < 7, check: 3, snug: true, clear: true });
       if (!p) break;
+      if ([-36, 0, 36].some(dx => this.atDesk(p.x + dx * u, p.y, true) || this.atDesk(p.x + dx * u, p.y - 36 * u, true))) continue;
       first ||= p;
       if (!g.portrait && (p.x < noteX + 60 * u || p.x > W * 0.9)) continue;
       const y = p.y - BOX.hh * k, side = this.boxSide({ x: p.x, y, k });
@@ -2749,10 +2904,11 @@ function drawLand(s, c, w) {
   const sign = s.signOf() && s.g.sign, ws = s.walkers();
   const items = [...s.objs.map(o => [o.leap ? s.box.gy + 0.25 : o.y, o]), ...[...s.meadow, ...(w === s.w0 && s.called < 1 ? s.lawn : [])].map(m => [m.y + 0.5, m]), ...(s.box.gx != null ? [[s.box.gy, s.box]] : []),
     ...(sign ? [[sign.y, sign]] : []), ...ws.map(o => [o.y, o]), ...s.props(ws).map(o => [o.y, o]),
+    ...(w === s.w0 && s.pres.work > 0.01 ? [[s.g.desk.y, s.desk]] : []),
     ...(w === s.w0 ? s.pile.map((o, i) => [s.g.pile.y + i * 0.01, { pile: i, x: s.g.pile.x, y: s.g.pile.y }]) : [])].sort((a, b) => a[0] - b[0]);
   // (the film's flock coming out, they go in one after another)
   const one = it => {
-    const draw = () => it === s.box ? DRAW.box(s, c) : it.leap ? DRAW.leap(s, c, it) : it.pile != null ? drawPiled(s, c, it.pile) : DRAW.obj(s, c, it);
+    const draw = () => it === s.box ? DRAW.box(s, c) : it === s.desk ? DRAW.desk(s, c) : it.leap ? DRAW.leap(s, c, it) : it.pile != null ? drawPiled(s, c, it.pile) : DRAW.obj(s, c, it);
     if (w !== s.w0 || !s.called || it !== s.box && it.pile == null && !grazer(it)) return draw();
     const [x, y, k, from] = it.pile != null ? [it.x, it.y, u * 1.4, 0.1] : it === s.box ? [it.gx, it.gy, boxK(s), 0.15] : [it.x, it.y, u * it.sc, 0.3 * hash(it.seed)];
     dive(c, x, y, k, clamp((s.called - from) / 0.3), draw);
@@ -2768,7 +2924,7 @@ function drawLand(s, c, w) {
       if (wet(it)) continue;
       if (it.ride || it.state === 'fly' || it.state === 'hover') { c.save(); view(s, c, s.tilt); DRAW.obj(s, c, it); c.restore(); continue; }
       // (in the air, over the ground it comes down on)
-      const [x, y] = it === s.box ? [it.gx, it.gy] : [it.x, it.leap ? s.box.gy : it.state === 'fall' ? it.ty : it.y];
+      const [x, y] = it === s.box ? [it.gx, it.gy] : it === s.desk ? [s.g.desk.x, s.g.desk.y] : [it.x, it.leap ? s.box.gy : it.state === 'fall' ? it.ty : it.y];
       stood(x, y, () => { if (it.blades) DRAW.meadow(s, c, it); else one(it); });
       continue;
     }
@@ -3788,10 +3944,10 @@ function drawWalker(s, c, o) {
 
 /* The makers' office out at sea (see office), drawn in the island's own Nord colours. */
 // a soft light added over what's there, round x, y (screens at night)
-function glow(c, x, y, rx, ry, a) {
+function glow(c, x, y, rx, ry, a, rgb = '90,130,180') {
   c.save(); c.globalCompositeOperation = 'lighter'; c.translate(x, y); c.scale(1, ry / rx);
   const gr = c.createRadialGradient(0, 0, 0, 0, 0, rx);
-  gr.addColorStop(0, `rgba(90,130,180,${a})`); gr.addColorStop(0.45, `rgba(90,130,180,${a * 0.45})`); gr.addColorStop(1, 'rgba(90,130,180,0)');
+  gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(0.45, `rgba(${rgb},${a * 0.45})`); gr.addColorStop(1, `rgba(${rgb},0)`);
   c.fillStyle = gr; c.fillRect(-rx, -rx, rx * 2, rx * 2); c.restore();
 }
 // a mug standing at x, y, k its unit, steaming if `hot`
@@ -4127,6 +4283,441 @@ function drawPiled(s, c, i) {
 // draws at (x1, y1), `f` of the way there from (x0, y0) in an arc
 function toss(c, x0, y0, x1, y1, f, draw) {
   c.save(); c.translate(lerp(x0, x1, f), lerp(y0, y1, f) - Math.sin(f * Math.PI) * 26); draw(); c.restore();
+}
+
+/* work: a sheep at its computer, dressed for its job (see hire). JOBS is how high it sits, how far apart its hooves are
+   on the desk, what it says to itself over its work, what it answers to a click and what to one more sheep on the hill;
+   COSTUMES is what each one wears and has around it, drawn with the pens of `pens`. All of it is in the desk's own units,
+   about 65 across and 66 high, from the grass in the middle of the desk. */
+const JOBS = {
+  sheep: { up: 0, arms: 14.6, words: ['tak', 'tak tak'], quips: ['baa?', 'I’m working', 'BAA'] },
+  streamer: { up: 3, arms: 18.4, words: ['baa', 'first!', 'baaa', 'hi chat'], quips: ['thanks for the baa', 'hi chat', 'baa!'], joined: 'new follower!' },
+  editor: { up: 1.6, arms: 17.6, words: ['final', 'final_2', 'final_final', 'final_ok'], quips: [], joined: 'you’re in my shot' },
+  developer: { up: -0.6, arms: 14.4, words: ['who wrote this?', '…', 'oh', 'me'], quips: ['quack', 'quack?'], joined: 'it’s a feature' },
+  manager: { up: 2.4, arms: 14.4, words: ['next slide', 'you go first', 'next slide', 'let’s circle back'], quips: [], joined: 'hired!' },
+};
+// how long it's off its seat, where its seat, its head and its words are, and how long nobody's there before it nods off
+const LEAP = 0.52, SEAT = -12.6, HEAD = -45.4, BESIDE = 37, NOD = 16;
+// how far the longest of its words go, in pixels
+const wordsEnd = k => BESIDE * k + Math.max(146, 50 * k);
+const COLOURS = { purple: '#9A6BFF', plum: '#5B3BC4', dark: '#2F313C', grey: '#4A4D5C', pink: '#FF7DB8', hoodie: '#7C6AE6', hood: '#5849B8', blazer: '#33406E', card: '#E9D9BC' };
+const hue = h => [0, 8, 4].map(n => { const k = (n + (h - Math.floor(h)) * 12) % 12; return 255 * (0.62 - 0.36 * Math.max(-1, Math.min(k - 3, 9 - k, 1))); });
+
+/* The pen in units of k pixels. Each fills a shape and goes round it: cut, its straight edges; lump, a round one through its
+   points; soft, a straight one with its corners rounded by r; tube, a limb or a pole w thick. Or only one of the two: dark,
+   solid black (an outline where the style has no black), and line. */
+function pens(s, c, k) {
+  const P = s.P, hollow = s.style.hollow, on = pts => pts.map(([x, y]) => [x * k, y * k]), col = h => mul(typeof h === 'string' ? hex(h) : h, P.paper);
+  const box = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  const line = (pts, w = DET, sd = 0, colour = INK, o) => ink(c, on(pts), w, sd, { tin: 1, tout: 1, w0: 1, w1: 1, amp: 0.5, color: colour, ...o });
+  const dark = pts => { if (hollow) shape(c, pts, C.wool); else { poly(c, pts); c.fillStyle = INK; c.fill(); } };
+  const corners = (pts, r) => pts.flatMap((p, i) => {
+    const at = q => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, f = Math.min(0.5, r / l); return [lerp(p[0], q[0], f), lerp(p[1], q[1], f)]; }, a = at(pts.at(i - 1)), b = at(pts[(i + 1) % pts.length]);
+    return [0, 0.25, 0.5, 0.75, 1].map(f => [0, 1].map(j => (1 - f) ** 2 * a[j] + 2 * f * (1 - f) * p[j] + f * f * b[j]));
+  });
+  const limb = (pts, w) => {
+    const p = on(pts), r = w * k / 2, n = p.length, dir = i => { const a = p[Math.max(0, i - 1)], b = p[Math.min(n - 1, i + 1)]; return Math.atan2(b[1] - a[1], b[0] - a[0]); };
+    const side = f => p.map(([x, y], i) => [x - Math.sin(dir(i)) * r * f, y + Math.cos(dir(i)) * r * f]), cap = (i, a) => ellipse(...p[i], r, r, 7, a - Math.PI / 2, a + Math.PI / 2);
+    return [...side(-1), ...cap(n - 1, dir(n - 1)), ...side(1).reverse(), ...cap(0, dir(0) + Math.PI)];
+  };
+  const o = { over: 0.03 };
+  return {
+    s, c, k, P, fine: k > 2.6, turns: k > 2.6 ? 3 : 1, t: s.reduced ? 0 : s.t, night: smooth(0.4, 0.8, s.d), hollow, on, col, box, line, limb,
+    dark: pts => dark(on(pts)), dot: (x, y, r, colour) => dot(c, x * k, y * k, r * k, colour[0] === '#' ? rgba(col(colour)) : colour),
+    cut: (pts, colour, sd = 1, w = DET) => { const q = on(pts); print(c, q, col(colour)); c.beginPath(); edges(c, q, w, sd, true, { ov: 0.4 }); c.fillStyle = INK; c.fill(); },
+    lump: (pts, colour, sd = 1, w = DET) => shape(c, curve(on(pts), 3, true), col(colour), w, sd, o),
+    soft: (pts, r, colour, sd = 1, w = DET) => shape(c, dens(on(corners(pts, r)), 4, true), col(colour), w, sd, o),
+    round: (x, y, rx, ry, colour, sd = 1, w = DET, a = 0) => shape(c, ellipse(x * k, y * k, rx * k, ry * k, k > 2.6 ? 52 : 26, 0, TAU, a), col(colour), w, sd, o),
+    tube: (pts, w, colour, sd = 1, pen = DET) => shape(c, limb(pts, w), col(colour), pen, sd, o),
+    fill: (pts, colour) => { print(c, on(pts), col(colour)); if (hollow) line([...pts, pts[0]], TEX * 0.8); },
+    // a strip of light: a line in the colour itself, whatever the style draws its lines in
+    lamp: (pts, colour, w = 0.8) => { if (hollow) line(pts, DET, 0, rgba(colour)); else print(c, limb(pts, w), colour); },
+    say: (text, x, y, size, colour = INK, align = 'center', rot = 0) => label(c, text, x * k, y * k, size * k, colour, align, rot),
+    // draws at f of its size, out of (x, y)
+    grow: (f, x, y, draw) => { if (f < 0.02) return; c.save(); c.translate(x * k, y * k); c.scale(f, f); c.translate(-x * k, -y * k); draw(); c.restore(); },
+    inside: (pts, draw) => { c.save(); poly(c, pts, true, REGX, REGY); c.clip(); draw(); c.restore(); },
+  };
+}
+// wool in a cloud round (x, y)
+const fleece = (x, y, rx, ry, n = 5, seed = 0, m = 48) => Array.from({ length: m }, (_, i) => { const a = i / m * TAU, r = 1 + 0.13 * Math.abs(Math.sin(a * n + seed)); return [x + Math.cos(a) * rx * r, y + Math.sin(a) * ry * r]; });
+const stool = q => {
+  for (const x of [-1, 1]) q.tube([[x * 6, -11], [x * 8.6, -0.6]], 1.7, C.wood, 3 + x);
+  q.soft(q.box(-9.4, -13, 9.4, -10.6), 1, C.wood, 2);
+};
+const laptop = (q, colour, top = -36.6) => {
+  q.soft([[-13.6, top], [13.6, top], [12.4, -21.4], [-12.4, -21.4]], 1.6, colour, 11);
+  q.soft(q.box(-14.4, -21.8, 14.4, -20.4), 0.6, mix(typeof colour === 'string' ? hex(colour) : colour, [0, 0, 0], 0.14), 12);
+};
+// the brand's sticker: a little lighthouse
+const sticker = (q, x, y, k = 1) => {
+  q.cut([[x - 1.1 * k, y - 4.4 * k], [x + 1.1 * k, y - 4.4 * k], [x + 1.7 * k, y + 3.2 * k], [x - 1.7 * k, y + 3.2 * k]], '#FFFFFF', 14, TEX);
+  for (const [a, b] of [[-2.6, 1.3], [0.4, 1.5]]) q.fill(q.box(x - b * k, y + a * k, x + b * k, y + (a + 1.5) * k), C.chimney);
+  q.lump([[x - 1.5 * k, y - 4.4 * k], [x, y - 6.8 * k], [x + 1.5 * k, y - 4.4 * k]], C.chimney, 15, TEX);
+};
+const mug = (q, x, y, colour, hot) => {
+  drawCup(q.s, q.c, x * q.k, y * q.k, 1.5 * q.k, colour);
+  if (hot) for (const i of [0, 1]) { const w = Math.sin(q.t * 1.6 + 1 + i * 0.7), sx = x - 1 + i * 2; q.line(curve([[sx, y - 7.6], [sx + w * 1.1, y - 9.6], [sx - w * 1.1, y - 12], [sx + w * 0.7, y - 14]], 0.8), TEX, 73 + i, rgba(q.P.paper, 0.8), { tout: 3 }); }
+};
+
+// a prop at (x, y) of a cover, turned by a
+const c0 = (q, x, y, a, draw) => { const { c, k } = q; c.save(); c.translate(x * k, y * k); c.rotate(a); draw(); c.restore(); };
+const clapper = (q, x, y, a) => c0(q, x, y, a, () => {
+  const stripes = (y, sd) => { const bar = q.box(-9, y, 9, y + 4); q.cut(bar, '#FFFFFF', sd, TEX * 1.2); q.inside(q.on(bar), () => { for (let i = 0; i < 4; i++) { const x = -7.6 + i * 4.8; q.fill([[x, y], [x + 2.4, y], [x + 0.6, y + 4], [x - 1.8, y + 4]], COLOURS.dark); } }); };
+  q.cut(q.box(-9, -4, 9, 9), COLOURS.dark, 14); for (const y of [0.4, 4.6]) q.line([[-6.6, y], [6.6, y]], TEX, y, rgba(q.col('#FFFFFF')));
+  stripes(-5, 15); c0(q, -8.6, -5.4, -0.34, () => { q.c.translate(8.6 * q.k, 5.4 * q.k); stripes(-9.6, 16); });
+});
+
+const COSTUMES = {
+  sheep: {
+    under: stool,
+    desk: [q => { laptop(q, C.steel); sticker(q, 0, -28.4, 1.15); }, q => mug(q, 24, -21, '#FF4A36', true)],
+  },
+  streamer: {
+    // a gaming chair, on its wheels
+    behind(q) {
+      q.lump([[-12, -18], [-15.4, -33], [-18.6, -42], [-17.6, -48], [-12, -51], [-10, -58], [-5, -61], [5, -61], [10, -58], [12, -51], [17.6, -48], [18.6, -42], [15.4, -33], [12, -18]], COLOURS.purple, 1, SIL * 0.9);
+      for (const x of [-1, 1]) q.lump([[x * 12.6, -24], [x * 15.4, -34], [x * 17.4, -43], [x * 15, -47.6], [x * 12.6, -42]], COLOURS.plum, 2 + x, TEX);
+    },
+    under(q) {
+      q.tube([[0, -11], [0, -3.4]], 2, COLOURS.dark, 2);
+      for (const x of [-11, -5, 5, 11]) { q.line([[0, -3.8], [x, -1.8 + Math.abs(x) * 0.03]], DET * 1.5, x); q.dot(x, -0.9, 1.1, INK); }
+      q.soft(q.box(-10.4, -13.4, 10.4, -9.8), 1.4, COLOURS.purple, 4);
+    },
+    // a headset with a cat's ears, lit
+    head(q) {
+      const glow = hue(q.t * 0.12);
+      for (const x of [-1, 1]) { q.cut([[x * 3.2, -11.6], [x * 7.6, -17.2], [x * 9.4, -8.6]], COLOURS.pink, 5 + x); q.fill([[x * 5, -11.4], [x * 7.3, -14.4], [x * 8.2, -9.8]], '#FFD3E6'); }
+      q.tube(ellipse(0, -0.6, 10.6, 11.6, 16, Math.PI * 1.03, Math.PI * 1.97), 2, '#FFFFFF', 7);
+      for (const x of [-1, 1]) { q.soft([[x * 8, -5.6], [x * 12.8, -5], [x * 12.8, 4.2], [x * 8, 4.8]], 1.8, '#FFFFFF', 8 + x); q.round(x * 10.8, -0.4, 1.5, 2.6, glow, 9 + x, TEX); }
+    },
+    desk: [q => {
+      q.cut([[-3.4, -24], [3.4, -24], [5.4, -21], [-5.4, -21]], COLOURS.grey, 10);
+      q.soft([[-17.2, -37.4], [17.2, -37.4], [15.6, -23.4], [-15.6, -23.4]], 2, COLOURS.dark, 11, SIL * 0.9);
+      for (const x of [-1, 1]) q.lamp([[x * 14, -34.8], [x * 7.4, -30.6], [x * 12.8, -26.2]], hue(q.t * 0.12 + x * 0.12));
+      q.lamp(ellipse(0, -30.4, 3.6, 3.6, 26, 0, TAU + 0.15), hue(q.t * 0.12 + 0.3), 1.1);
+      // the camera that's on
+      if (q.fine) { q.soft(q.box(-2.4, -39.6, 2.4, -36.8), 1, COLOURS.grey, 14, TEX); q.dot(-0.2, -38.2, 0.85, '#BFE3FF'); q.dot(1.5, -38.7, 0.42, '#FF3B30'); }
+    }, q => {
+      // a ring light, over the keys that change its scenes
+      const X = 25.8, Y = -43.4, at = (r, a) => [X + Math.cos(a) * r, Y + Math.sin(a) * r], light = hex('#FFF9DC');
+      if (q.night > 0.05 && !q.hollow) glow(q.c, X * q.k, Y * q.k, 12 * q.k, 12 * q.k, q.night, '190,160,100');
+      q.line([[X, -30], [X, Y + 5.4]], DET * 1.5, 16);
+      q.lamp(ellipse(X, Y, 4.5, 4.5, 36, 0, TAU + 0.1), light, 2.8);
+      q.c.beginPath(); for (const r of [3.1, 5.9]) loop(q.c, q.on(ellipse(X, Y, r, r, 36)), DET, r, { over: 0.03 }); q.c.fillStyle = INK; q.c.fill();
+      q.soft(q.box(X - 1.5, Y + 2.9, X + 1.5, Y + 6.2), 0.5, COLOURS.grey, 19, TEX);
+      for (let i = 0; i < 6; i++) { const a = Math.PI * (1.2 + i * 0.12); q.lamp([at(7.6, a), at(9 + i % 2 * 0.5, a)], C.yolk, 0.75); }
+      q.cut([[23.4, -22.6], [28.2, -22.6], [29.4, -20.8], [22.2, -20.8]], COLOURS.grey, 17, TEX);
+      q.soft([[20.8, -22], [30.8, -22], [30.2, -30.6], [21.4, -30.6]], 1.1, COLOURS.dark, 18);
+      for (let i = 0; i < 6; i++) { const x = 22.3 + i % 3 * 2.55, y = i < 3 ? -29.5 : -26.1; q.fill(q.box(x, y, x + 1.95, y + 2.6), hue(q.t * 0.12 + i * 0.17)); }
+    }, q => {
+      // the microphone on its arm
+      q.line([[-28.4, -20.8], [-30, -37.4], [-20.4, -44]], DET * 1.5, 22); q.dot(-30, -37.4, 1, INK);
+      q.tube([[-20.6, -44.2], [-15.6, -41.2]], 5, COLOURS.grey, 23); q.line([[-19.4, -46], [-16.6, -41.6]], TEX, 24, rgba(q.col('#FFFFFF')));
+    }],
+    front(q) {
+      const on = q.s.reduced || Math.sin(q.t * 4) > -0.75;
+      for (const x of [-23.6, -12.4]) q.line([[x, -19], [x, -15.6]], TEX, 25);
+      q.soft(q.box(-27, -16, -9, -8.8), 1.2, '#FF3B30', 26); q.dot(-24, -12.4, 1.05, rgba(q.col('#FFFFFF'), on ? 1 : 0.35)); q.say('LIVE', -16.2, -12.1, 5, rgba(q.col('#FFFFFF')));
+    },
+  },
+  editor: {
+    // a director's chair
+    behind(q) { for (const x of [-1, 1]) q.tube([[x * 17, -44], [x * 15.6, -12]], 1.9, C.wood, 2 + x); q.cut([[-16.6, -42.6], [16.6, -42.6], [16, -33], [-16, -33]], COLOURS.dark, 1); },
+    under(q) { q.tube([[-12.4, -11.6], [10.6, -0.4]], 1.7, C.wood, 3); q.tube([[12.4, -11.6], [-10.6, -0.4]], 1.7, C.wood, 4); q.soft(q.box(-13.4, -13.2, 13.4, -10.8), 0.8, COLOURS.dark, 5); },
+    // a beret and round glasses
+    head(q) {
+      for (const x of [-1, 1]) q.line(ellipse(x * 3.5, -0.8, 3.5, 3.5, 20), DET, 6 + x, rgba(q.hollow ? C.yolk : q.col(C.yolk)));
+      q.line([[-0.4, -1.6], [0.4, -1.6]], DET, 8, rgba(q.col(C.yolk)));
+      q.line([[2.6, -16.4], [3.4, -19]], DET * 1.6, 9);
+      q.lump([[-9.4, -6.4], [-13.4, -9], [-12, -13.6], [-4, -16.8], [5, -16.8], [11, -13.6], [11.6, -9.4], [8.4, -7], [0, -8.8]], C.chimney, 10, DET * 1.1);
+      q.line([[-8.6, -7.6], [0, -9.8], [8.2, -7.8]], TEX, 11);
+    },
+    desk: [q => {
+      // a display like a cheese grater
+      q.cut([[-3.8, -24], [3.8, -24], [4.8, -21], [-4.8, -21]], C.steel, 10);
+      q.soft(q.box(-16.4, -37.2, 16.4, -23.2), 1.2, C.steel, 11, SIL * 0.9);
+      const hole = rgba(mix(q.col(C.steel), [0, 0, 0], 0.42));
+      const [nx, ny, dx, dy, r] = q.fine ? [9, 4, 3.4, 3.2, 0.72] : [6, 3, 5.2, 4, 1.05];
+      for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) q.dot((i - (nx - 1) / 2) * dx + (j % 2 - 0.5) * 1.1, -30.2 + (j - (ny - 1) / 2) * dy, r, q.hollow ? INK : hole);
+    }, q => {
+      // the clapper, which claps as it lands and when it's told to
+      const d = q.s.desk, a = q.s.reduced ? 0 : d.clap ? smooth(0, 0.1, q.s.t - d.clap) * (1 - smooth(0.13, 0.2, q.s.t - d.clap)) : 1 - smooth(0.42, 0.5, q.s.t - d.at), { c, k } = q;
+      const stripes = (y, sd) => {
+        const bar = q.box(19.4, y, 32, y + 3); q.cut(bar, '#FFFFFF', sd, TEX * 1.2);
+        q.inside(q.on(bar), () => { for (let i = 0; i < 4; i++) { const x = 20.4 + i * 3.4; q.fill([[x, y], [x + 1.7, y], [x + 0.4, y + 3], [x - 1.3, y + 3]], COLOURS.dark); } });
+      };
+      q.cut(q.box(19.4, -31.4, 32, -20.8), COLOURS.dark, 14);
+      for (const y of [-27.6, -24.2]) q.line([[21, y], [30.4, y]], TEX * 0.9, y, rgba(q.col('#FFFFFF')));
+      stripes(-32, 15);
+      c.save(); c.translate(19.8 * k, -32.4 * k); c.rotate(-0.6 * a); c.translate(-19.8 * k, 32.4 * k); stripes(-35.2, 16); c.restore();
+    }, q => {
+      // a reel, its film running off the desk
+      const film = curve([[-26, -21.4], [-29.4, -20], [-30.6, -15], [-27.6, -10.4], [-29.8, -5.4]], 0.9), edge = f => film.map(([x, y]) => [x + f, y]);
+      q.cut([...edge(-1.5), ...edge(1.5).reverse()].filter((_, i, a) => i % 3 === 0 || i === a.length - 1), COLOURS.dark, 12, TEX);
+      if (q.fine) for (let i = 1; i < film.length - 1; i += 2) for (const f of [-0.95, 0.95]) q.dot(film[i][0] + f, film[i][1], 0.32, '#FFFFFF');
+      q.round(-26, -27.2, 6, 6, '#C9CEDA', 13);
+      for (let i = 0; i < 5; i++) { const a = i / 5 * TAU + q.t * 0.5; q.dot(-26 + Math.cos(a) * 3.5, -27.2 + Math.sin(a) * 3.5, 1.4, q.hollow ? INK : COLOURS.dark); }
+      q.dot(-26, -27.2, 0.8, INK);
+    }],
+  },
+  developer: {
+    // no chair: a ball
+    under(q) { q.round(0, -7.2, 9.4, 7.4, '#4F8DF7', 2); q.line(ellipse(-3, -9.4, 3.4, 3, 8, Math.PI * 1.05, Math.PI * 1.5), TEX, 3, rgba(q.col('#FFFFFF'), 0.8)); },
+    cloth: COLOURS.hoodie,
+    hood(q) { q.lump([[-12.6, -2], [-11.6, -9], [-6.4, -14.2], [0, -15.6], [6.4, -14.2], [11.6, -9], [12.6, -2], [11.4, 6], [6, 11.4], [-6, 11.4], [-11.4, 6]], COLOURS.hoodie, 3, DET * 1.1); q.fill(ellipse(0, -0.6, 9.4, 10.8, 26), COLOURS.hood); },
+    head(q) {
+      const rim = rgba(q.hollow ? C.yolk : q.col('#FFFFFF'));
+      for (const x of [-1, 1]) q.line([[x * 0.9, -3.8], [x * 6.5, -3.8], [x * 6.5, 1.6], [x * 0.9, 1.6], [x * 0.9, -3.8]], DET, 6 + x, rim);
+      q.line([[-0.8, -1.4], [0.8, -1.4]], DET, 8, rim);
+    },
+    desk: [q => {
+      laptop(q, COLOURS.grey);
+      // more stickers than laptop, where there's room
+      if (!q.fine) { sticker(q, -7.4, -28, 1.05); q.round(0, -29.4, 3, 3, C.yolk, 15, TEX); heart(q, 7.6, -29.4, 1.8); return; }
+      sticker(q, -8.6, -27.6, 0.9); q.round(-2.8, -32.2, 2.3, 2.3, C.yolk, 15, TEX); q.dot(-3.5, -32.7, 0.35, INK); q.dot(-2.1, -32.7, 0.35, INK); q.line(ellipse(-2.8, -32, 1.1, 0.9, 6, 0.3, Math.PI - 0.3), TEX * 0.8, 16);
+      q.cut([[3.4, -35], [0.9, -30.6], [2.9, -30.8], [1.9, -27.4], [5.2, -31.8], [3.2, -31.6]], C.tape, 17, TEX); heart(q, 8.6, -32, 1.3);
+      q.soft(q.box(-4, -27.4, 1.2, -23.8), 0.8, '#36A852', 18, TEX); q.say('ok', -1.4, -25.5, 3.3, rgba(q.col('#FFFFFF'))); q.round(7.4, -25.8, 2.2, 1.6, '#FFFFFF', 19, TEX); q.dark(ellipse(9, -26.2, 0.9, 1.1, 10));
+    }, q => {
+      // the duck it talks to, out of the sea
+      const { c, k, s } = q, hop = s.reduced ? 0 : Math.abs(Math.sin(clamp((s.t - s.desk.poked) / 0.5) * Math.PI)) * 3;
+      c.save(); c.beginPath(); c.rect(12 * k, -60 * k, 24 * k, 39.2 * k); c.clip(); c.translate(25.4 * k, (-20.4 - hop) * k); c.scale(-1, 1); DRAW.duck(c, 0.6 * k, mul(C.duck, q.P.paper), q.P, { seed: 1 }, q.t); c.restore();
+    }, q => {
+      // today's coffees
+      const sway = q.s.reduced ? 0 : Math.sin(q.t * 2.3) * 0.25;
+      [['#FFFFFF', 0, 0], ['#FF4A36', 0.9, 1], ['#FFC21A', -0.5, 2]].forEach(([h, x, i]) => mug(q, -25.4 + x + sway * i, -21 - i * 6.1, h, i === 2));
+    }],
+  },
+  manager: {
+    // the office it says it's in
+    behind(q) {
+      for (const x of [-1, 1]) { q.tube([[x * 23, -66], [x * 23, -1]], 1.5, '#8A8F9C', 2 + x); q.line([[x * 19.6, -0.8], [x * 26.4, -0.8]], DET * 1.5, 3 + x); }
+      q.cut(q.box(-25, -65, 25, -17), COLOURS.card, 1, SIL * 0.9);
+      // a painted window and shelves of painted books
+      q.cut(q.box(-21.6, -61, -8, -46.4), '#A9D8F2', 4, TEX); q.line([[-14.8, -61], [-14.8, -46.4]], TEX, 5); q.line([[-21.6, -53.7], [-8, -53.7]], TEX, 6);
+      const R = rng(9), cols = ['#D9735F', '#6D8FC7', '#E3B94F', '#7FAF79', '#F3EEE2', '#9A7BB5'];
+      let n = 0;
+      for (const [x0, x1, y] of [[-5, 21.6, -49.6], [12, 21.6, -35.6], [-21.6, -12, -31.6]]) {
+        for (let x = x0 + 0.4; x < x1 - 2; n++) { const w = 1.5 + R() * 1.3, h = 6.6 + R() * 3.4; q.cut(q.box(x, y - h, x + w, y), cols[n * 5 % 6], n, TEX * 0.8); x += w; }
+        q.line([[x0, y], [x1, y]], DET * 1.1, y);
+      }
+      // the pegs it hangs from
+      for (const x of [-15, 15]) q.cut(q.box(x - 0.9, -67.4, x + 0.9, -62.6), C.tape, x, TEX);
+    },
+    under: stool, pyjamas: true,
+    cloth: COLOURS.blazer,
+    // the shirt, the tie and the lapels
+    body(q) {
+      q.cut([[-5.4, -40.6], [5.4, -40.6], [3, -26], [-3, -26]], '#FFFFFF', 4, TEX);
+      q.cut([[-1.7, -38.4], [1.7, -38.4], [1.1, -35.6], [-1.1, -35.6]], C.chimney, 5, TEX); q.cut([[-1.1, -35.6], [1.1, -35.6], [2.2, -28], [0, -25.6], [-2.2, -28]], C.chimney, 6, TEX);
+      for (const x of [-1, 1]) q.cut([[x * 5.4, -41.4], [x * 9.6, -38.4], [x * 7.4, -34.8], [x * 3, -26], [x * 3.4, -33.6]], '#46558C', 7 + x, TEX);
+    },
+    // combed, with a parting
+    tuft(q) { q.lump([[3.4, -6.6], [3.8, -10.6], [-1, -12.6], [-6.4, -11.4], [-8.4, -7.4], [-7.4, -4.4], [-5.6, -6.6], [-1, -7.8]], C.wool, 3); q.lump([[3.6, -6.8], [4.2, -10.4], [7.4, -9], [8.2, -5.4], [7, -4.2]], C.wool, 4); },
+    desk: [q => {
+      laptop(q, C.steel, -32.4);
+      // the company's label
+      q.cut(q.box(5.6, -25.6, 11, -23), '#FFFFFF', 15, TEX * 0.8); for (const x of [6.8, 7.8, 8.4, 9.6]) q.line([[x, -25], [x, -23.6]], TEX * 0.7, x);
+    }, q => mug(q, 24.4, -21, '#FFFFFF', true), q => {
+      // a plant, real
+      for (const [a, l] of [[-0.9, 7], [-0.45, 9.4], [0, 8.4], [0.5, 9.6], [0.95, 6.6]]) ink(q.c, q.on([[-26, -25], [-26 + Math.sin(a) * l, -25 - Math.cos(a) * l]]), DET * 2, 20 + a, { tin: 1, tout: 3, color: rgba(q.col('#36A852')) });
+      q.cut([[-29, -26.4], [-23, -26.4], [-23.8, -20.8], [-28.2, -20.8]], '#D98A5B', 21);
+    }],
+  },
+};
+function heart(q, x, y, r, colour = '#FF4F6D', sd = 1) {
+  const pts = Array.from({ length: 24 }, (_, i) => { const a = i / 24 * TAU; return [x + r * 1.05 * Math.sin(a) ** 3 * 1.1, y - r * (0.85 * Math.cos(a) - 0.33 * Math.cos(2 * a) - 0.13 * Math.cos(3 * a) - 0.06 * Math.cos(4 * a))]; });
+  shape(q.c, q.on(pts), q.col(colour), TEX, sd, { over: 0.03 });
+}
+
+/* Back to front: what's behind it, its seat, the sheep, the desk, its arms, what's on the desk, then its words.
+   As it leaps (see hire) the old one's things go and the new one's come up out of the desk, one after another. */
+function drawDesk(s, c) {
+  const D = s.g.desk, d = s.desk, job = JOBS[d.job], on = COSTUMES[d.job], q = pens(s, c, D.k), { k, t, col, hollow } = q, rm = s.reduced;
+  const f = clamp((s.t - d.leapt) / LEAP), air = rm ? 0 : Math.sin(f * Math.PI), leaving = d.next !== d.job && !rm ? 1 - smooth(0, 0.3, f) : 1;
+  const comes = i => rm ? 1 : pop((s.t - d.at - 0.03 - i * 0.07) / 0.45) * leaving;
+  // down on its seat again it gives, and the desk shakes
+  const a = s.t - d.leapt - LEAP, give = rm || a < 0 || a > 0.6 ? 0 : Math.exp(-a * 7) * Math.sin(a * 21) * 0.16, crouch = f < 0.16 && !rm ? Math.sin(f / 0.16 * Math.PI) * 0.12 : 0;
+  const sheep = draw => { c.save(); c.translate(0, (SEAT - 11 * air) * k); c.scale(Math.max(0.05, rm ? 1 : Math.abs(Math.cos(f * Math.PI))) * (1 + (give + crouch) * 0.6), 1 - give - crouch); c.translate(0, -SEAT * k); draw(); c.restore(); };
+  const asleep = s.nodding(), up = job.up - (asleep ? 2.4 : 0), cloth = on.cloth;
+  c.save(); c.translate(D.x, D.y); const p = pop(s.pres.work); c.scale(p, p);
+  if (on.behind) q.grow(comes(0), 0, 0, () => on.behind(q));
+  for (const x of [-1, 1]) q.tube([[x * 25.4, -17], [x * 25.2, -2.4]], 1.7, mix(C.wood, [0, 0, 0], 0.25), 40 + x);
+  q.grow(comes(0), 0, 0, () => on.under(q));
+  sheep(() => {
+    // its legs, swinging under the seat, in pyjamas if nobody can see them
+    for (const x of [-1, 1]) {
+      const sw = rm ? 0 : Math.sin(t * 1.9 + x) * 1.3, foot = [x * 4.6 + sw, -3.4 - Math.abs(sw) * 0.2], leg = [[x * 3.8, -13], [x * 4, -8], foot];
+      if (!on.pyjamas) { q.dark(ellipse(foot[0] + x * 0.3, foot[1] + 0.6, 2.1, 1.5, 14)); q.line(leg, 2.5 * k / PW, x); continue; }
+      const out = q.limb(leg, 4.6), st = THEMES[s.g.theme || s.theme].stripes;
+      print(c, out, col('#FFFFFF'));
+      q.inside(out, () => { for (let i = 0; i < 4; i++) q.fill(q.box(-12, -12.6 + i * 2.9, 12, -11.2 + i * 2.9), st[i % st.length]); });
+      c.beginPath(); loop(c, out, DET, 3 + x, { over: 0.03 }); c.fillStyle = INK; c.fill();
+      for (const e of [-1, 1]) q.round(foot[0] + e * 0.9 + x * 0.5, foot[1] - 1.4, 0.7, 1.7, COLOURS.pink, 5 + e, TEX, e * 0.25);
+      q.round(foot[0] + x * 0.5, foot[1] + 0.8, 3.1, 1.9, COLOURS.pink, 4 + x);
+    }
+    drawBust(q, on, up, { eyes: d.eyes, asleep, tilt: asleep ? 0.16 + Math.sin(t * 1.4) * 0.02 : rm ? 0 : Math.sin(t * 1.7) * 0.02 + d.eyes[0] * 0.05, nod: asleep || rm ? 0 : Math.sin(t * 2.4) * 0.35 });
+  });
+  // the desk, seen a little from above
+  const jolt = give * 3, shaken = draw => { c.save(); c.translate(0, jolt * k); draw(); c.restore(); };
+  shaken(() => {
+    q.cut([[-29, -23.4], [29, -23.4], [32.6, -20], [-32.6, -20]], mix(C.wood, [255, 255, 255], 0.22), 42);
+    for (const x of [-1, 1]) q.cut([[x * 30.8, -16.8], [x * 27.8, -16.8], [x * 28, 0], [x * 30.4, 0]], C.wood, 44 + x);
+    q.cut(q.box(-32.6, -20, 32.6, -16.6), C.wood, 43, DET * 1.1);
+  });
+  // its arms, round to the keys behind its computer: one hoof and then the other, which its elbows show; thrown up in the leap
+  sheep(() => {
+    for (const [i, x] of [[0, -1], [1, 1]]) {
+      const b = s.t - d.keys[i], tap = rm || b > 0.14 ? 0 : Math.sin(b / 0.14 * Math.PI) * 2.6, hoof = [x * lerp(job.arms - 5, 17, air), lerp(-22.6 - tap, -44, air)];
+      const arm = curve([[x * 12.6, -32 - up], [x * (job.arms + 3.6 + tap * 0.35), lerp(-26.6 - tap, -37, air)], hoof], 1.6);
+      // (a sleeve comes out of its shoulder, without a seam)
+      if (cloth) { q.tube(arm, 4.4, cloth, 50 + x); print(c, q.on(ellipse(x * 12, -32.2 - up, 2.5, 2.9, 14)), col(cloth)); } else q.line(arm, 2.9 * k / PW, 50 + x);
+      q.dark(ellipse(hoof[0], hoof[1] + 0.5, 2.5, 2, 16));
+    }
+  });
+  // (each has its computer in the middle, then what stands on its left, on the right of the picture, and on its right)
+  shaken(() => {
+    on.desk.forEach((draw, i) => q.grow(comes(i + 1), [0, 26, -26][i], -20.8, () => draw(q)));
+    if (on.front) q.grow(comes(4), -18, -19, () => on.front(q));
+  });
+  // its screen's light on it at night
+  if (q.night > 0.05 && !asleep && !hollow) glow(c, 0, (HEAD + 5 - up) * k, 15 * k, 13 * k, 0.5 * q.night);
+  if (rm || d.leapt <= d.at) deskWords(q, job, asleep);
+  c.restore();
+}
+
+/* The sheep from its seat up: its body, in wool or in cloth, `up` higher than usual, and its head on it */
+function drawBust(q, on, up, { eyes, asleep = false, tilt = 0, nod = 0 }) {
+  const { c, k, col } = q;
+  if (on.cloth) q.lump([[-10, -13.4], [-15.6, -22], [-17.2, -31 - up], [-13.6, -38.4 - up], [-6, -41.4 - up], [6, -41.4 - up], [13.6, -38.4 - up], [17.2, -31 - up], [15.6, -22], [10, -13.4]], on.cloth, 30, DET * 1.2);
+  else { shape(c, q.on(fleece(0, -17, 10.4, 4.6, 4)), col(C.wool), DET, 31); shape(c, q.on(fleece(0, -30.6 - up, 15.4, 12.2, 5, 0, 48 * q.turns)), col(C.wool), DET * 1.2, 30); }
+  c.save(); c.translate(0, -up * k); on.body?.(q); c.restore();
+  c.save(); c.translate(0, (HEAD - up) * k); c.rotate(tilt); c.translate(0, nod * k); drawFace(q, on, eyes, asleep); c.restore();
+}
+
+/* Its head, round (0, 0): the face, the ears and the wool between them, or what it wears there instead. Its eyes go where
+   `eyes` says, shut when it blinks or sleeps; an editor's are tired. */
+function drawFace(q, on, [ex, ey], asleep) {
+  const { s, t, hollow } = q, white = '#FFFFFF', rm = s.reduced, editor = on === COSTUMES.editor, streamer = on === COSTUMES.streamer;
+  on.hood?.(q);
+  const far = on.hood ? 13.4 : 10.4, low = streamer ? 4.6 : -2.6, flick = rm ? 0 : Math.max(0, Math.sin(t * 1.3 + 2) - 0.94) * 6;
+  for (const x of [-1, 1]) q.dark(ellipse(x * far, low, 5.2, 2.2, 16 * q.turns, 0, TAU, x * ((streamer ? 1 : 0.42) - (x > 0 ? flick : 0))));
+  q.dark(ellipse(0, 0, 7.5, 9.2, 30 * q.turns));
+  if (on.tuft) on.tuft(q);
+  else { const [x, y, rx, ry] = on.hood ? [0, -8.2, 5, 2.4] : editor ? [-1, -6.6, 5.4, 2.2] : [0, -8.8, 7, 3.9]; shape(q.c, q.on(fleece(x, y, rx, ry, 4, 0, 48 * q.turns)), q.col(C.wool), DET, 32); }
+  const shut = asleep || !rm && (t * 0.23) % 1 < 0.03;
+  for (const x of [-1, 1]) {
+    const X = x * 3.4, Y = -0.9;
+    if (shut) { q.line(ellipse(X, Y - 0.6, 2, 1.4, 9, Math.PI * 0.08, Math.PI * 0.92), DET, 33, hollow ? INK : white); continue; }
+    if (!hollow) q.dot(X, Y, 2.55, white);
+    q.dot(X + ex * 1.15, Y + ey * 1.15, 1.2, INK);
+    if (editor && !hollow) q.dark(ellipse(X, Y, 2.8, 2.8, 12, Math.PI * 1.06, Math.PI * 1.94));
+  }
+  for (const x of [-1.2, 1.2]) q.dot(x, 4.6, 0.42, hollow ? INK : '#77757C');
+  if (streamer && !asleep) { const m = ellipse(0, 6, 2, 1.6, 10, 0, Math.PI); if (hollow) q.line(m, TEX, 34); else q.fill(m, COLOURS.pink); }
+  on.head?.(q);
+}
+/* The magazines in the card: the sheep on the cover of one for each job, or on the front page of a newspaper. 60 by 80 units
+   with (0, 0) in the middle: its paper, what's behind the sheep, and what's in front of it; the sheep is BUST times as big
+   as at its desk, its head at FACE. */
+const BUST = 1.42, FACE = 7, LETTERS = '"Shantell Sans", "Shantell Fallback", sans-serif';
+// a title as wide as it's told, or as high if that's less, its top at y
+function title(q, text, x, y, w, colour, h = 99, align = 'center') {
+  const { c, k } = q;
+  c.save(); c.textAlign = align; c.font = `800 100px ${LETTERS}`; c.fontVariationSettings = '"INFM" 70, "BNCE" 25';
+  const m = c.measureText(text), size = Math.min(w * k / m.width, h * k / m.actualBoundingBoxAscent);
+  c.font = `800 ${size * 100}px ${LETTERS}`;
+  if (q.hollow) { c.strokeStyle = INK; c.lineWidth = TEX; c.strokeText(text, x * k, y * k + m.actualBoundingBoxAscent * size); }
+  else { c.fillStyle = rgba(q.col(colour)); c.fillText(text, x * k, y * k + m.actualBoundingBoxAscent * size); }
+  c.restore();
+}
+const COVERS = {
+  streamer: {
+    paper: '#8650F5', tilt: 0.09, eyes: [0.15, -0.1],
+    behind(q) {
+      for (let i = 0; i < 12; i++) { const a = i / 12 * TAU + 0.1; q.ray([[0, FACE], [Math.cos(a) * 80, FACE + Math.sin(a) * 80], [Math.cos(a + 0.26) * 80, FACE + Math.sin(a + 0.26) * 80]], '#A680FF'); }
+      title(q, 'STOCK', 0, -28.6, 54, '#FFFFFF');
+      q.soft(q.box(-27, -37, -10.4, -30), 1.2, '#FF3B30', 3, TEX); title(q, 'LIVE', -18.7, -35.6, 12.6, '#FFFFFF');
+    },
+    // the microphone, close
+    front(q) {
+      q.line([[-31, 34], [-20, 25]], DET * 2, 2);
+      c0(q, -15.4, 21.4, 0.9, () => { q.tube([[0, 0], [0, -7]], 9, COLOURS.grey, 23); for (const y of [-1, -4, -7]) q.line([[-4, y], [4, y]], TEX, y, rgba(q.col('#FFFFFF'), 0.75)); q.cut(q.box(-4.4, 2.6, 4.4, 6), COLOURS.dark, 5, TEX); });
+    },
+  },
+  editor: {
+    paper: '#FFD21F', tilt: -0.08, eyes: [0.25, 0.15],
+    behind(q) {
+      // a film's countdown
+      q.ray(ellipse(0, FACE, 25, 25, 40), '#FFE680');
+      for (const r of [25, 21.6]) q.line(ellipse(0, FACE, r, r, 40, 0, TAU + 0.1), TEX, r, rgba(q.col('#C79400')));
+      q.line([[-40, FACE], [40, FACE]], TEX, 3, rgba(q.col('#C79400'))); q.line([[0, -40], [0, 50]], TEX, 4, rgba(q.col('#C79400')));
+      title(q, 'FINAL', -23.4, -37, 26, '#141414', 6.6, 'left'); title(q, 'CUD', 2.6, -28.6, 48, '#141414', 20);
+      // and its strip down the side
+      q.ray(q.box(-30, -42, -25, 42), COLOURS.dark); for (let y = -37; y < 42; y += 5.4) q.ray(q.box(-28.8, y, -26.2, y + 2.7), '#FFF6D8');
+    },
+    front(q) { clapper(q, 11.5, 26, 0.22); },
+  },
+  developer: {
+    paper: '#262A35', tilt: 0.05, eyes: [0.75, 0.3],
+    behind(q) {
+      for (const f of [-1, 1]) q.line(curve([[f * 19, -12], [f * 24.6, -10.6], [f * 24, 0], [f * 28.4, FACE], [f * 24, 14], [f * 24.6, 24.6], [f * 19, 26]], 0.8), DET * 2.2, 5 + f, rgba(q.col('#3F9E68')));
+      title(q, 'RAM', 0, -28.6, 54, '#6FE39A', 20); title(q, 'MORE', -27, -37, 26, '#6FE39A', 6.6, 'left');
+    },
+    // the duck it talks to
+    code: -27,
+    front(q) { const { c, k } = q; c.save(); c.beginPath(); c.rect(-30 * k, -40 * k, 60 * k, 72.6 * k); c.clip(); c.translate(14.6 * k, 33 * k); c.scale(-1, 1); DRAW.duck(c, 0.82 * k, mul(C.duck, q.P.paper), q.P, { seed: 1 }, 0); c.restore(); },
+  },
+  manager: {
+    paper: '#FFC9A6', tilt: 0, eyes: [0, 0.1],
+    behind(q) {
+      // columns of news nobody reads, and everything going up
+      for (const y of [-37.4, -25.6]) q.line([[-27, y], [27, y]], TEX, y);
+      title(q, 'WOOL STREET', 0, -35, 54, COLOURS.blazer, 8);
+      for (let y = -21.6; y < 38; y += 3) for (const f of [-1, 1]) q.line([[f * 27, y], [f * (y % 2 > 0.7 ? 17 : 15), y]], TEX * 0.9, y, rgba(q.col('#C98F6B')));
+      const up = [[-27, 15], [-19, 7], [-13, 11], [13, -9], [18, -5], [26.4, -18]];
+      q.line(up, DET * 1.7, 9, rgba(q.col('#FF3B30'))); q.line([[19.6, -17.4], [26.8, -18.4], [26.4, -11.2]], DET * 1.7, 10, rgba(q.col('#FF3B30')));
+    },
+  },
+};
+function drawCover(s, c, job, w, h) {
+  const m = COVERS[job], on = COSTUMES[job], q = Object.assign(pens(s, c, w / 60), { t: 1 }), b = Object.assign(pens(s, c, w / 60 * BUST), { t: 1 }), { k } = q;
+  // (flat colour with nothing round it)
+  q.ray = (pts, colour) => { if (q.hollow) return q.line([...pts, pts[0]], TEX * 0.8); poly(c, q.on(pts)); c.fillStyle = rgba(q.col(colour)); c.fill(); };
+  c.save(); c.beginPath(); c.rect(-w / 2, -h / 2, w, h); c.clip();
+  c.fillStyle = rgba(q.hollow ? s.P.sky : q.col(m.paper)); c.fillRect(-w / 2, -h / 2, w, h);
+  m.behind(q);
+  c.save(); c.translate(0, (FACE - HEAD * BUST) * k); drawBust(b, on, 0, { eyes: m.eyes, tilt: m.tilt }); c.restore();
+  m.front?.(q);
+  // a baa code
+  const x0 = m.code ?? 15;
+  q.cut(q.box(x0, 29.8, x0 + 12, 37.4), '#FFFFFF', 3, TEX); for (const [x, l] of [[1.7, 1], [3, 2], [4.7, 1], [5.8, 1], [7.3, 2], [9, 1], [10.3, 1]]) q.line([[x0 + x, 31.4], [x0 + x, 35.8]], TEX * 0.55 * l, x, INK, { amp: 0 });
+  c.restore();
+}
+
+/* What it says, beside it: its answer to a click, "cut!" while everything holds still, and in between what it says to itself
+   as it works, a word at a time, rising and fading, with hearts on the stream. Asleep, it counts. */
+function deskWords(q, job, asleep) {
+  const { s, c, k, t, P } = q, d = s.desk, g = s.g, rm = s.reduced, ink = snowy(P) ? P.ink : mix(P.ink, P.paper, smooth(0.5, 0.7, s.d));
+  // (smaller where the window ends before it does)
+  const say = (text, y, size, alpha, grow = 1) => {
+    c.save(); c.font = `${WEIGHT} ${size}px ${HAND}`;
+    const x = BESIDE * k, f = grow * Math.min(1, (g.W - g.desk.x - 14 - x) / c.measureText(CAPS ? text.toUpperCase() : text).width);
+    c.translate(x, y * k); c.scale(f, f); label(c, text, 0, 0, size, rgba(ink, alpha), 'left', -0.07); c.restore();
+  };
+  const size = Math.max(13.5, 4.6 * k), a = s.t - d.poked;
+  // (the scene's clock stands still while it's cut)
+  if (d.cut) return say('cut!', -45, size * 1.6, 1, Math.max(0.01, pop((1.3 - d.cut) / 0.24)));
+  if (d.says && a < 1.6) return say(d.says, -45 - (rm ? 0 : a * 2), size, 1 - smooth(1.3, 1.6, a), rm ? 1 : Math.max(0.01, pop(a / 0.24)));
+  if (s.t - d.at < 0.7) return;
+  const every = asleep ? 1.7 : 1.3, from = asleep ? d.calm + NOD : Math.max(d.at, d.poked + 1.6, 0), n = Math.max(0, Math.floor((t - from) / every)), ph = rm ? 0.25 : Math.max(0, (t - from) / every) % 1;
+  say(asleep ? `${n + 1} human${n ? 's' : ''}` : d.muted ? '…' : job.words[n % job.words.length], -43 - ph * 7, size, Math.min(1, ph * 6) * (1 - smooth(0.6, 1, ph)));
+  if (job !== JOBS.streamer || rm || asleep) return;
+  for (const i of [0, 1, 2]) {
+    const a = (t * 0.55 + i / 3) % 1;
+    c.globalAlpha = Math.min(1, a * 6) * (1 - smooth(0.6, 1, a));
+    heart(q, -37 + i * 3.4 + Math.sin(a * 7 + i) * 1.4, -34 - a * 26, 1.2 + 0.5 * (i % 2), ['#FF4F6D', COLOURS.pink, COLOURS.purple][i], i);
+  }
+  c.globalAlpha = 1;
 }
 
 /* tiling: four numbered beach huts; the focused workspace's hut is lit, its door open */
@@ -4501,13 +5092,15 @@ function quaver(c, x, y, sz, col, flip) {
   c.fillStyle = col; c.fill();
 }
 
+// whether the ground stays light at night, as snow does: what the makers and the sheep at its computer say stays in ink on it
+const snowy = P => (0.2126 * P.hill[0] + 0.7152 * P.hill[1] + 0.0722 * P.hill[2]) / 255 > 0.42;
+
 /* "boink!", "pok", "plop", "hehe", the whistled notes, the grazers' "nom"s and the box's "baa!": they pop in,
    drift a little and fade (without motion they just show, and go) */
 function drawDoodles(s, c) {
   if (!s.doodles.length) return;
   const g = s.g, u = g.u, P = s.P, rm = s.reduced, ink = rgba(mix(P.ink, P.paper, smooth(0.5, 0.7, s.d)));
-  // (what the makers say stays in ink over ground that stays light at night, such as snow)
-  const light = (0.2126 * P.hill[0] + 0.7152 * P.hill[1] + 0.0722 * P.hill[2]) / 255 > 0.42;
+  const light = snowy(P);
   for (const d of s.doodles) {
     const a = s.t - d.t0, k = rm ? 1 : pop(a / 0.24), f = 1 - smooth(d.life - 0.3, d.life, a), col = d.sea ? rgba(P.paper) : d.kind === 'chat' && light ? INK : ink;
     if (f <= 0 || k <= 0.01) continue;

@@ -90,14 +90,14 @@ function rolled(c, p, W, col) {
   c.translate(-W * 0.18, -W * 0.44); c.lineWidth = W * 0.3; c.strokeStyle = 'rgba(255,255,255,0.45)'; c.stroke(p);
   c.restore();
 }
-/* The line, rolled in clay as it comes, in STRAND or the ink ('fill' takes the colour the caller has on), so the
-   caller's fill finds nothing. Outlines aren't drawn. */
+/* The line, rolled in clay as it comes, in its own colour, STRAND or the ink ('fill' takes the colour the caller has
+   on), so the caller's fill finds nothing. Outlines aren't drawn. */
 let STRAND = null;
 function strand(c, pts, w, sd = 0, o = {}) {
   if (o.outline) return;
   const p = new Path2D(), j = 0.3 * H.PW, b = H.BOIL * 3.7 + sd;
   pts.forEach(([x, y], i) => p.lineTo(x + noise(i * 0.4 + b) * j, y + noise(i * 0.4 + b + 9) * j));
-  rolled(c, p, w * H.PW, STRAND === 'fill' ? c.fillStyle : STRAND || H.INK);
+  rolled(c, p, w * H.PW, o.color || (STRAND === 'fill' ? c.fillStyle : STRAND || H.INK));
 }
 
 /* The sea is a sheet of clay smoothed with a tool: its marks run across in rows, closer together toward the horizon,
