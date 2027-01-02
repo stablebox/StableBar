@@ -42,7 +42,7 @@ final class WidgetAddCatalogTests: XCTestCase {
         XCTAssertEqual(disk.properties?["style"], choices.first { $0.id == "system" }?.properties?["style"])
         XCTAssertNil(disk.replacesPackage)
         XCTAssertTrue(choices.first { $0.id == "calendar" }!.description.contains("Calendar access"))
-        XCTAssertTrue(choices.first { $0.id == "workspaces" }!.description.contains("AeroSpace, yabai, OmniWM, Rift, KiwiDesk or macOS Spaces"))
+        XCTAssertTrue(choices.first { $0.id == "workspaces" }!.description.contains("AeroSpace, yabai, OmniWM, Rift, KiwiDesk, Spaceman or macOS Spaces"))
         XCTAssertEqual(choices.filter { $0.matches("SOUND") }.map(\.id), ["audio"])
         for type in DataSourceRegistry.builtIn.types where type.isNative {
             XCTAssertNotNil(providerSample(type: type.name), "The Store has no sample of the \(type.name) provider.")
