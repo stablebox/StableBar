@@ -80,7 +80,7 @@ final class MenuBarItemMirror {
             case .copy:
                 Task {
                     let targets = items().filter { requested($0) }
-                        .map { Target(key: $0.key, element: $0.entry.element) }
+                        .map { Target(key: $0.key, element: $0.entry.element, slot: $0.entry.menuBarSlot) }
                     let images = gap.waiting ? [:] : await copies(of: targets)
                     perform(refresh.handle(.copied), copied: Dictionary(targets.map { ($0.key, images[$0.key]) }) { first, _ in first })
                 }
@@ -118,7 +118,7 @@ final class MenuBarItemMirror {
             var frames: [String: CGRect] = [:]
             for target in targets {
                 AXUIElementSetMessagingTimeout(target.element, 0.1)
-                let frame = frame(of: target.element, readAttribute)
+                let frame = menuBarItemFrame(of: target.element, slot: target.slot, readAttribute)
                 if !frame.isEmpty { frames[target.key] = frame }
             }
             return (frames, menuBarOverflows(agent: agent, readAttribute).map(\.area))
@@ -182,6 +182,7 @@ final class MenuBarItemMirror {
             frames.compactMapValues { frame -> ProcessedMenuBarItemImage? in
                 let rect = frame.offsetBy(dx: -windowOrigin.x, dy: -windowOrigin.y)
                     .applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+                guard rect.minX > 0, rect.maxX <= CGFloat(image.width) else { return nil }
                 return image.cropping(to: rect).flatMap { ProcessedMenuBarItemImage(copying: $0, scale: scale) }
             }
         }) else { return nil }
@@ -193,6 +194,7 @@ final class MenuBarItemMirror {
 private struct Target: @unchecked Sendable {
     let key: String
     let element: AXUIElement
+    let slot: AXUIElement?
 }
 
 /// The frames the window server gives `windows` now, by window ID, in the same coordinates as `SCWindow.frame`.

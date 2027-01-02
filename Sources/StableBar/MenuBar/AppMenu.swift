@@ -20,6 +20,7 @@ struct AppMenuEntry {
     var shortcut: MenuShortcut? = nil
     var icon: NSImage? = nil
     var menuBarDisplay: CGDirectDisplayID? = nil
+    var menuBarSlot: AXUIElement? = nil
     /// Shown in place of the entry before it while Option is held, as macOS menus show an alternate.
     var isAlternate = false
 }
@@ -338,7 +339,7 @@ final class AppMenu: NSObject {
             let identifier = timeMachine ? "com.apple.menuextra.TimeMachine" : item.identifier
             let title = timeMachine ? "Time Machine" : item.description ?? app.localizedName ?? ""
             return MenuBarItem(entry: AppMenuEntry(title: title, element: item.element, isEnabled: true, isChecked: false, hasSubmenu: item.hasMenu,
-                                                   icon: menuBarIcon(identifier: identifier, app: app), menuBarDisplay: display),
+                                                   icon: menuBarIcon(identifier: identifier, app: app), menuBarDisplay: display, menuBarSlot: item.slot),
                                bundleID: app.bundleIdentifier, appName: app.localizedName ?? "", identifier: identifier,
                                width: item.frame.width)
         }
@@ -454,10 +455,13 @@ final class AppMenu: NSObject {
     private func clickInMenuBar(_ item: AXUIElement, on display: CGDirectDisplayID, button: CGMouseButton,
                                 modifiers: NSEvent.ModifierFlags) async {
         let readAttribute = readAttribute, mouse = mouse, sleep = sleep
+        let slot = menuBarItems.first { CFEqual($0.entry.element, item) }?.entry.menuBarSlot
         let (itemFrame, window) = await Task.detached { () -> (CGRect, MenuBarWindow?) in
             guard let window = mouse.menuBarWindow(display),
-                  await unfold(item, agent: window.agent, mouse: mouse, readAttribute, sleep: sleep) else { return (.zero, nil) }
-            return (frame(of: item, readAttribute), window)
+                  await unfold(item, slot: slot, agent: window.agent, mouse: mouse, readAttribute, sleep: sleep) else { return (.zero, nil) }
+            let rect = menuBarItemFrame(of: item, slot: slot, readAttribute)
+            guard rect.minX > window.frame.minX, window.frame.contains(CGPoint(x: rect.midX, y: rect.midY)) else { return (.zero, nil) }
+            return (rect, window)
         }.value
         guard !itemFrame.isEmpty, let window else {
             // Awaited: a revealed menu bar hides again once this returns.
@@ -655,12 +659,14 @@ struct FoundMenuBarItem {
     let description: String?
     let identifier: String?
     let hasMenu: Bool
+    private(set) var slot: AXUIElement?
 
-    init(_ element: AXUIElement, pid: pid_t, _ readAttribute: (String, AXUIElement) -> CFTypeRef?) {
+    init(_ element: AXUIElement, pid: pid_t, slot: AXUIElement? = nil, _ readAttribute: (String, AXUIElement) -> CFTypeRef?) {
         AXUIElementSetMessagingTimeout(element, 0.1)
         self.pid = pid
         self.element = element
-        frame = StableBar.frame(of: element, readAttribute)
+        self.slot = slot
+        frame = menuBarItemFrame(of: element, slot: slot, readAttribute)
         description = readAttribute(kAXDescriptionAttribute, element) as? String
         identifier = readAttribute(kAXIdentifierAttribute, element) as? String
         let children = readAttribute(kAXChildrenAttribute, element) as? [AXUIElement] ?? []
@@ -792,11 +798,11 @@ private func menuBarAgentItem(in slot: AXUIElement, agent: pid_t, _ readAttribut
     }
     switch role {
     case kAXMenuBarItemRole:
-        return (FoundMenuBarItem(element, pid: agent, readAttribute), false)
+        return (FoundMenuBarItem(element, pid: agent, slot: slot, readAttribute), false)
     case kAXButtonRole, kAXUnknownRole:
         var pid: pid_t = 0
         AXUIElementGetPid(element, &pid)
-        return (FoundMenuBarItem(element, pid: pid, readAttribute), false)
+        return (FoundMenuBarItem(element, pid: pid, slot: slot, readAttribute), false)
     case nil:
         var pid: pid_t = 0
         AXUIElementGetPid(element, &pid)
@@ -1018,17 +1024,18 @@ struct MenuBarMouse: Sendable {
 
 /// Presses the menu bar's « when it hides `item`, and waits for the item to show, which a click needs. False if it
 /// doesn't show.
-private func unfold(_ item: AXUIElement, agent: pid_t, mouse: MenuBarMouse, _ readAttribute: @Sendable (String, AXUIElement) -> CFTypeRef?,
+private func unfold(_ item: AXUIElement, slot: AXUIElement?, agent: pid_t, mouse: MenuBarMouse, _ readAttribute: @Sendable (String, AXUIElement) -> CFTypeRef?,
                     sleep: @Sendable (Duration) async throws -> Void) async -> Bool {
     func overflow() -> MenuBarOverflow? {
-        let itemFrame = frame(of: item, readAttribute)
+        let itemFrame = menuBarItemFrame(of: item, slot: slot, readAttribute)
+        guard !itemFrame.isEmpty else { return nil }
         return menuBarOverflows(agent: agent, readAttribute).first { $0.area.contains(CGPoint(x: itemFrame.midX, y: itemFrame.midY)) }
     }
     guard let folded = overflow() else { return true }
     await mouse.press(folded.button)
     // MenuBarAgent answers no Accessibility calls while it moves the items, which leaves the frame empty.
     for _ in 0..<50 {
-        if overflow() == nil, !frame(of: item, readAttribute).isEmpty { return true }
+        if overflow() == nil, !menuBarItemFrame(of: item, slot: slot, readAttribute).isEmpty { return true }
         try? await sleep(.milliseconds(20))
     }
     return false
@@ -1072,9 +1079,34 @@ func menuBarClick(at point: CGPoint, in window: MenuBarWindow, button: CGMouseBu
 func frame(of element: AXUIElement, _ readAttribute: (String, AXUIElement) -> CFTypeRef?) -> CGRect {
     var position = CGPoint.zero
     var size = CGSize.zero
-    if let value = readAttribute(kAXPositionAttribute, element) { AXValueGetValue(value as! AXValue, .cgPoint, &position) }
-    if let value = readAttribute(kAXSizeAttribute, element) { AXValueGetValue(value as! AXValue, .cgSize, &size) }
+    guard let point = readAttribute(kAXPositionAttribute, element), CFGetTypeID(point) == AXValueGetTypeID(),
+          AXValueGetValue(point as! AXValue, .cgPoint, &position), position.x.isFinite, position.y.isFinite,
+          let dimensions = readAttribute(kAXSizeAttribute, element), CFGetTypeID(dimensions) == AXValueGetTypeID(),
+          AXValueGetValue(dimensions as! AXValue, .cgSize, &size), size.width.isFinite, size.height.isFinite,
+          size.width > 0, size.height > 0 else { return .zero }
     return CGRect(origin: position, size: size)
+}
+
+/// A menu bar window can start at (0, 0), but a status item there would copy the Apple menu.
+/// MenuBarAgent owns the slot even when its client is too busy to answer.
+func menuBarItemFrame(of element: AXUIElement, slot: AXUIElement? = nil,
+                      _ read: (String, AXUIElement) -> CFTypeRef?) -> CGRect {
+    let button = frame(of: element, read)
+    let valid = !button.isEmpty && button.origin != .zero
+    guard let slot else { return valid ? button : .zero }
+    let box = frame(of: slot, read)
+    guard !box.isEmpty, box.origin != .zero else { return .zero }
+    // A client can still report its old position after MenuBarAgent moves the slot.
+    // Allow for different padding and rounding, but never use a neighbor's slot.
+    if valid && abs(button.midX - box.midX) <= 2 && abs(button.midY - box.midY) <= 2 { return button }
+    guard let child = (read(kAXChildrenAttribute, slot) as? [AXUIElement])?.first else { return .zero }
+    if !CFEqual(child, element) {
+        AXUIElementSetMessagingTimeout(child, 0.1)
+        guard read(kAXRoleAttribute, child) as? String == kAXGroupRole,
+              let hosted = (read(kAXChildrenAttribute, child) as? [AXUIElement])?.first,
+              CFEqual(hosted, element) else { return .zero }
+    }
+    return box
 }
 
 /// The text a menu item draws in its child views, as CodexBar's and Tailscale's do, without its submenu's.
@@ -1106,7 +1138,8 @@ private func activeDisplayBounds() -> [(id: CGDirectDisplayID, bounds: CGRect)] 
 }
 
 private func menuBarDisplay(of frame: CGRect, in displays: [(id: CGDirectDisplayID, bounds: CGRect)] = activeDisplayBounds()) -> CGDirectDisplayID? {
-    displays.first { _, bounds in
+    guard !frame.isEmpty else { return nil }
+    return displays.first { _, bounds in
         bounds.minX <= frame.midX && frame.midX < bounds.maxX && abs(frame.midY - bounds.minY) < frame.height * 2
     }?.id
 }
