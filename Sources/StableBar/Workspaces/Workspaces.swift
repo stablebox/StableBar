@@ -15,6 +15,8 @@ struct Workspace: Decodable, Identifiable, Sendable, Equatable {
     var displayName: String?
     var riftDisplay: String?
     var riftIndex: Int?
+    /// What Spaceman calls the display it has the workspace on, which tells apart two with the same number.
+    var spacemanDisplay: String?
     var id: String { name }
     var label: String { displayName ?? name }
 
@@ -81,9 +83,9 @@ struct AeroSpaceEvent: Decodable, Sendable {
 }
 
 enum WorkspaceSource: String, Codable, Sendable {
-    case aerospace, yabai, omniwm, rift, kiwidesk, spaces
+    case aerospace, yabai, omniwm, rift, kiwidesk, spaceman, spaces
 
-    var supportsWindowMoves: Bool { self == .aerospace || self == .yabai || self == .rift || self == .kiwidesk }
+    var supportsWindowMoves: Bool { [.aerospace, .yabai, .rift, .kiwidesk, .spaceman].contains(self) }
     var closesWindows: Bool { self == .aerospace || self == .yabai }
     /// Rift's window IDs are its own, not the window server's, so a preview can't capture its windows.
     var capturesWindows: Bool { self != .rift }
@@ -95,6 +97,7 @@ enum WorkspaceSource: String, Codable, Sendable {
         case .omniwm: "OmniWM"
         case .rift: "Rift"
         case .kiwidesk: "KiwiDesk"
+        case .spaceman: "Spaceman"
         case .spaces: "Spaces"
         }
     }
@@ -105,6 +108,7 @@ enum WorkspaceSource: String, Codable, Sendable {
         case .aerospace: aerospaceBundleID
         case .omniwm: omniwmBundleID
         case .kiwidesk: kiwideskBundleID
+        case .spaceman: spacemanBundleID
         case .yabai, .rift, .spaces: nil
         }
     }
@@ -118,6 +122,7 @@ enum WorkspaceSource: String, Codable, Sendable {
         case .omniwm: (name, bundled) = ("omniwmctl", "omniwmctl")
         case .rift: (name, bundled) = ("rift-cli", nil)
         case .kiwidesk: (name, bundled) = ("kiwidesk", "KiwiDesk")
+        case .spaceman: (name, bundled) = ("spaceman", "spaceman")
         case .spaces: return nil
         }
         if let directory = path.split(separator: ":").first(where: { FileManager.default.isExecutableFile(atPath: "\($0)/\(name)") }) {
@@ -130,7 +135,7 @@ enum WorkspaceSource: String, Codable, Sendable {
         return command
     }
 
-    static let windowManagers: [WorkspaceSource] = [.aerospace, .yabai, .omniwm, .rift, .kiwidesk]
+    static let windowManagers: [WorkspaceSource] = [.aerospace, .yabai, .omniwm, .rift, .kiwidesk, .spaceman]
 
     /// The window managers whose command is on `path`, or inside their app.
     static func installed(path: String) -> Set<WorkspaceSource> {
@@ -140,7 +145,7 @@ enum WorkspaceSource: String, Codable, Sendable {
     /// Whether the manager runs for this user: its app, or the yabai or Rift service. Spaces always does.
     var isRunning: Bool {
         switch self {
-        case .aerospace, .omniwm, .kiwidesk:
+        case .aerospace, .omniwm, .kiwidesk, .spaceman:
             bundleID.map { !NSRunningApplication.runningApplications(withBundleIdentifier: $0).isEmpty } == true
         case .yabai: userProcessIsRunning(named: "yabai")
         case .rift: userProcessIsRunning(named: "rift")
@@ -240,6 +245,12 @@ final class WorkspaceStore {
     var desktopShortcuts = DesktopShortcuts()
     /// Tests supply desktops without reading this Mac's Spaces.
     var readSpaces: () throws -> [Workspace] = { try currentSpaces() }
+    /// What Spaceman calls the displays, in the order of `NSScreen.screens`; tests supply their own.
+    var displayIDs: () -> [String] = {
+        NSScreen.screens.map {
+            spacemanDisplayID(uuid: $0.displayUUID, number: ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as! NSNumber).uint32Value)
+        }
+    }
     /// Tests reopen apps without opening them on this Mac.
     var reopenApp: (String) async -> Bool = { await reopenRunningApp(bundleID: $0) }
     private(set) var desktopShortcutStatus = DesktopShortcuts.Status(desktops: [], disabled: [], unsupported: [])
@@ -287,6 +298,7 @@ final class WorkspaceStore {
     private var refreshPending = false
     /// The switch AeroSpace announced last, counted so a refresh can tell that one came while its queries ran.
     @ObservationIgnored private var lastSwitch: (count: Int, workspace: String?) = (0, nil)
+    @ObservationIgnored private var spaceman = SpacemanWorkspaces()
     private var stopping = false
     private var task: Task<Void, Never>?
     private var process: Process?
@@ -368,6 +380,9 @@ final class WorkspaceStore {
                     case .kiwidesk:
                         stream.arguments = ["subscribe", "space_change", "focus_change", "monitor_change", "desktop_change",
                                             "window_created", "window_destroyed", "window_moved_to_space"]
+                    case .spaceman:
+                        stream.arguments = ["ctl", "subscribe"]
+                        spaceman = SpacemanWorkspaces()
                     default:
                         stream.arguments = ["subscribe", "focused-workspace-changed", "focused-monitor-changed", "focus-changed",
                                             "window-detected", "mode-changed"]
@@ -408,8 +423,10 @@ final class WorkspaceStore {
                         if source == .omniwm { failure = receiveOmniWM(line) ?? failure }
                         else if source == .rift { connectionError = nil; requestRefresh() }
                         else if source == .kiwidesk { receiveKiwiDesk(line) }
+                        else if source == .spaceman { try spaceman.receive(line); connectionError = nil; requestRefresh() }
                         else if let event = try? JSONDecoder().decode(AeroSpaceEvent.self, from: line) { receive(event) }
                     }
+                    if source == .spaceman, !spaceman.hasSnapshot { failure = await spacemanUpdateRequest(stream.executableURL!.path) }
                     try Task.checkCancellation()
                     if failure == nil {
                         // Says how the connection ended, so a disconnect nobody can reproduce, such as on a busy CI
@@ -533,6 +550,12 @@ final class WorkspaceStore {
             snapshot = try await riftSnapshot(executable(), screenIDs: screenIDs)
         case .kiwidesk:
             snapshot = try await readKiwiDeskWorkspaces(executable(), screenIDs: screenIDs)
+        case .spaceman:
+            // Each line of the stream is a whole snapshot, so this only reads the last one again.
+            guard let latest = spaceman.workspaces(screens: displayIDs(), appName: {
+                NSRunningApplication.runningApplications(withBundleIdentifier: $0).first?.localizedName
+            }) else { return }
+            snapshot = latest
         case .spaces:
             snapshot = try readSpaces()
         }
@@ -578,6 +601,7 @@ final class WorkspaceStore {
         case .omniwm: run([["workspace", "focus-name", workspace.name]])
         case .rift: run(riftFocusDisplay(of: workspace) + [["execute", "workspace", "switch", String(workspace.riftIndex!)]])
         case .kiwidesk: run([["focus_space", workspace.name]])
+        case .spaceman: run([["ctl", "switch-target", workspace.label, "--display", workspace.spacemanDisplay!]])
         }
     }
 
@@ -593,6 +617,10 @@ final class WorkspaceStore {
         case .yabai: return run([["-m", "window", "--focus", String(window.id)]], about: window, otherwise: otherwise)
         case .omniwm: return window.reference.map { run([["window", "focus", $0]], about: window, otherwise: otherwise) }
         case .kiwidesk: return run([["focus_window", String(window.id)]], about: window, otherwise: otherwise)
+        case .spaceman:
+            // Where the window is now: `window` can be from before it moved, such as in an open command palette.
+            let workspace = workspaces.first { $0.windows.contains { $0.id == window.id } }?.label ?? window.app.workspace
+            return run([["ctl", "switch-target", workspace, "--window", String(window.id)]], about: window, otherwise: otherwise)
         case .rift:
             return window.reference.map { reference in
                 let focus = ["execute", "window", "focus", "--window-id", reference]
@@ -679,7 +707,7 @@ final class WorkspaceStore {
         guard windowDrag.active == payload, canMoveWindows(payload, to: workspace) else { return nil }
         windowDrag.end(payload)
         let focusDisplay = payload.source == .rift ? riftFocusDisplay(of: workspaces.first { $0.name == payload.workspace }!) : []
-        let riftIndex = workspaces.first { $0.name == workspace }!.riftIndex
+        let target = workspaces.first { $0.name == workspace }!
         moveTask = Task {
             defer { if !Task.isCancelled { moveTask = nil } }
             var failure: String?
@@ -695,14 +723,18 @@ final class WorkspaceStore {
                     case .yabai:
                         arguments = ["-m", "window", String(window.id), "--space", workspace]
                     case .rift:
-                        arguments = ["execute", "workspace", "move-window", String(riftIndex!), String(window.id)]
+                        arguments = ["execute", "workspace", "move-window", String(target.riftIndex!), String(window.id)]
                     case .kiwidesk:
                         arguments = ["move_to_space", workspace, String(window.id)]
+                    case .spaceman:
+                        arguments = ["ctl", "move-window", "--window", String(window.id), target.label, "--display", target.spacemanDisplay!]
                     default:
                         throw CommandFailure(message: "\(payload.source.title) does not support moving windows.")
                     }
-                    do { _ = try await runCommand(executable, arguments: arguments) }
-                    catch let commandFailure {
+                    do {
+                        _ = try await runCommand(executable, arguments: arguments)
+                        if payload.source == .spaceman { try await spacemanMoves(window, to: target) }
+                    } catch let commandFailure {
                         // A window that has left every workspace can't move. Once a refresh shows it gone, move the rest.
                         do { try await refresh() } catch { throw commandFailure }
                         if lists(window) { throw commandFailure }
@@ -717,6 +749,20 @@ final class WorkspaceStore {
             if !Task.isCancelled { error = failure }
         }
         return moveTask
+    }
+
+    /// Waits until the stream shows that `window` left its workspace for `target`, or closed. Spaceman's command succeeds
+    /// before it moves the window, usually within 0.15 seconds, and doesn't say when it can't. Its status does, but the
+    /// refresh that follows a mouse click wipes the reason at once.
+    private func spacemanMoves(_ window: WorkspaceWindow, to target: Workspace) async throws {
+        for _ in 0..<50 {
+            // Not by name, which changes along with the main display.
+            let holder = workspaces.first { $0.windows.contains { $0.id == window.id } }
+            if holder == nil || (holder?.spacemanDisplay == target.spacemanDisplay && holder?.label == target.label) { return }
+            if let connectionError { throw CommandFailure(message: connectionError) }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        throw CommandFailure(message: "Spaceman didn’t move the window.")
     }
 
     private var screenIDs: [UInt32] {
