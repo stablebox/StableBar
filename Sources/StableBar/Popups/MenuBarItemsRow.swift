@@ -68,11 +68,11 @@ struct MenuBarItemsRow: View {
                 } hover: { inside in
                     guard !arrangement.isDragging else { return }
                     if inside, openAnchor != nil, openAnchor != ObjectIdentifier(tile.anchor) {
-                        if item.opensOnHover, !entry.hasSubmenu { press(entry) } else { open(entry.hasSubmenu ? entry.element : nil, tile.anchor) }
+                        if item.opensOnHover, !entry.hasSubmenu { press(entry.clicked(in: tile.anchor)) } else { open(entry.hasSubmenu ? entry.element : nil, tile.anchor) }
                     }
                     hover(entry.title, tile.anchor, inside)
                 }
-                .overlay { RightClickCapture(modifiers: .option) { rightClick(entry) } }
+                .overlay { RightClickCapture(modifiers: .option) { rightClick(entry.clicked(in: tile.anchor)) } }
                 .contextMenu {
                     MenuBarItemCommands(source: .item(item), position: position, count: arrangement.tiles.count, isSymbol: false) { placement, index in
                         if placement == .row, let index { arrangement.move(position, before: index) } else { place(item, placement) }
@@ -90,7 +90,7 @@ struct MenuBarItemsRow: View {
 
     private static func click(_ tile: MenuBarRowArrangement.Tile, open: (AXUIElement?, NSView) -> Void, press: (AppMenuEntry) -> Void) {
         let entry = tile.item.entry
-        if entry.hasSubmenu { open(entry.element, tile.anchor) } else { press(entry) }
+        if entry.hasSubmenu { open(entry.element, tile.anchor) } else { press(entry.clicked(in: tile.anchor)) }
     }
 
     /// Gives the arrangement what its drags call. None of it may hold this view or the popup's: both hold the arrangement.

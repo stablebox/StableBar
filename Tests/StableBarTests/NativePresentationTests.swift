@@ -475,6 +475,40 @@ private final class AccessibilityTree: @unchecked Sendable {
     }
 }
 
+@Test func systemItemComesFromTheClickedDisplay() {
+    let tree = AccessibilityTree()
+    let identifier = "com.apple.menuextra.controlcenter"
+    func geometry(_ x: CGFloat, width: CGFloat) -> [String: CFTypeRef] {
+        var point = CGPoint(x: x, y: 0), size = CGSize(width: width, height: 24)
+        return [kAXPositionAttribute: AXValueCreate(.cgPoint, &point)!, kAXSizeAttribute: AXValueCreate(.cgSize, &size)!]
+    }
+    func bar(_ pid: pid_t, x: CGFloat, item: AXUIElement) -> AXUIElement {
+        let slot = tree.add(pid + 10, role: kAXGroupRole, children: [item])
+        return tree.add(pid, role: kAXWindowRole, children: [slot], geometry(x, width: 1440))
+    }
+    let agent: pid_t = 721
+    var values = geometry(2760, width: 30)
+    values[kAXIdentifierAttribute] = identifier as CFString
+    let local = tree.add(agent, role: kAXMenuBarItemRole, values)
+    let otherApp = tree.add(983, role: kAXMenuBarItemRole, values)
+    let main = bar(5000, x: 0, item: local)
+    let secondary = bar(5001, x: 1440, item: local)
+    let display = CGRect(x: 1440, y: 0, width: 1440, height: 900)
+    #expect(systemMenuBarItem(identifier, on: display, windows: [main, secondary], agent: agent, tree.read) == local)
+    #expect(systemMenuBarItem(identifier, on: display, windows: [main], agent: agent, tree.read) == nil)
+    #expect(systemMenuBarItem("com.apple.menuextra.clock", on: display, windows: [secondary], agent: agent, tree.read) == nil)
+    let hidden = systemMenuBarItem(identifier, on: display, windows: [secondary], agent: agent) { key, element in
+        if key == kAXPositionAttribute {
+            var point = CGPoint(x: CFEqual(element, secondary) ? 1440 : 2760, y: -24)
+            return AXValueCreate(.cgPoint, &point)
+        }
+        return tree.read(key, element)
+    }
+    #expect(hidden == local)
+    let foreign = bar(5002, x: 1440, item: otherApp)
+    #expect(systemMenuBarItem(identifier, on: display, windows: [foreign], agent: agent, tree.read) == nil)
+}
+
 @Test func macOS27ReadsMenuBarItemsFromTheActiveMenuBarThatMenuBarAgentDraws() async {
     let tree = AccessibilityTree()
     func slot(_ pid: pid_t, holding item: AXUIElement) -> AXUIElement { tree.add(pid, role: kAXGroupRole, children: [item]) }
