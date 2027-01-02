@@ -1,0 +1,77 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Seb-GRAF/StableBar/main/stablebar.schema.json",
+  "workspaceSource": "spaces",
+  "providers": { "uplink": { "type": "network", "units": "bits" } },
+  "widgets": [
+    { "id": "apple", "type": "appleMenu", "position": "left" },
+    { "id": "workspaces", "type": "workspaces", "position": "left" },
+    { "id": "app-menu", "type": "appMenu", "position": "left", "expandOnHover": true },
+    {
+      "id": "live", "type": "text", "text": "Live", "icon": "dot.radiowaves.left.and.right", "position": "left", "enabled": false,
+      "style": { "background": "#e5484d", "foreground": "#ffffff" }
+    },
+    {
+      "id": "now-playing", "type": "nowPlaying", "position": "right",
+      "layout": {
+        "type": "row", "hideWhenEmpty": "title",
+        "children": [
+          {
+            "type": "image", "source": "artwork", "fit": "fill", "hideWhenEmpty": "artwork",
+            "style": { "width": 16, "height": 16, "cornerRadius": 3 }
+          },
+          {
+            "type": "row",
+            "style": { "spacing": 3 },
+            "children": [
+              { "type": "field", "field": "title", "style": { "maxWidth": 180 } },
+              { "type": "text", "text": "·", "hideWhenEmpty": "artist" },
+              { "type": "field", "field": "artist", "hideWhenEmpty": "artist", "style": { "maxWidth": 120 } }
+            ]
+          },
+          { "type": "equalizer", "source": "playing" }
+        ]
+      }
+    },
+    { "id": "calendar", "type": "calendar", "position": "right", "details": true },
+    {
+      "id": "upload", "type": "provider", "provider": "uplink", "position": "right", "enabled": false,
+      "layout": {
+        "type": "row",
+        "style": { "spacing": 6 },
+        "children": [
+          { "type": "symbol", "name": "arrow.up" },
+          { "type": "graph", "source": "uploadActivity", "height": 12, "lineWidth": 1.5, "style": { "width": 40 } },
+          { "type": "field", "field": "uploadRate" }
+        ]
+      }
+    },
+    { "id": "privacy", "type": "privacy", "position": "right", "enabled": false },
+    {
+      "id": "microphone", "type": "microphone", "position": "right", "enabled": false,
+      "layout": { "type": "row", "children": [{ "type": "symbol", "source": "icon" }, { "type": "field", "field": "text" }] }
+    },
+    { "id": "sound", "type": "audio", "position": "right", "details": true },
+    {
+      "id": "battery", "type": "battery", "position": "right", "details": true,
+      "layout": { "type": "row", "children": [{ "type": "battery" }, { "type": "field", "field": "text" }] }
+    },
+    { "id": "clock", "type": "clock", "position": "right", "format": "EEE d MMM  HH:mm", "details": true }
+  ],
+  "profiles": [
+    {
+      "name": "Live",
+      "when": { "camera": true },
+      "configuration": {
+        "widgetOverrides": {
+          "workspaces": { "enabled": false },
+          "live": { "enabled": true },
+          "calendar": { "enabled": false },
+          "upload": { "enabled": true },
+          "privacy": { "enabled": true },
+          "microphone": { "enabled": true },
+          "sound": { "enabled": false }
+        }
+      }
+    }
+  ]
+}

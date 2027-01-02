@@ -154,3 +154,40 @@ Setup, the editor and the command line save changes into the main file's ordinar
 When every widget comes from the main file's `widgets` array, reordering changes that array. Otherwise the order is saved in `widgetOrder`: listed IDs come first, unlisted widgets keep their relative order, and IDs that are not currently present, such as widgets of an inactive profile, are skipped. On a kind of screen with its own layout, moves change its [`screens`](layout.md#screen-setups) layout instead.
 
 Earlier versions saved changes in `customization` and `removedWidgets`. StableBar reads those keys as the ordinary ones in every file it loads, including includes and packages, without changing those files, and when it starts, it converts them in your main file and in each [screen setup](layout.md#screen-setups)'s own bar. Earlier versions also wrote setup's appearance colors and the starter configuration's accent into `defaults`, where they hid any theme. When it starts, StableBar replaces setup's Light and Dark colors with `bar.appearance`, removes the `null` widget colors that setup's Automatic choice wrote, since `null` now means no color, and removes the starter's `#007aff` accent, in your main file and in each screen setup's own bar. It leaves a file alone once its `$schema` is [pinned to a version](#files-from-a-newer-stablebar), as saving from Settings does, since the versions that wrote these colors never pinned one. Other colors you set yourself stay. The earlier starter's Apple logo was a text widget that ran `open -a 'System Settings'`; when it starts, StableBar turns that widget into an [Apple menu](widgets.md#app-menus) set to open System Settings, so the click stays the same and you can choose another in Settings. A logo you gave anything beyond its place, look or visibility, such as a popup, stays as it is.
+
+## A bar for your job
+
+Each configuration in [examples/jobs](../examples/jobs) is a whole bar with one profile, which changes it while you work. The widgets are built in, except the manager's share price, which is a [script](create-a-widget.md):
+
+| Bar | Changes while | What it shows then |
+| --- | --- | --- |
+| [Streamer](../examples/jobs/streamer.json) | An app uses the camera | **Live** in red, the upload rate with a line of its last five minutes, the microphone and camera in use, and the input volume |
+| [Video editor](../examples/jobs/video-editor.json) | Final Cut Pro or DaVinci Resolve is in front | The free space on the startup disk and the system monitor, on a bar that's gray in every theme, so it doesn't tint the picture |
+| [Developer](../examples/jobs/developer.json) | A code editor or a terminal is in front | The system monitor and, once you connect them, your [coding agents](agents.md): what each is doing, and when it needs you |
+| [Manager](../examples/jobs/manager.json) | An app uses the microphone | The minutes left of the meeting, the microphone and camera in use, and the input volume, beside the share price it always shows |
+
+To use one in place of your bar, for example the streamer's (for the manager's, get its script below first):
+
+```sh
+new=$(mktemp) && cd ~/.config/stablebar &&
+  curl -f -o "$new" https://raw.githubusercontent.com/stablebox/StableBar/main/examples/jobs/streamer.json &&
+  cp config.json "my-bar-$(date +%Y%m%d-%H%M%S).json" &&
+  cp "$new" config.json
+```
+
+Each time, the bar you had stays in that folder, in a `my-bar-` file named after the date and time. To get it back, copy that file over `config.json`.
+
+The manager's bar needs its script beside it. If you already have a `market.sh` there, it stays as it is and the new one is called `market.sh.1`: put that name in the `command` of the bar's `market` widget.
+
+```sh
+cd ~/.config/stablebar &&
+  curl -f --no-clobber -O https://raw.githubusercontent.com/stablebox/StableBar/main/examples/jobs/market.sh
+```
+
+It draws the day of one share, green when it's up and red when it's down, and a click opens Stocks. Put the one you follow in `SYMBOL`, by Yahoo Finance's name for it, such as `NESN.SW`, `^GSPC` or `EURUSD=X`. The widget asks Yahoo Finance for it every five minutes, without an account. That feed is unofficial and can stop working; the widget then keeps its last line and shows a warning. The script needs `jq`, which comes with macOS since Sequoia; on Sonoma, install it with `brew install jq`.
+
+On the website, the developer's bar also shows **AI usage**: how much is left of your Claude and Codex limits. It comes from the Store, so it isn't in the file: add it in **Settings → Store**. To see it only while you code, hide it with its eye in **Settings → Layout & widgets**, choose **Coding** in the **Editing** menu there, and show it again with its eye.
+
+Calendar asks for calendar access, and App menus need Accessibility. The workspaces are macOS Spaces; change `workspaceSource` if you use a window manager. Choose a theme in **Settings → Appearance**, and change when the bar changes in **Settings → Profiles**.
+
+To keep your own bar, copy the profile into its `profiles` and the widgets the profile turns on into its `widgets`, and replace the other widget IDs with yours. The streamer's upload also needs the `uplink` entry of `providers`. A profile that overrides a widget your bar doesn't have is an error, which shows only once the profile applies.
